@@ -16,6 +16,9 @@ function playerView(value) {
     // Only shared scenes leave the public chronicle: id, window, text and picture.
     safe.public.scenes = arr(value?.public?.chronicle).filter(entry => entry?.kind === 'scene')
         .map(entry => ({event_id: entry.event_id, window_idx: entry.window_idx, body: entry.payload?.body, art: entry.art}));
+    // Heroes as everyone sees them (title, authored name): the table speaks in heroes, players are a plate.
+    safe.public.looks = Object.fromEntries(Object.entries(value?.public?.looks || {}).filter(([, look]) => look && typeof look === 'object')
+        .map(([character, look]) => [character, {title: typeof look.title === 'string' ? look.title : '', name: typeof look.name === 'string' ? look.name : ''}]));
     safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot']) : null;
     return safe;
 }
@@ -188,13 +191,17 @@ function open(options) {
         return {input: select, node: put(el('label', 'ncase-field'), el('span', null, label), select)};
     };
     const displayName = row => row?.title || row?.name || 'Участник';
-    const nameOf = char => displayName([...arr(view?.public?.players), ...arr(view?.public?.npcs), ...arr(view?.self?.nearby)]
+    // «Агафья, повар» when the case named the hero, otherwise «Повар»; never the player's own name.
+    const heroOf = char => { const look = view?.public?.looks?.[char]; return look?.title ? (look.name ? `${look.name}, ${look.title.toLowerCase()}` : look.title) : ''; };
+    const nameOf = char => heroOf(char) || displayName([...arr(view?.public?.npcs), ...arr(view?.public?.players), ...arr(view?.self?.nearby)]
         .find(row => row.character_id === char));
+    // Spelled out, never «ОД»: every price says «1 действие», the count left stands in the «Доступные действия» title.
+    const actions = n => { const k = Math.abs(n) % 100, d = k % 10; return `${n} ${k > 10 && k < 20 ? 'действий' : d === 1 ? 'действие' : d >= 2 && d <= 4 ? 'действия' : 'действий'}`; };
     const choiceList = () => arr(view?.menu).filter(row => row.kind === 'choice' && row.quote);
     const formList = () => arr(view?.menu).filter(row => row.kind === 'form');
     // «Выслушать дворецкого · Дворецкий»: the speaker is appended only when the label does not already name them.
     const mentions = (label, title) => { const stem = text(title).toLowerCase().slice(0, Math.max(4, text(title).length - 2)); return Boolean(stem) && text(label).toLowerCase().includes(stem); };
-    const actionButton = (row, label = row.npc_title && !mentions(row.label, row.npc_title) ? `${row.label} · ${row.npc_title}` : row.label) => button(`${label}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => selectAction(row, label));
+    const actionButton = (row, label = row.npc_title && !mentions(row.label, row.npc_title) ? `${row.label} · ${row.npc_title}` : row.label) => button(`${label}${row.quote.cost ? ` · ${actions(row.quote.cost)}` : ''}`, () => selectAction(row, label));
     const female = () => view?.self?.role?.gender === 'f';
     const said = (male, fem) => female() ? fem : male;
     const observationTitle = observationId => [...arr(view?.public?.observations), ...arr(view?.self?.observations)].find(item => item.observation_id === observationId)?.title;
@@ -321,7 +328,7 @@ function open(options) {
         if (!proposal) return null;
         if (proposal.sending) return panel(proposal.label || 'Подтвердить действие', status('Отправляем…'));
         return panel(proposal.label || 'Подтвердить действие',
-            p(proposal.forfeit ? 'Ты прекратишь участие. Назад в эту партию вернуться нельзя; ранее разрешённая история сохранится.' : `Стоимость: ${Number(proposal.cost) || 0} ОД. До подтверждения действие не применяется.`),
+            p(proposal.forfeit ? 'Ты прекратишь участие. Назад в эту партию вернуться нельзя; ранее разрешённая история сохранится.' : `Потратит ${actions(Number(proposal.cost) || 0)} из оставшихся. Пока не подтвердишь, ничего не произойдёт.`),
             kit.row(button('Отмена', () => { proposal = null; render(); }), button('Подтвердить', async () => {
                 if (proposal.forfeit) { proposal = null; await command('forfeit', {}); }
                 else await confirmProposal();
@@ -671,7 +678,7 @@ function open(options) {
         const moves = choiceList().filter(row => row.quote.kind === 'move');
         const acts = choiceList().filter(row => ['act', 'talk', 'archive_request', 'story_reply'].includes(row.quote.kind));
         const nearby = arr(own.nearby).filter(row => row.character_id !== own.character_id);
-        const scene = put(el('section', 'nc-hero short'), put(el('div', 'copy'), el('h2', null, location?.name || 'Усадьба'), p(bodyText(location?.body)), over ? null : p(`Осталось действий: ${own.ap}`), over ? null : narratorLine()));
+        const scene = put(el('section', 'nc-hero short'), put(el('div', 'copy'), el('h2', null, location?.name || 'Усадьба'), p(bodyText(location?.body)), over ? null : narratorLine()));
         const artwork = assets.get(location?.art?.asset_id);
         scene.style?.setProperty('--img', artwork ? `url(${artwork.variants[sceneTime()] || artwork.url})` : 'none');
         if (over) return [scene];
@@ -681,17 +688,22 @@ function open(options) {
         const waiting = arr(own.modules?.archive_requests?.requests).filter(item => item.status === 'pending');
         const free = boot?.capabilities?.free_intent === true ? field('Что ты хочешь сделать?', '', true) : null;
         return [scene, shared,
-            panel('Доступные действия', ...(acts.length ? actionGroups(acts) : [p('Здесь пока нет доступных действий. Можно перейти в другое место или дождаться следующего окна.')]),
+            panel(over ? 'Доступные действия' : `Доступные действия: ${own.ap}`, ...(acts.length ? actionGroups(acts) : [p('Здесь пока нет доступных действий. Можно перейти в другое место или дождаться следующего окна.')]),
                 ...(waiting.length ? [p(`Архивных запросов в пути: ${waiting.length}. Ответ придёт в следующем окне — в хронику и досье.`)] : [])),
             panel('Карта усадьбы', p('Можно перейти только в соседние места.'), ...actionGroups(moves)),
-            panel('Кто рядом', ...nearby.map(row => p(`${displayName(row)}${row.controller === 'npc' ? ' · собеседник' : ''}`)), ...(nearby.length ? [] : [p(own.role?.gender === 'f' ? 'Сейчас ты здесь одна.' : 'Сейчас ты здесь один.')]),
+            // The hero first, the player who plays it as a quiet plate (NIGHT_CITY_MENU_DESIGN).
+            panel('Кто рядом', ...nearby.map(row => put(el('p', 'ncase-nearby'), el('span', null, `${nameOf(row.character_id)}${row.controller === 'npc' ? ' · собеседник' : ''}`),
+                row.controller === 'npc' ? null : el('span', 'ncase-plate', `играет ${displayName(row)}`))), ...(nearby.length ? [] : [p(own.role?.gender === 'f' ? 'Сейчас ты здесь одна.' : 'Сейчас ты здесь один.')]),
                 ...(free ? [free.node, kit.stack(button('Предложить действие', async () => {
                     const result = await mutate(api('intent'), {request_id: id(), text: free.input.value, selection_id: null});
                     notice = result?.kind === 'clarification' ? 'Уточни действие: выбери одну из доступных кнопок. Пока ничего не потрачено.' : '';
                     if (result?.kind === 'proposal') proposal = {...result.proposal, label: 'Предложенное действие'};
                     render();
                 }))] : [])),
-            ...choiceList().filter(row => row.quote.kind === 'seen').map(row => panel(row.label, kit.stack(actionButton(row))))];
+            // Any action already marks presence; the bare mark matters only to come back from the fog.
+            ...(own.status === 'fog' ? choiceList().filter(row => row.quote.kind === 'seen').map(row => panel(said('Ты пропал из виду', 'Ты пропала из виду'),
+                p(`Ты ${said('пропустил', 'пропустила')} несколько окон, и другие перестали тебя видеть. Вернись, иначе после следующих пропусков выбудешь из дела.`),
+                kit.stack(actionButton(row, 'Вернуться за стол')))) : [])];
     }
     // Shown on every tab: finishing the window, or who is still playing it.
     // Actions grouped by verb: «Осмотреть · 1 ОД» once, then short buttons with the object only.
@@ -711,10 +723,10 @@ function open(options) {
         return [...groups].map(([title, items]) => {
             const costs = new Set(items.map(item => Number(item.row.quote.cost) || 0)), same = costs.size === 1 ? [...costs][0] : null;
             const buttons = items.map(item => {
-                const node = button(`${item.short}${same == null && item.row.quote.cost ? ` · ${item.row.quote.cost} ОД` : ''}`, () => selectAction(item.row, item.full));
+                const node = button(`${item.short}${same == null && item.row.quote.cost ? ` · ${actions(item.row.quote.cost)}` : ''}`, () => selectAction(item.row, item.full));
                 node.classList?.add('compact'); return node;
             });
-            return put(el('section', 'ncase-group'), el('h3', 'nc-h3', `${title}${same ? ` · ${same} ОД` : ''}`), kit.row(...buttons));
+            return put(el('section', 'ncase-group'), el('h3', 'nc-h3', `${title}${same ? ` · ${actions(same)}` : ''}`), kit.row(...buttons));
         });
     }
     // Shown on every tab. Who else has finished stays private: the kernel keeps it out of the public view.
@@ -813,7 +825,7 @@ function open(options) {
             const sender = `${arr(view.public.players).find(p => p.account_id === row.sender_account_id)?.name || 'Участник'}${own ? ' (ты)' : ''}`;
             return put(el('article', 'ncase-message'), el('strong', null, sender), el('span', 'nc-note', row.channel === 'whisper' ? 'Приватная беседа' : row.channel === 'ghost' ? 'Призраки' : 'Площадь'), p(row.text));
         });
-        return [panel('Переписка', p('Площадь — всем за столом. Приватная беседа — только 2–3 игрокам рядом, за 1 ОД. Призраки разговаривают отдельно.'), ...messages,
+        return [panel('Переписка', p('Площадь — всем за столом. Приватная беседа — только 2–3 игрокам рядом, за 1 действие. Призраки разговаривают отдельно.'), ...messages,
             ...(pages.messages.next_cursor ? [kit.row(button('Ещё сообщения', async () => { await loadHistory('messages', true); render(); }))] : [])),
             panel('Написать', ...(forms.length ? [channels.node, targetRows, draft.node, p(`Сообщений осталось в этом окне: ${view.self.communication?.remaining ?? '—'}`),
                 kit.row(button('Отправить', async () => {
@@ -825,7 +837,7 @@ function open(options) {
         const payload = item.payload || {}, own = view.self;
         const player = character => nameOf(character);
         const boardRow = arr(view.public.board).find(row => row.id === payload.board_id);
-        const who = account => account === own.account_id ? 'Ты' : arr(view.public.players).find(row => row.account_id === account)?.name || 'Участник';
+        const who = account => { if (account === own.account_id) return 'Ты'; const row = arr(view.public.players).find(item => item.account_id === account); return row ? nameOf(row.character_id) : 'Участник'; };
         if (bodyText(payload.body)) return bodyText(payload.body);
         switch (item.kind) {
         case 'window': return payload.phase === 'final_hearing' ? 'Началось итоговое слушание: каждый называет, кто скрывал хозяина.' : payload.phase === 'frozen' ? 'Стол остановился: все пропустили окна.' : `Открылось окно ${payload.window_idx || item.window_idx}.`;
@@ -844,12 +856,18 @@ function open(options) {
         default: return 'Событие дела.';
         }
     }
+    // History carries a job reference; the text is fetched (and fixed) only on request.
+    const jobOf = item => text(item.job_id || item.payload?.job_id) || null;
+    function rendering(value) {
+        const body = text(value?.text);
+        return body && value?.source === 'ai' ? `Рассказ ведущего: ${body}` : body;
+    }
     function history() {
         const eventCards = (stream, title) => panel(title, ...pages[stream].items.map(item => {
             const payload = item.payload || {};
             return put(el('article', 'ncase-event'), el('strong', null, `Окно ${item.window_idx}`),
                 item.kind === 'scene' ? sceneArt(sceneOf(item.event_id)?.art, 'Сцена окна') : null, p(eventText(item)),
-                ...(payload.job_id ? [kit.row(button('Прочитать описание', async () => { const value = await mutate(api(`renderings/${encodeURIComponent(payload.job_id)}`), {}); notice = text(value?.text); render(); }))] : []));
+                ...(jobOf(item) ? [kit.row(button('Прочитать описание', async () => { const value = await mutate(api(`renderings/${encodeURIComponent(jobOf(item))}`), {}); notice = rendering(value); render(); }))] : []));
         }), ...(pages[stream].next_cursor ? [kit.row(button('Ещё записи', async () => { await loadHistory(stream, true); render(); }))] : []));
         return [eventCards('public', 'Общий ход дела'), eventCards('self', 'Твои события')];
     }
@@ -873,7 +891,7 @@ function open(options) {
         if (!view.self) return frame([panel('Дело недоступно', p('Твоё участие не найдено. Вернись к списку компаний.'))]);
         const own = view.self, pub = view.public, clock = pub.clock || {};
         const stateNotice = clock.phase === 'frozen' ? panel('Стол ждёт возвращения', p('Общий простой остановил окна. Отметь возвращение, чтобы продолжить.'),
-            kit.row(...choiceList().filter(row => row.quote.kind === 'seen').map(row => actionButton(row)))) : own.status === 'departed' ? panel('Участие завершено', p('Тебе доступна собственная разрешённая история до выхода и итог дела.')) : own.status === 'ghost' ? panel('Ты наблюдаешь за делом', p('Обычные действия недоступны. Переписка призраков и разрешённые воспоминания остаются отдельными.')) : null;
+            kit.row(...choiceList().filter(row => row.quote.kind === 'seen').map(row => actionButton(row, said('Я вернулся', 'Я вернулась'))))) : own.status === 'departed' ? panel('Участие завершено', p('Тебе доступна собственная разрешённая история до выхода и итог дела.')) : own.status === 'ghost' ? panel('Ты наблюдаешь за делом', p('Обычные действия недоступны. Переписка призраков и разрешённые воспоминания остаются отдельными.')) : null;
         const final = own.postmortem;
         const finale = pub.final || view.final_summary ? panel('Дело завершено', sealedArt(final?.variant_art, 'Развязка дела'), p(bodyText(final?.ending)), p(bodyText(final?.variant_final_text)),
             p(final?.goal_results?.find(row => row.account_id === own.account_id)?.met ? 'Твоя личная цель выполнена.' : 'Подробности своей личной цели смотри в итоговом досье.')) : null;

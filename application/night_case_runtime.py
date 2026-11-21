@@ -172,13 +172,22 @@ async def availability_snapshot(session, settings, context):
 
 class NightCaseServiceFactory:
     """Callable(session) accepted by create_app; registry and cursor secret remain pinned."""
-    def __init__(self, settings, *, registry=None, clock=utc_now, transition_hook=None):
+    def __init__(self, settings, *, registry=None, clock=utc_now, transition_hook=None, director_template_hash=None):
+        if transition_hook is not None and director_template_hash is not None:
+            raise ValueError('one_transition_hook')
         self.settings, self.registry, self.clock = settings, registry or settings.registry(), clock
         self.transition_hook = transition_hook
+        # Set only where the narrator worker runs: then every transition also
+        # enqueues the director's artistic render jobs in the same Game transaction.
+        self.director_template_hash = director_template_hash
 
     def __call__(self, session):
         async def availability(context): return await availability_snapshot(session, self.settings, context)
-        return NightCaseApplicationService(session, self.clock, self.registry, transition_hook=self.transition_hook, availability_hook=availability, starts_enabled=self.settings.starts_enabled)
+        hook = self.transition_hook
+        if self.director_template_hash is not None:
+            from application.night_case_director import NightCaseDirectorHook
+            hook = NightCaseDirectorHook(session, template_hash=self.director_template_hash)
+        return NightCaseApplicationService(session, self.clock, self.registry, transition_hook=hook, availability_hook=availability, starts_enabled=self.settings.starts_enabled)
 
 
 @dataclass(frozen=True)

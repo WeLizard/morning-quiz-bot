@@ -538,3 +538,55 @@ test('a running game shows the narrator status to everyone, controls only to the
     assert.match(fixture.host.textContent, /Ведущий: авторский текст, ждём ответа администратора/);
     fixture.handle.close();
 });
+
+test('history shows a job reference as a button; the AI text is fetched on request and signed as the narrator', async () => {
+    const fixture = controller(view(), url => {
+        if (url.includes('/history?stream=public')) return {items: [{event_id: 'evt_scene', audience_seq: 1, window_idx: 1, kind: 'scene', payload: {}, job_id: 'job-1'}], next_cursor: null};
+        if (url.includes('/renderings/job-1')) return {job_id: 'job-1', text: 'Снег глушит шаги у сарая.', source: 'ai'};
+        return undefined;
+    });
+    await settle();
+    byText(fixture.host, 'Хроника').click(); await settle();
+    assert.equal(fixture.calls.filter(call => call.url.includes('/renderings/')).length, 0, 'nothing is materialized before the click');
+    byText(fixture.host, 'Прочитать описание').click(); await settle();
+    const read = fixture.calls.filter(call => call.url.includes('/renderings/job-1'));
+    assert.equal(read.length, 1);
+    assert.match(fixture.host.textContent, /Рассказ ведущего: Снег глушит шаги у сарая\./);
+    fixture.handle.close();
+});
+
+test('the bare presence mark is offered only to a player lost in the fog, never as a stray «Я здесь» panel', async () => {
+    const seen = {kind: 'choice', label: 'Я здесь', quote: {kind: 'seen', params: {}, selection_id: 'seen-selection', cost: 0}};
+    const active = view(); active.menu = [...active.menu, seen];
+    let fixture = controller(active, () => undefined);
+    await settle();
+    assert.equal(byText(fixture.host, 'Я здесь'), undefined);
+    assert.equal(byText(fixture.host, 'Вернуться за стол'), undefined);
+    fixture.handle.close();
+    const fog = view(); fog.menu = [...fog.menu, seen]; fog.self.status = 'fog';
+    fixture = controller(fog, () => undefined);
+    await settle();
+    assert.ok(byText(fixture.host, 'Вернуться за стол'));
+    assert.match(fixture.host.textContent, /пропал(а)? из виду/);
+    fixture.handle.close();
+});
+
+test('the table speaks in heroes and counts actions in plain words', async () => {
+    const state = view();
+    state.public.looks = {cook: {title: 'Повар', gender: 'f'}, butler: {title: 'Дворецкий', name: 'Степан'}};
+    state.public.players = [{account_id: 'other', character_id: 'cook', name: 'Игрок 3', status: 'active'}];
+    state.self.nearby = [{character_id: 'cook', name: 'Игрок 3', controller: 'player'}, {character_id: 'butler', name: 'Дворецкий', controller: 'npc'}];
+    state.menu = [...state.menu, {kind: 'choice', label: 'Взломать сейф', quote: {kind: 'act', params: {action_id: 'safe'}, selection_id: 's2', cost: 2}}];
+    const fixture = controller(state, () => undefined);
+    await settle();
+    const text = fixture.host.textContent;
+    assert.match(text, /Кто рядом/);
+    assert.match(text, /Повар/);
+    assert.match(text, /играет Игрок 3/, 'who plays the hero stays visible');
+    assert.match(text, /Степан, дворецкий · собеседник/);
+    assert.match(text, /Доступные действия: 3/);
+    assert.doesNotMatch(text, /ОД/);
+    assert.match(text, /1 действие/);
+    assert.match(text, /2 действия/);
+    fixture.handle.close();
+});

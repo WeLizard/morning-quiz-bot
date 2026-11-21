@@ -22,6 +22,21 @@ def _interval() -> float:
     return value
 
 
+def _night_workers(database, night_settings, logger):
+    """Deadline worker and, with ``NIGHT_AI_NARRATION_WORKER=true``, the AI narrator."""
+    from application.night_case_runtime import NightCaseDeadlineWorker, NightCaseServiceFactory
+    from web.night_case_ai_wiring import load_night_ai_wiring
+    wiring = load_night_ai_wiring(os.environ)
+    director = wiring.director_template_hash if wiring is not None else None
+    factory = NightCaseServiceFactory(night_settings, director_template_hash=director)
+    worker = NightCaseDeadlineWorker(database, night_settings, service_factory=factory)
+    if director is None:
+        return worker, None
+    from application.night_case_ai_narration import NightAINarrationWorker
+    logger.info('Night AI narration worker enabled')
+    return worker, NightAINarrationWorker(database, wiring.dispatcher(database, factory), clock=wiring.clock)
+
+
 async def main() -> None:
     logging.basicConfig(
         level=os.getenv('LOG_LEVEL', 'INFO').upper(),
@@ -41,11 +56,17 @@ async def main() -> None:
         except NotImplementedError:
             pass
 
+    narration_task = None
     try:
         await database.check_connection()
         logger.info('Game deadline worker started; interval=%.2fs', interval)
-        night_worker = NightCaseDeadlineWorker(database, night_settings) if night_settings.enabled else None
+        night_worker = narration = None
+        if night_settings.enabled:
+            night_worker, narration = _night_workers(database, night_settings, logger)
         processor = GameDeadlineProcessor(database, night_case_worker=night_worker)
+        # The narrator waits on providers for seconds; it never delays game deadlines.
+        narration_task = (asyncio.create_task(narration.run_forever(stopping, interval=interval), name='night-narration')
+                          if narration is not None else None)
         while not stopping.is_set():
             try:
                 await processor.run_once()
@@ -56,6 +77,13 @@ async def main() -> None:
             except TimeoutError:
                 pass
     finally:
+        stopping.set()
+        if narration_task is not None:
+            narration_task.cancel()
+            try:
+                await asyncio.wait_for(narration_task, timeout=15)
+            except (asyncio.CancelledError, TimeoutError):
+                pass
         await database.dispose()
         logger.info('Game deadline worker stopped')
 

@@ -33,3 +33,6 @@
 .ncase-key-fields {display:flex;flex-direction:column;gap:var(--qw-s-3)}
 .ncase-key-fields:empty {display:none}
 .ncase-narrator-pick {margin-block:var(--qw-s-2)}
+/* The player under a hero: a quiet plate, never louder than the hero (NIGHT_CITY_MENU_DESIGN). */
+.ncase-nearby {display:flex;flex-wrap:wrap;align-items:center;gap:var(--qw-s-2)}
+.ncase-plate {font-size:var(--qw-fs-small);line-height:1.3;color:var(--qw-muted);border:1px solid var(--qw-line);border-radius:999px;padding:1px var(--qw-s-2)}

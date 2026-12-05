@@ -2,7 +2,9 @@
 
 Farm state: ``farm['lessons'] = {track: number of delivered steps}`` (absent in older saves; ``upgrade`` adds ``{}``).
 A delivered step opens recipes that carry ``teach`` (see ``catalog.LESSONS``) ``early`` levels sooner than their own level;
-the plain level always opens them too. ``recipe_level`` is the one place that says from which player level a farm may use a recipe,
+the plain level always opens them too. Recipes that carry ``dyeworks`` (a note of «Записки красильщика», see ``dyeworks.py``)
+are the opposite: only the seal of that stage opens them, the plain level never does. ``recipe_level`` is the one place
+that says from which player level a farm may use a recipe,
 so ``reachable()``, the queue command, helpers' restarts and contracts all agree (docs/tasks/FARM_VILLAGE_MINIGAMES.md 3.3).
 """
 from .catalog import LESSONS, ITEMS, level
@@ -21,6 +23,9 @@ def recipe_level(farm, recipe):
     """Player level from which this farm may use ``recipe`` (its own level, or earlier when a lesson opened it)."""
     if recipe.get('scroll') and recipe['scroll'] not in (farm.get('merchant') or {}).get('scrolls', ()):
         return 10 ** 6          # a merchant's scroll recipe: never opened by level, only by the scroll itself
+    sealed = recipe.get('dyeworks')
+    if sealed and sealed not in (farm.get('dyeworks') or {}).get('unlocked', ()):
+        return 10 ** 6          # a dyer's note: opened only by the Alchemy seal of that stage, never by the plain level
     teach = recipe.get('teach')
     if teach and (farm.get('lessons') or {}).get(teach['track'], 0) >= teach['step']:
         return max(1, recipe['level'] - teach['early'])

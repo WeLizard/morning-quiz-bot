@@ -1,6 +1,7 @@
 """A workshop remembers a set of recipes (ordered, capped); the master and «repeat batches» rotate through it."""
 from copy import deepcopy
 
+from qw_farm import dyeworks
 from qw_farm.domain import project
 from qw_farm.expansion import WORKSHOP_TYPES, restartable, settle, upgrade_state
 from qw_farm.catalog import ITEMS, RECIPES, level as farm_level
@@ -274,6 +275,10 @@ def test_recipe_repeat_command_covers_every_production_building():
         st['xp'] = 10**9
         st['inventory'] = {item: 100_000 for item in ITEMS}
         add_building(st, building, 'workshop', 0, 0, level=4)
+        if recipe.get('dyeworks'):
+            # Красильня: печать этапа «Записки красильщика» открывает рецепт, уровень — никогда.
+            stage = next(s for s, r in dyeworks.RECIPE_OF.items() if r == recipe['dyeworks'])
+            assert dyeworks.learn(st, {stage}, T0)
         queue(st, 'workshop', recipe['id'])
         repeat(st, 'workshop', recipe['id'])
         obj(st, 'workshop')['jobs'].clear()

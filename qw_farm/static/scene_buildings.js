@@ -878,11 +878,32 @@ function cattleBarn(s,o){
 
 /* Late workshops share carpentry, but have their own equipment and shop signs. */
 function lateWorkshop(s,o){
- const soap=o.type==='soapery',noodle=o.type==='noodle_shop';
- const g=gparams({x0:o.x+.12,y0:o.y+.12,x1:o.x+1.7,y1:o.y+1.25,H:32,col:soap?'#ded7e5':noodle?'#ead4ab':'#e2c5b7',roof:soap?'#8b82a3':noodle?'#b88e5a':'#a7686e',base:'#b5aa8c',corner:'#f8eed7',axis:'y',prof:GABLE,R:19,ov:.12},{});
+ const soap=o.type==='soapery',noodle=o.type==='noodle_shop',dye=o.type==='dyeworks';
+ const g=gparams({x0:o.x+.12,y0:o.y+.12,x1:o.x+1.7,y1:o.y+1.25,H:32,col:dye?'#e7dcc8':soap?'#ded7e5':noodle?'#ead4ab':'#e2c5b7',roof:dye?'#5c7186':soap?'#8b82a3':noodle?'#b88e5a':'#a7686e',base:dye?'#9d9681':'#b5aa8c',corner:'#f8eed7',axis:'y',prof:GABLE,R:19,ov:.12},{});
  shadowAt(s,g.x0,g.y0,g.x1,g.y1);body(s,g);doorY(s,g.y1,g.x0+.32,.34,23);winY(s,g.y1,g.x1-.4,12,.46,13);winX(s,g.x1,o.y+.58,11,.5,14);roofOf(s,g);
  const x=o.x+.98,y=o.y+1.66;
  fullBox(s,'#ab8b64',x-.52,y-.1,x+.56,y+.12,0,11,'#e3c69a');
+ if(dye){
+  // Красильня: three stone vats in the front corner (indigo, madder, saffron — the colours of the dye icons),
+  // folded cloth and a mordant pot on the worktable, and a drying line with the three dyed skeins strung past the front corner.
+  const work=!!o.jobs?.length;
+  ['#e8e4da','#5f6c94','#b8574c'].forEach((col,k)=>fullBox(s,col,x-.44+k*.02,y-.07+k*.02,x-.12+k*.02,y+.05+k*.02,11+k*3,14+k*3,sh(col,.14)));
+  cyl(s,x+.32,y-.02,.07,11,19,'#a89c86','#c4b998');L(s,x+.32,y-.02,19,x+.32,y-.02,22,'#8a7f6b',1.4);
+  for(const [dx,dy,col] of [[.2,1.82,'#5f6c94'],[.46,1.9,'#b8574c'],[.24,1.98,'#e2b04a']]){
+   const vx=o.x+dx,vy=o.y+dy;E(s,vx,vy,0,7.5,3.6,'rgba(60,50,30,.2)');
+   cyl(s,vx,vy,.1,0,10,'#a89c86','#c4b998');
+   E(s,vx,vy,10.3,4.1,2.1,col);s.ellipse(px(vx,vy)-2.4,py(vx,vy,10.3)-1,1.5,.9,'rgba(255,252,240,.7)');
+   smoke(s,vx,vy,12,work,.32);
+  }
+  const lx=g.x1+.16;
+  for(const py0 of [o.y+1.12,o.y+1.66]){L(s,lx,py0,0,lx,py0,25,'#8a6745',2.2);E(s,lx,py0,0,4,2,'rgba(60,50,30,.18)')}
+  L(s,lx,o.y+1.12,24,lx,o.y+1.66,24,'#6f5335',1.6);
+  [['#5f6c94',1.24],['#b8574c',1.40],['#e2b04a',1.56]].forEach(([col,ry])=>{
+   L(s,lx,o.y+ry-.03,23.6,lx,o.y+ry-.03,13,col,2.6);L(s,lx,o.y+ry+.03,23.6,lx,o.y+ry+.03,14.5,col,2.6);
+   E(s,lx,o.y+ry,24,3.4,1.6,sh(col,.2))});
+  chimney(s,o.x+.38,o.y+.4,43,66,'#8c93a0',.1);smoke(s,o.x+.38,o.y+.4,66,work,.6);
+  return 76;
+ }
  if(soap){for(let k=0;k<4;k++){fullBox(s,k%2?'#b0bf91':'#c0abc9',x-.42+k*.23,y-.02,x-.23+k*.23,y+.09,11,16);E(s,x-.32+k*.23,y+.1,14,2,1,'#f5eee0')}for(let k=0;k<3;k++){L(s,g.x1,o.y+.68,20+k*3,g.x1,o.y+.68,35+k*2,'#8ba275',1);E(s,g.x1,o.y+.68,35+k*2,2.5,4,'#ac9dbd')}}
  else if(noodle){for(let dx of [-.44,.44])L(s,x+dx,y,12,x+dx,y,34,'#97734e',2);L(s,x-.44,y,34,x+.44,y,34,'#97734e',2);for(let k=0;k<8;k++)L(s,x-.36+k*.1,y,32,x-.36+k*.1,y,16+(k%3),'#f2d998',1.5);E(s,g.x1,o.y+.68,31,8,6,'#f2dda6');L(s,g.x1,o.y+.5,26,g.x1,o.y+.88,35,'#936c49',1.8)}
  else{for(let k=0;k<3;k++){fullBox(s,['#9f5368','#c59158','#9ba866'][k],x-.4+k*.3,y-.04,x-.19+k*.3,y+.09,11,23);fullBox(s,'#ede3c7',x-.36+k*.3,y-.01,x-.23+k*.3,y+.06,23,27);E(s,x-.3+k*.3,y+.1,18,3,3,'#eddbad')}chimney(s,o.x+.38,o.y+.4,43,66,'#ba9678',.1);smoke(s,o.x+.38,o.y+.4,66,!!o.jobs?.length,.6)}
@@ -1245,7 +1266,7 @@ export function drawBirdhouse(s,o){
     s.ellipse(X+2.8,Z-5-bob*.4,2.1,2,'#454a5a');s.poly([{x:X+4.4,y:Z-5.6-bob*.4},{x:X+7.2,y:Z-4.8-bob*.2},{x:X+4.4,y:Z-4.3-bob*.4}],'#e2b84a');
     for(const [dx,dy] of [[-1,-3],[1,-2],[-.4,-1.8]])s.ellipse(X+dx,Z+dy,.4,.4,'#cfd3dc');s.ellipse(X+3.3,Z-5.4-bob*.4,.45,.45,'#f3f1e8')}
 }
-const TYPES={house,barn,mill,coop,cowshed,sheepfold,apiary,goatshed,rabbit_hutch:rabbit,alpaca_pen:alpaca,goose_house:goose,pigsty,turkey_yard:turkeyYard,quail_house:quailHouse,peacock_aviary:peacockAviary,angora_pen:angoraPen,swan_lake:swanLake,teahouse:tea,tea_factory:teaFactory,coffee_roastery:coffeeRoastery,garage,bakery,feedmill,kitchen,dairy,loom,spinnery,weavery,oil_press:oilPress,juicery,cannery,smokehouse,tailor,confectionery,creamery,sausage_shop:sausageShop,cattle_barn:cattleBarn,syrupery:lateWorkshop,soapery:lateWorkshop,noodle_shop:lateWorkshop,ostrich_farm:lateAnimalHouse,silk_house:lateAnimalHouse,yak_pen:lateAnimalHouse,pheasantry:lateAnimalHouse,energy_shop:energyShop,dryer,cellar,compost_heap:compostHeap};
+const TYPES={house,barn,mill,coop,cowshed,sheepfold,apiary,goatshed,rabbit_hutch:rabbit,alpaca_pen:alpaca,goose_house:goose,pigsty,turkey_yard:turkeyYard,quail_house:quailHouse,peacock_aviary:peacockAviary,angora_pen:angoraPen,swan_lake:swanLake,teahouse:tea,tea_factory:teaFactory,coffee_roastery:coffeeRoastery,garage,bakery,feedmill,kitchen,dairy,loom,spinnery,weavery,oil_press:oilPress,juicery,cannery,smokehouse,tailor,confectionery,creamery,sausage_shop:sausageShop,cattle_barn:cattleBarn,syrupery:lateWorkshop,soapery:lateWorkshop,noodle_shop:lateWorkshop,dyeworks:lateWorkshop,ostrich_farm:lateAnimalHouse,silk_house:lateAnimalHouse,yak_pen:lateAnimalHouse,pheasantry:lateAnimalHouse,energy_shop:energyShop,dryer,cellar,compost_heap:compostHeap};
 /* ---------- r6 building upgrades (view only; the level comes from the server object) ----------
    level 2: flower boxes, a lantern post with a hanging sign. level 3: adds a lean-to annex with its own chimney and a
    waving flag on the roof. Both levels get a small gold badge. Buildings without a level (older saves) are level 1. */

@@ -26,7 +26,7 @@ DOORS = {
     'pigsty': ('bottom', .3), 'oil_press': ('bottom', .2),
     'cannery': ('bottom', .8), 'smokehouse': ('bottom', .5),
     'sausage_shop': ('bottom', .8),
-    'syrupery': ('bottom', .2), 'soapery': ('bottom', .2),
+    'syrupery': ('bottom', .2), 'soapery': ('bottom', .2), 'dyeworks': ('bottom', .2),
     'noodle_shop': ('bottom', .2), 'energy_shop': ('bottom', .2),
     'apiary': ('bottom', .5), 'goose_house': ('bottom', .5),
     'turkey_yard': ('bottom', .5),

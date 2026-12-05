@@ -837,7 +837,7 @@ ANIMALS['calf']=dict(id='calf',name='Бычки',building='cattle_barn',inputs={
 
 def _xp_r9(b,t):
     if b == 'cellar' and t > 3600:return max(6, int(45 * math.sqrt(t / 3600)))
-    if b in ('creamery','sausage_shop','oil_press','juicery','energy_shop','cannery','smokehouse','tailor','confectionery','syrupery','soapery','noodle_shop','dryer','cellar'):return max(6,t//80)
+    if b in ('creamery','sausage_shop','oil_press','juicery','energy_shop','cannery','smokehouse','tailor','confectionery','syrupery','soapery','noodle_shop','dryer','cellar','dyeworks'):return max(6,t//80)
     if b=='mill':return max(1,t//45)
     return max(4,t//90)
 
@@ -1272,6 +1272,28 @@ for _id, _n, _p, _l, _col, (_oid, _on, _rn) in DYE_ROWS:
     ITEMS[_oid] = dict(id=_oid, name=_on, price=ITEMS['linen']['price'] + _p + _av(_t, _l), color=_col, kind='product')
     RECIPES[_oid] = dict(id=_oid, name=_rn, building='tailor', inputs={'linen': 1, _id: 1}, outputs={_oid: 1}, seconds=_t, level=_l,
                          xp=_xp_r9('tailor', _t), exclusive='merchant')
+
+
+# ---- Красильня (docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §3.4) --------------------------------------------------------------------------
+# The dyeworks cooks the dyes that the Alchemy campaign «Записки красильщика» teaches: a recipe is open only by its seal,
+# never by the plain level (the gate lives in textile.recipe_level, the single place that answers «from which level»).
+# The dye prices above are the magpie's and stay untouched: the baskets below are solved backwards from the workshop law
+# (value_out = value_in + _av(seconds, level)), so a sealed batch pays like a workshop and still costs less than buying the dye.
+# Raw materials are what a level-25 farm already has: the forest of «За околицей», berries, a field of saffron. Trips for
+# woad/madder root and the neighbour caravan (§3.3, §3.5) are later stages and do not change these rows.
+ITEMS['mordant'] = dict(id='mordant', name='Протрава', price=19, color='#cfc7b2', kind='product', bound=True, level=25)
+BUILDINGS['dyeworks'] = dict(id='dyeworks', name='Красильня', cost=8000, level=25, w=2, h=2, decor=False)
+# recipe id (the note that teaches it), name, inputs, outputs, seconds
+DYEWORKS_RECIPE_ROWS = [
+    ('mordant', 'Сварить протраву', {'wood': 3, 'herbs': 1}, {'mordant': 6}, 900),
+    ('indigo', 'Сварить индиго', {'blueberry': 2, 'mordant': 1}, {'dye_indigo': 2}, 1500),
+    ('madder', 'Настоять марену', {'beet': 8, 'mordant': 1}, {'dye_madder': 2}, 1500),
+    ('saffron', 'Выжать шафран', {'saffron': 1, 'mordant': 1}, {'dye_saffron': 2}, 1800),
+]
+DYEWORKS_RECIPE_IDS = frozenset(r[0] for r in DYEWORKS_RECIPE_ROWS)
+for _i, _n, _inp, _out, _t in DYEWORKS_RECIPE_ROWS:
+    RECIPES[_i] = dict(id=_i, name=_n, building='dyeworks', inputs=_inp, outputs=_out, seconds=_t, level=25,
+                       xp=_xp_r9('dyeworks', _t), dyeworks=_i)
 
 
 # Recipe scrolls: buying one opens the recipe for good (``farm['merchant']['scrolls']``); the plain level never opens it.

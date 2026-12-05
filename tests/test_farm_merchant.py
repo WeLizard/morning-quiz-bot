@@ -483,11 +483,17 @@ def test_foreign_crops_never_reach_orders_caravans_contracts_or_the_seed_shop():
 
 
 # ---- dyes ---------------------------------------------------------------------------------------------------------------------------------
-def test_dyes_are_obtainable_only_from_the_merchant_and_never_in_ordinary_sources():
-    outputs = {k for r in RECIPES.values() for k in r['outputs']} | {k for a in ANIMALS.values() for k in a['outputs']} | {k for r in ROUTES.values() for k in r['outputs']}
+def test_dyes_come_from_the_magpie_and_from_a_sealed_dyeworks_recipe():
+    """Красильня (§3.4) дала краске второй источник: рецепт, открытый печатью «Записок красильщика».
+    Обычные источники — грядки, животные, поездки и праздники — краску по-прежнему не дают."""
+    outputs = {k for r in RECIPES.values() if r['building'] != 'dyeworks' for k in r['outputs']} | {k for a in ANIMALS.values() for k in a['outputs']} | {k for r in ROUTES.values() for k in r['outputs']}
     for d in DYES:
         assert d not in outputs and d not in CROPS and ITEMS[d]['bound'] and ITEMS[d]['kind'] == 'dye'
         assert any(d == e['item'] for e in M.ENTRIES.values() if e['kind'] == 'dye')
+    from qw_farm import dyeworks as DW            # the second source is only the dyeworks, and only its own note opens it
+    dyer = [r for r in RECIPES.values() if r['building'] == 'dyeworks']
+    assert {r['dyeworks'] for r in dyer} == set(DW.RECIPE_OF.values())
+    assert set(DYES) <= {k for r in dyer for k in r['outputs']}
     for fid in festivals.FESTIVALS:
         for g in festivals.content(fid)['goods']:
             assert g['id'] not in DYES

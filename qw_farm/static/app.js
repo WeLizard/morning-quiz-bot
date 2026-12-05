@@ -1412,13 +1412,13 @@ function renderObject(p){let o=S.farm.objects.find(o=>o.id===S.selected);if(!o){
   if(o.type==='cellar')renderWineAging(o,p);
   let animal=Object.values(S.catalog.animals).find(a=>a.building===o.type);
   if(animal){let c=card(animal.name,'Помощник может повторять кормление на активной смене.',Object.keys(animal.outputs)[0]);if(!o.animal)c.append(button(`Поселить за ${animal.cost} монет`,()=>command('buy_animal',{object:o.id,animal:animal.id}),'primary wide',S.me.coins<animal.cost));else{const repeatOn=o.animal_repeat??true,repeat=repeatToggle(`кормления ${animal.name.toLowerCase()}`,repeatOn,()=>command('set_animal_repeat',{object:o.id,enabled:!repeatOn})),usesGrass=!!animal.inputs?.feed;if(usesGrass){const [wrap,toggle]=checkbox('Кормить травой',o.grass_feed!==false);wrap.classList.add('grass-feed-toggle');toggle.onchange=()=>command('grass_feed',{object:o.id,enabled:toggle.checked});c.append(wrap);}if(o.animal_job){c.append(el('p','Продукция будет готова через:','note'),timer(o.animal_job.ready_at),goods(o.animal_job.outputs,false));const actions=el('div',null,'qw-btn-row animal-production-actions');actions.append(repeat,button('Забрать продукцию',()=>command('collect_animal',{object:o.id}),'primary',o.animal_job.ready_at>now()));c.append(actions);}else{let bt=batchOf(animal,o),feed=bt.inputs.feed||0,grassUsed=usesGrass&&o.grass_feed!==false?Math.min(feed,Math.floor(stock('grass')/2)):0,needs={...bt.inputs};if(grassUsed)needs.feed=feed-grassUsed;c.append(goods(bt.inputs));if(grassUsed)c.append(el('p',`Луговая трава ×${grassUsed*2} заменит зерносмесь ×${grassUsed}.`,'note'));c.append(el('p',`Одна порция: ${duration(bt.seconds)} → ${Object.entries(bt.outputs).map(([id,q])=>`${itemName(id)} ×${q}`).join(', ')}`,'note'));const actions=el('div',null,'qw-btn-row animal-production-actions');actions.append(repeat,button('Накормить',()=>command('feed',{object:o.id}),'primary',!enough(needs)));c.append(actions);}note('Повтор выполняет помощник-животновод на активной смене; без него настройка ждёт.',c);}p.append(c);upgradeCard(o,p);}
-  const recipes=Object.values(S.catalog.recipes).filter(r=>r.building===o.type);
+  const recipes=Object.values(S.catalog.recipes).filter(r=>r.building===o.type&&!dyeLocked(r));
    if(recipes.length){note(`Мастерская ${lvlOf(o)} уровня · ${o.jobs.length} / ${slotsOf(o)} мест занято`,p);{const mem=recipeMemory(o);if(mem.length){const t=now(),hasMasterOnShift=Object.entries(S.me.helpers||{}).some(([id,helper])=>{const spec=S.catalog.helpers?.[id],shift=helper.shift,z=helper.zone;return spec?.role==='craft'&&shift?.status==='working'&&shift.until>t&&shift.remaining>0&&(!z||(o.x<z.x+z.w&&o.x+o.w>z.x&&o.y<z.y+z.h&&o.y+o.h>z.y));});note(`Автоповтор включён: ${mem.map(id=>S.catalog.recipes[id].name).join(', ')}.`,p);if(!hasMasterOnShift)note('Повтор ждёт мастера на активной смене в зоне этой мастерской.',p);else if(o.jobs.length>=slotsOf(o))note('Повтор ждёт свободного места в очереди.',p);else if(!mem.some(id=>enough(NAV.recipeInputs(S.catalog.recipes[id],o.level))))note('Повтор ждёт сырьё.',p);else note('Мастер повторит включённые рецепты, если хватит смены и лимита действий.',p);const pending=mem.filter(id=>!o.jobs.some(j=>j.recipe===id));if(pending.length){const box=el('div',null,'repeat-chips qw-btn-stack');for(const id of pending){const chip=repeatToggle(S.catalog.recipes[id].name,true,()=>command('set_recipe_repeat',{object:o.id,recipe:id,enabled:false}));chip.append(el('span',S.catalog.recipes[id].name));box.append(chip);}p.append(box);}}else note('Автоповтор выключен. Включи его круговой стрелкой рядом с партией.',p);}
    const readyCount=o.jobs.filter(j=>j.ready_at<=now()).length;
    if(readyCount>=2)p.append(button(`Забрать всё готовое · ${readyCount}`,()=>command('collect_building',{object:o.id}),'primary wide'));
    for(let j of o.jobs){let row=el('div',null,'queue-job'),ready=j.ready_at<=now(),repeating=recipeMemory(o).includes(j.recipe);row.append(repeatToggle(S.catalog.recipes[j.recipe]?.name||'продукции',repeating,()=>command('set_recipe_repeat',{object:o.id,recipe:j.recipe,enabled:!repeating})),button(ready?'Забрать':'Отменить',()=>ready?command('collect',{object:o.id,job:j.id}):(j.starts_at>now()&&!repeating)?command('cancel_job',{object:o.id,job:j.id}):confirmCancelJob(o,j),ready?'primary small':'light small'),el('strong',S.catalog.recipes[j.recipe]?.name||'Продукция'));let s=el('small');s.append(j.starts_at>now()?el('span','В очереди · '):el('span',''),timer(j.ready_at));row.append(s);p.append(row);}
    renderLessonCard(o,p);
-   for(let r of recipes){const inputs=NAV.recipeInputs(r,o.level);let c=card(r.name,null,Object.keys(r.outputs)[0]);const row=el('div',null,'qw-action-row recipe-row'),info=el('div',null,'recipe-info');info.append(goods(inputs));let out=Object.entries(r.outputs).map(([id,q])=>`${itemName(id)} ×${q}`).join(', ');info.append(el('p',`→ ${out} · ${duration(r.seconds*(r.no_level_speedup?1:speedOf(o)))}`,'recipe-time'));const lock=recipeLock(r);row.append(info,button(lock?lock.label:recipeLevel(r)>S.me.level?`Нужен ${recipeLevel(r)} уровень`:'В очередь',()=>command('queue',{object:o.id,recipe:r.id}),'secondary recipe-go',!!lock||recipeLevel(r)>S.me.level||!enough(inputs)||o.jobs.length>=slotsOf(o)));c.append(row);if(lock)note(lock.hint,c);p.append(c);}
+   for(let r of recipes){let c=card(r.name,null,Object.keys(r.outputs)[0]);const [row,lock]=recipeRow(o,r);c.append(row);if(lock)note(lock.hint,c);p.append(c);}
    upgradeCard(o,p);
   }
   if(S.catalog.buildings[o.type]?.decor)note('Маленькая деталь, которая делает место твоим. Можно переставить в любой свободный уголок.',p);
@@ -1433,9 +1433,23 @@ function renderObject(p){let o=S.farm.objects.find(o=>o.id===S.selected);if(!o){
   const acts=el('div',null,'qw-btn-row object-actions');acts.append(move,remove);p.append(acts);
  }
 }
-/* Textile lessons of Кошка Соня: a delivered step opens the recipes marked `teach` sooner (server: textile.recipe_level). */
+/* Textile lessons of Кошка Соня: a delivered step opens the recipes marked `teach` sooner (server: textile.recipe_level).
+   Dyer's notes are the opposite: a recipe marked `dyeworks` is opened only by its seal, never by the plain level. */
 function recipeLock(r){return typeof MERCH==='undefined'?null:MERCH.scrollLock(r,S.me);}
-const recipeLevel=r=>{if(r.scroll&&!(S.me?.merchant?.scrolls||[]).includes(r.scroll))return 1e6;const t=r.teach;return t&&(S.me?.lessons?.[t.track]||0)>=t.step?Math.max(1,r.level-t.early):r.level;};
+const dyeSealed=()=>(S.me?.dyeworks?.recipes||[]).map(r=>r.recipe);
+// A note the farm has not learned yet stays out of the workshop: the farm never says where the riddles are (owner 2026-11-20).
+const dyeLocked=r=>!!r.dyeworks&&!dyeSealed().includes(r.dyeworks);
+// One row builder for every workshop card, so the Красильня screen cannot offer what the server would refuse (level, scroll, full queue).
+function recipeRow(o,r){
+ const inputs=NAV.recipeInputs(r,o?o.level:1),row=el('div',null,'qw-action-row recipe-row'),info=el('div',null,'recipe-info');
+ info.append(goods(inputs));
+ const out=Object.entries(r.outputs).map(([id,q])=>`${itemName(id)} ×${q}`).join(', ');
+ info.append(el('p',`→ ${out} · ${duration(r.seconds*(r.no_level_speedup||!o?1:speedOf(o)))}`,'recipe-time'));
+ const lock=o?recipeLock(r):null,lv=o?recipeLevel(r):10**6;
+ row.append(info,button(lock?lock.label:o&&lv>S.me.level?`Нужен ${lv} уровень`:'В очередь',()=>command('queue',{object:o&&o.id,recipe:r.id}),'secondary recipe-go',!o||!!lock||lv>S.me.level||!enough(inputs)||o.jobs.length>=slotsOf(o)));
+ return [row,lock];
+}
+const recipeLevel=r=>{if(r.scroll&&!(S.me?.merchant?.scrolls||[]).includes(r.scroll))return 1e6;if(dyeLocked(r))return 1e6;const t=r.teach;return t&&(S.me?.lessons?.[t.track]||0)>=t.step?Math.max(1,r.level-t.early):r.level;};
 function renderLessonCard(o,p){
  for(const track of Object.values(S.catalog.lessons||{})){
   const taught=Object.values(S.catalog.recipes).filter(x=>x.teach?.track===track.id);
@@ -1933,7 +1947,7 @@ function renderSecrets(p){
 }
 // Bridge from «Алхимия»: the dyer's notes are riddles solved there; the server seals them and the farm learns the dye.
 // The farm never names the Atlas or Alchemy: the player has to make the connection (no hints by design).
-const DYE_ICONS={mordant:'alchemy',indigo:'dye_indigo',madder:'dye_madder',saffron:'dye_saffron'};
+const DYE_ICONS={mordant:'mordant',indigo:'dye_indigo',madder:'dye_madder',saffron:'dye_saffron'};
 // The hint is cosmetic and keeps nothing: on some days one line of the riddle shows through on the wall, on others
 // the wall is blank. Seen it — good; missed it — another day. The pick is fixed per farm and day so a re-render does
 // not flicker. It never names the Atlas, Alchemy or the elements (owner's decision 2026-11-20).
@@ -1972,14 +1986,24 @@ function dyeworksRiddle(p){
 function renderDyeworks(p){
  heading('Красильня','ТАЙНА СТАРОГО МАСТЕРА');
  const learned=S.me.dyeworks?.recipes||[];
- note('Котлы остыли, чаны пересохли. Старый мастер ушёл и не оставил ни одного рецепта — только синее пятно на пороге, которое не смывает дождь.',p);
+ const dw=(S.me.objects||[]).find(o=>o.type==='dyeworks');
+ // The line about cold vats belongs to a farm that has not rebuilt the workshop: once the dyeworks stands, its own cards say what it does.
+ if(!dw)note('Котлы остыли, чаны пересохли. Старый мастер ушёл и не оставил ни одного рецепта — только синее пятно на пороге, которое не смывает дождь.',p);
  if(!learned.length)dyeworksRiddle(p);
+ if(learned.length&&!dw)note('Красильни на ферме ещё нет: поставь её среди мастерских, и выученные рецепты заработают.',p);
  for(const r of learned){
-  const c=card(r.name,'рецепт краски',DYE_ICONS[r.recipe]||'alchemy');
-  note('Рецепт записан в книгу фермы.',c);
+  const spec=S.catalog.recipes?.[r.recipe];if(!spec)continue;
+  const c=card(spec.name,'рецепт краски',DYE_ICONS[spec.id]||'alchemy'),[row]=recipeRow(dw,spec);
+  c.append(row);
+  if(dw&&dw.jobs.length>=slotsOf(dw))note('Все места заняты: забери партию и вари снова.',c);
   p.append(c);
  }
- if(learned.length)note('Саму красильню и сырьё из дальних поездок ещё строят. Выученные рецепты не пропадут.',p);
+ if(learned.length&&dw){
+  const ready=dw.jobs.filter(j=>j.ready_at<=now()).length,row=el('div',null,'qw-btn-row dyeworks-actions');
+  if(ready)row.append(button(`Забрать готовое · ${ready}`,()=>command('collect_building',{object:dw.id}),'secondary'));
+  row.append(button('К красильне на карте',()=>projectPickBuilding('dyeworks'),'secondary'));
+  p.append(row);
+ }
 }
 // Festivals: the server sends the calendar and the fair (S.me.festival); the device only keeps the show/hide switches.
 const festivalView=()=>S.me?.festival||null;

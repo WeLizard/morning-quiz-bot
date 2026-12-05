@@ -127,7 +127,8 @@ export function placeHint(a,size,box,gap=8){
 
 /* ---- what a building is for, generated from the catalog ---- */
 const PURPOSE_LEAD={mill:'Мелет урожай в муку и масло.',feedmill:'Готовит корм для животных.',bakery:'Печёт хлеб и сладкое.',kitchen:'Готовит блюда и варенье.',dairy:'Перерабатывает молочное.',loom:'Вяжет, набивает подушки и плетёт букеты.',spinnery:'Прядёт шерсть, пух и лён.',weavery:'Ткёт полотно, сукно и пледы.',dryer:'Сушит фрукты и делает пастилу.',cellar:'Выдерживает напитки и закуски «Ноль градусов»: градус только в названии.',
- compost_heap:'Превращает навоз и траву в компост — подкормку для грядок и сада: урожай больше на четверть.'};
+ compost_heap:'Превращает навоз и траву в компост — подкормку для грядок и сада: урожай больше на четверть.',
+ dyeworks:'Варит краски и протраву для тканей.'};
 // A third line where a building needs one more rule to be understood (FARM_FERTILIZERS §4: hand work is rewarded better than machines).
 const PURPOSE_NOTE={compost_heap:'Подкормка срабатывает только от твоих рук: когда грядку сажаешь ты и когда урожай в саду собираешь ты. Трактор, комбайн и помощники её не тратят. Куча одна на ферму.'};
 const uniq=a=>[...new Set(a)];

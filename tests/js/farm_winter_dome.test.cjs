@@ -17,7 +17,7 @@ function setup({offer=OFFER,coins=200000,wood=500,season='summer'}={}){
   command:(...a)=>calls.push(a),fmt:n=>String(n),now:()=>1000,timer:()=>new Node('timer'),updateTime:()=>{},
   displayDate:()=>'1 марта',plantationArt:(...a)=>{arts.push(a);return new Node('art');},startPlantationWork:()=>{},
   modal:(title,text,actions)=>modals.push({title,text,actions}),$:()=>({close(){}})};
- vm.createContext(ctx);vm.runInContext(fn('domeOffer')+fn('plantationCard'),ctx);
+ vm.createContext(ctx);vm.runInContext(fn('humateOffer')+fn('domeOffer')+fn('plantationCard'),ctx);
  const render=h=>ctx.plantationCard({id:1,revision:4,harvests:0,run:null,prune_ready:false,prune_remaining:0,ready_at:5000,...h},P);
  return {render,calls,notes,modals,arts};
 }

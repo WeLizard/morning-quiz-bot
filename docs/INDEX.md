@@ -52,6 +52,7 @@
 - [PostgreSQL: восстановление классического квиза и очистка](POSTGRESQL_RECOVERY.md)
 - [Классический бот: локальный PTB 22.8, безопасная отправка и планы новых API](TELEGRAM_QUIZ_ROADMAP.md)
 - [Mini App: вход, пользовательский API и локальный запуск](MINI_APP_API.md)
+- [Вход через Telegram в обычном браузере (OpenID Connect) и шаги BotFather](MINI_APP_BROWSER_LOGIN.md)
 - [Играть в боте или Mini App: функции и незакрытые сценарии](MINI_APP_GAMEPLAY.md)
 - [Общее ядро и равноправные интерфейсы](tasks/MQB-005-application-core-and-adapters.md)
 - [Главная программа развития: PostgreSQL-only платформа](tasks/MQB-006-platform-postgresql-cutover.md)

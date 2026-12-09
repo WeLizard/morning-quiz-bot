@@ -29,6 +29,7 @@ from storage.account_passwords import PasswordAccounts
 from storage.guest_accounts import GuestAccounts, SESSION_SECONDS
 from storage.alchemy import AlchemyService
 from web.mini_auth import InvalidInitData, unique_object, validate_init_data
+from web.telegram_oidc import ISSUER as OIDC_ISSUER, LIBRARY_STYLE_HASH
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,9 @@ class MiniAppSettings:
     telegram_proxy: str = field(default='', repr=False)
     # Registered Main Mini App short name for t.me/<bot>/<short>?startapp=...; '' = bot-level link.
     mini_app_short_name: str = 'play'
+    # Log In with Telegram (OpenID Connect) in an ordinary browser. Turn on only after the site
+    # origin is in BotFather → Login Widget → Allowed URLs (docs/MINI_APP_BROWSER_LOGIN.md).
+    telegram_oidc: bool = False
 
     def __post_init__(self):
         if self.mini_app_short_name and not re.fullmatch(r'[A-Za-z0-9_]{3,30}', self.mini_app_short_name):
@@ -70,6 +74,7 @@ class MiniAppSettings:
             os.getenv('MINI_APP_BOT_USERNAME', ''),
             os.getenv('TELEGRAM_PROXY_URL', '').strip(),
             os.getenv('MINI_APP_SHORT_NAME', 'play').strip(),
+            os.getenv('MINI_APP_TELEGRAM_OIDC', '').strip() == '1',
         )
 
 
@@ -383,14 +388,15 @@ NIGHT_ASSETS = _night_assets()
 NIGHT_ASSET_PATHS = frozenset('/app/night/' + name for name in NIGHT_ASSETS)
 CLIENT_ASSETS = frozenset({'app.js', 'address.js', 'telegram-ui.js', 'play-ui.js', 'rating-ui.js', 'styles.css',
                            'privacy.css', 'privacy.js',
-                           'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp'})
+                           'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp',
+                           'telegram-login.js'})
 
 
 def create_app(*, database=None, settings=None, membership=None, clock=time.time, allowed_user_ids=None,
                runtime_enabled=None, scoring_rules=None, room_classic_enabled=None,
                room_photo_enabled=None, dev_guest_access=False,
                night_case_enabled=None, night_case_service_factory=None, night_case_settings=None, night_case_orchestrator=None,
-               night_ai_wiring=None):
+               night_ai_wiring=None, telegram_oidc=None):
     settings = settings or MiniAppSettings.from_env()
     # Production factory (uvicorn --factory) has no arguments: game switches come from env.
     flag = lambda name: os.getenv(name, '').strip() == '1'
@@ -475,6 +481,9 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
 
     guest_store = GuestAccounts(database, clock=clock)
     password_store = PasswordAccounts(guest_store)
+    if telegram_oidc is None and settings.telegram_oidc and settings.bot_token and not settings.offline:
+        from web.telegram_oidc import TelegramOidc, client_id_from_token
+        telegram_oidc = TelegramOidc(client_id_from_token(settings.bot_token), proxy=settings.telegram_proxy or None)
     guest_alchemy = AlchemyService(database)
 
     @asynccontextmanager
@@ -495,6 +504,8 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
                 await verifier.close()
             if getattr(app.state, 'telegram_share', None) is not None:
                 await app.state.telegram_share.close()
+            if telegram_oidc is not None:
+                await telegram_oidc.close()
             if owned_db:
                 await database.dispose()
 
@@ -561,7 +572,7 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
     @app.middleware('http')
     async def boundary(request, call_next):
         static_game_page = request.method in {'GET', 'HEAD'} and request.url.path in {'/app/alchemy'}
-        public_page = request.method in {'GET', 'HEAD'} and request.url.path in {'/app', '/app/alchemy', '/app/privacy', '/app/privacy.css', '/app/privacy.js', '/app/app.js', '/app/address.js', '/app/telegram-ui.js', '/app/play-ui.js', '/app/rating-ui.js', '/app/styles.css', '/app/host.webp', '/app/photo.webp', '/app/mafia.webp', '/app/alchemy.webp', '/app/host-card.webp', '/app/mafia-card.webp', '/app/farm-card-v2.webp'}
+        public_page = request.method in {'GET', 'HEAD'} and request.url.path in {'/app', '/app/alchemy', '/app/privacy', '/app/privacy.css', '/app/privacy.js', '/app/app.js', '/app/address.js', '/app/telegram-ui.js', '/app/play-ui.js', '/app/rating-ui.js', '/app/telegram-login.js', '/app/styles.css', '/app/host.webp', '/app/photo.webp', '/app/mafia.webp', '/app/alchemy.webp', '/app/host-card.webp', '/app/mafia-card.webp', '/app/farm-card-v2.webp'}
         public_page = public_page or (request.method in {'GET', 'HEAD'} and
             (request.url.path == '/app/farm' or request.url.path.startswith('/app/farm/assets/')
              or request.url.path in SHELL_ASSET_PATHS or request.url.path in NIGHT_ASSET_PATHS
@@ -602,7 +613,7 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         # Login needs a deliberately tight bucket. Every gameplay read/write is
         # bounded normally; clients poll shared state at a modest interval.
         elif not internal_readiness and not static_request and not shared_farm_api and not (settings.offline and request.url.path == '/api/dev/session') and not limits.allow(
-                request.client.host if request.client else '', request.url.path in {'/api/mini/session', '/api/mini/session/resume', '/api/guest/start', '/api/guest/resume', '/api/account/register', '/api/account/login', '/api/account/telegram-login/start', '/api/account/telegram-login/complete', '/api/account/password', '/api/account/credentials', '/api/account/telegram-login/merge', '/api/account/telegram-link/merge'},
+                request.client.host if request.client else '', request.url.path in {'/api/mini/session', '/api/mini/session/resume', '/api/guest/start', '/api/guest/resume', '/api/account/register', '/api/account/login', '/api/account/telegram-login/start', '/api/account/telegram-login/oidc', '/api/account/telegram-login/complete', '/api/account/password', '/api/account/credentials', '/api/account/telegram-login/merge', '/api/account/telegram-link/merge'},
                 frequent_read=request.url.path.startswith('/api/farm/') and request.method in {'GET', 'HEAD'},
                 farm_write=request.url.path.startswith('/api/farm/') and request.method not in {'GET', 'HEAD'},
                 # Authenticated room/Mafia traffic: wide address bucket (players share an address);
@@ -649,7 +660,12 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
             del response.headers['Pragma']
             response.headers['Cache-Control'] = static_cache_control(request.url.path)
         if public_page:
-            response.headers['Content-Security-Policy'] = "default-src 'none'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' blob:; font-src 'self'; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org"
+            # Pinned telegram-login.js (browser login, web/telegram_oidc.py): the hash of the one <style> it
+            # injects, and oauth.telegram.org for its in-app mode inside Telegram's own browser.
+            response.headers['Content-Security-Policy'] = ("default-src 'none'; script-src 'self' https://telegram.org; "
+                f"style-src 'self' {LIBRARY_STYLE_HASH}; img-src 'self' blob:; font-src 'self'; media-src 'self'; "
+                f"connect-src 'self' {OIDC_ISSUER}; base-uri 'none'; form-action 'self'; "
+                "frame-ancestors https://web.telegram.org https://*.telegram.org")
         if static_game_page:
             # Одиночная игра собирается в один HTML: стили, скрипты и графика лежат
             # внутри документа. Политика мини-аппа со `default-src 'none'` такие
@@ -725,6 +741,7 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
                 'room_photo_enabled': room_photo_enabled,
                 'private_test': allowed_user_ids is not None,
                 'guest_enabled': allowed_user_ids is None or dev_guest_access,
+                'telegram_oidc': {'client_id': telegram_oidc.client_id} if telegram_oidc is not None else None,
                 'game_modes': game_modes()}
 
     @app.get('/app')
@@ -2855,7 +2872,7 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         database=database, settings=settings, clock=clock, guest_store=guest_store,
         password_store=password_store, mini_store=store, allowed_user_ids=allowed_user_ids,
         guest_access=guest_access, guest_response=guest_response, account_json=account_json,
-        guest_cookie=guest_cookie, guest_cookie_secure=guest_cookie_secure)
+        guest_cookie=guest_cookie, guest_cookie_secure=guest_cookie_secure, telegram_oidc=telegram_oidc)
     install_telegram_login(app, account_context)
     install_account_security(app, account_context)
     from web.account_merge_routes import install_account_merge

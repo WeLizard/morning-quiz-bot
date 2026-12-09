@@ -476,7 +476,32 @@
         try { localStorage.removeItem('mqb-telegram-logged-out'); } catch {}
         guestHome(); feedback.textContent = message;
     }
-    // Вход (или привязка) через Telegram в браузере: ссылка в бота, опрос статуса, завершение с тем же cookie.
+    // Log In with Telegram (OpenID Connect): Telegram's pinned library /app/telegram-login.js, loaded only when a
+    // login or link screen shows outside Telegram (docs/design/UI_RULES.md §7: nothing from telegram.org).
+    let telegramLoginLibrary = null;
+    function loadTelegramLogin() {
+        if (window.Telegram?.Login) return Promise.resolve(window.Telegram.Login);
+        if (!telegramLoginLibrary) telegramLoginLibrary = new Promise(resolve => {
+            const script = document.createElement('script');
+            script.src = '/app/telegram-login.js'; script.async = true;
+            script.onload = () => resolve(window.Telegram?.Login || null);
+            script.onerror = () => { telegramLoginLibrary = null; resolve(null); };
+            document.head.append(script);
+        });
+        return telegramLoginLibrary;
+    }
+    // The same name and size as the library's own window, so its window.open reuses the one opened here.
+    function openTelegramWindow() {
+        const width = 550, height = 650;
+        const left = Math.max(0, (screen.width - width) / 2) + (screen.availLeft | 0);
+        const top = Math.max(0, (screen.height - height) / 2) + (screen.availTop | 0);
+        let popup = null;
+        try { popup = window.open('', 'telegram_oidc_login', `width=${width},height=${height},left=${left},top=${top},status=0,location=0,menubar=0,toolbar=0`); } catch {}
+        try { if (popup) { popup.document.title = 'Telegram'; popup.document.body.textContent = 'Открываем Telegram…'; } } catch {}
+        return popup;
+    }
+    // Вход (или привязка) через Telegram в браузере. Основной путь — окно Telegram (OIDC), запасной —
+    // ссылка в бота и опрос статуса. Оба завершаются одинаково: /complete с тем же cookie.
     function telegramLogin(host, startLabel) {
         const version = generation;
         let run = 0, timer = null, polls = 0;
@@ -484,12 +509,48 @@
         // Every 3 s for the first minute (20 polls), then every 5 s.
         const pollDelay = () => polls < 20 ? 3000 : 5000;
         const stop = () => { run++; clearTimeout(timer); timer = null; };
-        const idle = (message = '', cls = 'muted', label = startLabel) => {
+        const windowLogin = () => Boolean(state.telegramOidc && window.Telegram?.Login);
+        const idle = (message = '', cls = 'muted', label = startLabel, offerBot = false) => {
             stop(); host.replaceChildren();
             if (message) note(host, message, cls);
             host.append(button(label, begin, 'quiet'));
+            if (offerBot && state.botUsername) host.append(button('Подтвердить в чате с ботом', beginBot, 'text'));
         };
-        async function begin() {
+        // Runs inside the click: the window must open before any network wait, or the browser blocks it.
+        function begin() {
+            if (windowLogin()) return beginWindow();
+            if (state.botUsername) return beginBot();
+            idle('Окно входа Telegram ещё загружается. Нажми ещё раз через пару секунд.', 'notice warn');
+        }
+        async function beginWindow() {
+            stop(); const mine = run;
+            const popup = openTelegramWindow();
+            const closePopup = () => { try { popup?.close(); } catch {} };
+            if (!popup) { idle('Браузер не дал открыть окно Telegram. Разреши всплывающие окна для этого сайта.', 'notice warn', startLabel, true); return; }
+            host.replaceChildren(); note(host, 'Подтверди вход в окне Telegram.');
+            host.append(button('Отмена', () => { closePopup(); idle(); }, 'quiet'));
+            let started;
+            try { started = await guestRequest(TG_LOGIN + '/start', 'POST'); }
+            catch (error) { closePopup(); if (live(mine)) idle(error.message, 'error', 'Начать заново'); return; }
+            if (!live(mine)) { closePopup(); return; }
+            if (!started.oidc) { closePopup(); idle('Вход через окно Telegram сейчас выключен.', 'notice warn', startLabel, true); return; }
+            window.Telegram.Login.auth({client_id: started.oidc.client_id, nonce: started.oidc.nonce, lang: 'ru'},
+                result => confirmWindow(result, mine));
+        }
+        async function confirmWindow(result, mine) {
+            if (!live(mine)) return;
+            if (!result?.id_token) {
+                idle(result?.error === 'popup_closed' ? 'Окно Telegram закрыли до подтверждения.' : 'Telegram не подтвердил вход. Попробуй ещё раз.',
+                    'notice warn', startLabel, true);
+                return;
+            }
+            host.replaceChildren(); note(host, 'Проверяем вход…');
+            try {
+                await guestRequest(TG_LOGIN + '/oidc', 'POST', {headers: JSON_HEADERS, body: JSON.stringify({id_token: result.id_token})});
+            } catch (error) { if (live(mine)) idle(error.message, 'error', 'Начать заново', true); return; }
+            if (live(mine)) await finish('auto', mine);
+        }
+        async function beginBot() {
             stop(); polls = 0; const mine = run; host.replaceChildren(); note(host, 'Готовим ссылку для входа…');
             let started;
             try { started = await guestRequest(TG_LOGIN + '/start', 'POST'); }
@@ -1025,7 +1086,8 @@
             }, 'secondary');
             box.append(link, linkMessage, linkPanel);
         } else if (!state.guest?.telegram_user_id) {
-            if (state.botUsername) {
+            if (state.botUsername || state.telegramOidc) {
+                if (state.telegramOidc) loadTelegramLogin();
                 const linkHost = el('div', undefined, 'telegram-login');
                 telegramLogin(linkHost, 'Связать с Telegram'); box.append(linkHost);
             } else note(box, 'Связывание доступно внутри Telegram, когда в этом же окне открыт текущий профиль. Можно войти в него по логину и паролю.', 'muted');
@@ -1208,7 +1270,8 @@
             box.append(toggles, panel);
             note(box, FORGOT_PASSWORD(), 'muted');
         }
-        if (!initData && state.botUsername && guestAllowed) {
+        if (!initData && (state.botUsername || state.telegramOidc) && guestAllowed) {
+            if (state.telegramOidc) loadTelegramLogin();
             const telegramHost = el('div', undefined, 'telegram-login');
             telegramLogin(telegramHost, 'Войти через Telegram'); box.append(telegramHost);
         }
@@ -2465,6 +2528,7 @@
     configureTelegram();
     request('/api/mini/config').catch(() => null).then(config => {
         state.botUsername = config?.bot_username || '';
+        state.telegramOidc = config?.telegram_oidc?.client_id ? config.telegram_oidc : null;
         state.gameModes = Array.isArray(config?.game_modes) ? config.game_modes : [];
         runtimeEnabled = config?.runtime_enabled === true;
         roomClassicEnabled = config?.room_classic_enabled === true;

@@ -149,6 +149,8 @@ services:
       MQB_ROOM_CLASSIC_ENABLED: ${MQB_ROOM_CLASSIC_ENABLED:-0}
       MQB_ROOM_PHOTO_ENABLED: ${MQB_ROOM_PHOTO_ENABLED:-0}
       MINI_APP_DEV_USER_ID: ${MQB_DEV_PLAYER_ID:-900000000091}
+      # Optional: test keys for the Telegram-window login check (docs/MINI_APP_BROWSER_LOGIN.md).
+      MQB_DEV_TELEGRAM_OIDC_JWKS: ${MQB_DEV_TELEGRAM_OIDC_JWKS:-}
       PHOTO_IMAGES_DIR: /app/.local/preview/images
     ports:
       - "127.0.0.1:4185:4185"

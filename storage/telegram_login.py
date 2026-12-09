@@ -90,6 +90,18 @@ class TelegramLogins:
         return await self._decide('id', request_id, telegram_user_id, display_name,
                                   approve=True, is_bot=is_bot, require_viewer=True)
 
+    async def approve_by_secret(self, browser_secret, telegram_user_id, display_name):
+        """Approval by Log In with Telegram (OIDC) in the browser that started the request.
+
+        The proof is a verified ``id_token`` whose nonce is derived from this browser secret, so
+        no bot viewer is required. Same outcomes as the bot path; 'taken' when the request was
+        already approved for another Telegram account.
+        """
+        if not isinstance(browser_secret, str) or not 20 <= len(browser_secret) <= 128:
+            return 'unknown'
+        return await self._decide('browser_secret_hash', _digest(browser_secret), telegram_user_id,
+                                  display_name, approve=True, is_bot=False)
+
     async def cancel(self, start_token, telegram_user_id, *, is_bot=False):
         if not isinstance(start_token, str):
             return 'unknown'

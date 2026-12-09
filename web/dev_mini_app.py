@@ -20,6 +20,25 @@ class DemoMembership:
         return chat_id == DEMO_CHAT and user_id == DEMO_USER
 
 
+def dev_telegram_oidc():
+    """Browser login through the Telegram window on the loopback stand, with test keys instead of Telegram's.
+
+    ``MQB_DEV_TELEGRAM_OIDC_JWKS`` names a JWKS file under ``.local`` written by the check that signs
+    the matching tokens (docs/MINI_APP_BROWSER_LOGIN.md). Unset: the window login is off, as before.
+    """
+    name = os.getenv('MQB_DEV_TELEGRAM_OIDC_JWKS', '').strip()
+    if not name:
+        return None
+    path = Path(name).resolve()
+    local = (Path(__file__).resolve().parent.parent / '.local').resolve()
+    if local not in path.parents:
+        raise RuntimeError('MQB_DEV_TELEGRAM_OIDC_JWKS must point into .local')
+    import json
+    from web.telegram_oidc import TelegramOidc, client_id_from_token
+    keys = TelegramOidc.parse_jwks(json.loads(path.read_text(encoding='utf-8')))
+    return TelegramOidc(client_id_from_token(SYNTHETIC_TOKEN), keys=keys)
+
+
 def create_dev_app():
     parsed = urlsplit(os.getenv('MINI_APP_DATABASE_URL', ''))
     settings = MiniAppSettings.from_env()
@@ -37,7 +56,7 @@ def create_dev_app():
     guests_enabled = player_id == DEMO_USER and os.getenv('MQB_DEV_GUEST_ENABLED', '') == '1'
     room_classic_enabled = guests_enabled and os.getenv('MQB_ROOM_CLASSIC_ENABLED', '') == '1'
     room_photo_enabled = guests_enabled and os.getenv('MQB_ROOM_PHOTO_ENABLED', '') == '1'
-    app = create_app(settings=settings, membership=DemoMembership(),
+    app = create_app(settings=settings, membership=DemoMembership(), telegram_oidc=dev_telegram_oidc(),
                      allowed_user_ids={player_id}, dev_guest_access=guests_enabled,
                      runtime_enabled=player_id == DEMO_USER, room_classic_enabled=room_classic_enabled,
                      room_photo_enabled=room_photo_enabled)

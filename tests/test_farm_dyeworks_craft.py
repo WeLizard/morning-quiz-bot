@@ -19,13 +19,24 @@ DYE_OF = {'indigo': 'dye_indigo', 'madder': 'dye_madder', 'saffron': 'dye_saffro
 LOCKED = 10 ** 6
 
 
-def dyefarm(seals=(), level=30):
+def dyefarm(seals=(), level=32):
     """Ферма с построенной Красильней, полным сырьём и выученными печатями ``seals`` (этапы «Алхимии»)."""
     state = farm(xp=LEVELS[level - 1])
     add_building(state, 'dyeworks', 'dw', 0, 0)
-    state['inventory'].update({'wood': 60, 'herbs': 60, 'blueberry': 60, 'beet': 60, 'saffron': 60, 'linen': 20})
+    state['inventory'].update({'wood': 60, 'herbs': 60, 'woad': 60, 'madder_root': 60, 'saffron_stigma': 60, 'linen': 20})
     if seals:
         assert dyeworks.learn(state, set(seals), T0)
+    return state
+
+
+def provisioned(state):
+    """Buildings that make the provisions of an expedition (bread, cheese, tea): the raw dye plants become reachable."""
+    for i, b in enumerate(('mill', 'bakery', 'dairy', 'teahouse', 'cowshed', 'feedmill')):
+        if not any(o['type'] == b for o in state['objects']):
+            add_building(state, b, 'p_' + b, 3 * i, 6)
+    for o in state['objects']:
+        if o['type'] == 'cowshed':
+            o['animal'] = 'cow'
     return state
 
 
@@ -120,14 +131,14 @@ def test_a_sealed_dye_batches_through_the_whole_cycle():
         cmd(state, 'collect', {'object': 'dw', 'job': job['id']}, T0)
     before = dict(state['inventory'])
     xp_before, crafts_before = state['xp'], state['stats']['crafts']
-    assert 'mordant' in before and before['blueberry'] >= RECIPES['indigo']['inputs']['blueberry']
+    assert 'mordant' in before and before['woad'] >= RECIPES['indigo']['inputs']['woad']
     cmd(state, 'queue', {'object': 'dw', 'recipe': 'indigo'})
     job = state['objects'][0]['jobs'][0]
     assert job['seconds'] == RECIPES['indigo']['seconds'] and job['xp'] == RECIPES['indigo']['xp']
     job['ready_at'] = T0
     cmd(state, 'collect', {'object': 'dw', 'job': job['id']}, T0)
     assert state['inventory']['dye_indigo'] == RECIPES['indigo']['outputs']['dye_indigo']
-    assert state['inventory']['blueberry'] == before['blueberry'] - RECIPES['indigo']['inputs']['blueberry']
+    assert state['inventory']['woad'] == before['woad'] - RECIPES['indigo']['inputs']['woad']
     assert state['stats']['crafts'] == crafts_before + 1
     validate_state(state)
 
@@ -137,8 +148,9 @@ def test_the_dyeworks_feeds_the_tailor_recipes_of_the_same_colour():
     for grown in (plain, state):
         add_building(grown, 'tailor', 'tl', 4, 0)
         add_building(grown, 'loom', 'lm', 6, 0)           # the tailor starts from linen, and linen is woven
+        provisioned(grown)                                 # woad comes from an expedition: bread, cheese and tea go along
     assert not {'dye_indigo', 'indigo_linen'} & set(reachable(plain))   # a built dyeworks without a seal opens nothing
-    state['inventory'].update({'mordant': 2, 'blueberry': 6, 'linen': 4})
+    state['inventory'].update({'mordant': 2, 'woad': 6, 'linen': 4})
     cmd(state, 'queue', {'object': 'dw', 'recipe': 'indigo'})
     job = state['objects'][0]['jobs'][0]
     job['ready_at'] = T0
@@ -207,8 +219,9 @@ def test_the_tavern_never_serves_a_bound_dyer_good():
 def test_residents_and_the_caravan_never_ask_for_a_bound_dyer_good():
     # Learned dyer goods are reachable (contracts may ask to CRAFT them), but they never leave the farm: an order would
     # pay coins for them, and a caravan crate of them could never be loaded (caravan_fill refuses bound goods).
-    state = dyefarm(list(SEAL_OF.values()))
-    assert {'mordant', *DYES} <= set(reachable(state))
+    state = provisioned(dyefarm(list(SEAL_OF.values())))
+    # saffron stigmas come only from the neighbours' caravan, so the saffron dye is never counted as reachable
+    assert {'mordant', 'dye_indigo', 'dye_madder'} <= set(reachable(state)) and 'dye_saffron' not in reachable(state)
     assert not [i for i in orderable(state) if ITEMS[i].get('bound')]
     asked = set()
     for seq in range(400):

@@ -37,13 +37,14 @@ ENERGY = ('berry_charge', 'honey_charge', 'forest_charge')
 ENERGY_SECONDS, ENERGY_CAP, FUND_SPEED = 7200, DAY, DAY
 TIER_BP = (1000, 4000, 10000)                # 10% / 40% / 100% of the player's own income_ref, in basis points
 TIER_NAMES = ('', 'Помощник', 'Мастер', 'Почётный строитель')
-# Goods of each stage (coins are always part of the need). Substitutes for items that the catalog does not have yet:
-# festive flags / ribbons -> dyed linen cloths, "seedlings" -> lavender, "glass" -> coins.
+# Goods of each stage (coins are always part of the need). The finish of the fairground takes the festive flags and ribbons of the
+# dyeworks branch (FARM_DYEWORKS_AND_ENDGAME.md §3.4). Substitutes for items that the catalog does not have yet: "seedlings" ->
+# lavender, "glass" -> coins. A stage freezes its need when it starts, so a change here never touches a stage in progress.
 GOODS = {
     'stalls': (('wood',), ('wood', 'linen'), ('dyed_linen', 'madder_linen')),
     'tavern': (('wood',), ('wood',), ('bread', 'pie', 'pancake', 'linen')),
     'greenhouse': (('wood',), ('wood',), ('raspberry', 'lavender')),
-    'fairground': (('wood',), ('wool_cloth',), ('madder_linen', 'indigo_linen')),
+    'fairground': (('wood',), ('wool_cloth',), ('festive_flags', 'festive_ribbons')),
 }
 BONUS_TEXT = {
     'stalls': ('−10% у Сороки в рядах', '+1 к лимиту каждого слота Сороки и своя лавка на рядах', 'Именная табличка на лавке'),

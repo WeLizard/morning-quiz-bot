@@ -482,6 +482,26 @@ def test_public_rules_shipped_and_json_safe():
 FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'farm_trip_games' / 'games.json'
 
 
+def spring_path(plan, goal=None):
+    """Shortest walk from the start to ``goal`` (the first spring by default) that steps on no ravine and no other site."""
+    w, h, traps = plan['w'], plan['h'], set(plan['traps'])
+    goal = plan['springs'][0] if goal is None else goal
+    traps |= {int(c) for c in plan.get('sites', {})} - {goal}
+    prev, todo = {plan['start']: None}, [plan['start']]
+    for c in todo:
+        for ch, (dx, dy) in tg.DIRS.items():
+            x, y = c % w + dx, c // w + dy
+            nxt = y * w + x
+            if 0 <= x < w and 0 <= y < h and nxt not in prev and (nxt not in traps or nxt == goal):
+                prev[nxt] = (c, ch)
+                todo.append(nxt)
+    out, c = '', goal
+    while prev[c]:
+        c, ch = prev[c]
+        out = ch + out
+    return out
+
+
 def fixture_data():
     cases, plans = [], {}
     hours = (5 * 3600, 12 * 3600, 19 * 3600, 23 * 3600)
@@ -516,6 +536,26 @@ def fixture_data():
             for name, log in (('golden', moves), ('empty', ''), ('half', moves[:len(moves) // 2]), ('best', best_walk(plan, 60000)),
                               ('off', 'D' * 2), ('long', moves + 'U'), ('bad', 'UX')):
                 cases.append(dict(kind='forage', name=f'{route}/{seed}/{name}', plan=plan, log=log, score=tg.forage_score(plan, log)))
+    for route in ('flood_meadows', 'steppe_kurgan', 'south_caravan'):     # «Переход» of the expeditions: 7x7, ravines, springs
+        for seed in ('s1', 's2', 's3'):
+            plan, moves = tg.make_forage_plan(seed, ROUTES[route], with_path=True, trek=True)
+            snake = ''.join(('R' * (plan['w'] - 1) if y % 2 == 0 else 'L' * (plan['w'] - 1)) + 'U' for y in range(plan['h'] - 1))
+            legal = max((snake[:k] for k in range(len(snake) + 1) if tg.forage_score(plan, snake[:k]) is not None), key=len)
+            to_spring = spring_path(plan)
+            back = next(ch for ch, d in tg.DIRS.items() if tuple(-v for v in d) == tg.DIRS[to_spring[-1]])
+            pace = to_spring + (back + to_spring[-1]) * 12               # to and fro over the way already walked
+            paced = max((pace[:k] for k in range(len(pace) + 1) if tg.forage_score(plan, pace[:k]) is not None), key=len)
+            assert len(paced) > plan['budget']                          # the spring gave steps back
+            for name, log in (('golden', moves), ('empty', ''), ('half', moves[:len(moves) // 2]), ('snake', legal), ('spring', paced),
+                              ('spring_over', pace[:len(paced) + 1]),
+                              ('snake_over', snake[:len(legal) + 1]), ('off', 'D'), ('long', moves + 'U' * 9), ('bad', 'UX')):
+                cases.append(dict(kind='trek', name=f'{route}/{seed}/{name}', plan=plan, log=log, score=tg.forage_score(plan, log)))
+            for cell, kind in plan['sites'].items():                   # the sites: both choices, no choice, a choice out of place
+                way = spring_path(plan, int(cell))
+                back = next(ch for ch, d in tg.DIRS.items() if tuple(-v for v in d) == tg.DIRS[way[-1]])
+                for name, log in (('1', way + '1'), ('2', way + '2'), ('1_on', way + '1' + back), ('2_on', way + '2' + back),
+                                  ('skip', way + back), ('twice', way + '11'), ('stray', '1' + way)):
+                    cases.append(dict(kind='trek', name=f'{route}/{seed}/{kind}_{name}', plan=plan, log=log, score=tg.forage_score(plan, log)))
     return dict(rules=tg.public_rules(), cases=cases, plans=plans,
                 outputs=[dict(q=q, base={'x': b}, out=tg.scaled_outputs({'x': b}, q)) for q in (1000, 1060, 1125, 1250) for b in (1, 2, 3, 4, 5, 6, 8)])
 

@@ -122,4 +122,6 @@ https://t.me/Quizywizzy_bot/play?startapp=mafia_n1002123346533 — лобби м
   подпись RS256. Это вход через окно Telegram в обычном браузере:
   [MINI_APP_BROWSER_LOGIN](MINI_APP_BROWSER_LOGIN.md).
 - Пусто: Payments и Stars, Serverless и Games не используются.
-- Боевой `@MorningQuizBot` — классический квиз без Mini App, кнопка меню — команды.
+- `@MorningQuizBot` — нынешний боевой бот: классический квиз без Mini App, кнопка меню — команды.
+  Боевым станет `@Quizywizzy_bot`, старый выключат позже (решение владельца 2026-12-09, переезд —
+  [MQB-007](tasks/MQB-007-production-cutover-runbook.md)).

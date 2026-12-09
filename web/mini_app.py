@@ -41,9 +41,10 @@ class MiniAppSettings:
     telegram_proxy: str = field(default='', repr=False)
     # Registered Main Mini App short name for t.me/<bot>/<short>?startapp=...; '' = bot-level link.
     mini_app_short_name: str = 'play'
-    # Log In with Telegram (OpenID Connect) in an ordinary browser. Turn on only after BotFather →
-    # Login Widget lists <origin>/app in Redirect URIs (docs/MINI_APP_BROWSER_LOGIN.md).
-    telegram_oidc: bool = False
+    # Log In with Telegram (OpenID Connect) in an ordinary browser; on by default (it needs the bot token
+    # and an online process). The bot's BotFather → Login Widget must list <origin>/app in Redirect URIs;
+    # MINI_APP_TELEGRAM_OIDC=0 turns it off for a bot without that setup (docs/MINI_APP_BROWSER_LOGIN.md).
+    telegram_oidc: bool = True
 
     def __post_init__(self):
         if self.mini_app_short_name and not re.fullmatch(r'[A-Za-z0-9_]{3,30}', self.mini_app_short_name):
@@ -74,7 +75,7 @@ class MiniAppSettings:
             os.getenv('MINI_APP_BOT_USERNAME', ''),
             os.getenv('TELEGRAM_PROXY_URL', '').strip(),
             os.getenv('MINI_APP_SHORT_NAME', 'play').strip(),
-            os.getenv('MINI_APP_TELEGRAM_OIDC', '').strip() == '1',
+            os.getenv('MINI_APP_TELEGRAM_OIDC', '').strip() != '0',
         )
 
 

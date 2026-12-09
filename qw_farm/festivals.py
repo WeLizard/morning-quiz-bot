@@ -219,6 +219,8 @@ def _g(gid, name, kind, place, lvl, k, seller='agata', source='fair', limit=1, n
                 wired=wired, bound=True, orchard=kind in ('voucher', 'graft'), ref=ref)
 
 
+# A third option with a festive good of the dyeworks branch (costume, ribbons; FARM_DYEWORKS_AND_ENDGAME.md §3.4) is an alternative
+# for dyers, never the only way: the first two options stay ordinary goods.
 def _t(tid, title, host, lvl, options, reward):
     return dict(id=tid, title=title, host=host, level=lvl, options=options, reward=reward)
 
@@ -263,7 +265,8 @@ CONTENT = {
 CONTENT['new_year'] = dict(
     tasks=[
         _t('table', 'Новогодний стол', 'Агата', 6, [{'pie': 2, 'pancake': 3, 'cheese': 2}, {'pancake': 4, 'bread': 4, 'cheese': 3}], 'fest_ny_cap'),
-        _t('warm', 'Варежки и шарфы всей деревне', 'Соня', 7, [{'mittens': 2, 'scarf': 1}, {'yarn': 5, 'wool': 6}], 'fest_ny_mitten_garland'),
+        _t('warm', 'Варежки и шарфы всей деревне', 'Соня', 7, [{'mittens': 2, 'scarf': 1}, {'yarn': 5, 'wool': 6}, {'festive_costume': 1}],
+           'fest_ny_mitten_garland'),
         _t('plaid', 'Пледы на скамейки у ёлки', 'Соня', 8, [{'wool_plaid': 1}, {'wool_cloth': 2, 'pillow': 1}], 'fest_ny_plaid'),
         _t('ginger', 'Пряники на ёлку', 'Агата', 7, [{'gingerbread': 3}, {'honey': 4, 'flour': 3}], 'fest_ny_sign'),
     ],
@@ -326,7 +329,7 @@ CONTENT['maslenitsa'] = dict(
 CONTENT['spring_flowers'] = dict(
     tasks=[
         _t('bouquet', 'Букет для соседки', 'Ёж', 7, [{'bouquet': 1}, {'lavender': 6}], 'fest_flw_vase'),
-        _t('ribbons', 'Ленточки на грядки', 'Соня', 6, [{'linen': 2}, {'linen_thread': 8}], 'fest_flw_ribbons'),
+        _t('ribbons', 'Ленточки на грядки', 'Соня', 6, [{'linen': 2}, {'linen_thread': 8}, {'festive_ribbons': 2}], 'fest_flw_ribbons'),
         _t('gear', 'Вечная шестерёнка', 'Крот', 4, [{'wood': 8}, {'wood': 4, 'hay': 6}], 'fest_flw_gear'),
     ],
     goods=[
@@ -458,7 +461,8 @@ CONTENT['berry_fest'] = dict(
 # «Иван Купала» (9.2 item 7): a night festival. The fern flower is found through the riddle of Зверушка (her game).
 CONTENT['kupala'] = dict(
     tasks=[
-        _t('wreath', 'Сплести венок', 'Соня', 6, [{'lavender': 8, 'linen_thread': 2}, {'herbs': 10, 'linen_thread': 3}], 'fest_kup_gate'),
+        _t('wreath', 'Сплести венок', 'Соня', 6, [{'lavender': 8, 'linen_thread': 2}, {'herbs': 10, 'linen_thread': 3}, {'lavender': 8, 'festive_ribbons': 1}],
+           'fest_kup_gate'),
         _t('fern', 'Травы для Зверушки', 'Зверушка', 3, [{'herbs': 12, 'mushroom': 4}, {'chanterelle': 6, 'wildberry': 6}], 'fest_kup_fern'),
         _t('fire', 'Дрова для костра у пруда', 'Крот', 2, [{'wood': 12}, {'wood': 6, 'hay': 6}], 'fest_kup_fire'),
     ],
@@ -561,7 +565,7 @@ CONTENT['harvest_fair'] = dict(
         _t('pumpkin', 'Самая большая тыква', 'Кая', 6, [{'pumpkin': 10}, {'pumpkin': 6, 'potato': 10}], 'fest_harv_pumpkins'),
         _t('tower', 'Пирог до небес: тыквенная башня', 'Агата', 6, [{'pie': 3}, {'pumpkin': 8, 'flour': 6}], 'fest_harv_flag'),
         _t('convoy', 'Обоз урожая', 'Игорь', 6, [{'wool_cloth': 1, 'potato': 10}, {'linen': 2, 'cabbage': 10}], 'fest_harv_cart'),
-        _t('wreath', 'Колосья на венок', 'Соня', 5, [{'wheat': 20, 'yarn': 1}, {'rye': 15, 'yarn': 1}], 'fest_harv_gate'),
+        _t('wreath', 'Колосья на венок', 'Соня', 5, [{'wheat': 20, 'yarn': 1}, {'rye': 15, 'yarn': 1}, {'wheat': 20, 'festive_ribbons': 1}], 'fest_harv_gate'),
     ],
     goods=[
         _g('fest_harv_monument', 'Памятник урожаю на ферме', 'decor_big', 'farm2', 25, 1000, note='2×2, для самых больших ферм'),
@@ -577,6 +581,8 @@ CONTENT['harvest_fair'] = dict(
         _g('fest_harv_cart', 'Телега обоза на площади', 'village', 'village', 6, 60, source='task:convoy', note='ячейка площади'),
         _g('fest_harv_gate', 'Колосковый венок на ворота', 'wall', 'fence', 5, 60, source='task:wreath'),
         _g('fest_harv_pumpkin', 'Тыква года', 'keepsake', 'farm1', 5, 0, source='keepsake'),
+        # «Праздник сбора винограда» (FARM_PLANTATIONS.md 6): the first vineyard harvest on a fair day gives it once a year
+        _g('fest_harv_vintage', 'Корзинка сборщика винограда', 'decor', 'farm1', 30, 60, source='vintage'),
     ])
 
 # «Тыквенная ночь» (9.2 item 10): the Jack's gifts and the scares are their own systems (horseman.py, the night layer).
@@ -584,7 +590,7 @@ CONTENT['pumpkin_night'] = dict(
     tasks=[
         _t('pie', 'Найди пропавший пирог', 'Филиныч', 6, [{'pie': 1}, {'pumpkin': 6, 'flour': 4}], 'fest_pn_web'),
         _t('lanterns', 'Фонари для ночной смены', 'Зверушка', 6, [{'pumpkin': 8}, {'pumpkin': 4, 'oil': 2}], 'fest_pn_lanterns'),
-        _t('treat', 'Угощение для ряженых', 'Агата', 3, [{'oat_cookie': 4}, {'jam': 2, 'bun': 2}], 'fest_pn_scarecrow'),
+        _t('treat', 'Угощение для ряженых', 'Агата', 3, [{'oat_cookie': 4}, {'jam': 2, 'bun': 2}, {'festive_costume': 1}], 'fest_pn_scarecrow'),
     ],
     goods=[
         _g('fest_pn_lantern', 'Тыква-фонарь', 'decor', 'farm1', 5, 80),
@@ -629,7 +635,7 @@ def validate_content():
         assert len(ids) == len(set(ids))
         for g in c['goods']:
             assert g['kind'] in KINDS and g['place'] in PLACES and g['limit'] >= 1 and g['seller'] in ('agata', 'sonya', 'magpie', 'host')
-            assert g['source'] in ('fair', 'keepsake', 'tower') or g['source'].startswith(('task:', 'battle:'))
+            assert g['source'] in ('fair', 'keepsake', 'tower', 'vintage') or g['source'].startswith(('task:', 'battle:'))
             assert g['source'] == 'keepsake' or g['k'] > 0
             assert not g['ref'] or (g['orchard'] and g['ref'] in ITEMS)
         tids = [t['id'] for t in c['tasks']]
@@ -652,6 +658,34 @@ def validate_content():
 
 
 validate_content()
+
+
+# «Праздник сбора винограда» (FARM_PLANTATIONS.md 6): on the fair days of the autumn harvest fair a vineyard harvest gets
+# +10 quality points on its quantity (never on experience) and, once a year, the festival's vintage gift.
+VINTAGE = dict(festival='harvest_fair', crop='vineyard', quality=10, item='fest_harv_vintage')
+assert good_of(VINTAGE['festival'], VINTAGE['item'])['source'] == 'vintage'
+
+
+def vintage(now):
+    """The grape harvest festival acting right now: dict(key, ends_at, quality, item) or None."""
+    cur = current(now)
+    if cur is None or cur['id'] != VINTAGE['festival'] or cur['phase'] != 'fair':
+        return None
+    g = good_of(VINTAGE['festival'], VINTAGE['item'])
+    return dict(key=cur['key'], ends_at=cur['fair_ends_at'], quality=VINTAGE['quality'], item=dict(id=g['id'], name=g['name']))
+
+
+def vintage_got(farm, fest):
+    return owned(peek(farm, fest['key']), fest['item']['id']) > 0
+
+
+def grant_vintage(farm, fest):
+    """Give this year's vintage gift once; its name, or None when the farm already has it."""
+    e = entry(farm, fest['key'])
+    if owned(e, fest['item']['id']):
+        return None
+    e['rewards'][fest['item']['id']] = 1
+    return fest['item']['name']
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -726,7 +760,7 @@ def validate(farm):
             for k, q in e[part].items():
                 g = goods.get(k)
                 ok = g is not None and type(q) is int and 0 < q and (
-                    g['source'] in source if source else g['source'].startswith(('task:', 'battle:')) or g['source'] == 'tower')
+                    g['source'] in source if source else g['source'].startswith(('task:', 'battle:')) or g['source'] in ('tower', 'vintage'))
                 need(ok, 'invalid_festivals', 'Некорректное состояние праздников.', 500)
         for k in {*e['bought'], *e['rewards']}:
             need(owned(e, k) <= goods[k]['limit'], 'invalid_festivals', 'Некорректное состояние праздников.', 500)

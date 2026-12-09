@@ -410,7 +410,7 @@ class FarmService:
                 ready=eligible and invites.neighbor_room(me,now) and invites.neighbor_room(farm,now)
                 waiting=eligible and room_forever and not ready
                 claimable+=int(ready);pending+=int(waiting)
-                entries.append(dict(id=fid,name=farm['name'],status=edge['status'],can_visit=can_visit(me,farm),
+                entries.append(dict(id=fid,name=farm['name'],status=edge['status'],can_visit=can_visit(me,farm),level=level(farm['xp']),
                                     reward_claimable=bool(ready),reward_pending=bool(waiting),
                                     reward_unavailable=bool(eligible and not room_forever)))
         public=[dict(id=f['id'],name=f['name']) for f in await self.u.public_farms()

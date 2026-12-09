@@ -393,13 +393,15 @@ def test_disabled_window_login_keeps_the_bot_path(pg_env, monkeypatch):
     asyncio.run(run())
 
 
-def test_settings_turn_window_login_on_only_by_flag(monkeypatch):
+def test_window_login_is_on_unless_the_flag_turns_it_off(monkeypatch):
     monkeypatch.setenv('MINI_APP_BOT_TOKEN', TOKEN)
     monkeypatch.setenv('MINI_APP_ORIGIN', 'https://quiz.example.org')
     monkeypatch.delenv('MINI_APP_TELEGRAM_OIDC', raising=False)
-    assert MiniAppSettings.from_env().telegram_oidc is False
+    assert MiniAppSettings.from_env().telegram_oidc is True
     monkeypatch.setenv('MINI_APP_TELEGRAM_OIDC', '1')
     assert MiniAppSettings.from_env().telegram_oidc is True
+    monkeypatch.setenv('MINI_APP_TELEGRAM_OIDC', '0')
+    assert MiniAppSettings.from_env().telegram_oidc is False
 
 
 

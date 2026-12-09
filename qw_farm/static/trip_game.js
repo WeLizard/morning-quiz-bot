@@ -17,7 +17,11 @@ export const FISH2={v:2,tick:50,fly:600,land_pause:1000,scare_pause:600,toggle_g
 /** Felling "Валка" (trip_games.py FELLING, public_rules()['fell']): every number the replay needs. */
 export const FELL={v:1,trees:5,period:2100,dead:50,tick:50,cut_delay:250,cut_rate:25,stall_rate:5,heat_up:20,pinch_mult:4,cool:40,heat_max:1000,pinch_ms:400,
  hinge_pct:80,max_ticks:300,fall_ms:1200,tree_pause:400,time_pen_max:400,premature_pen:300,stall_cap:250,toggle_gap:40,max_toggles:80,first_aim_ms:500,bonus:600};
-export const RULES={ttl:900,bonus:250,fell:FELL,mark_period:1600,dead_zone:60,acc_span:300,react:150,first_aim_ms:500,grid:6,trap_cost:2,step_cs:20,fish2:FISH2};
+/** «Переход» of the far expeditions (trip_games.py TREK): a 7x7 map with ravines and springs. */
+// Sites of the trek ask for a choice the first time they are reached: the next log character is 1 or 2 (trip_games.py TREK_CHOICES).
+export const TREK={grid:7,budget:{flood_meadows:18,steppe_kurgan:20,south_caravan:22},ravines:4,springs:2,spring_gain:3,extra:4,sites:['kurgan','ford','camp'],
+ choices:{kurgan:{1:{steps:3,got:2},2:{steps:0,got:0,reveal:'around'}},ford:{1:{steps:0,got:-1},2:{steps:2,got:0}},camp:{1:{steps:-4,got:-1},2:{steps:0,got:0,reveal:'springs'}}}};
+export const RULES={ttl:900,bonus:250,fell:FELL,mark_period:1600,dead_zone:60,acc_span:300,react:150,first_aim_ms:500,grid:6,trap_cost:2,step_cs:20,fish2:FISH2,trek:TREK};
 const DIRS={U:[0,-1],D:[0,1],L:[-1,0],R:[1,0]};
 const idiv=(a,b)=>(a-a%b)/b;                       // exact integer division for non-negative integers
 export const Q_AUTO=1000,MAX_MS=600000;
@@ -110,15 +114,22 @@ export function fishResult(plan,log,rules=RULES){
 export function fishScore(plan,log,rules=RULES){if(plan.v!==F2(rules).v)return null;const r=fishResult(plan,log,rules);return r?r.score:null;}
 /** State of a forest walk: {cur, used, got, seen:Set, trapsHit} or null for an illegal path (same rules as forage_score). */
 export function walk(plan,path){
- if(typeof path!=='string'||path.length>plan.budget)return null;
+ const springs=new Set(plan.springs||[]),gain=plan.spring_gain||0;      // «Переход» of the expeditions: a spring gives steps back once
+ const sites=new Map(Object.entries(plan.sites||{}).map(([c,k])=>[Number(c),k]));
+ if(typeof path!=='string'||path.length>plan.budget+gain*springs.size+sites.size+(sites.size?4:0))return null;
  const items=new Set(Object.keys(plan.items).map(Number)),traps=new Set(plan.traps);
- const st={cur:plan.start,used:0,got:0,seen:new Set([plan.start]),hit:0,items,traps};
+ const st={cur:plan.start,used:0,got:0,seen:new Set([plan.start]),hit:0,drank:0,items,traps,springs,sites,pending:null,chosen:new Map()};
  for(const ch of path){
-  const d=DIRS[ch];if(!d||st.used>=plan.budget)return null;
+  if(ch==='1'||ch==='2'){
+   if(!st.pending)return null;
+   const c=TREK.choices[st.pending][ch];if(st.got+c.got<0&&st.pending==='camp')return null;
+   st.used+=c.steps;st.got=Math.max(0,st.got+c.got);st.chosen.set(st.cur,ch);st.pending=null;continue;
+  }
+  const d=DIRS[ch];if(!d||st.pending||st.used>=plan.budget)return null;
   const x=st.cur%plan.w+d[0],y=idiv(st.cur,plan.w)+d[1];
   if(x<0||x>=plan.w||y<0||y>=plan.h)return null;
   st.cur=y*plan.w+x;st.used++;
-  if(!st.seen.has(st.cur)){st.seen.add(st.cur);if(items.has(st.cur))st.got++;if(traps.has(st.cur)){st.used+=RULES.trap_cost;st.hit++;}}
+  if(!st.seen.has(st.cur)){st.seen.add(st.cur);if(items.has(st.cur))st.got++;if(traps.has(st.cur)){st.used+=RULES.trap_cost;st.hit++;}if(springs.has(st.cur)){st.used-=gain;st.drank++;}st.pending=sites.get(st.cur)||null;}
  }
  return st;
 }
@@ -227,6 +238,85 @@ const LOOK={
  night:{grass:['#2a3f33','#25392e'],ink:'#e4eedd',tile:'#ffffff14',frame:'#8fb59a'}
 };
 const look=()=>LOOK[isNight()?'night':'day'];
+// «Переход» of the far expeditions: every land has its own ground (the farm palette, a shade per land).
+const TREK_LOOK={
+ flood_meadows:{day:{grass:['#cfe5b4','#c3dda6'],ink:'#26402d',tile:'#00000012',frame:'#5d7a6a'},night:{grass:['#2f4c45','#2a463f'],ink:'#e4eedd',tile:'#ffffff12',frame:'#8fb5a8'}},
+ steppe_kurgan:{day:{grass:['#e8dca6','#e0d299'],ink:'#3f3a24',tile:'#00000012',frame:'#8a7a52'},night:{grass:['#4a4b3a','#444534'],ink:'#efe8cf',tile:'#ffffff12',frame:'#b5a77f'}},
+ south_caravan:{day:{grass:['#f0dcb0','#e9d2a2'],ink:'#4a3520',tile:'#00000012',frame:'#a07a4f'},night:{grass:['#524636','#4b402f'],ink:'#f3e6cc',tile:'#ffffff12',frame:'#c4a27a'}}
+};
+const trekLook=route=>(TREK_LOOK[route]||TREK_LOOK.flood_meadows)[isNight()?'night':'day'];
+/** A ravine of the trek (the trap): a jagged crack in the ground, earth on its lips, a red X for the colour-blind. */
+function drawRavine(g,x,y,s){
+ const P=(a,b)=>[x+s*a,y+s*b];
+ g.save();g.lineCap='round';g.lineJoin='round';
+ const lip=[[.12,.34],[.3,.26],[.46,.36],[.62,.24],[.86,.32],[.8,.5],[.9,.68],[.66,.78],[.5,.7],[.32,.82],[.1,.7],[.2,.52]];
+ g.fillStyle='#b08a5c';g.beginPath();lip.forEach(([a,b],n)=>n?g.lineTo(...P(a,b)):g.moveTo(...P(a,b)));g.closePath();g.fill();
+ const gap=[[.2,.42],[.34,.36],[.47,.45],[.62,.35],[.77,.4],[.72,.52],[.8,.64],[.64,.68],[.5,.6],[.34,.72],[.2,.62],[.27,.52]];
+ g.fillStyle='#3b2a1c';g.beginPath();gap.forEach(([a,b],n)=>n?g.lineTo(...P(a,b)):g.moveTo(...P(a,b)));g.closePath();g.fill();
+ g.strokeStyle='#5a4128';g.lineWidth=Math.max(1,s/40);g.beginPath();g.moveTo(...P(.3,.5));g.lineTo(...P(.44,.56));g.lineTo(...P(.58,.48));g.lineTo(...P(.7,.56));g.stroke();
+ g.strokeStyle='#7a1d16';g.lineWidth=Math.max(2,s/16);g.beginPath();g.moveTo(...P(.06,.06));g.lineTo(...P(.22,.22));g.moveTo(...P(.22,.06));g.lineTo(...P(.06,.22));g.stroke();
+ g.restore();
+}
+/** The trek sites: a kurgan with its stone figure, a ford with stepping stones, a nomad camp (a yurt and a fire). */
+function drawSite(g,kind,x,y,s,done){
+ const cx=x+s/2;g.save();g.lineCap='round';g.lineJoin='round';if(done)g.globalAlpha*=.5;
+ if(kind==='kurgan'){
+  g.fillStyle='#8fae6f';g.beginPath();g.moveTo(x+s*.06,y+s*.86);g.quadraticCurveTo(cx,y+s*.12,x+s*.94,y+s*.86);g.closePath();g.fill();
+  g.fillStyle='#a3c184';g.beginPath();g.moveTo(x+s*.2,y+s*.86);g.quadraticCurveTo(cx-s*.06,y+s*.4,cx+s*.08,y+s*.5);g.quadraticCurveTo(cx+s*.2,y+s*.62,x+s*.6,y+s*.86);g.closePath();g.fill();
+  g.fillStyle='#a9a294';g.beginPath();g.arc(cx,y+s*.3,s*.07,0,6.3);g.fill();g.beginPath();g.moveTo(cx-s*.08,y+s*.35);g.lineTo(cx+s*.08,y+s*.35);g.lineTo(cx+s*.1,y+s*.55);g.lineTo(cx-s*.1,y+s*.55);g.closePath();g.fill();
+  g.strokeStyle='#8d8678';g.lineWidth=Math.max(1,s/40);g.beginPath();g.moveTo(cx-s*.05,y+s*.44);g.lineTo(cx+s*.05,y+s*.44);g.stroke();
+ }else if(kind==='ford'){
+  g.fillStyle='#6fa3c4';g.beginPath();g.moveTo(x,y+s*.3);g.quadraticCurveTo(cx,y+s*.18,x+s,y+s*.32);g.lineTo(x+s,y+s*.74);g.quadraticCurveTo(cx,y+s*.86,x,y+s*.7);g.closePath();g.fill();
+  g.strokeStyle='#d8ecf5';g.lineWidth=Math.max(1.2,s/30);for(const b of [.38,.62]){g.beginPath();g.moveTo(x+s*.1,y+s*b);g.quadraticCurveTo(x+s*.3,y+s*(b-.05),x+s*.5,y+s*b);g.stroke();}
+  g.fillStyle='#b8b09f';for(const [a,b] of [[.22,.52],[.44,.46],[.64,.54],[.84,.48]]){g.beginPath();g.ellipse(x+s*a,y+s*b,s*.08,s*.05,0,0,6.3);g.fill();}
+ }else{
+  g.fillStyle='#f1e6c9';g.beginPath();g.moveTo(x+s*.18,y+s*.78);g.lineTo(x+s*.18,y+s*.52);g.quadraticCurveTo(cx-s*.06,y+s*.2,cx,y+s*.2);g.quadraticCurveTo(cx+s*.06,y+s*.2,x+s*.82,y+s*.52);g.lineTo(x+s*.82,y+s*.78);g.closePath();g.fill();
+  g.fillStyle='#b8574c';g.fillRect(x+s*.18,y+s*.52,s*.64,s*.07);
+  g.fillStyle='#8a6a45';g.beginPath();g.moveTo(cx-s*.08,y+s*.78);g.lineTo(cx-s*.08,y+s*.62);g.quadraticCurveTo(cx,y+s*.56,cx+s*.08,y+s*.62);g.lineTo(cx+s*.08,y+s*.78);g.closePath();g.fill();
+  g.fillStyle='#e2b04a';g.beginPath();g.moveTo(x+s*.86,y+s*.9);g.quadraticCurveTo(x+s*.8,y+s*.78,x+s*.88,y+s*.7);g.quadraticCurveTo(x+s*.96,y+s*.8,x+s*.9,y+s*.9);g.closePath();g.fill();
+ }
+ g.restore();
+}
+/** Fog over the unknown land of the trek: one layer over all hidden cells, soft puffs inside it (never over seen land). */
+function drawFogLayer(g,cells,lx,ly,cell,w,night,t){
+ if(!cells.length)return;
+ g.save();g.beginPath();for(const c of cells)g.rect(lx+(c%w)*cell,ly+Math.floor(c/w)*cell,cell,cell);g.clip();
+ g.fillStyle=night?'#2f3d3e':'#e4e9e0';for(const c of cells)g.fillRect(lx+(c%w)*cell-1,ly+Math.floor(c/w)*cell-1,cell+2,cell+2);
+ const tone=night?'255,255,255,':'255,255,255,',peak=night?.07:.5;
+ for(const c of cells){
+  const h=(c*2654435761)>>>0,x=lx+(c%w+.5)*cell,y=ly+(Math.floor(c/w)+.5)*cell,drift=Math.sin(t/2600+c)*cell*.05;
+  for(let k=0;k<2;k++){
+   const px=x+(((h>>(k*7))&127)/127-.5)*cell*.8+drift,py=y+(((h>>(k*7+3))&127)/127-.5)*cell*.8,r=cell*(.75+((h>>(k*5))&7)*.04);
+   const gr=g.createRadialGradient(px,py,0,px,py,r);gr.addColorStop(0,`rgba(${tone}${peak})`);gr.addColorStop(1,`rgba(${tone}0)`);
+   g.fillStyle=gr;g.fillRect(px-r,py-r,r*2,r*2);
+  }
+ }
+ g.restore();
+}
+// The choices of the trek sites as the player reads them (rules: TREK.choices).
+const SITE_TEXT={
+ kurgan:{title:'Старый курган',text:'На вершине стоит каменная баба. Под дёрном может что-то лежать.',a:'Раскопать: +2 находки, −3 шага',b:'Подняться наверх: видно дальше'},
+ ford:{title:'Брод',text:'Река перегородила дорогу.',a:'Вброд: одна находка намокнет',b:'Искать мелкое место: −2 шага'},
+ camp:{title:'Стоянка кочевников',text:'У костра предлагают обмен и рассказывают о дороге.',a:'Обменять находку на провиант: +4 шага',b:'Расспросить: покажут родники'}
+};
+/** Cells the trek player can see: next to the walked ones, around a climbed kurgan, the springs a camp told about. */
+export function trekVisible(plan,st){
+ const vis=new Set(),w=plan.w,h=plan.h;
+ const around=(c,r)=>{for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const x=c%w+dx,y=Math.floor(c/w)+dy;if(x>=0&&x<w&&y>=0&&y<h)vis.add(y*w+x);}};
+ for(const c of st.seen)around(c,1);
+ for(const [c,ch] of st.chosen){const r=TREK.choices[st.sites.get(c)][ch].reveal;if(r==='around')around(c,2);else if(r==='springs')for(const sp of st.springs)vis.add(sp);}
+ return vis;
+}
+/** A spring of the trek: a little pool in stones and «+3» on a light tag (shape + number, readable day and night). */
+function drawSpring(g,x,y,s,used,gain){
+ const cx=x+s/2,cy=y+s*.6;g.save();if(used)g.globalAlpha*=.45;
+ g.fillStyle='#a9a294';for(const [a,b,r] of [[-.3,-.04,.1],[.3,-.02,.09],[-.18,.2,.08],[.22,.2,.09],[0,-.2,.08]]){g.beginPath();g.arc(cx+a*s,cy+b*s,r*s,0,6.3);g.fill();}
+ g.fillStyle='#6fa3c4';g.beginPath();g.ellipse(cx,cy,s*.27,s*.17,0,0,6.3);g.fill();
+ g.strokeStyle='#d8ecf5';g.lineWidth=Math.max(1.2,s/28);g.beginPath();g.ellipse(cx-s*.04,cy-s*.02,s*.14,s*.07,0,0,6.3);g.stroke();
+ if(!used){const fs=Math.max(10,Math.round(s*.24));g.font=`800 ${fs}px system-ui,sans-serif`;const t=`+${gain}`,tw=g.measureText(t).width+fs*.6;
+  g.fillStyle='#f4f8fb';rrect(g,cx-tw/2,y+s*.06,tw,fs*1.25,fs*.6);g.fill();g.fillStyle='#1f4f6e';g.textAlign='center';g.textBaseline='middle';g.fillText(t,cx,y+s*.06+fs*.65);}
+ g.restore();
+}
 
 /** Draw one item (forest) or trap in the cell (x,y,s). Shape + colour + letter label, so it does not rely on colour alone. */
 function drawItem(g,id,x,y,s,trap=false){
@@ -246,6 +336,19 @@ function drawItem(g,id,x,y,s,trap=false){
   g.fillStyle='#4f8a3f';g.beginPath();g.ellipse(cx,cy-r*0.95,r*0.5,r*0.22,0.3,0,6.3);g.fill();
  }else if(id==='herbs'){
   g.strokeStyle='#3f8a4a';g.lineWidth=Math.max(2,s/14);for(const dx of [-0.6,0,0.6]){g.beginPath();g.moveTo(cx+dx*r*0.5,cy+r*0.9);g.quadraticCurveTo(cx+dx*r*1.4,cy,cx+dx*r*1.1,cy-r*0.9);g.stroke();}
+ }else if(id==='woad'){
+  g.fillStyle='#5f7f98';for(const a of [-0.5,0,0.5]){g.beginPath();g.ellipse(cx+a*r,cy+r*0.25,r*0.3,r*0.85,a*0.6,0,6.3);g.fill();}
+  g.fillStyle='#e8c64a';for(const [dx,dy] of [[-0.5,-0.75],[0,-0.95],[0.5,-0.75],[-0.25,-1.05],[0.25,-1.05]]){g.beginPath();g.arc(cx+dx*r,cy+dy*r,r*0.2,0,6.3);g.fill();}
+ }else if(id==='madder_root'){
+  g.strokeStyle='#a8503f';g.lineWidth=Math.max(2.5,s/11);for(const dx of [-0.35,0.05,0.4]){g.beginPath();g.moveTo(cx+dx*r,cy-r*0.6);g.quadraticCurveTo(cx+dx*r*2.2,cy+r*0.2,cx+dx*r*0.8,cy+r*1.0);g.stroke();}
+  g.fillStyle='#8fae6f';g.beginPath();g.ellipse(cx,cy-r*0.85,r*0.8,r*0.3,0,0,6.3);g.fill();
+ }else if(id==='saffron_stigma'){
+  g.fillStyle='#a98fc6';for(const a of [-0.9,0,0.9]){g.beginPath();g.ellipse(cx+Math.sin(a)*r*0.5,cy-r*0.1,r*0.32,r*0.75,a*0.5,0,6.3);g.fill();}
+  g.strokeStyle='#d8552f';g.lineWidth=Math.max(1.5,s/22);for(const dx of [-0.25,0,0.25]){g.beginPath();g.moveTo(cx,cy+r*0.2);g.lineTo(cx+dx*r*1.6,cy-r*0.6);g.stroke();}
+  g.strokeStyle='#7f9a6a';g.beginPath();g.moveTo(cx,cy+r*0.4);g.lineTo(cx,cy+r*1.1);g.stroke();
+ }else if(id==='hay'){
+  g.fillStyle='#d8bf6a';rrect(g,cx-r*0.9,cy-r*0.6,r*1.8,r*1.3,r*0.3);g.fill();g.strokeStyle='#b49a4c';g.lineWidth=1.4;for(const dy of [-0.25,0.1,0.45]){g.beginPath();g.moveTo(cx-r*0.8,cy+dy*r);g.lineTo(cx+r*0.8,cy+dy*r);g.stroke();}
+  g.strokeStyle='#8a6a45';g.lineWidth=2;g.beginPath();g.moveTo(cx-r*0.2,cy-r*0.6);g.lineTo(cx-r*0.2,cy+r*0.7);g.stroke();
  }else if(id==='hazelnut'){
   g.fillStyle='#9a6a3a';g.beginPath();g.ellipse(cx,cy+r*0.1,r*0.75,r*0.9,0,0,6.3);g.fill();g.fillStyle='#6b8f3a';g.beginPath();g.ellipse(cx,cy-r*0.6,r*0.8,r*0.45,0,Math.PI,0);g.fill();
  }else{g.fillStyle='#6aa84f';g.beginPath();g.arc(cx,cy,r*0.8,0,6.3);g.fill();}
@@ -302,6 +405,7 @@ const SKY={dawn:['#f2d8c4','#f7ead3'],day:['#cfe4e4','#ecf2dd'],dusk:['#efc39b',
 
 const FISH_HELP='Забрось, когда кольцо над рыбой. Поплавок подрагивает — жди; ушёл под воду — жми «Подсечь!» и держи: катушка тянет. Шкала краснеет — отпусти, иначе леска лопнет. Отпустишь надолго — рыба уйдёт.';
 const FORAGE_HELP='Тапни соседнюю клетку, чтобы сделать шаг, или дальнюю — пройду кратчайшим путём. Каждый шаг — из запаса. Мухомор отнимает ещё 2 шага. Собери как можно больше.';
+const TREK_HELP='Карта в тумане: видно только то, что рядом. Тапни соседнюю клетку — шаг, дальнюю видимую — пройду кратчайшим путём. Овраг отнимает ещё 2 шага, родник возвращает 3. На кургане, броду и стоянке кочевников выбери, как поступить.';
 
 /**
  * opts: {trip, route, rules (catalog.trip_games), serverNow(), itemName(id), timeText(sec),
@@ -311,18 +415,18 @@ const FORAGE_HELP='Тапни соседнюю клетку, чтобы сдел
  */
 export function openTripGame(opts){
  if(opts.trip.game.kind==='fell')return openFellGame(opts);
- const trip=opts.trip,game=trip.game,plan=game.plan,fish=game.kind==='fish',rules={...RULES,...(opts.rules||{})},f2=F2(rules);
+ const trip=opts.trip,game=trip.game,plan=game.plan,fish=game.kind==='fish',trek=game.kind==='trek',rules={...RULES,...(opts.rules||{})},f2=F2(rules);
  if(fish&&plan.v!==f2.v)throw new Error('old fishing plan');
  const name=opts.itemName||(id=>id),speciesName=id=>f2.species[id]?.name||id;
  const prev=document.activeElement,inerted=[];
  let closed=false,done=false,sending=false,started=false,raf=0,confirming=false,srTimer=0,t0=0,layoutTimer=0;
  const root=node('div','fg-overlay tg-overlay');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');
- const title=fish?`Рыбалка: ${opts.route?.name||''}`:`Прогулка: ${opts.route?.name||''}`;root.setAttribute('aria-label',title);
+ const title=fish?`Рыбалка: ${opts.route?.name||''}`:trek?`Переход: ${opts.route?.name||''}`:`Прогулка: ${opts.route?.name||''}`;root.setAttribute('aria-label',title);
  const top=node('div','fg-top'),head=node('strong','',title),timer=node('span','fg-timer'),close=btn('×','fg-close',()=>requestClose());
  close.setAttribute('aria-label','Закрыть игру');timer.title='Осталось на игру';
  top.append(head,timer,close);
  const stage=node('div','fg-stage'),canvas=node('canvas','fg-canvas');canvas.tabIndex=0;stage.append(canvas);
- const hud=node('div','fg-hud'),forecast=node('div','fg-forecast'),stat=node('div','fg-stat'),help=node('p','fg-help',fish?FISH_HELP:FORAGE_HELP),status=node('div','fg-status');
+ const hud=node('div','fg-hud'),forecast=node('div','fg-forecast'),stat=node('div','fg-stat'),help=node('p','fg-help',fish?FISH_HELP:trek?TREK_HELP:FORAGE_HELP),status=node('div','fg-status');
  status.setAttribute('role','status');hud.append(forecast,stat,help,status);
  const sr=node('div','fg-sr');sr.setAttribute('role','status');sr.setAttribute('aria-live','polite');
  const controls=node('div','fg-controls tg-controls');
@@ -342,7 +446,8 @@ export function openTripGame(opts){
  let acc=0,bite=0,nibbles=[],bitten=false,nibbled=0,hooked=null,fst=null,toggles=[],holding=false,splash=[];
  /* ---- FORAGE state */
  let path='',queue=[],stepAt=0,st=fish?null:walk(plan,'');
- const pathLimit=plan.budget;
+ const siteCount=Object.keys(plan.sites||{}).length,pathLimit=plan.budget+(plan.spring_gain||0)*(plan.springs||[]).length+siteCount+(siteCount?4:0);
+ const stepsLeft=s=>Math.max(0,plan.budget-s.used);   // walk() already gives the spring steps back
 
  const act=btn('','fg-act primary tg-big'),undo=btn('Шаг назад','fg-act'),fin=btn('Готово','fg-act primary'),skip=btn('Без игры','fg-act');
  controls.append(...(fish?[act]:[undo,fin]),skip);
@@ -423,9 +528,9 @@ export function openTripGame(opts){
    act.disabled=done||sending||phase==='result'||phase==='over'||!started||(phase==='aim'&&tNow()<freeAt);
   }else{
    st=walk(plan,path);const sc=forageScore(plan,path)||0;
-   stat.textContent=`Шагов осталось: ${Math.max(0,plan.budget-st.used)} из ${plan.budget} · собрано: ${st.got}`+(st.hit?` · ловушек: ${st.hit}`:'');
-   forecast.textContent=path.length?`Прогноз: ${pct(quality(sc,rules))} от нормы`:`Бонус до +${pct(rules.bonus)} к находкам`;
-   undo.disabled=sending||done||!path.length;fin.disabled=sending||done||!path.length;
+   stat.textContent=`Шагов осталось: ${stepsLeft(st)} из ${plan.budget} · собрано: ${st.got}`+(st.hit?` · ${trek?'оврагов':'ловушек'}: ${st.hit}`:'')+(st.drank?` · родников: ${st.drank}`:'');
+   forecast.textContent=path.length?`Прогноз: ${pct(quality(sc,rules))} от нормы`:`Бонус до +${pct(rules.bonus)} ${trek?'к добыче':'к находкам'}`;
+   undo.disabled=sending||done||!path.length;fin.disabled=sending||done||!path.length||!!st?.pending;
   }
  }
 
@@ -434,7 +539,8 @@ export function openTripGame(opts){
   if(done||sending||confirming)return false;
   const next=path+ch;if(next.length>pathLimit||!walk(plan,next)){return false;}
   path=next;paint();
-  const s=walk(plan,path);announce(`Собрано ${s.got}, шагов осталось ${Math.max(0,plan.budget-s.used)}`);
+  const s=walk(plan,path);announce(`Собрано ${s.got}, шагов осталось ${stepsLeft(s)}`);
+  if(s.pending){queue=[];showChoice(s);}
   return true;
  }
  function cellOf(e){
@@ -443,18 +549,31 @@ export function openTripGame(opts){
  }
  function route(to){
   const s=walk(plan,path);if(!s||to===s.cur)return;
+  const vis=trek?trekVisible(plan,s):null;
+  if(vis&&!vis.has(to)){say('Там туман: подойди ближе.',true);return;}
   const prevMap=new Map([[s.cur,null]]),todo=[s.cur];
   for(let i=0;i<todo.length&&!prevMap.has(to);i++){
    const c=todo[i];
-   for(const ch of 'UDLR'){const d=DIRS[ch],x=c%plan.w+d[0],y=idiv(c,plan.w)+d[1];if(x<0||x>=plan.w||y<0||y>=plan.h)continue;const n=y*plan.w+x;if(s.traps.has(n)&&n!==to)continue;if(!prevMap.has(n)){prevMap.set(n,[c,ch]);todo.push(n);}}
+   for(const ch of 'UDLR'){const d=DIRS[ch],x=c%plan.w+d[0],y=idiv(c,plan.w)+d[1];if(x<0||x>=plan.w||y<0||y>=plan.h)continue;const n=y*plan.w+x;if((s.traps.has(n)||(vis&&(!vis.has(n)||s.sites.has(n)&&!s.seen.has(n))))&&n!==to)continue;if(!prevMap.has(n)){prevMap.set(n,[c,ch]);todo.push(n);}}
   }
   const chars=[];for(let k=to;prevMap.get(k);k=prevMap.get(k)[0])chars.push(prevMap.get(k)[1]);
   chars.reverse();
-  if(!prevMap.has(to)){say('Туда не пройти, не наступив на мухомор.',true);return;}
+  if(!prevMap.has(to)){say(trek?'Туда не пройти, не спускаясь в овраг.':'Туда не пройти, не наступив на мухомор.',true);return;}
   if(!walk(plan,path+chars.join(''))){say('Не хватит шагов, чтобы дойти.',true);return;}
   queue=chars;say('');
  }
- function undoStep(){if(done||sending||!path.length)return;queue=[];path=path.slice(0,-1);paint();}
+ function undoStep(){if(done||sending||!path.length)return;queue=[];root.querySelector('.tg-choice')?.remove();path=path.slice(0,/[12]$/.test(path)?-2:-1);paint();canvas.focus({preventScroll:true});}
+ // A trek site: a short choice of two (trip_games.py TREK_CHOICES); «Шаг назад» steps off the site instead.
+ function showChoice(s){
+  root.querySelector('.tg-choice')?.remove();
+  const kind=s.pending,t=SITE_TEXT[kind],box=node('div','fg-result tg-choice');box.setAttribute('role','dialog');box.setAttribute('aria-label',t.title);
+  const pick=ch=>{box.remove();tryStep(ch);canvas.focus({preventScroll:true});};
+  const a=btn(t.a,'primary wide',()=>pick('1')),b=btn(t.b,'fg-act wide',()=>pick('2'));
+  const noFind=kind==='camp'&&s.got<1;a.disabled=noFind;
+  const stack=node('div','qw-btn-stack');stack.append(a);if(noFind)stack.append(node('p','qw-btn-hint','Пока нечего предложить: сначала что-нибудь найди.'));
+  stack.append(b,btn('Шаг назад','fg-act wide',()=>undoStep()));
+  box.append(node('h2','',t.title),node('p','',t.text),stack);root.append(box);(noFind?b:a).focus();
+ }
  function onKey(e){
   if(closed||e.ctrlKey||e.metaKey||e.altKey)return;
   if(e.code==='Escape'){e.preventDefault();e.stopPropagation();if(confirming)cancelClose();else requestClose();return;}
@@ -517,7 +636,7 @@ export function openTripGame(opts){
   const t=opts.tripNow?.()||trip,tg=t.game&&t.game.state==='done'?t.game:null,box=node('div','fg-result');
   const local=fish?fishResult(plan,{v:f2.v,bait,casts:log},rules):null;
   const score=tg?tg.score:(fish?local?.score:forageScore(plan,path))||0,q=tg?tg.q:quality(score,rules);
-  box.append(node('h2','',fish?'Рыбалка сыграна':'Прогулка сыграна'),node('p','fg-line',`Оценка ${pct(score)} · добыча ×${(q/1000).toFixed(2).replace('.',',')} от нормы`));
+  box.append(node('h2','',fish?'Рыбалка сыграна':trek?'Переход пройден':'Прогулка сыграна'),node('p','fg-line',`Оценка ${pct(score)} · добыча ×${(q/1000).toFixed(2).replace('.',',')} от нормы`));
   if(fish){
    const catchList=tg?.catch||local?.catch||[];
    const list=node('ul','tg-catch');
@@ -562,7 +681,7 @@ export function openTripGame(opts){
  function showIntro(){
   const box=node('div','fg-result tg-intro');box.setAttribute('role','dialog');box.setAttribute('aria-label','Правила');
   const base=goodsText(trip.outputs,name),best=goodsText(scaledOutputs(trip.outputs,quality(1000,rules)),name);
-  const go=btn('Начать','primary wide',()=>{box.remove();started=true;t0=performance.now();stage.classList.add('tg-live');paint();canvas.focus({preventScroll:true});say(fish?'Кольцо бежит по воде. Жми, когда оно над рыбой.':'Выбери клетку. Мухомор — ловушка: −2 шага.');});
+  const go=btn('Начать','primary wide',()=>{box.remove();started=true;t0=performance.now();stage.classList.add('tg-live');paint();canvas.focus({preventScroll:true});say(fish?'Кольцо бежит по воде. Жми, когда оно над рыбой.':trek?'Иди в туман. Овраг — −2 шага, родник — +3.':'Выбери клетку. Мухомор — ловушка: −2 шага.');});
   if(fish){
    const rc=f2.routes[trip.route],rare=rc?.rare;
    box.append(node('h2','','Порыбачу сам'),node('p','tg-sky',skyLine(plan)),
@@ -575,7 +694,7 @@ export function openTripGame(opts){
    if(rare)box.append(node('p','fg-compare',`Здесь водится редкая рыба — ${speciesName(rare)}. Она идёт только на точный заброс и попадает в журнал улова.`));
    box.append(node('p','fg-compare',`Автопилот: ${base}. Идеальная игра: ${best}. Время поездки и опыт не меняются.`));
   }else{
-   box.append(node('h2','','Пойду сам'),node('p','',`Короткий сбор: ${plan.budget} шагов на поляне. Это около минуты.`),
+   box.append(node('h2','','Пойду сам'),node('p','',trek?`Переход: ${plan.budget} шагов по земле в тумане — видно только то, что рядом. Родники дают ещё по 3 шага, овраги отнимают по 2. На кургане, броду и стоянке кочевников надо выбрать, как поступить. Это пара минут.`:`Короткий сбор: ${plan.budget} шагов на поляне. Это около минуты.`),
     node('p','fg-compare',`Автопилот: ${base}. Идеальная игра: ${best}.`),node('p','fg-compare','Время поездки и опыт не меняются; хуже автопилота не будет.'));
   }
   const stack=node('div','qw-btn-stack');stack.append(go,btn('Без игры','secondary wide',()=>finishClose()));box.append(stack);root.append(box);go.focus();
@@ -712,31 +831,36 @@ export function openTripGame(opts){
  }
  function drawForest(g,ts,L,calm){
   const {w,h,cell,left:lx,top:ly}=size;
+  if(trek)L=trekLook(trip.route);
   g.fillStyle=L.grass[0];g.fillRect(0,0,w,h);
   const s=st||walk(plan,'');
-  const items=s.items,traps=s.traps;
+  const items=s.items,traps=s.traps,springs=s.springs||new Set(),sites=s.sites||new Map(),vis=trek?trekVisible(plan,s):null,night=isNight(),fog=[];
   for(let y=0;y<plan.h;y++)for(let x=0;x<plan.w;x++){
    const c=y*plan.w+x,X=lx+x*cell,Y=ly+y*cell;
    g.fillStyle=(x+y)%2?L.grass[0]:L.grass[1];g.fillRect(X,Y,cell,cell);
+   if(vis&&!vis.has(c)){fog.push(c);continue;}
    if(s.seen.has(c)&&c!==s.cur&&c!==plan.start){g.fillStyle=isNight()?'#ffffff10':'#00000010';g.fillRect(X,Y,cell,cell);}
    if(items.has(c)&&!s.seen.has(c))drawItem(g,plan.items[c],X,Y,cell);
-   else if(traps.has(c)){drawItem(g,'',X,Y,cell,true);}
+   else if(traps.has(c)){if(trek)drawRavine(g,X,Y,cell);else drawItem(g,'',X,Y,cell,true);}
+   else if(springs.has(c))drawSpring(g,X,Y,cell,s.seen.has(c),plan.spring_gain||3);
+   if(sites.has(c))drawSite(g,sites.get(c),X,Y,cell,s.chosen.has(c));
    g.strokeStyle=L.tile;g.lineWidth=1;g.strokeRect(X+0.5,Y+0.5,cell-1,cell-1);
   }
+  drawFogLayer(g,fog,lx,ly,cell,plan.w,night,calm?0:ts);
   g.strokeStyle=L.frame;g.lineWidth=3;g.strokeRect(lx-1.5,ly-1.5,plan.w*cell+3,plan.h*cell+3);
   // walked path
   if(path.length){g.strokeStyle=isNight()?'#ffe9a8aa':'#2f6f4b88';g.lineWidth=Math.max(3,cell/9);g.lineCap='round';g.lineJoin='round';g.beginPath();
    let c=plan.start;g.moveTo(lx+(c%plan.w+0.5)*cell,ly+(idiv(c,plan.w)+0.5)*cell);
-   for(const ch of path){const d=DIRS[ch];c=(idiv(c,plan.w)+d[1])*plan.w+(c%plan.w+d[0]);g.lineTo(lx+(c%plan.w+0.5)*cell,ly+(idiv(c,plan.w)+0.5)*cell);}g.stroke();}
+   for(const ch of path){const d=DIRS[ch];if(!d)continue;c=(idiv(c,plan.w)+d[1])*plan.w+(c%plan.w+d[0]);g.lineTo(lx+(c%plan.w+0.5)*cell,ly+(idiv(c,plan.w)+0.5)*cell);}g.stroke();}
   // the basket
   const bx=lx+(s.cur%plan.w)*cell,by=ly+idiv(s.cur,plan.w)*cell;
   g.fillStyle='#a47544';rrect(g,bx+cell*0.2,by+cell*0.38,cell*0.6,cell*0.4,cell*0.1);g.fill();g.strokeStyle='#6f4c28';g.lineWidth=2;g.stroke();
   g.beginPath();g.arc(bx+cell/2,by+cell*0.4,cell*0.22,Math.PI,0);g.stroke();
   if(!started){g.fillStyle=L.ink;g.font='600 14px system-ui,sans-serif';g.textAlign='center';g.fillText('Приготовься…',w/2,ly-8>14?ly-8:14);}
   // step-budget bar under the field
-  const bw=plan.w*cell,used=Math.min(plan.budget,s.used);
+  const bw=plan.w*cell,left=stepsLeft(s),total=Math.max(plan.budget,left);
   g.fillStyle=isNight()?'#ffffff22':'#00000018';rrect(g,lx,ly+plan.h*cell+8,bw,8,4);g.fill();
-  g.fillStyle=used>=plan.budget?'#d9805c':'#4f9d5d';rrect(g,lx,ly+plan.h*cell+8,bw*(1-used/plan.budget),8,4);g.fill();
+  g.fillStyle=left<=0?'#d9805c':'#4f9d5d';rrect(g,lx,ly+plan.h*cell+8,bw*Math.min(1,left/total),8,4);g.fill();
  }
 
  layout();paint();

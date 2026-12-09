@@ -547,11 +547,15 @@ def test_new_year_has_every_decor_form_the_owner_decided_on():
 @pytest.mark.parametrize('fid', FILLED)
 def test_tasks_are_completable_from_obtainable_goods_at_their_level(fid):
     from qw_farm.catalog import ITEMS
+    from qw_farm.catalog import DYE_GOODS
     for t in F.CONTENT[fid]['tasks']:
         have = _everything_obtainable(t['level'])
         assert 1 <= t['level'] <= 30
         for i, option in enumerate(t['options']):
             assert all(ITEMS[k]['kind'] in ('product', 'crop', 'forest', 'fish') and not ITEMS[k].get('bound') for k in option)
+            if set(option) & set(DYE_GOODS):     # a dyer's alternative (costume, ribbons): never one of the two ordinary options
+                assert i >= 2 and set(option) - set(DYE_GOODS) <= have, f'{fid}/{t["id"]} option {i}'
+                continue
             assert set(option) <= have, f'{fid}/{t["id"]} option {i} needs goods not obtainable at level {t["level"]}: {set(option) - have}'
         assert len(t['options']) >= 2                                                # a fallback from ordinary goods
         assert sum(ITEMS[k]['price'] * q for k, q in t['options'][0].items()) > 0

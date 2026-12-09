@@ -6,7 +6,7 @@ Old farms get an empty market on first load; nothing is granted retroactively.
 """
 from hashlib import sha256
 import math
-from .catalog import (CROPS, ITEMS, RECIPES, NPCS, REP_NAMES, REP_POINTS, REP_BONUS, REP_SPECIAL_LEVEL, NPC_TASTES,
+from .catalog import (CROPS, DYE_GOODS, ITEMS, RECIPES, NPCS, REP_NAMES, REP_POINTS, REP_BONUS, REP_SPECIAL_LEVEL, NPC_TASTES,
                       MARKET, PLOT_LIMITS, level, income_ref, OLD_ORCHARD_PRICES)
 from .domain import need, find, inventory, event, unbound
 from . import progression, textile
@@ -16,6 +16,8 @@ SCHEMAS = {
     'contract_claim': {'contract'},
 }
 CARAVAN = MARKET['caravan']
+COLOR_GOODS = DYE_GOODS          # dyed cloth, yarn and festive goods of the dyeworks branch
+COLOR_BONUS_PCT = 50
 CONTRACTS = MARKET['contracts']
 TZ_OFFSET = CONTRACTS['tz_offset']      # Europe/Moscow has no DST: a fixed UTC+3
 MAX_REP_LEVEL = len(REP_POINTS) - 1
@@ -171,12 +173,19 @@ def make_caravan(farm, now):
         pool = sorted(i for i in products if ITEMS[i]['price'] >= 8) or sorted(products)
     chosen = sorted(pool, key=lambda i: _rng(rng, i))[:n]
     crates = [dict(item=i, qty=max(1, min(12, round(each / ITEMS[i]['price']))), done=False, unit_price=ITEMS[i]['price']) for i in chosen]
+    # «Цветной» crate (FARM_DYEWORKS_AND_ENDGAME.md §3.4): a farm that can dye gets one crate of dyed goods that pays COLOR_BONUS_PCT more.
+    colored = sorted(i for i in COLOR_GOODS if i in products and i not in chosen)
+    if colored and crates:
+        item = sorted(colored, key=lambda i: _rng(rng, 'color:' + i))[0]
+        crates[-1] = dict(item=item, qty=max(1, min(6, round(each / ITEMS[item]['price']))), done=False, unit_price=ITEMS[item]['price'],
+                          color=True)
     value = sum(ITEMS[c['item']]['price'] * c['qty'] for c in crates)
+    bonus = sum(math.ceil(ITEMS[c['item']]['price'] * c['qty'] * COLOR_BONUS_PCT / 100) for c in crates if c.get('color'))
     npc = NPCS[(rng // 5) % len(NPCS)][0]
     hours = CARAVAN['min_hours'] + (rng // 29) % (CARAVAN['max_hours'] - CARAVAN['min_hours'] + 1)
     decor = CARAVAN['decor'][(rng // 101) % len(CARAVAN['decor'])] if (rng // 53) % 100 < CARAVAN['decor_chance'] else None
     m['caravan'] = dict(id=f'caravan_{seq}', npc=npc, started_at=now, deadline=now + hours * 3600, crates=crates,
-                        value=value, coins=math.ceil(value * (100 + CARAVAN['premium']) / 100),
+                        value=value, coins=math.ceil(value * (100 + CARAVAN['premium']) / 100) + bonus,
                         xp=max(5, value // CARAVAN['xp_div']), decor=decor)
     event(farm, now, f'К ферме подъехал обоз: {npc} просит {len(crates)} ящиков до {hours} ч. Загляни на доску заказов.', 'caravan')
 

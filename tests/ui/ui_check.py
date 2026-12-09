@@ -547,7 +547,11 @@ def gap_scenarios(base):
           for tab in ('orders', 'inventory', 'team', 'production', 'orchard', 'lake', 'neighbors', 'land', 'secrets')],
         ('farm-workshop', base + '/app/farm', "document.querySelector('#rail [data-tab=production]')?.click(); await wait(800); "
                                               "document.querySelector('#panel-content .object-card')?.click()"),
+        ('farm-expeditions', base + '/app/farm', "document.querySelector('#farm-menu-button')?.click(); await wait(800); "
+                                                 "document.querySelector('[data-tab=expeditions]')?.click()"),
         ('farm-catalog', base + '/app/farm', "document.querySelector('#catalog-button')?.click()"),
+        # Plantation hectares: harvest, humate, dome and uproot buttons in one card (the dev farm needs hectares: scripts/dev_farm_state.py).
+        ('farm-plantations', base + '/app/farm', "document.getElementById('plantations-door')?.click()"),
         ('farm-menu-sheet', base + '/app/farm', "document.querySelector('#farm-menu-button')?.click()"),
         ('farm-village-errand', base + '/app/farm', "document.querySelector('#rail [data-tab=village]')?.click(); await wait(1200); "
                                                     "document.querySelector('[data-village-npc=\"Петух Олег\"]')?.click(); await wait(1500)"),

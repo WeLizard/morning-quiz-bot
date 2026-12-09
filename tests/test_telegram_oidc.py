@@ -96,6 +96,8 @@ def test_valid_rs256_and_es256_tokens_give_the_telegram_id():
     user = check(make_token())
     assert (user.user_id, user.display_name, user.issued_at) == (UID, 'Тест Игрок', NOW - 5)
     assert check(make_token(alg='ES256')).user_id == UID
+    # Telegram sends the id as a decimal string, although its docs show a number.
+    assert check(make_token(claims(id=str(UID)))).user_id == UID
     # aud may be a list; the name falls back to given/family name, then the username.
     assert check(make_token(claims(aud=['other', CLIENT_ID]))).user_id == UID
     assert check(make_token(claims(name=..., family_name='Игрок'))).display_name == 'Тест Игрок'
@@ -132,7 +134,11 @@ def test_claims_bind_issuer_audience_nonce_and_user():
         'other nonce': claims(nonce=oidc_nonce('another-browser-secret-0123456789')),
         'no nonce': claims(nonce=...),
         'no Telegram id (openid scope only)': claims(id=...),
-        'id as string': claims(id=str(UID)),
+        'id as a non-decimal string': claims(id='12a'),
+        'id with a sign or padding': claims(id='+' + str(UID)),
+        'id with a leading zero': claims(id='0' + str(UID)),
+        'id as an empty string': claims(id=''),
+        'id as a float': claims(id=float(UID)),
         'id as bool': claims(id=True),
         'id out of range': claims(id=2**53),
     }
@@ -167,8 +173,8 @@ def test_rejection_names_the_failed_check_without_token_values():
     other = oidc_nonce('another-browser-secret-0123456789')
     nonce_reason = reason(make_token(claims(nonce=other)))
     assert nonce_reason.endswith('nonce=str[43]') and other not in nonce_reason and NONCE not in nonce_reason
-    id_reason = reason(make_token(claims(id=str(UID))))
-    assert id_reason.endswith('id=str') and str(UID) not in id_reason
+    id_reason = reason(make_token(claims(id='12a' + str(UID))))
+    assert id_reason.endswith('id=str[15]') and str(UID) not in id_reason
 
 
 def test_nonce_and_client_id_helpers():

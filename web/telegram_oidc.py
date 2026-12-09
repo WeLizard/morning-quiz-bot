@@ -159,6 +159,9 @@ def verify_id_token(token, keys, *, client_id, nonce, now, max_age=600, skew=60)
             raise ValueError()
         step = 'id'
         uid = claims.get('id')
+        # The docs show a number; real tokens carry the id as a decimal string (sandbox, 2026-12-09).
+        if isinstance(uid, str) and re.fullmatch(r'[1-9][0-9]{0,15}', uid):
+            uid = int(uid)
         if type(uid) is not int or not 0 < uid < 2**52:
             raise ValueError()
         name = claims.get('name')
@@ -187,7 +190,8 @@ def _rejection(step, claims, now):
         value = claims.get('nonce')
         detail['nonce'] = f'str[{len(value)}]' if isinstance(value, str) else type(value).__name__
     elif step == 'id':
-        detail['id'] = type(claims.get('id')).__name__
+        value = claims.get('id')
+        detail['id'] = f'str[{len(value)}]' if isinstance(value, str) else type(value).__name__
     return step + ' ' + ' '.join(f'{key}={value}' for key, value in detail.items())
 
 

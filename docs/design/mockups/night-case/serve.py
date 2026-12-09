@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from functools import partial
@@ -25,7 +26,10 @@ class Handler(SimpleHTTPRequestHandler):
         clean = path.split('?', 1)[0].split('#', 1)[0]
         for prefix, base in ROUTES:
             if clean.startswith(prefix):
-                target = (base / clean[len(prefix):]).resolve()
+                # A lexical check: «..» cannot leave the folder, while a junction inside it is followed. In a git
+                # worktree web/mini_client/night is a junction to the main checkout's art (it is outside git);
+                # resolve() would take it for an escape and answer 404.
+                target = Path(os.path.normpath(base / clean[len(prefix):]))
                 if target == base or base in target.parents:
                     return str(target)
         return str(HERE / '__missing__')

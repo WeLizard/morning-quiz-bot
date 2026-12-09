@@ -43,7 +43,9 @@ def test_page_is_public_html_under_the_strict_page_policy(monkeypatch):
                     'Кому данные передаются', 'Сколько хранятся данные', 'Как изменить или удалить данные'):
         assert f'<h2>{heading}</h2>' in html
     # Not configured yet: a visible placeholder, never a raw template marker.
-    assert '{{' not in html and html.count('class="privacy-todo"') == 2
+    assert '{{' not in html and html.count('class="privacy-todo"') == 1
+    # Without a contact the page points to the in-app report form instead of a placeholder.
+    assert '<p>Написать можно прямо из приложения: ⚙ → «Сообщить о проблеме».</p>' in html
     assert css.status_code == 200 and 'text/css' in css.headers['content-type']
     assert js.status_code == 200 and 'javascript' in js.headers['content-type']
     assert raw.status_code == 404, 'the template is served only through the route'
@@ -54,7 +56,8 @@ def test_operator_and_contact_come_from_the_server_environment(monkeypatch):
     monkeypatch.setenv('MQB_PRIVACY_CONTACT', '@quiz_support')
     html = fetch('/app/privacy')[0].text
     assert 'Оператор: Оператор &lt;b&gt;Тест&lt;/b&gt; &amp; Ко.' in html
-    assert '<a href="https://t.me/quiz_support">@quiz_support</a>' in html
+    assert ('Связаться: <a href="https://t.me/quiz_support">@quiz_support</a>. Ещё можно написать прямо из приложения'
+            in html)
     assert 'privacy-todo' not in html
 
 

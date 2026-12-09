@@ -303,7 +303,10 @@ def render_privacy_page(operator, contact):
     operator, contact = (operator or '').strip(), (contact or '').strip()
     page = PRIVACY_PAGE.read_text(encoding='utf-8')
     page = page.replace('{{OPERATOR}}', html.escape(operator) if operator else todo('будет указан'), 1)
-    return page.replace('{{CONTACT}}', _privacy_contact(contact) if contact else todo('контакт будет указан'), 1)
+    report = 'прямо из приложения: ⚙ → «Сообщить о проблеме».'
+    line = (f'Связаться: {_privacy_contact(contact)}. Ещё можно написать {report}' if contact
+            else f'Написать можно {report}')  # the in-app report is a working channel without a contact
+    return page.replace('{{CONTACT}}', line, 1)
 
 
 def static_cache_control(path):

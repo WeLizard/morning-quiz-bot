@@ -9,7 +9,11 @@ body{margin:0;background:var(--qw-bg);color:var(--qw-text);font-family:var(--qw-
 .privacy-head{display:flex;align-items:center;min-height:var(--qw-header-h);padding-top:var(--qw-safe-top)}
 .privacy-brand{display:inline-flex;align-items:center;gap:var(--qw-s-3);min-height:var(--qw-tap);color:var(--qw-text);
   font-size:var(--qw-fs-control);font-weight:750;text-decoration:none}
-.privacy-mark{width:28px;height:30px;border-radius:11px 11px 9px 9px;background:var(--qw-accent-fill);transform:rotate(-8deg)}
+/* The hub mark (web/mini_client/styles.css .topbar .brand .mark): a lime face, tilted. */
+.privacy-mark{position:relative;width:30px;height:32px;border-radius:12px 12px 10px 10px;background:#d0fc50;transform:rotate(-8deg)}
+.privacy-mark:before,.privacy-mark:after{content:"";position:absolute;top:9px;width:6px;height:7px;border-radius:50%;background:#172300}
+.privacy-mark:before{left:7px}.privacy-mark:after{right:7px}
+.privacy-mark i{position:absolute;top:19px;left:12px;width:8px;height:4px;border-radius:0 0 8px 8px;background:#172300}
 .privacy{padding-bottom:calc(var(--qw-s-7) + var(--qw-safe-bottom))}
 .privacy h1{font-size:var(--qw-fs-h1);font-weight:800;line-height:1.15;margin:var(--qw-s-4) 0 var(--qw-s-2)}
 .privacy-date{color:var(--qw-muted);font-size:var(--qw-fs-small);margin:0 0 var(--qw-s-5)}

@@ -31,8 +31,18 @@ SCANNER = r"""
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     if (r.width < 1 || r.height < 1 || cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) return false;
     if (el.closest('[hidden],[aria-hidden="true"],dialog:not([open])')) return false;
-    const cx = Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1), cy = Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1);
-    if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) return false;
+    // Only the part left after the viewport and every clipping ancestor (a scrolled chip strip, a panel) counts:
+    // a chip scrolled out of its strip is not on screen, even though the strip itself sits under the probe point.
+    let x0 = Math.max(r.left, 0), y0 = Math.max(r.top, 0), x1 = Math.min(r.right, innerWidth), y1 = Math.min(r.bottom, innerHeight);
+    for (let p = el.parentElement; p && x1 - x0 >= 1 && y1 - y0 >= 1; p = p.parentElement) {
+      const ps = getComputedStyle(p);
+      if (ps.overflowX === 'visible' && ps.overflowY === 'visible') continue;
+      const pr = p.getBoundingClientRect();
+      if (ps.overflowX !== 'visible') { x0 = Math.max(x0, pr.left); x1 = Math.min(x1, pr.right); }
+      if (ps.overflowY !== 'visible') { y0 = Math.max(y0, pr.top); y1 = Math.min(y1, pr.bottom); }
+    }
+    if (x1 - x0 < 1 || y1 - y0 < 1) return false;
+    const cx = Math.min((x0 + x1) / 2, innerWidth - 1), cy = Math.min((y0 + y1) / 2, innerHeight - 1);
     const top = document.elementFromPoint(cx, cy);
     return !top || el.contains(top) || top.contains(el);
   };
@@ -1069,4 +1079,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
+    reconfigure = getattr(sys.stdout, 'reconfigure', None)
+    if reconfigure:  # a Russian Windows console is cp1251: messages with «↔» or «≥» must not crash the report
+        reconfigure(encoding='utf-8', errors='replace')
     sys.exit(main(sys.argv))

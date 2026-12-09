@@ -141,5 +141,7 @@ test('building purpose is generated from the catalog: what it makes, from what, 
  assert.deepEqual(Array.from(m.buildingPurpose('feedmill',null)),[]);
  // long lists are trimmed
  const big={items:{},recipes:{},animals:{}};for(let i=0;i<9;i++){big.items['i'+i]={name:'Т'+i};big.recipes['r'+i]={building:'x',inputs:{['i'+i]:1},outputs:{['o'+i]:1}};}
- assert.ok(m.buildingPurpose('x',big).join(' ').includes('и др.'));
+ const trimmed=m.buildingPurpose('x',big).join(' ');
+ assert.ok(trimmed.includes('и др.'),trimmed);
+ assert.ok(!trimmed.includes('..'),`a trimmed list ends the sentence with one period: ${trimmed}`);
 });

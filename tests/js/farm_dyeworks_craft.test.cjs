@@ -7,12 +7,13 @@ const gateBlock=()=>{const a=source.indexOf('const dyeSealed=');const b=source.i
 class Node{constructor(text,cls){this.textContent=text;this.className=cls;this.children=[];this.dataset={};this.attributes={};this.classList={add:c=>{this.className=[this.className,c].filter(Boolean).join(' ');}};}append(...n){this.children.push(...n);}setAttribute(k,v){this.attributes[k]=String(v);}getAttribute(k){return this.attributes[k]??null;}all(){return this.children.flatMap(c=>c instanceof Node?[c,...c.all()]:[]);}}
 const INDIGO={id:'indigo',name:'Сварить индиго',building:'dyeworks',inputs:{blueberry:2,mordant:1},outputs:{dye_indigo:2},seconds:1500,level:25,dyeworks:'indigo'};
 const MADDOR={id:'madder',name:'Настоять марену',building:'dyeworks',inputs:{beet:8,mordant:1},outputs:{dye_madder:2},seconds:1500,level:25,dyeworks:'madder'};
+const MORDANT={id:'mordant',name:'Сварить протраву',building:'dyeworks',inputs:{wood:3,herbs:1},outputs:{mordant:6},seconds:900,level:25,dyeworks:'mordant'};
 const LINEN={id:'linen',name:'Сковать лён',building:'loom',inputs:{flax:2},outputs:{linen:1},seconds:900,level:14};
 function setup({objects=[],learned=[],catalog={indigo:INDIGO,madder:MADDOR,linen:LINEN},stock={},level=30}={}){
  const p=new Node(),calls=[],notes=[],jumps=[];
  const dw=objects.find(o=>o.type==='dyeworks');
  const ctx={NAV:{recipeInputs:r=>r.inputs},S:{me:{level,coins:9e4,objects,dyeworks:{recipes:learned.map(r=>({recipe:r}))},inventory:stock},farm:{objects,is_owner:true},catalog:{recipes:catalog,buildings:{dyeworks:{name:'Красильня'}},animals:{},items:{}}},
-  own:()=>true,heading:()=>{},el:(tag,text,cls)=>new Node(text,cls),card:(title,sub,ico)=>new Node(title,`card ${ico}`),goods:n=>new Node(JSON.stringify(n),'goods'),
+  own:()=>true,heading:()=>{},el:(tag,text,cls)=>new Node(text,cls),card:(title,sub,ico)=>Object.assign(new Node(title,`card ${ico}`),{sub}),goods:n=>new Node(JSON.stringify(n),'goods'),
   note:t=>notes.push(t),button:(text,fn_,cls,disabled=false)=>{const n=new Node(text,cls);n.disabled=!!disabled;n.onclick=fn_;return n;},
   command:(...a)=>calls.push(a),itemName:x=>x,duration:x=>x,now:()=>1000,lvlOf:()=>1,slotsOf:()=>4,speedOf:()=>1,
   enough:needs=>Object.entries(needs).every(([k,q])=>(stock[k]||0)>=q),stock:id=>stock[id]||0,
@@ -77,4 +78,12 @@ test('the dyeworks screen cooks learned recipes instead of apologising',()=>{
  assert.ok(absent.notes.some(t=>/Котлы остыли/.test(t)),'пока красильни нет, мастерская и правда пуста');
  assert.equal(absent.p.all().filter(n=>n.className==='secondary recipe-go')[0].disabled,true);
  assert.equal(absent.p.all().some(n=>n.textContent==='К красильне на карте'),false);
+});
+
+test('the mordant card is a mordant recipe, not a dye recipe',()=>{
+ const v=setup({objects:[dwObj()],learned:['mordant','indigo'],catalog:{mordant:MORDANT,indigo:INDIGO},stock:{wood:3,herbs:1}});
+ v.ctx.renderDyeworks(v.p);
+ const subs=Object.fromEntries(v.p.all().filter(n=>n.sub).map(n=>[n.textContent,n.sub]));
+ assert.equal(subs['Сварить протраву'],'рецепт протравы');
+ assert.equal(subs['Сварить индиго'],'рецепт краски');
 });

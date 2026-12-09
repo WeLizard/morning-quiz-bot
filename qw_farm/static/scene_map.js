@@ -133,6 +133,8 @@ const PURPOSE_LEAD={mill:'Мелет урожай в муку и масло.',fe
 const PURPOSE_NOTE={compost_heap:'Подкормка срабатывает только от твоих рук: когда грядку сажаешь ты и когда урожай в саду собираешь ты. Трактор, комбайн и помощники её не тратят. Куча одна на ферму.'};
 const uniq=a=>[...new Set(a)];
 const short=(a,max)=>a.slice(0,max).join(', ')+(a.length>max?' и др.':'');
+// End a sentence once: a list cut by short() already ends with «и др.», so it takes no second period.
+const dot=s=>s.endsWith('.')?s:s+'.';
 /** Two short lines: what the building makes, from what, and who or what needs it (a third from PURPOSE_NOTE). [] for decor and plain houses. */
 export function buildingPurpose(type,catalog){
  if(type==='road')return ['Грунтовая дорога занимает одну свободную клетку. Продолжай существующую дорогу или прокладывай новые повороты и перекрёстки.'];
@@ -148,7 +150,7 @@ export function buildingPurpose(type,catalog){
    const count=Object.values(catalog.recipes||{}).filter(r=>r.inputs&&id in r.inputs).length;
    return count?[`${hint.name} ${hint.verb} для ${count} рецептов; для цепочек может понадобиться несколько ${hint.house}`]:[];
   });
-  return [`Здесь живут ${String(a.name).toLowerCase()}: дают ${short(out,4)}.`,`Корм: ${short(feed,4)}.${needs.length?` ${needs.join('. ')}.`:''}`];
+  return [`Здесь живут ${String(a.name).toLowerCase()}: дают ${dot(short(out,4))}`,`Корм: ${dot(short(feed,4))}${needs.length?` ${needs.join('. ')}.`:''}`];
  }
  if(!recipes.length)return [];
  const outIds=uniq(recipes.flatMap(r=>Object.keys(r.outputs||{}))),inIds=uniq(recipes.flatMap(r=>Object.keys(r.inputs||{})));
@@ -156,7 +158,7 @@ export function buildingPurpose(type,catalog){
  for(const a of Object.values(catalog.animals||{}))if(outIds.some(id=>a.inputs&&id in a.inputs))users.push(String(a.name).toLowerCase());
  for(const r of Object.values(catalog.recipes||{}))if(r.building!==type&&outIds.some(id=>r.inputs&&id in r.inputs))for(const o of Object.keys(r.outputs||{}))users.push(nm(o));
  const lead=PURPOSE_LEAD[type],extra=PURPOSE_NOTE[type];
- return [`${lead?lead+' ':''}Делает: ${short(outIds.map(nm),5)}.`,`Из: ${short(inIds.map(nm),5)}.${users.length?` Нужно для: ${short(uniq(users),4)}.`:''}`,...(extra?[extra]:[])];
+ return [`${lead?lead+' ':''}Делает: ${dot(short(outIds.map(nm),5))}`,`Из: ${dot(short(inIds.map(nm),5))}${users.length?` Нужно для: ${dot(short(uniq(users),4))}`:''}`,...(extra?[extra]:[])];
 }
 
 /** Camera pan that puts world point (wx,wy) in the middle of a w×h viewport. */

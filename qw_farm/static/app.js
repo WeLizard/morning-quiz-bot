@@ -1993,7 +1993,7 @@ function renderDyeworks(p){
  if(learned.length&&!dw)note('Красильни на ферме ещё нет: поставь её среди мастерских, и выученные рецепты заработают.',p);
  for(const r of learned){
   const spec=S.catalog.recipes?.[r.recipe];if(!spec)continue;
-  const c=card(spec.name,'рецепт краски',DYE_ICONS[spec.id]||'alchemy'),[row]=recipeRow(dw,spec);
+  const c=card(spec.name,spec.id==='mordant'?'рецепт протравы':'рецепт краски',DYE_ICONS[spec.id]||'alchemy'),[row]=recipeRow(dw,spec);
   c.append(row);
   if(dw&&dw.jobs.length>=slotsOf(dw))note('Все места заняты: забери партию и вари снова.',c);
   p.append(c);

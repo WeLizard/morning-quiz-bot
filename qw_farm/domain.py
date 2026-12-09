@@ -163,6 +163,13 @@ def reachable(farm):
     return sorted(result)
 
 
+def orderable(farm):
+    """Goods residents and the caravan may ask for: what the farm can make, minus bound goods (mordant, dyes, merchant
+    wares). Bound goods never leave the farm (``unbound``), so an order for them would pay coins for them and a crate
+    of them could never be loaded."""
+    return [item for item in reachable(farm) if not ITEMS[item].get('bound')]
+
+
 def order_recent(farm, commit=True):
     """Keep the last four item sets per resident, including active legacy orders."""
     if 'order_recent' not in farm:
@@ -180,7 +187,7 @@ def order_recent(farm, commit=True):
 def make_order(farm, slot, now):
     seq=farm['order_seq']
     rng=int(sha256(f'{farm["id"]}:{seq}:{slot}'.encode()).hexdigest()[:16],16)
-    products=reachable(farm)
+    products=orderable(farm)
     recent=order_recent(farm, commit=False)
     active=[o for o in farm['orders'] if o['slot']!=slot]
     occupied={item for order in active for item in order['needs']}

@@ -10,7 +10,7 @@ import pytest
 
 from qw_farm import construction, dyeworks, farm_rewards, market, tavern, textile
 from qw_farm.catalog import (BUILDINGS, DYES, ITEMS, LEVELS, RECIPES, _av, _xp_r9, level)
-from qw_farm.domain import FarmError, apply, project, reachable, validate_state
+from qw_farm.domain import FarmError, apply, make_order, orderable, project, reachable, validate_state
 from qw_farm.expansion import WORKSHOP_TYPES, plan_repeats, restartable
 from tests.test_farm_automation_r7 import T0, add_building, cmd, err, farm
 
@@ -202,6 +202,21 @@ def test_the_tavern_never_serves_a_bound_dyer_good():
     for dye in DYES:
         state['inventory'][dye] = 5
     assert not [dish for dish in tavern.dishes(state) if ITEMS[dish].get('bound')]
+
+
+def test_residents_and_the_caravan_never_ask_for_a_bound_dyer_good():
+    # Learned dyer goods are reachable (contracts may ask to CRAFT them), but they never leave the farm: an order would
+    # pay coins for them, and a caravan crate of them could never be loaded (caravan_fill refuses bound goods).
+    state = dyefarm(list(SEAL_OF.values()))
+    assert {'mordant', *DYES} <= set(reachable(state))
+    assert not [i for i in orderable(state) if ITEMS[i].get('bound')]
+    asked = set()
+    for seq in range(400):
+        state['order_seq'] = seq
+        asked.update(make_order(state, 0, T0)['needs'])
+        market.make_caravan(state, T0)
+        asked.update(c['item'] for c in state['market']['caravan']['crates'])
+    assert not [i for i in asked if ITEMS[i].get('bound')]
 
 
 def test_a_merge_keeps_learned_recipes_craftable():

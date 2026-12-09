@@ -145,7 +145,10 @@ def test_basket_items_leave_the_barn_win_or_lose_and_a_missing_item_voids_the_ba
     validate_state(f)
 
 
-def test_lose_expiry_bad_logs_and_switching_battles():
+def test_lose_expiry_bad_logs_and_switching_battles(monkeypatch):
+    # The plan seed is random in play; about 3 % of seeds let the naive bot survive battle 3. Fix the seed so the
+    # lose branch is tested every run.
+    monkeypatch.setattr(battle_app, 'token_hex', lambda n: '0' * (2 * n))
     f = farm(at=JAN02)
     f['village_games'] = {}
     f['village_games'][GAME] = dict(battle_app.blank(KEY), best=[2, 2, 0], rounds=[6, 9, 0])

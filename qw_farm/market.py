@@ -153,8 +153,8 @@ def crate_count(lv):
 
 
 def reachable_items(farm):
-    from .domain import reachable
-    return reachable(farm)
+    from .domain import orderable
+    return orderable(farm)
 
 
 def make_caravan(farm, now):

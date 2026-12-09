@@ -35,6 +35,11 @@ export class SvgCtx {
   ellipse(x, y, rx, ry, rot = 0, a0 = 0, a1 = Math.PI * 2, ccw = false) {
     const T = Math.PI * 2;
     if (Math.abs(a1 - a0) >= T - 1e-9) {   // a whole ellipse: two half arcs
+      if (rot) {   // a turned whole ellipse (leaves): the same two half arcs about its own axis
+        const dx = rx * Math.cos(rot), dy = rx * Math.sin(rot), deg = n(rot * 180 / Math.PI);
+        this.d += `M${n(x - dx)} ${n(y - dy)}A${n(rx)} ${n(ry)} ${deg} 1 0 ${n(x + dx)} ${n(y + dy)}A${n(rx)} ${n(ry)} ${deg} 1 0 ${n(x - dx)} ${n(y - dy)}Z`;
+        return;
+      }
       this.d += `M${n(x - rx)} ${n(y)}A${n(rx)} ${n(ry)} 0 1 0 ${n(x + rx)} ${n(y)}A${n(rx)} ${n(ry)} 0 1 0 ${n(x - rx)} ${n(y)}Z`;
       return;
     }

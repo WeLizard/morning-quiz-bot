@@ -219,6 +219,8 @@ def _g(gid, name, kind, place, lvl, k, seller='agata', source='fair', limit=1, n
                 wired=wired, bound=True, orchard=kind in ('voucher', 'graft'), ref=ref)
 
 
+# A third option with a festive good of the dyeworks branch (costume, ribbons; FARM_DYEWORKS_AND_ENDGAME.md §3.4) is an alternative
+# for dyers, never the only way: the first two options stay ordinary goods.
 def _t(tid, title, host, lvl, options, reward):
     return dict(id=tid, title=title, host=host, level=lvl, options=options, reward=reward)
 
@@ -263,7 +265,8 @@ CONTENT = {
 CONTENT['new_year'] = dict(
     tasks=[
         _t('table', 'Новогодний стол', 'Агата', 6, [{'pie': 2, 'pancake': 3, 'cheese': 2}, {'pancake': 4, 'bread': 4, 'cheese': 3}], 'fest_ny_cap'),
-        _t('warm', 'Варежки и шарфы всей деревне', 'Соня', 7, [{'mittens': 2, 'scarf': 1}, {'yarn': 5, 'wool': 6}], 'fest_ny_mitten_garland'),
+        _t('warm', 'Варежки и шарфы всей деревне', 'Соня', 7, [{'mittens': 2, 'scarf': 1}, {'yarn': 5, 'wool': 6}, {'festive_costume': 1}],
+           'fest_ny_mitten_garland'),
         _t('plaid', 'Пледы на скамейки у ёлки', 'Соня', 8, [{'wool_plaid': 1}, {'wool_cloth': 2, 'pillow': 1}], 'fest_ny_plaid'),
         _t('ginger', 'Пряники на ёлку', 'Агата', 7, [{'gingerbread': 3}, {'honey': 4, 'flour': 3}], 'fest_ny_sign'),
     ],
@@ -326,7 +329,7 @@ CONTENT['maslenitsa'] = dict(
 CONTENT['spring_flowers'] = dict(
     tasks=[
         _t('bouquet', 'Букет для соседки', 'Ёж', 7, [{'bouquet': 1}, {'lavender': 6}], 'fest_flw_vase'),
-        _t('ribbons', 'Ленточки на грядки', 'Соня', 6, [{'linen': 2}, {'linen_thread': 8}], 'fest_flw_ribbons'),
+        _t('ribbons', 'Ленточки на грядки', 'Соня', 6, [{'linen': 2}, {'linen_thread': 8}, {'festive_ribbons': 2}], 'fest_flw_ribbons'),
         _t('gear', 'Вечная шестерёнка', 'Крот', 4, [{'wood': 8}, {'wood': 4, 'hay': 6}], 'fest_flw_gear'),
     ],
     goods=[
@@ -458,7 +461,8 @@ CONTENT['berry_fest'] = dict(
 # «Иван Купала» (9.2 item 7): a night festival. The fern flower is found through the riddle of Зверушка (her game).
 CONTENT['kupala'] = dict(
     tasks=[
-        _t('wreath', 'Сплести венок', 'Соня', 6, [{'lavender': 8, 'linen_thread': 2}, {'herbs': 10, 'linen_thread': 3}], 'fest_kup_gate'),
+        _t('wreath', 'Сплести венок', 'Соня', 6, [{'lavender': 8, 'linen_thread': 2}, {'herbs': 10, 'linen_thread': 3}, {'lavender': 8, 'festive_ribbons': 1}],
+           'fest_kup_gate'),
         _t('fern', 'Травы для Зверушки', 'Зверушка', 3, [{'herbs': 12, 'mushroom': 4}, {'chanterelle': 6, 'wildberry': 6}], 'fest_kup_fern'),
         _t('fire', 'Дрова для костра у пруда', 'Крот', 2, [{'wood': 12}, {'wood': 6, 'hay': 6}], 'fest_kup_fire'),
     ],
@@ -561,7 +565,7 @@ CONTENT['harvest_fair'] = dict(
         _t('pumpkin', 'Самая большая тыква', 'Кая', 6, [{'pumpkin': 10}, {'pumpkin': 6, 'potato': 10}], 'fest_harv_pumpkins'),
         _t('tower', 'Пирог до небес: тыквенная башня', 'Агата', 6, [{'pie': 3}, {'pumpkin': 8, 'flour': 6}], 'fest_harv_flag'),
         _t('convoy', 'Обоз урожая', 'Игорь', 6, [{'wool_cloth': 1, 'potato': 10}, {'linen': 2, 'cabbage': 10}], 'fest_harv_cart'),
-        _t('wreath', 'Колосья на венок', 'Соня', 5, [{'wheat': 20, 'yarn': 1}, {'rye': 15, 'yarn': 1}], 'fest_harv_gate'),
+        _t('wreath', 'Колосья на венок', 'Соня', 5, [{'wheat': 20, 'yarn': 1}, {'rye': 15, 'yarn': 1}, {'wheat': 20, 'festive_ribbons': 1}], 'fest_harv_gate'),
     ],
     goods=[
         _g('fest_harv_monument', 'Памятник урожаю на ферме', 'decor_big', 'farm2', 25, 1000, note='2×2, для самых больших ферм'),
@@ -586,7 +590,7 @@ CONTENT['pumpkin_night'] = dict(
     tasks=[
         _t('pie', 'Найди пропавший пирог', 'Филиныч', 6, [{'pie': 1}, {'pumpkin': 6, 'flour': 4}], 'fest_pn_web'),
         _t('lanterns', 'Фонари для ночной смены', 'Зверушка', 6, [{'pumpkin': 8}, {'pumpkin': 4, 'oil': 2}], 'fest_pn_lanterns'),
-        _t('treat', 'Угощение для ряженых', 'Агата', 3, [{'oat_cookie': 4}, {'jam': 2, 'bun': 2}], 'fest_pn_scarecrow'),
+        _t('treat', 'Угощение для ряженых', 'Агата', 3, [{'oat_cookie': 4}, {'jam': 2, 'bun': 2}, {'festive_costume': 1}], 'fest_pn_scarecrow'),
     ],
     goods=[
         _g('fest_pn_lantern', 'Тыква-фонарь', 'decor', 'farm1', 5, 80),

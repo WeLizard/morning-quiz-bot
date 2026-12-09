@@ -491,8 +491,9 @@ def test_dyes_come_from_the_magpie_and_from_a_sealed_dyeworks_recipe():
         assert d not in outputs and d not in CROPS and ITEMS[d]['bound'] and ITEMS[d]['kind'] == 'dye'
         assert any(d == e['item'] for e in M.ENTRIES.values() if e['kind'] == 'dye')
     from qw_farm import dyeworks as DW            # the second source is only the dyeworks, and only its own note opens it
-    dyer = [r for r in RECIPES.values() if r['building'] == 'dyeworks']
+    dyer = [r for r in RECIPES.values() if r['building'] == 'dyeworks' and r.get('dyeworks')]   # the yarn dyeing there only uses dyes
     assert {r['dyeworks'] for r in dyer} == set(DW.RECIPE_OF.values())
+    assert not [r for r in RECIPES.values() if r['building'] == 'dyeworks' and not r.get('dyeworks') and set(r['outputs']) & set(DYES)]
     assert set(DYES) <= {k for r in dyer for k in r['outputs']}
     for fid in festivals.FESTIVALS:
         for g in festivals.content(fid)['goods']:

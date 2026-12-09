@@ -1025,6 +1025,7 @@ body,.topbar,.rail,.side-panel,.card,dialog,.seedbar,.seedcard,.map-chip,.map-co
 .tg-baits{flex-wrap:wrap;--qw-game-accent-fill:var(--green);--qw-game-accent-ink:#fff;--qw-game-muted:var(--ink);--qw-game-line:var(--line)}
 :root[data-farm-theme=night] .tg-baits{--qw-game-accent-ink:var(--accent-ink)}.tg-baits>button{min-height:44px;padding:4px 8px;font-size:13px}.tg-baits>button:disabled{opacity:.45}
 .tg-intro .qw-btn-stack{margin-top:12px}.tg-intro .qw-btn-stack .wide{margin-top:0}
+.tg-choice h2{text-align:center}.tg-choice p{margin:6px 0;font-size:14px;text-align:center}.tg-choice .qw-btn-stack{margin-top:12px}.tg-choice .qw-btn-stack .wide{margin-top:0}
 .tg-catch{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:4px;font-weight:650}
 .tg-catch li.rare{color:#9a6a12}:root[data-farm-theme=night] .tg-catch li.rare{color:#f1cf75}
 .tg-new{font-size:12px;font-weight:700;color:var(--green2);margin-left:4px}
@@ -1243,7 +1244,14 @@ html .scene-area .map-controls{display:flex;flex-direction:column;border:1px sol
 .rail.farm-menu .farm-menu-item>.tab-badge,.farm-menu-button>.tab-badge{position:static;flex:none;min-width:22px;height:22px;margin-left:auto;padding:0 6px;border-radius:999px;background:var(--farm-badge);color:var(--farm-badge-ink);font-size:12px;font-weight:800;line-height:22px;text-align:center;transform:none}
 /* За околицей: three picture cards in a row */
 .farm-menu-section.is-art .farm-menu-items{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.farm-menu-section.is-art.has-plantations .farm-menu-items{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* four cards: 2 x 2; five: three on top and two wider below (6 columns) */
+.farm-menu-section.is-art .farm-menu-items[data-count="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.farm-menu-section.is-art .farm-menu-items[data-count="5"]{grid-template-columns:repeat(6,minmax(0,1fr))}
+.farm-menu-section.is-art .farm-menu-items[data-count="5"]>*{grid-column:span 2}
+.farm-menu-section.is-art .farm-menu-items[data-count="5"]>:nth-child(n+4){grid-column:span 3}
+.expedition-note{display:flex;flex-direction:column;gap:2px;margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--surface-soft);font-style:italic}
+.expedition-note b{font-style:normal}
+.caravan-pick{margin-top:8px}
 .rail.farm-menu .farm-menu-item.farm-menu-art{flex-direction:column;align-items:stretch;gap:4px;padding:4px;border:1px solid var(--line);background:var(--surface)}
 .rail.farm-menu .farm-menu-item.farm-menu-art.active{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
 .rail.farm-menu .farm-menu-art>svg{position:static;flex:none;display:block;width:100%;height:auto;aspect-ratio:160/68;border-radius:9px;inset:auto}

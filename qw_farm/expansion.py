@@ -11,7 +11,7 @@ from .catalog import (tick, VERSION, CROPS, ITEMS, RECIPES, ANIMALS, EQUIPMENT, 
                       level, animal_batch, animal_xp, ANIMAL_XP_LEGACY, queue_slots, effective_level, RECIPE_SPEED, land_bound, GROUPS,
                       MAX_SHIFT_ACTIONS, SHIFT_INTERVAL, route_level, trip_kind)
 from .domain import need, named, find, number, duration, inventory, pay, event
-from . import catalog, market, progression, economy, fields, projects, trip_games, swans, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards
+from . import catalog, market, progression, economy, fields, projects, trip_games, swans, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions
 
 GRAINS = frozenset({'wheat', 'corn', 'oat', 'rye', 'rice', 'buckwheat'})
 ROOTS = frozenset({'carrot', 'beet', 'potato'})
@@ -634,6 +634,7 @@ def settle(farm, now):
     now = tick(now)
     upgrade_state(farm, now)
     market.settle(farm, now)  # caravan arrival/expiry and the Moscow-day contract reset, even with no workers
+    expeditions.settle(farm, now)  # a neighbours' caravan invitation nobody answered: the inviter's half comes back
     fields.settle(farm, now)  # r9 stage 15: autopilot/expired field runs and ripening, even with no workers
     meadow.update(farm, now)
     workers = [(key, val, EQUIPMENT[key] if key in EQUIPMENT else HELPERS[key])
@@ -944,10 +945,12 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
     elif kind == 'start_trip':
         route = named(ROUTES, data['route'])
         fishing = route.get('kind') == 'fishing'
+        far = route.get('kind') == 'expedition'
         unlock = route_level(route)
-        need(lv >= unlock, 'locked', f'{"Рыбалка" if fishing else "Тропа"} открывается с уровня {unlock}.')
+        need(lv >= unlock, 'locked', f'{"Рыбалка" if fishing else "Экспедиция" if far else "Тропа"} открывается с уровня {unlock}.')
+        need(not route.get('joint'), 'joint_route', f'В «{route["name"]}» одного не берут: позови соседа на экране экспедиций.')
         need(isinstance(data['guide'], str), 'invalid_command', 'Неверный проводник.', 422)
-        need(len(farm['trips']) < 2, 'trip_limit', 'Заняты оба места для лесных вылазок и рыбалки. Сначала забери одну корзину или улов.')
+        need(len(farm['trips']) < 2, 'trip_limit', 'Заняты оба места для поездок: лес, озеро и экспедиции. Сначала забери одну корзину или улов.')
         guide = named(HELPERS, data['guide']) if data['guide'] else None
         partner = route.get('helper')                      # a route that only a certain guide knows (logging_plot -> lumberjack)
         if partner:
@@ -958,8 +961,9 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
             need(guide['role'] == 'guide' and guide['id'] in farm['helpers'], 'not_hired', 'Этот проводник ещё не нанят.')
             need(not any(guide['id'] in (t['guide'], t.get('helper')) for t in farm['trips']), 'guide_busy', 'Проводник ещё не вернулся.')
         else:
-            need(not any(not t['guide'] for t in farm['trips']), 'trip_active', address_g(form, 'Ты уже занят вылазкой или рыбалкой.', 'Ты уже занята вылазкой или рыбалкой.',
-                                                            'Твоё место для вылазок и рыбалки уже занято.') + ' Во вторую можно отправить проводника.')
+            need(not any(not t['guide'] and not t.get('partner') for t in farm['trips']), 'trip_active',
+                 address_g(form, 'Ты уже занят вылазкой или рыбалкой.', 'Ты уже занята вылазкой или рыбалкой.',
+                           'Твоё место для вылазок и рыбалки уже занято.') + ' Во вторую можно отправить проводника.')
         inventory(farm, route['inputs'], -1)
         gift = pay(farm, route['cost'])
         outputs = deepcopy(route['outputs'])
@@ -967,31 +971,32 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         if matched:
             first = next(iter(outputs))
             outputs[first] += guide.get('bonus', 1)       # lumberjack: +2 on the Timber path; logging_plot has no guide bonus (the saw game pays)
-        seconds = duration(route['seconds'] * (.8 if guide else 1), speed, farm)
-        trip = dict(id=command_id, route=route['id'], kind=route.get('kind', 'forest'), guide=data['guide'], started_at=now,
-                    ready_at=now + seconds, outputs=outputs, xp=route['xp'],
-                    secret=route.get('secret'), version=VERSION,
-                    taken=dict(coins=route['cost'], gift=gift, items=deepcopy(route['inputs'])))
+        trip = new_trip(farm, route, data['guide'], command_id, now, speed, outputs,
+                        dict(coins=route['cost'], gift=gift, items=deepcopy(route['inputs'])))
         if partner and not guide:
             trip['helper'] = partner                       # he lends the saw: busy (cannot guide) until the trip is collected
-        if not data['guide']:                              # the player goes himself: an optional minigame for a bonus on top
-            trip['game'] = trip_games.make_game(farm, command_id, route, now)
         farm['trips'].append(trip)
         farm['trip_seq'] += 1
         text = (f'Рыбалка «{route["name"]}» началась. Можно закрыть игру; улов не пропадёт.' if fishing else
+                f'Экспедиция «{route["name"]}» выступила в путь. Можно закрыть игру; добыча не пропадёт.' if far else
                 f'Вылазка «{route["name"]}» началась. Можно закрыть игру; корзина не пропадёт.')
     elif kind == 'collect_trip':
         trip = find(farm['trips'], data['trip'])
-        fishing = trip_kind(trip) == 'fishing'
+        tk = trip_kind(trip)
+        fishing = tk == 'fishing'
         need(trip['ready_at'] <= now, 'not_ready', 'Рыбалка ещё не завершена.' if fishing else 'Поход ещё не завершён.')
         outputs = trip_games.final_outputs(trip)
         inventory(farm, outputs)
         progression.grant_xp(farm, trip['xp'], 'trip', now, True)
-        farm['stats']['fishing_trips' if fishing else 'forages'] += 1
+        if tk != 'expedition':
+            farm['stats']['fishing_trips' if fishing else 'forages'] += 1
         if trip.get('secret'):
             discover(farm, trip['secret'], now)
         farm['trips'].remove(trip)
-        text = ('Улов отправлен на склад: ' if fishing else 'Лесная корзина разобрана: ') + ', '.join(f'{ITEMS[k]["name"]} ×{q}' for k, q in outputs.items()) + '.'
+        text = ('Улов отправлен на склад: ' if fishing else 'Экспедиция вернулась: ' if tk == 'expedition' else 'Лесная корзина разобрана: ') + \
+            ', '.join(f'{ITEMS[k]["name"]} ×{q}' for k, q in outputs.items()) + '.'
+        if tk == 'expedition':
+            text += expeditions.on_collect(farm, trip, now)
     elif kind == 'feed_swans':
         text = swans.feed(farm, now)
     elif kind == 'trip_play':
@@ -1014,8 +1019,19 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
     return text
 
 
+def new_trip(farm, route, guide, command_id, now, speed, outputs, taken):
+    """A trip record (start_trip, and both halves of a neighbours' caravan). A trip without a guide gets the minigame."""
+    trip = dict(id=command_id, route=route['id'], kind=route.get('kind', 'forest'), guide=guide, started_at=now,
+                ready_at=now + duration(route['seconds'] * (.8 if guide else 1), speed, farm), outputs=outputs, xp=route['xp'],
+                secret=route.get('secret'), version=VERSION, taken=taken)
+    if not guide:                                          # the player goes himself: an optional minigame for a bonus on top
+        trip['game'] = trip_games.make_game(farm, command_id, route, now)
+    return trip
+
+
 def validate_expansion(farm):
     market.validate_market(farm)
+    expeditions.validate(farm)
     fields.validate(farm)
     trip_games.validate(farm)
     swans.validate(farm)

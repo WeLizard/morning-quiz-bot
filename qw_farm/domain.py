@@ -151,7 +151,7 @@ def reachable(farm):
     for _ in range(20):
         old=len(result)
         for route in ROUTES.values():
-            if route_level(route)<=lv and set(route['inputs'])<=result:
+            if route_level(route)<=lv and not route.get('joint') and set(route['inputs'])<=result:   # a joint caravan needs a neighbour
                 result.update(route['outputs'])
         for a in ANIMALS.values():
             if any(o.get('animal')==a['id'] for o in farm['objects']) and a['level']<=lv and set(a['inputs'])<=result:
@@ -290,8 +290,10 @@ SCHEMAS={
  'list':{'item','qty','unit_price'},'buy':{'listing'},'cancel_listing':{'listing'},
  'pay_upkeep':set(),'fund_contribute':{'coins','items'},
 }
+SCHEMAS.update(caravan_invite=set(),caravan_join=set(),caravan_cancel=set())
 OPTIONAL_KEYS={'build':{'gift'},'forget_recipe':{'recipe'},'settings':{'allow_requests','notify_requests'}}
-SOCIAL={'request_neighbor','accept_neighbor','claim_neighbor_reward','remove_neighbor','block','unblock','help','prank','gift','buy'}
+SOCIAL={'request_neighbor','accept_neighbor','claim_neighbor_reward','remove_neighbor','block','unblock','help','prank','gift','buy',
+        'caravan_invite','caravan_join','caravan_cancel'}  # the last three: the neighbours' «Южный караван» (expeditions.py)
 
 
 def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_config=None):
@@ -320,7 +322,10 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         if 'revision' in data:
             need(type(data['revision']) is int and obj['revision']==data['revision'], 'stale_object','Объект изменился. Попробуй ещё раз.')
     lv=level(me['xp']); text='Готово.'
-    if kind=='plant' and isinstance(data['crop'],str) and data['crop'] in EXOTIC_BY_FRUIT:
+    if kind in {'caravan_invite','caravan_join','caravan_cancel'}:
+        from . import expeditions
+        text=expeditions.apply_social(me,other,kind,data,now,command_id,speed)
+    elif kind=='plant' and isinstance(data['crop'],str) and data['crop'] in EXOTIC_BY_FRUIT:
         spec=EXOTIC_BY_FRUIT[data['crop']]   # a foreign crop: one planting from a merchant's seed pack, no coins
         need(obj['type']=='plot' and obj['crop'] is None,'busy_plot','Эта грядка занята.')
         need(lv>=spec['level'],'locked','Эта культура откроется на следующем уровне.')
@@ -728,8 +733,10 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         if reward_events:
             other_events=[entry for entry in result['events'] if entry['kind']!='claim_farm_reward']
             result['events']=sorted(reward_events+other_events,key=lambda entry:entry['at'],reverse=True)[:JOURNAL_LIMIT]
-        from . import dyeworks, winter_dome
+        from . import dyeworks, winter_dome, expeditions
         result['dyeworks']=dyeworks.public(farm)
+        result['expeditions']=expeditions.public(farm,now)   # only the notes already found; the invitation of a caravan
+        result.pop(expeditions.CARAVAN,None)
         result.pop(winter_dome.KEY,None)  # partial blueprint progress stays hidden
         dome=winter_dome.public(farm)
         if dome is not None:

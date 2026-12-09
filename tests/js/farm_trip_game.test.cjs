@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
 // trip_game.js is an ES module: pure rules first, DOM only inside openTripGame (never called here). Imports are stubbed.
 const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/trip_game.js'),'utf8').replace(/^import .*$/mg,'').replace(/export (const|function|class) /g,'$1 ');
-const names='RULES FISH2 markPosition accuracy strikeTiming fishScore fishResult forageScore walk scaledOutputs quality finalOutputs canPlay playLeft bonusLine evalCast fight fightStart fightStep holdAt toggleRoom biteAt baitSpec hookedFish nibbleTimes skyLine grams fightPoints'.split(' ');
+const names='RULES FISH2 TREK markPosition accuracy strikeTiming fishScore fishResult forageScore walk scaledOutputs quality finalOutputs canPlay playLeft bonusLine evalCast fight fightStart fightStep holdAt toggleRoom biteAt baitSpec hookedFish nibbleTimes skyLine grams fightPoints'.split(' ');
 const ctx={Set,Map,Math,Object,String,Array,Number,JSON,performance:{now:()=>0},smallAnimal:()=>{}};vm.createContext(ctx);vm.runInContext(source+`\nglobalThis.api={${names.join(',')}};`,ctx);
 const api=ctx.api;
 const data=JSON.parse(fs.readFileSync(path.join(__dirname,'../fixtures/farm_trip_games/games.json'),'utf8'));
@@ -11,6 +11,17 @@ const planOf=c=>c.plan_ref?data.plans[c.plan_ref]:c.plan;
 test('rules shipped by the server equal the client defaults',()=>{
  for(const k of ['bonus','mark_period','dead_zone','acc_span','react','first_aim_ms','grid','trap_cost','step_cs'])assert.equal(api.RULES[k],data.rules[k],k);
  assert.deepEqual(plain(api.FISH2),data.rules.fish2);
+ assert.deepEqual(plain(api.TREK),data.rules.trek);
+});
+
+test('expedition «Переход»: JS replays every trek fixture like the server, springs give steps back',()=>{
+ const trek=data.cases.filter(c=>c.kind==='trek');
+ assert.ok(trek.length>=60);
+ for(const c of trek)assert.equal(api.forageScore(c.plan,c.log),c.score,c.name);
+ assert.ok(trek.some(c=>c.score===1000)&&trek.some(c=>c.score===null)&&trek.some(c=>c.score>0&&c.score<1000));
+ const sprung=trek.filter(c=>c.name.endsWith('/spring'));
+ assert.ok(sprung.length>=9&&sprung.every(c=>c.score!==null&&c.log.length>c.plan.budget));
+ for(const c of sprung){const st=api.walk(c.plan,c.log);assert.ok(st.drank>=1);assert.equal(api.walk(c.plan,c.log+'U'.repeat(30)),null);}
 });
 
 test(`JS score equals the server score on every fixture (${data.cases.length} cases)`,()=>{

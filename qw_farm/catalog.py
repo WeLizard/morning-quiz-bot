@@ -633,7 +633,12 @@ def validate():
     for r in ROUTES.values():
         assert r['seconds'] > 0 and set(r['inputs'])|set(r['outputs']) <= set(ITEMS)
         assert all(type(q) is int and q>0 for q in r['outputs'].values())
-        assert r['kind'] in {'forest', 'fishing'} and r['category'] == r['kind']
+        assert r['kind'] in {'forest', 'fishing', 'expedition'} and r['category'] == r['kind']
+        assert (r['kind'] == 'expedition') == (r.get('game') == 'trek') and (not r.get('joint') or r['kind'] == 'expedition')
+        if r['kind'] == 'expedition':
+            assert r['level'] >= EXPEDITION_LEVEL and 8 * 3600 <= r['seconds'] <= 24 * 3600 and set(r['inputs']) == {'bread', 'cheese', 'tea'}
+            assert ITEMS[r['rare']]['kind'] == 'find'
+            assert not r.get('joint') or all(q % 2 == 0 for q in [*r['inputs'].values(), *r['outputs'].values(), r['cost']])  # halves
         assert not r.get('helper') or (r['helper'] in HELPERS and HELPERS[r['helper']]['role'] == 'guide' and r['kind'] == 'forest')
         if r['kind'] == 'fishing':
             assert r['level'] >= FISHING_LEVEL and not r.get('secret')
@@ -1279,21 +1284,69 @@ for _id, _n, _p, _l, _col, (_oid, _on, _rn) in DYE_ROWS:
 # never by the plain level (the gate lives in textile.recipe_level, the single place that answers «from which level»).
 # The dye prices above are the magpie's and stay untouched: the baskets below are solved backwards from the workshop law
 # (value_out = value_in + _av(seconds, level)), so a sealed batch pays like a workshop and still costs less than buying the dye.
-# Raw materials are what a level-25 farm already has: the forest of «За околицей», berries, a field of saffron. Trips for
-# woad/madder root and the neighbour caravan (§3.3, §3.5) are later stages and do not change these rows.
+# The mordant is cooked from the forest of «За околицей»; the dyes from the raw plants of the far expeditions (§3.3):
+# woad from «Заливные луга», madder root from «Степной курган», saffron stigmas from the «Южный караван» (only with a
+# neighbour, §3.5). Raw prices are solved backwards from the dye prices: 4 woad + 1 mordant + AV = 2 indigo, and so on.
+for _id, _n, _p, _col in (('woad', 'Вайда', 14, '#5f7a9a'), ('madder_root', 'Корень марены', 24, '#a8503f'),
+                          ('saffron_stigma', 'Рыльца шафрана', 65, '#d8552f')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='expedition', level=30)
 ITEMS['mordant'] = dict(id='mordant', name='Протрава', price=19, color='#cfc7b2', kind='product', bound=True, level=25)
 BUILDINGS['dyeworks'] = dict(id='dyeworks', name='Красильня', cost=8000, level=25, w=2, h=2, decor=False)
 # recipe id (the note that teaches it), name, inputs, outputs, seconds
 DYEWORKS_RECIPE_ROWS = [
     ('mordant', 'Сварить протраву', {'wood': 3, 'herbs': 1}, {'mordant': 6}, 900),
-    ('indigo', 'Сварить индиго', {'blueberry': 2, 'mordant': 1}, {'dye_indigo': 2}, 1500),
-    ('madder', 'Настоять марену', {'beet': 8, 'mordant': 1}, {'dye_madder': 2}, 1500),
-    ('saffron', 'Выжать шафран', {'saffron': 1, 'mordant': 1}, {'dye_saffron': 2}, 1800),
+    ('indigo', 'Сварить индиго', {'woad': 4, 'mordant': 1}, {'dye_indigo': 2}, 1500),
+    ('madder', 'Настоять марену', {'madder_root': 4, 'mordant': 1}, {'dye_madder': 2}, 1500),
+    ('saffron', 'Выжать шафран', {'saffron_stigma': 2, 'mordant': 1}, {'dye_saffron': 2}, 1800),
 ]
 DYEWORKS_RECIPE_IDS = frozenset(r[0] for r in DYEWORKS_RECIPE_ROWS)
 for _i, _n, _inp, _out, _t in DYEWORKS_RECIPE_ROWS:
     RECIPES[_i] = dict(id=_i, name=_n, building='dyeworks', inputs=_inp, outputs=_out, seconds=_t, level=25,
                        xp=_xp_r9('dyeworks', _t), dyeworks=_i)
+
+# Dye consumers (FARM_DYEWORKS_AND_ENDGAME.md §3.4): dyed yarn in the dyeworks (open from its level, the dye may come from
+# Сорока), festive flags, ribbons and costumes in the tailor's shop. Prices follow the workshop law (value in + AV) / qty.
+# Flags and ribbons are what the third stage of «Ярмарочное поле» asks for; costumes go to festival tasks; one crate of a
+# caravan of a dyer's farm is a «цветной» crate (``market.COLOR_GOODS``).
+def _dye_good(rid, name, recipe_name, building, inputs, qty, seconds, lv, color):
+    value_in = sum(ITEMS[k]['price'] * q for k, q in inputs.items())
+    ITEMS[rid] = dict(id=rid, name=name, price=math.ceil((value_in + _av(seconds, lv)) / qty), color=color, kind='product', level=lv)
+    RECIPES[rid] = dict(id=rid, name=recipe_name, building=building, inputs=inputs, outputs={rid: qty}, seconds=seconds,
+                        level=lv, xp=_xp_r9(building, seconds), **({'exclusive': 'merchant'} if any(k in DYES for k in inputs) else {}))
+
+
+_dye_good('indigo_yarn', 'Синяя пряжа', 'Окрасить пряжу в индиго', 'dyeworks', {'yarn': 2, 'dye_indigo': 1}, 2, 1200, 25, '#46609c')
+_dye_good('madder_yarn', 'Красная пряжа', 'Окрасить пряжу мареной', 'dyeworks', {'yarn': 2, 'dye_madder': 1}, 2, 1200, 25, '#bd4d42')
+_dye_good('saffron_yarn', 'Золотая пряжа', 'Окрасить пряжу шафраном', 'dyeworks', {'yarn': 2, 'dye_saffron': 1}, 2, 1200, 25, '#e3a83a')
+_dye_good('festive_flags', 'Праздничные флажки', 'Сшить праздничные флажки', 'tailor', {'madder_linen': 1, 'indigo_linen': 1}, 3, 1800, 26, '#c9604f')
+_dye_good('festive_ribbons', 'Праздничные ленты', 'Сплести праздничные ленты', 'tailor', {'madder_yarn': 1, 'saffron_yarn': 1}, 4, 1200, 26, '#e0a93f')
+_dye_good('festive_costume', 'Праздничный костюм', 'Сшить праздничный костюм', 'tailor',
+          {'saffron_linen': 1, 'indigo_yarn': 1, 'madder_yarn': 1}, 1, 2400, 27, '#7d5aa6')
+DYE_GOODS = ('indigo_linen', 'madder_linen', 'saffron_linen', 'indigo_yarn', 'madder_yarn', 'saffron_yarn',
+             'festive_flags', 'festive_ribbons', 'festive_costume')
+
+# ---- Дальние экспедиции (FARM_DYEWORKS_AND_ENDGAME.md §3.3, §3.5; rules in qw_farm/expeditions.py) ------------------------------------
+# A route of kind ``expedition`` shares the two trip places with the forest and the lake. Provisions (bread, cheese, tea) and a fee
+# go along; the base haul is raw dye plants, a rare find may come on top, and the notes of the dyer turn up with a growing chance.
+# The «Южный караван» is ``joint``: only two neighbours together, each pays half and gets half (``expeditions.caravan_*``).
+EXPEDITION_LEVEL = 30
+for _id, _n, _p, _col in (('river_pearl', 'Речная жемчужина', 1500, '#e6e2f0'), ('kurgan_bead', 'Бусина из кургана', 2400, '#4f9e9a'),
+                          ('silk_skein', 'Моток шёлка-сырца', 3200, '#efe3c2')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='find', level=EXPEDITION_LEVEL)
+ROUTES.update({
+ 'flood_meadows': dict(id='flood_meadows', name='Заливные луга', kind='expedition', category='expedition', level=30, seconds=8 * 3600, cost=400,
+    description='Весной река разливается до самого леса. На отмелях синеет вайда, в протоках прячутся ракушки.',
+    inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'woad': 12, 'herbs': 6}, xp=160, specialty='expedition', icon='woad',
+    game='trek', rare='river_pearl'),
+ 'steppe_kurgan': dict(id='steppe_kurgan', name='Степной курган', kind='expedition', category='expedition', level=32, seconds=12 * 3600, cost=600,
+    description='Ковыль до горизонта и старый курган. Корень марены сидит глубоко: копать придётся долго.',
+    inputs={'bread': 4, 'cheese': 3, 'tea': 2}, outputs={'madder_root': 10, 'hay': 6}, xp=240, specialty='expedition', icon='madder_root',
+    game='trek', rare='kurgan_bead'),
+ 'south_caravan': dict(id='south_caravan', name='Южный караван', kind='expedition', category='expedition', level=34, seconds=24 * 3600, cost=1600,
+    description='Сутки пути с купцами на юг, к шафрановым полям. Одного не берут: идут двое соседей, провиант пополам.',
+    inputs={'bread': 6, 'cheese': 4, 'tea': 4}, outputs={'saffron_stigma': 8}, xp=480, specialty='expedition', icon='saffron_stigma',
+    game='trek', rare='silk_skein', joint=True),
+})
 
 
 # Recipe scrolls: buying one opens the recipe for good (``farm['merchant']['scrolls']``); the plain level never opens it.

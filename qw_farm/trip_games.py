@@ -50,6 +50,16 @@ Per tree, the whole thing is integers:
 FORAGING.  ``plan = {w, h, start, budget, items: {cell: item_id}, traps: [cell], gold}``; the log is a ``UDLR`` string.  Every move
 costs 1 step of the budget, a trap costs 2 more (once).  score = min(1000, 1000 * collected // gold) where ``gold`` is the number of
 items on a random reference walk of ``budget`` steps (so it is reachable).  Integers only.
+
+TREK "Переход" (expeditions, ``game['kind'] == 'trek'``, docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §3.3).  The forest walk on a
+bigger 7x7 map with two more rules: ``springs`` (a spring gives ``spring_gain`` steps back, once) and ravines in place of fly
+agarics (the same ``TRAP_COST``).  A move is legal while ``budget + gain * springs visited - used > 0``.  The plan carries
+``springs`` and ``spring_gain``; forest plans have neither, so the same ``forage_score`` replays both.
+The map lies under fog (the client shows only cells next to the walked ones; the server needs no fog).  Three ``sites``
+({cell: kind}: kurgan, ford, nomad camp) ask for a choice the first time they are reached: the next character of the log
+is ``1`` or ``2`` (TREK_CHOICES), and a move before it is illegal.  ``steps`` adds to the steps used (negative gives some
+back), ``got`` to the finds collected; a choice that takes a find needs one in hand.  Choices that only lift the fog
+(``reveal``) change nothing on the server.
 """
 from hashlib import sha256
 from .catalog import ITEMS
@@ -77,6 +87,14 @@ TRAPS = {'night_glade': 0}
 DEFAULT_TRAPS = 3
 EXTRA_ITEMS = 3
 DIRS = {'U': (0, -1), 'D': (0, 1), 'L': (-1, 0), 'R': (1, 0)}
+TREK = dict(grid=7, budget={'flood_meadows': 18, 'steppe_kurgan': 20, 'south_caravan': 22}, ravines=4, springs=2, spring_gain=3,
+            extra=4, sites=('kurgan', 'ford', 'camp'))
+# The choices of the trek sites: (steps used, finds, what the client lifts the fog from). The client shows the same table.
+TREK_CHOICES = {
+    'kurgan': {'1': dict(steps=3, got=2), '2': dict(steps=0, got=0, reveal='around')},   # dig: -3 steps, +2 finds / climb: see far
+    'ford': {'1': dict(steps=0, got=-1), '2': dict(steps=2, got=0)},                      # wade: a find gets wet / seek the shallows
+    'camp': {'1': dict(steps=-4, got=-1), '2': dict(steps=0, got=0, reveal='springs')},   # trade a find for food / ask the way
+}
 
 # ---- fishing v2
 FISH_V = 2
@@ -159,7 +177,7 @@ def public_rules():
                 first_aim_ms=FIRST_AIM_MS, bonus=FELL_BONUS)
     return dict(ttl=GAME_TTL, bonus=BONUS, fell=fell, mark_period=MARK_PERIOD, dead_zone=DEAD_ZONE, acc_span=ACC_SPAN, react=REACT,
                 window=WINDOW_BASE, casts=CASTS, first_aim_ms=FIRST_AIM_MS, grid=GRID, trap_cost=TRAP_COST, budget=BUDGET,
-                step_cs=STEP_CS, fish2=fish2)
+                step_cs=STEP_CS, fish2=fish2, trek=dict(TREK, budget=dict(TREK['budget']), sites=list(TREK['sites']), choices=TREK_CHOICES))
 
 
 def game_kind(route):
@@ -237,18 +255,20 @@ def make_fish_plan_v1(seed, route_id):
     return dict(casts=casts, window=WINDOW_BASE.get(route_id, 900))
 
 
-def make_forage_plan(seed, route, with_path=False):
-    rng = _stream(seed, 'forage')
-    budget = BUDGET.get(route['id'], 12)
-    start = (GRID - 1) * GRID                       # bottom-left corner
+def make_forage_plan(seed, route, with_path=False, trek=False):
+    """Forest walk plan; ``trek`` = the expedition variant (7x7, ravines, springs; see TREK in the module doc)."""
+    rng = _stream(seed, 'trek' if trek else 'forage')
+    grid = TREK['grid'] if trek else GRID
+    budget = TREK['budget'].get(route['id'], 18) if trek else BUDGET.get(route['id'], 12)
+    start = (grid - 1) * grid                       # bottom-left corner
     walk, seen, cur, moves = [], {start}, start, ''
     for _ in range(budget):
-        x, y = cur % GRID, cur // GRID
-        options = [(x + dx, y + dy) for dx, dy in DIRS.values() if 0 <= x + dx < GRID and 0 <= y + dy < GRID]
-        fresh = [c for c in options if c[1] * GRID + c[0] not in seen]
+        x, y = cur % grid, cur // grid
+        options = [(x + dx, y + dy) for dx, dy in DIRS.values() if 0 <= x + dx < grid and 0 <= y + dy < grid]
+        fresh = [c for c in options if c[1] * grid + c[0] not in seen]
         pick = (fresh or options)[next(rng) % len(fresh or options)]
         moves += next(ch for ch, (dx, dy) in DIRS.items() if (x + dx, y + dy) == pick)
-        cur = pick[1] * GRID + pick[0]
+        cur = pick[1] * grid + pick[0]
         walk.append(cur)
         seen.add(cur)
     walk_cells = list(dict.fromkeys(walk))
@@ -260,15 +280,25 @@ def make_forage_plan(seed, route, with_path=False):
     if not items:
         items[walk_cells[0]] = kinds[0]
     gold = len(items)
-    free = [c for c in range(GRID * GRID) if c != start and c not in walk_cells]
+    free = [c for c in range(grid * grid) if c != start and c not in walk_cells]
     traps = []
-    for _ in range(TRAPS.get(route['id'], DEFAULT_TRAPS)):
+    for _ in range(TREK['ravines'] if trek else TRAPS.get(route['id'], DEFAULT_TRAPS)):
         if free:
             traps.append(free.pop(next(rng) % len(free)))
-    for _ in range(EXTRA_ITEMS):
+    for _ in range(TREK['extra'] if trek else EXTRA_ITEMS):
         if free:
             items[free.pop(next(rng) % len(free))] = kinds[next(rng) % len(kinds)]
-    plan = dict(w=GRID, h=GRID, start=start, budget=budget, items={str(k): v for k, v in items.items()}, traps=sorted(traps), gold=gold)
+    plan = dict(w=grid, h=grid, start=start, budget=budget, items={str(k): v for k, v in items.items()}, traps=sorted(traps), gold=gold)
+    if trek:
+        springs = []
+        for _ in range(TREK['springs']):
+            if free:
+                springs.append(free.pop(next(rng) % len(free)))
+        sites = {}
+        for kind in TREK['sites']:
+            if free:
+                sites[str(free.pop(next(rng) % len(free)))] = kind
+        plan.update(springs=sorted(springs), spring_gain=TREK['spring_gain'], sites=sites)
     return (plan, moves) if with_path else plan
 
 
@@ -315,7 +345,7 @@ def make_game(farm, trip_id, route, now):
     seed = sha256(f'{farm["id"]}:{trip_id}:{route["id"]}'.encode()).hexdigest()[:24]
     kind = game_kind(route)
     plan = (make_fish_plan(seed, route['id'], now) if kind == 'fish' else make_fell_plan(seed) if kind == 'fell'
-            else make_forage_plan(seed, route))
+            else make_forage_plan(seed, route, trek=kind == 'trek'))
     return dict(kind=kind, state='open', seed=seed, expires_at=now + GAME_TTL, q=Q_AUTO, score=0, plan=plan)
 
 
@@ -518,14 +548,26 @@ def last_ms(plan, log):
 
 
 def forage_score(plan, path):
-    """Permille score of a walk, or None for an illegal path (outside the grid, over the budget, unknown character)."""
-    if not (isinstance(path, str) and len(path) <= plan['budget'] and set(path) <= set(DIRS)):
+    """Permille score of a walk, or None for an illegal path (outside the grid, over the budget, unknown character).
+    A trek plan also has springs: each gives ``spring_gain`` steps back the first time it is reached."""
+    springs, gain = set(plan.get('springs', ())), plan.get('spring_gain', 0)
+    sites = {int(k): v for k, v in plan.get('sites', {}).items()}
+    limit = plan['budget'] + gain * len(springs) + len(sites) + (4 if sites else 0)
+    if not (isinstance(path, str) and len(path) <= limit and set(path) <= set(DIRS) | ({'1', '2'} if sites else set())):
         return None
     w, h = plan['w'], plan['h']
     items, traps = {int(k) for k in plan['items']}, set(plan['traps'])
-    cur, used, got, seen = plan['start'], 0, 0, {plan['start']}
+    cur, used, got, seen, pending = plan['start'], 0, 0, {plan['start']}, None
     for ch in path:
-        if used >= plan['budget']:
+        if ch in '12':
+            if pending is None:
+                return None
+            c = TREK_CHOICES[pending][ch]
+            if got + c['got'] < 0 and pending == 'camp':
+                return None
+            used, got, pending = used + c['steps'], max(0, got + c['got']), None
+            continue
+        if pending is not None or used >= plan['budget']:
             return None
         dx, dy = DIRS[ch]
         x, y = cur % w + dx, cur // w + dy
@@ -536,7 +578,8 @@ def forage_score(plan, path):
         if cur not in seen:
             seen.add(cur)
             got += cur in items
-            used += TRAP_COST * (cur in traps)
+            used += TRAP_COST * (cur in traps) - gain * (cur in springs)
+            pending = sites.get(cur)
     return min(1000, 1000 * got // max(1, plan['gold']))
 
 
@@ -673,7 +716,7 @@ def apply_play(farm, data, now):
     extra = {k: v - trip['outputs'][k] for k, v in final_outputs(trip).items() if v > trip['outputs'][k]}
     tail = {'fish': ' Добавка к улову: ', 'fell': ' Добавка к древесине: '}.get(game['kind'], ' Добавка к находкам: ')
     tail = tail + ', '.join(f'{ITEMS[k]["name"]} +{v}' for k, v in extra.items()) + '.' if extra else ' Сегодня как у автопилота.'
-    return {'fish': 'Рыбалка сыграна.', 'fell': 'Валка сыграна.'}.get(game['kind'], 'Прогулка сыграна.') + caught + tail
+    return {'fish': 'Рыбалка сыграна.', 'fell': 'Валка сыграна.', 'trek': 'Переход пройден.'}.get(game['kind'], 'Прогулка сыграна.') + caught + tail
 
 
 def grams_text(g):
@@ -716,6 +759,6 @@ def validate(farm):
         game = trip.get('game')
         if game is None:
             continue
-        ok = (not trip['guide'] and game.get('state') in {'open', 'done'} and game.get('kind') in {'fish', 'forage', 'fell'}
+        ok = (not trip['guide'] and game.get('state') in {'open', 'done'} and game.get('kind') in {'fish', 'forage', 'fell', 'trek'}
               and type(game.get('q')) is int and Q_AUTO <= game['q'] <= Q_AUTO + (FELL_BONUS if game.get('kind') == 'fell' else BONUS) and isinstance(game.get('plan'), dict))
         need(ok, 'invalid_trips', 'Некорректная мини-игра поездки.', 500)

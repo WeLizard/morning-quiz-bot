@@ -520,7 +520,7 @@ class Sim:
                 continue
             best = None
             for r in C.ROUTES.values():
-                if r['level'] > lv or any(self.stock(k) < q for k, q in r['inputs'].items()):
+                if r['level'] > lv or r.get('joint') or any(self.stock(k) < q for k, q in r['inputs'].items()):   # joint: needs a neighbour
                     continue
                 spec = C.HELPERS[guide]['specialty'] if guide else None
                 outs = dict(r['outputs'])

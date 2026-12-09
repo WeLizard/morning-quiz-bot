@@ -4,21 +4,59 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from domain.night_case_simulation import SearchBudget, run_smoke_policy, validate_matrix
+from domain.night_case_engine import OPEN_SEATING
+from domain.night_case_simulation import SearchBudget, find_witness, run_smoke_policy, seating_plan, seating_report, validate_matrix
 from domain.night_case_state import rules_snapshot
 from domain.night_case_rules import check_rules
 from domain.night_case_v2_format import compile_v2, load_v2
+
+_WORKER = {}
+
+
+def _seat_worker_init(case_bytes, timezone, seed, budget):
+    _WORKER.update(case=compile_v2(load_v2(case_bytes)), rules=rules_snapshot(timezone), seed=seed, budget=budget)
+
+
+def _seat_worker(job):
+    variant_id, seats = job
+    result = find_witness(_WORKER["case"], _WORKER["rules"], OPEN_SEATING, variant_id, seed=_WORKER["seed"],
+                          budget=_WORKER["budget"], seats=seats)
+    return variant_id, seats, result.status, result.reason, round(result.elapsed_seconds, 2)
+
+
+def check_seats(case_bytes, case, args, budget):
+    """П1/П3: a witness for every class of free seatings (seating_plan), searched in parallel processes."""
+    from concurrent.futures import ProcessPoolExecutor
+    plan = seating_plan(case)
+    jobs = [(k.variant_id, k.seats) for k in plan]
+    statuses, slow, done, longest = {}, [], 0, 0.0
+    with ProcessPoolExecutor(max_workers=args.workers, initializer=_seat_worker_init,
+                             initargs=(case_bytes, args.timezone, args.seed, budget)) as pool:
+        for variant_id, seats, status, reason, seconds in pool.map(_seat_worker, jobs, chunksize=4):
+            statuses[(variant_id, seats)] = status
+            longest = max(longest, seconds)
+            if status != "found": slow.append({"variant_id": variant_id, "seats": list(seats), "status": status, "reason": reason})
+            done += 1
+            if done % 200 == 0: print(f"seats: {done}/{len(jobs)}", file=sys.stderr, flush=True)
+    report = seating_report(case, plan, statuses)
+    report["not_found"] = slow  # with the reason of each search
+    report["bound_heroes"] = {k.variant_id: list(k.bound) for k in plan}
+    report["longest_search_seconds"] = longest
+    return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Validate a Night City v2 case without publishing")
     parser.add_argument("case", type=Path)
-    parser.add_argument("--scope", required=True, choices=("structure", "rules", "witness", "smoke"))
+    parser.add_argument("--scope", required=True, choices=("structure", "rules", "witness", "smoke", "seats"))
+    parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2),
+                        help="processes for --scope seats")
     parser.add_argument("--timezone", default="Europe/Berlin")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-commands", type=int, default=2000)
@@ -28,11 +66,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     report = {"scope": args.scope, "scope_passed": False, "publishable": False,
               "checks": {"structure": "not_checked", "rules": "not_checked", "witness": "not_checked", "smoke": "not_checked",
-                         "projections": "not_checked", "human_story": "not_checked", "database": "not_checked"}}
+                         "seats": "not_checked", "projections": "not_checked", "human_story": "not_checked",
+                         "database": "not_checked"}}
     try:
         budget = SearchBudget(args.max_commands, args.max_states, args.max_seconds)
         if args.seed < 0: raise ValueError("seed must be nonnegative")
-        case = compile_v2(load_v2(args.case.read_bytes()))
+        case_bytes = args.case.read_bytes()
+        case = compile_v2(load_v2(case_bytes))
         rules = rules_snapshot(args.timezone)
         report["case_id"] = case.case_id
         report["case_hash"] = case.content_hash
@@ -63,6 +103,12 @@ def main(argv=None):
                                  "witness_schema": result.witness.document()["schema"] if result.witness else None,
                                  "trace_hash": result.witness.document()["trace_hash"] if result.witness else None}
                                 for (composition, variant), result in zip(pairs, matrix.results)]
+        elif args.scope == "seats":
+            # П1 «играет столько, сколько пришло» and П3 «без любого одного героя» (NIGHT_CITY_MENU_DESIGN.md §2.1).
+            seats = check_seats(case_bytes, case, args, budget)
+            report["seats"] = seats
+            report["scope_passed"] = seats["P1"]["passed"] and seats["P3"]["passed"]
+            report["checks"]["seats"] = "passed" if report["scope_passed"] else "failed"
         else:
             cases = []
             for variant in case.document()["variants"]:

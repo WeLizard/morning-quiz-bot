@@ -7,13 +7,14 @@ not that players can deduce it or win against sabotage.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import random
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from .night_case_engine import _initialize, step
+from .night_case_engine import OPEN_SEATING, _initialize, open_counts, playable_heroes, seated_variants, step
 from .night_case_projection import CommandIntent, MenuChoice, _predicates, available_actions, quote_action
 from .night_case_state import PlayerActor, SystemActor, canonical_hash, encode_state, engine_build_for
 
@@ -81,6 +82,8 @@ class Witness:
         fields = {"schema", "case_id", "case_version", "case_hash", "rules_hash", "compiler_version",
                   "engine_version", "composition_id", "variant_id", "seed", "roster", "input_hash",
                   "game_id", "start_at", "steps", "final_code", "trace_hash"}
+        # Free seating (composition "open") names who sat where; authored compositions draw the seats from the seed.
+        if value.get("composition_id") == OPEN_SEATING: fields.add("seats")
         _exact(value, fields)
         if type(value["case_version"]) is not int or value["case_version"] < 0 or type(value["seed"]) is not int or value["seed"] < 0:
             raise ValueError("invalid witness integer")
@@ -97,6 +100,11 @@ class Witness:
             _exact(player, ("account_id", "display_name"))
             if any(type(x) is not str or not x for x in player.values()): raise ValueError("invalid roster")
         if any(type(x) is not str or not x for x in roster["npc_name_pool"]): raise ValueError("invalid roster")
+        if "seats" in value:
+            seats = value["seats"]
+            if type(seats) is not dict or set(seats) != {p["account_id"] for p in roster["players"]} \
+                    or any(type(h) is not str or not h for h in seats.values()) or len(set(seats.values())) != len(seats):
+                raise ValueError("invalid witness seats")
         if type(value["steps"]) is not list or len(value["steps"]) > MAX_WITNESS_STEPS: raise ValueError("invalid witness steps")
         for item in value["steps"]:
             step_fields = {"actor", "command", "now_utc", "expected_receipt", "state_hash"}
@@ -184,21 +192,40 @@ class PolicyResult:
 def _state_hash(state): return hashlib.sha256(encode_state(state)).hexdigest()
 
 
-def _roster(case, composition_id):
+def _roster(case, composition_id, seats=None):
     c = case.document()
-    comp = next((x for x in c["compositions"] if x["id"] == composition_id), None)
-    if comp is None: raise ValueError("unknown composition")
+    if composition_id == OPEN_SEATING:
+        count = len(seats)
+    else:
+        comp = next((x for x in c["compositions"] if x["id"] == composition_id), None)
+        if comp is None: raise ValueError("unknown composition")
+        count = comp["players"]
     return {"players": [{"account_id": f"synthetic_{i:02d}", "display_name": f"Tester {i:02d}"}
-                        for i in range(comp["players"])],
+                        for i in range(count)],
             "npc_name_pool": [f"Case NPC {i:02d}" for i in range(len(c["characters"]))]}
 
 
-def _init(case, rules, composition_id, variant_id, seed, start_at, roster=None, game_id=None):
-    roster = _roster(case, composition_id) if roster is None else roster
-    game_id = game_id or "witness_" + canonical_hash({"case": case.content_hash, "composition": composition_id,
-                                                     "variant": variant_id, "seed": seed, "start": start_at})[:24]
+def seat_map(heroes):
+    """Free seating of a witness: synthetic players take the given heroes in sorted order."""
+    if type(heroes) not in (tuple, list) or len(set(heroes)) != len(heroes) or any(type(h) is not str or not h for h in heroes):
+        raise ValueError("invalid seats")
+    return {f"synthetic_{i:02d}": hero for i, hero in enumerate(sorted(heroes))}
+
+
+def _init(case, rules, composition_id, variant_id, seed, start_at, roster=None, game_id=None, seats=None):
+    if (composition_id == OPEN_SEATING) != (seats is not None): raise ValueError("seats belong to free seating only")
+    roster = _roster(case, composition_id, seats) if roster is None else roster
+    identity = {"case": case.content_hash, "composition": composition_id, "variant": variant_id, "seed": seed, "start": start_at}
+    if seats is not None: identity["seats"] = seats
+    game_id = game_id or "witness_" + canonical_hash(identity)[:24]
     return roster, game_id, _initialize(case, rules, roster, game_id=game_id, seed=seed,
-        composition_id=composition_id, selected_variant_id=variant_id, now_utc=_timestamp(start_at))
+        composition_id=composition_id, selected_variant_id=variant_id, now_utc=_timestamp(start_at), seats=seats)
+
+
+def _input_hash(roster, game_id, start_at, seats):
+    material = {"roster": roster, "game_id": game_id, "start_at": start_at}
+    if seats is not None: material["seats"] = seats
+    return canonical_hash(material)
 
 
 def replay_witness(case, rules, witness):
@@ -209,11 +236,11 @@ def replay_witness(case, rules, witness):
             return ReplayResult(False, "capability_mismatch", None, None)
         if doc["case_id"] != case.case_id or doc["case_version"] != case.case_version or doc["case_hash"] != case.content_hash or doc["rules_hash"] != rules.rules_hash or doc["compiler_version"] != case.compiler_version or doc["engine_version"] != engine_build_for(case.document()["ruleset_ref"]):
             return ReplayResult(False, "input_mismatch", None, None)
-        if doc["input_hash"] != canonical_hash({"roster": doc["roster"], "game_id": doc["game_id"], "start_at": doc["start_at"]}):
+        if doc["input_hash"] != _input_hash(doc["roster"], doc["game_id"], doc["start_at"], doc.get("seats")):
             return ReplayResult(False, "input_mismatch", None, None)
         trace = dict(doc); trace.pop("trace_hash")
         if canonical_hash(trace) != doc["trace_hash"]: return ReplayResult(False, "trace_mismatch", None, None)
-        _, _, transition = _init(case, rules, doc["composition_id"], doc["variant_id"], doc["seed"], doc["start_at"], doc["roster"], doc["game_id"])
+        _, _, transition = _init(case, rules, doc["composition_id"], doc["variant_id"], doc["seed"], doc["start_at"], doc["roster"], doc["game_id"], doc.get("seats"))
         now = _timestamp(doc["start_at"])
         for item in doc["steps"]:
             at = _timestamp(item["now_utc"])
@@ -245,9 +272,10 @@ def replay_witness(case, rules, witness):
 
 
 class _Runner:
-    def __init__(self, case, rules, composition_id, variant_id, seed, budget, start_at, roster=None, game_id=None):
+    def __init__(self, case, rules, composition_id, variant_id, seed, budget, start_at, roster=None, game_id=None, seats=None):
         self.case, self.rules, self.budget = case, rules, budget
-        self.roster, self.game_id, self.transition = _init(case, rules, composition_id, variant_id, seed, start_at, roster, game_id)
+        self.seats = seats
+        self.roster, self.game_id, self.transition = _init(case, rules, composition_id, variant_id, seed, start_at, roster, game_id, seats)
         self.composition_id, self.variant_id, self.seed, self.start_at = composition_id, variant_id, seed, start_at
         self.now = _timestamp(start_at)
         self.steps = []
@@ -348,8 +376,9 @@ class _Runner:
                "engine_version": engine_build_for(self.case.document()["ruleset_ref"]),
                "composition_id": self.composition_id, "variant_id": self.variant_id, "seed": self.seed,
                "roster": self.roster, "game_id": self.game_id, "start_at": self.start_at,
-               "input_hash": canonical_hash({"roster": self.roster, "game_id": self.game_id, "start_at": self.start_at}),
+               "input_hash": _input_hash(self.roster, self.game_id, self.start_at, self.seats),
                "steps": self.steps, "final_code": self.final_code()}
+        if self.seats is not None: doc["seats"] = self.seats
         doc["trace_hash"] = canonical_hash(doc)
         return Witness.from_document(doc)
 
@@ -459,10 +488,12 @@ def _proof_goal_met(published, variant):
 
 
 def find_witness(case, rules, composition_id, variant_id, *, seed, budget=None, start_at=DEFAULT_START,
-                 prefix_steps=(), roster=None, game_id=None):
+                 prefix_steps=(), roster=None, game_id=None, seats=None):
+    """A cooperative route to «solved». Free seating: composition_id OPEN_SEATING and seats = the seated heroes."""
     budget = budget or SearchBudget()
     if not isinstance(budget, SearchBudget): raise ValueError("invalid budget")
-    runner = _Runner(case, rules, composition_id, variant_id, seed, budget, start_at, roster, game_id)
+    seats = None if seats is None else seat_map(seats)
+    runner = _Runner(case, rules, composition_id, variant_id, seed, budget, start_at, roster, game_id, seats)
     if type(prefix_steps) not in (tuple, list): raise ValueError("invalid prefix steps")
     for prefix_step in prefix_steps:
         reason = runner.apply_prefix(prefix_step)
@@ -527,17 +558,14 @@ def find_witness(case, rules, composition_id, variant_id, *, seed, budget=None, 
                                                              "choice": choice, "citations": chunk})
                         if reason and reason != "unavailable": return _result(runner, "inconclusive", reason)
                 elif reason != "unavailable": return _result(runner, "inconclusive", reason)
-        # Presence is a bounded once-per-window action; only needed to keep the table awake.
+        # Presence is a bounded once-per-window action. Every player at a cooperative table opens the case each window:
+        # a player the route has no work for would otherwise miss windows, fade into fog and leave the case
+        # (afk_depart_windows), and a table whose only investigators left ends «no_investigators» (rule П1, 2026-12-09).
         doc = runner.transition.state.document()
-        if c["ruleset_ref"]["version"] == 1:
-            for p in doc["players"]:
-                if p["status"] == "active" and p["last_seen_window"] != doc["clock"]["window_idx"]:
-                    reason = runner.choice(p["account_id"], "seen", {})
-                    if reason and reason != "unavailable": return _result(runner, "inconclusive", reason)
-        elif doc["hearing"] is None and not any(p["last_seen_window"] == doc["clock"]["window_idx"] for p in doc["players"]):
-            account = next((p["account_id"] for p in doc["players"] if p["status"] == "active"), None)
-            if account:
-                reason = runner.choice(account, "seen", {})
+        present = {"active"} if c["ruleset_ref"]["version"] == 1 else {"active", "fog"}
+        for p in doc["players"]:
+            if p["status"] in present and p["last_seen_window"] != doc["clock"]["window_idx"]:
+                reason = runner.choice(p["account_id"], "seen", {})
                 if reason and reason != "unavailable": return _result(runner, "inconclusive", reason)
         reason = runner.tick()
         if reason: return _result(runner, "inconclusive", reason)
@@ -555,6 +583,80 @@ def find_witness(case, rules, composition_id, variant_id, *, seed, budget=None, 
     runner.replay_elapsed = time.perf_counter() - replay_began
     if not replay.passed: raise ValueError("generated witness failed replay")
     return _result(runner, "found", "replay_solved", witness)
+
+
+@dataclass(frozen=True, slots=True)
+class SeatClass:
+    """Free seatings of one variant that the planner cannot tell apart; seats is the one searched for all of them."""
+    variant_id: str
+    seats: tuple[str, ...]
+    members: tuple[tuple[str, ...], ...]
+    bound: tuple[str, ...]
+
+
+def _seat_bound(c, variant):
+    """Heroes whose seat changes the variant's route, not only its start: everyone else differs by home only.
+
+    Seating a hero removes the NPC one could question (talk), gives the hero's personal steps a player, keeps or
+    loses a `character_active` subject, and seats the variant's culprit and accomplices (the culprit opposes at a
+    hearing). Personal starting knowledge also binds a hero.
+    """
+    targets, _ = _relevant_targets(c, variant)
+    dialogues = {d["id"]: d["character"] for d in c["dialogues"]}
+    actions = {a["id"]: a for a in c["actions"]}
+    steps = {s["id"]: s for s in (c.get("personal_tasks") or {}).get("steps", [])}
+    bound = {variant["culprit"], *variant["accomplices"]}
+    for kind, _location, params in targets:
+        if kind == "talk":
+            bound.add(dialogues[params["dialogue_id"]])
+        elif kind == "act":
+            action = actions[params["action_id"]]
+            if action.get("personal_step"): bound.update(steps[action["personal_step"]]["actors"])
+            for predicate in action["available_when"] + [p for out in action["outcomes"] for p in out["guard"]["when"]]:
+                if predicate["kind"] == "character_active": bound.add(predicate["character"])
+    for entry in (c.get("initial") or {}).get("personal", []):
+        bound.update(x for x in (entry.get("character"), *entry.get("characters", ())) if x)
+    return bound & set(playable_heroes(c))
+
+
+def seating_plan(case):
+    """Every free seating (3..12 heroes) the start can draw, per variant of the truth, grouped into SeatClass.
+
+    The start draws a variant only among those where a seated human investigates (seated_variants), so a seating
+    belongs to a variant only then. Seatings with the same bound heroes and the same multiset of homes for the
+    rest play alike for the planner; one witness per class stands for all its members (rules П1, П3).
+    """
+    c = case.document()
+    heroes = playable_heroes(c)
+    homes = {x["id"]: x["home"] for x in c["characters"]}
+    plan = []
+    for variant in c["variants"]:
+        bound = _seat_bound(c, variant)
+        classes = {}
+        for size in open_counts(c):
+            for seats in itertools.combinations(heroes, size):
+                if variant["id"] not in seated_variants(c, seats): continue
+                key = (tuple(sorted(set(seats) & bound)), tuple(sorted(homes[h] for h in seats if h not in bound)))
+                classes.setdefault(key, []).append(seats)
+        plan += [SeatClass(variant["id"], members[0], tuple(members), tuple(sorted(bound))) for members in classes.values()]
+    return plan
+
+
+def seating_report(case, plan, statuses):
+    """П1: every class has a witness. П3: for each variant and hero, some seating without that hero has one.
+
+    statuses: {(variant_id, seats): SearchResult.status} for the classes of plan.
+    """
+    heroes = playable_heroes(case.document())
+    failed = [{"variant_id": k.variant_id, "seats": list(k.seats), "members": len(k.members)}
+              for k in plan if statuses[(k.variant_id, k.seats)] != "found"]
+    indispensable = {}
+    for variant in case.document()["variants"]:
+        passed = [k for k in plan if k.variant_id == variant["id"] and statuses[(k.variant_id, k.seats)] == "found"]
+        lacking = [h for h in heroes if not any(h not in seats for k in passed for seats in k.members)]
+        if lacking: indispensable[variant["id"]] = lacking
+    return {"P1": {"passed": not failed, "classes": len(plan), "seatings": sum(len(k.members) for k in plan), "failed": failed},
+            "P3": {"passed": not indispensable, "indispensable": indispensable}}
 
 
 def validate_matrix(case, rules, *, seed, budget=None, start_at=DEFAULT_START):

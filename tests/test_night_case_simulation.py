@@ -1,15 +1,16 @@
 """Reproducible core-case witness and bounded policy checks."""
 
+import itertools
 import json
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from domain.night_case_engine import _initialize
+from domain.night_case_engine import OPEN_SEATING, _initialize, open_counts, playable_heroes, seated_variants
 from domain.night_case_projection import CommandIntent, quote_action
 from domain.night_case_simulation import (
     DEFAULT_START, SearchBudget, Witness, find_witness, replay_witness, run_smoke_policy,
-    validate_matrix,
+    seating_plan, seating_report, validate_matrix,
 )
 from domain.night_case_state import PlayerActor, canonical_hash, rules_snapshot
 from domain.night_case_v2_format import compile_v2, load_v2
@@ -77,6 +78,52 @@ class SimulationTests(unittest.TestCase):
         with self.assertRaises(ValueError): Witness.from_document(changed)
         raw = witness.to_json().decode().replace('"schema":', '"schema":"night-city-witness/1","schema":', 1)
         with self.assertRaises(ValueError): Witness.from_json(raw.encode())
+
+    def test_free_seating_witness_names_its_seats(self):
+        c = self.case.document()
+        plan = seating_plan(self.case)
+        heroes = playable_heroes(c)
+        for variant in c["variants"]:
+            # Every seating the start can draw for this variant is in exactly one class.
+            members = [s for k in plan if k.variant_id == variant["id"] for s in k.members]
+            drawn = [s for n in open_counts(c) for s in itertools.combinations(heroes, n)
+                     if variant["id"] in seated_variants(c, s)]
+            self.assertCountEqual(members, drawn)
+        seat_class = next(k for k in plan if len(k.seats) == 3)
+        result = find_witness(self.case, self.rules, OPEN_SEATING, seat_class.variant_id, seed=42,
+                              budget=SearchBudget(), seats=seat_class.seats)
+        self.assertEqual(result.status, "found")
+        doc = result.witness.document()
+        self.assertEqual(sorted(doc["seats"].values()), sorted(seat_class.seats))
+        self.assertTrue(replay_witness(self.case, self.rules, result.witness).passed)
+        stranger = next(h for h in heroes if h not in seat_class.seats)
+        moved = dict(doc, seats={**doc["seats"], "synthetic_00": stranger})
+        self.assertEqual(replay_witness(self.case, self.rules, moved).code, "input_mismatch")
+        unseated = {k: v for k, v in doc.items() if k != "seats"}
+        self.assertTrue(replay_witness(self.case, self.rules, unseated).code.startswith("invalid_witness"))
+        authored = find_witness(self.case, self.rules, "players_04", "variant_a", seed=42, budget=SearchBudget())
+        with_seats = dict(authored.witness.document(), seats=doc["seats"])
+        self.assertTrue(replay_witness(self.case, self.rules, with_seats).code.startswith("invalid_witness"))
+
+    def test_seating_report_names_failed_classes_and_indispensable_heroes(self):
+        plan = seating_plan(self.case)
+        found = {(k.variant_id, k.seats): "found" for k in plan}
+        report = seating_report(self.case, plan, found)
+        self.assertTrue(report["P1"]["passed"] and report["P3"]["passed"])
+        self.assertEqual(report["P1"]["seatings"], sum(len(k.members) for k in plan))
+        # Only the full table passes variant_a: then no hero can stay out of it.
+        heroes = playable_heroes(self.case.document())
+        broken = {(k.variant_id, k.seats): "inconclusive" if k.variant_id == "variant_a" and len(k.seats) < len(heroes)
+                  else "found" for k in plan}
+        report = seating_report(self.case, plan, broken)
+        self.assertFalse(report["P1"]["passed"])
+        self.assertEqual(report["P3"]["indispensable"], {"variant_a": heroes})
+
+    def test_seat_bound_heroes_are_the_culprit_side_and_route_dependencies(self):
+        c = self.case.document()
+        for k in seating_plan(self.case):
+            variant = next(v for v in c["variants"] if v["id"] == k.variant_id)
+            self.assertTrue({variant["culprit"], *variant["accomplices"]} & set(playable_heroes(c)) <= set(k.bound))
 
     def test_budget_is_inconclusive(self):
         result = find_witness(self.case, self.rules, "players_04", "variant_a", seed=42,

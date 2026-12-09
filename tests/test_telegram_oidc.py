@@ -154,6 +154,23 @@ def test_expired_and_stale_tokens_are_rejected():
     assert check(make_token(claims(exp=NOW - 30))).user_id == UID   # 60 s clock skew
 
 
+def test_rejection_names_the_failed_check_without_token_values():
+    def reason(token):
+        with pytest.raises(InvalidIdToken) as caught:
+            check(token)
+        assert str(caught.value) == 'Недействительный или просроченный вход Telegram'
+        return caught.value.reason
+    assert reason(make_token(key=OTHER_RSA)) == 'signature'
+    assert reason(make_token(kid='oidc-9')) == 'key'
+    assert reason(make_token(claims(aud='654321'))).startswith('aud claims=aud,exp,')
+    assert reason(make_token(claims(iat=NOW - 700))).endswith('iat=now-700s exp=now+3600s')
+    other = oidc_nonce('another-browser-secret-0123456789')
+    nonce_reason = reason(make_token(claims(nonce=other)))
+    assert nonce_reason.endswith('nonce=str[43]') and other not in nonce_reason and NONCE not in nonce_reason
+    id_reason = reason(make_token(claims(id=str(UID))))
+    assert id_reason.endswith('id=str') and str(UID) not in id_reason
+
+
 def test_nonce_and_client_id_helpers():
     assert oidc_nonce('a' * 40) == oidc_nonce('a' * 40) != oidc_nonce('b' * 40)
     assert 'a' * 40 not in oidc_nonce('a' * 40) and len(oidc_nonce('a' * 40)) == 43

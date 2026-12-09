@@ -8,6 +8,7 @@ Two ways to approve a started request:
 Either way ``/complete`` then opens the Telegram user's account (link and merge rules included).
 """
 import json
+import logging
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -17,6 +18,8 @@ from storage.telegram_login import TTL_SECONDS, TelegramLogins
 from web.client_hint import client_hint
 from web.mini_auth import unique_object
 from web.telegram_oidc import InvalidIdToken, KeysUnavailable, MAX_TOKEN, oidc_nonce
+
+log = logging.getLogger(__name__)
 
 LOGIN_COOKIE = 'mqb_tglogin'
 LOGIN_PATH = '/api/account/telegram-login'
@@ -71,6 +74,7 @@ def install_telegram_login(app, ctx):
         try:
             user = await oidc.verify(value['id_token'], nonce=oidc_nonce(secret))
         except InvalidIdToken as error:
+            log.warning('Telegram OIDC token rejected: %s', error.reason)
             raise MiniAppError(401, str(error), code='telegram_token_invalid') from None
         except KeysUnavailable:
             raise MiniAppError(503, 'Telegram не отвечает. Повтори вход чуть позже.') from None

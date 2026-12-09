@@ -43,7 +43,11 @@ REFETCH_PAUSE = 60      # an unknown ``kid`` refetches the keys at most once a m
 
 
 class InvalidIdToken(ValueError):
-    pass
+    """``str()`` is the player-facing message; ``reason`` names the failed check for the log (no token data)."""
+
+    def __init__(self, message, reason='format'):
+        super().__init__(message)
+        self.reason = reason
 
 
 class KeysUnavailable(RuntimeError):
@@ -117,10 +121,12 @@ def verify_id_token(token, keys, *, client_id, nonce, now, max_age=600, skew=60)
     the Telegram window closes, and the login request it is bound to lives ten minutes anyway.
     """
     alg, kid = token_header(token)
+    step, claims = 'key', None
     try:
         if not client_id or not isinstance(nonce, str) or not nonce:
             raise ValueError()
         key = _public_key(keys[kid], alg)
+        step = 'signature'
         head, body, signature = token.split('.')
         signed, raw_signature = f'{head}.{body}'.encode('ascii'), _b64(signature)
         if alg == 'RS256':
@@ -131,22 +137,27 @@ def verify_id_token(token, keys, *, client_id, nonce, now, max_age=600, skew=60)
             der = encode_dss_signature(int.from_bytes(raw_signature[:32], 'big'),
                                        int.from_bytes(raw_signature[32:], 'big'))
             key.verify(der, signed, ec.ECDSA(hashes.SHA256()))
+        step = 'iss'
         claims = json.loads(_b64(body), object_pairs_hook=unique_object)
         if not isinstance(claims, dict) or claims.get('iss') != ISSUER:
             raise ValueError()
+        step = 'aud'
         audience = claims.get('aud')
         audiences = audience if isinstance(audience, list) else [audience]
         if not audiences or str(client_id) not in [str(item) for item in audiences
                                                     if isinstance(item, (str, int)) and not isinstance(item, bool)]:
             raise ValueError()
+        step = 'time'
         exp, iat = claims.get('exp'), claims.get('iat')
         if any(type(value) is not int for value in (exp, iat)):
             raise ValueError()
         if exp <= now - skew or not now - max_age <= iat <= now + skew:
             raise ValueError()
+        step = 'nonce'
         received = claims.get('nonce')
         if not isinstance(received, str) or not hmac.compare_digest(received, nonce):
             raise ValueError()
+        step = 'id'
         uid = claims.get('id')
         if type(uid) is not int or not 0 < uid < 2**52:
             raise ValueError()
@@ -159,7 +170,25 @@ def verify_id_token(token, keys, *, client_id, nonce, now, max_age=600, skew=60)
             name = username if isinstance(username, str) else ''
         return TelegramOidcUser(uid, name.strip()[:80], iat)
     except (ValueError, KeyError, TypeError, UnicodeError, RecursionError, InvalidSignature, OverflowError):
-        raise InvalidIdToken('Недействительный или просроченный вход Telegram') from None
+        raise InvalidIdToken('Недействительный или просроченный вход Telegram',
+                             _rejection(step, claims, now)) from None
+
+
+def _rejection(step, claims, now):
+    """Which check failed, with claim names and offsets only: the log never gets the token's values."""
+    if not isinstance(claims, dict):
+        return step
+    detail = {'claims': ','.join(sorted(str(name)[:20] for name in claims)[:30])}
+    if step == 'time':
+        for name in ('iat', 'exp'):
+            value = claims.get(name)
+            detail[name] = f'now{value - now:+d}s' if type(value) is int else type(value).__name__
+    elif step == 'nonce':
+        value = claims.get('nonce')
+        detail['nonce'] = f'str[{len(value)}]' if isinstance(value, str) else type(value).__name__
+    elif step == 'id':
+        detail['id'] = type(claims.get('id')).__name__
+    return step + ' ' + ' '.join(f'{key}={value}' for key, value in detail.items())
 
 
 class TelegramOidc:

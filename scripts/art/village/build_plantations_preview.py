@@ -26,7 +26,8 @@ ALL_ITEMS = ITEMS + COFFEE_COTTON_ITEMS
 STAGES = [('young', 'Саженцы'), ('adult', 'Взрослые'), ('ripe', 'Спелые')]
 SPRITE_NAMES = [('card','plantation-card')]+[(f'{kind}-{stage}',f'{kind}-{stage}')
     for kind in ['vineyard','tea_garden','coffee_grove','cotton_field'] for stage in ['young','adult','ripe']]+[
-    ('vineyard-winter','vineyard-winter'),('cotton_field-winter','cotton_field-winter'),('plantation-empty','plantation-empty')]
+    ('vineyard-winter','vineyard-winter'),('cotton_field-winter','cotton_field-winter'),('plantation-empty','plantation-empty'),
+    ('plantation-dome','plantation-dome'),('plantation-dome-winter','plantation-dome-winter')]
 
 
 def symbol(svg, ident):
@@ -104,6 +105,27 @@ def coffee_cotton_review(night=False, details=False):
     return document(body, style, night)
 
 
+def dome_review(night=False):
+    """Owner review of the winter dome: the hectare as it is now on the left, under the dome on the right."""
+    def panel(label, *layers):
+        stack = ''.join(img(name, 'art-tone layer' if i else 'art-tone') for i, name in enumerate(layers))
+        return f'<section><h2>{label}</h2><div class="stack">{stack}</div></section>'
+
+    scenes = (panel('Хлопчатник зимой · сейчас', 'cotton_field-winter') +
+              panel('Хлопчатник под куполом · зима', 'cotton_field-adult', 'plantation-dome-winter') +
+              panel('Виноградник · сейчас', 'vineyard-ripe') +
+              panel('Виноградник под куполом · лето', 'vineyard-ripe', 'plantation-dome'))
+    body = f'<main><h1>Зимний купол над гектаром</h1><div class="scenes">{scenes}</div></main>'
+    style = """main{max-width:1380px;margin:auto;padding:16px}h1{font-size:24px;margin:0 0 10px}
+      .scenes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+      section{background:#e5ead4;border-radius:12px;overflow:hidden}
+      section h2{font-size:16px;padding:6px 12px}.stack{position:relative;height:300px}
+      .stack img{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
+      .night section{background:#293c31}
+      @media(max-width:600px){main{padding:10px}h1{font-size:20px}.stack{height:150px}section h2{font-size:13px;padding:6px}}"""
+    return document(body, style, night)
+
+
 CSS = '''*{box-sizing:border-box}body{margin:0;background:#f3f1e5;color:#334d36;font:15px/1.45 system-ui,sans-serif}h1,h2,h3,p{margin:0}h1{font-size:32px;letter-spacing:-.035em}h2{font-size:20px}h3{font-size:16px}small,.muted{color:#65725b}.page{padding:32px;max-width:1600px;margin:auto}.eyebrow{font-size:12px;font-weight:750;letter-spacing:.12em;color:#7b8669}.intro{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.tag{border:1px solid #b9c5a3;border-radius:30px;padding:8px 14px;font-size:13px;background:#e6ebd5}.pair{display:grid;grid-template-columns:1fr 1fr;gap:24px}.panel{background:#e5ead4;border:1px solid #c5d0af;border-radius:18px;overflow:hidden}.panel h2,.panel h3{padding:14px 18px 0}.panel>img{display:block;width:100%;height:auto}.panel>p{padding:0 18px 14px}.strip{display:grid;grid-template-columns:1.15fr 1fr 1.35fr;gap:24px;margin:24px 0}.sub{padding:16px;border-radius:18px;background:#e9ecd9;border:1px solid #ccd5b8}.row{display:flex;gap:12px;align-items:center;margin-top:12px}.destination{width:160px;flex:none;position:relative}.destination img{display:block;width:160px;height:68px;border-radius:12px}.destination span{display:block;font-size:13px;font-weight:700;margin-top:5px}.products{display:flex;justify-content:space-around;gap:8px;margin-top:16px}.products>div{text-align:center;flex:1}.products img{display:block;width:48px;height:48px;margin:auto}.products span{font-size:12px;display:block;margin-top:5px}.factory-line{display:flex;align-items:center;gap:8px}.factory-line img:first-child{width:155px;height:122px}.factory-line .mini{width:64px;height:64px;object-fit:contain;border:1px solid #b5c3a2;background:#dce6cb;border-radius:12px}.note{font-size:13px;color:#65725b;margin-top:14px}.stage-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0 24px}.stage-grid .panel h3{font-size:16px}.stage-grid img{width:100%;display:block}.contact-bottom{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px}.contact-bottom .products{flex-wrap:wrap}.contact-bottom .products>div{min-width:70px}.night{background:#1c2a25;color:#e6ebd5}.night .panel,.night .sub{background:#293c31;border-color:#4b6048}.night .muted,.night small,.night .note,.night .eyebrow{color:#b6c3a8}.night .art-tone{filter:brightness(.64) saturate(.78)}.night .tag{background:#344a37;border-color:#667858}.night .destination span{color:#e6ebd5}'''
 
 
@@ -153,6 +175,7 @@ def main():
     p.add_argument('--first-frame',action='store_true',help='Build assets and hero only')
     p.add_argument('--install',action='store_true',help='Install the owner-approved sprite and icons')
     p.add_argument('--coffee-cotton',action='store_true',help='Render the coffee and cotton review sheets')
+    p.add_argument('--dome',action='store_true',help='Render the winter dome review sheets')
     p.add_argument('--assets-only',action='store_true',help='Validate and generate vector assets without screenshots')
     args=p.parse_args()
     os.environ['TEMP']=os.environ['TMP']=r'F:\Temp'
@@ -202,6 +225,14 @@ def main():
             external+=f'<svg viewBox="0 0 48 48" width="64" height="64"><use href="/static/icons.svg#{ident}"/></svg>'
         external+='</div></main>'
         shot('runtime-art-check',document(external),(1280,1100))
+    if args.dome:
+        for w,h in [(1280,800),(375,812),(390,844)]:
+            for night in [False,True]:
+                shot(f'dome-{w}x{h}-'+('night' if night else 'day'),dome_review(night=night),(w,h))
+        shot('closeup-dome',document('<div style="position:relative">'+img('cotton_field-adult')+img('plantation-dome-winter')+'</div>',
+             'img{width:1280px;display:block}img+img{position:absolute;inset:0}'),(1280,740))
+        print(f'DOME={out/"dome-1280x800-day.png"}', flush=True)
+        return
     if args.coffee_cotton:
         shot('coffee-cotton', coffee_cotton_review(), (1280,660))
         shot('stages', coffee_cotton_review(details=True), (1280,1140))

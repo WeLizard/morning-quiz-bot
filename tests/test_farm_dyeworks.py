@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from qw_farm import dyeworks
+from qw_farm import alchemy_notes, dyeworks
 from qw_farm.construction import merge_effect_state
 from qw_farm.catalog import LEVELS
 from qw_farm.domain import FarmError, new_farm, project, validate_state
@@ -89,7 +89,7 @@ def test_claims_are_ignored_outside_postgresql():
         asynchronous = True
 
     f = farm()
-    assert asyncio.run(dyeworks.refresh(Plain(), f, str(uuid4()), NOW)) == []
+    assert asyncio.run(alchemy_notes.refresh(Plain(), f, str(uuid4()), NOW)) == {}
     assert 'dyeworks' not in f
 
 

@@ -334,6 +334,7 @@ A['skyport']=group(A['city'],'translate(-4 18) scale(.55)')+group(A['stargate'],
 exec((ROOT/'detail_art.py').read_text(encoding='utf-8'),globals())
 exec((ROOT/'pathways_art.py').read_text(encoding='utf-8'),globals())
 exec((ROOT/'dyers_art.py').read_text(encoding='utf-8'),globals())
+exec((ROOT/'glasshouse_art.py').read_text(encoding='utf-8'),globals())
 data=json.loads((ROOT/'data.json').read_text(encoding='utf-8'))
 missing=[e['id'] for e in data['elements'] if not A.get(e['id'])]
 assert not missing,missing

@@ -671,9 +671,9 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
 
 def validate_state(farm):
     from .expansion import validate_expansion
-    from . import minigames, oleg, daily_bonus, dyeworks, farm_rewards
+    from . import minigames, oleg, daily_bonus, alchemy_notes, farm_rewards
     validate_expansion(farm)
-    dyeworks.validate(farm)
+    alchemy_notes.validate(farm)
     minigames.validate(farm)
     oleg.validate(farm)
     daily_bonus.validate(farm)
@@ -728,8 +728,12 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         if reward_events:
             other_events=[entry for entry in result['events'] if entry['kind']!='claim_farm_reward']
             result['events']=sorted(reward_events+other_events,key=lambda entry:entry['at'],reverse=True)[:JOURNAL_LIMIT]
-        from . import dyeworks
+        from . import dyeworks, winter_dome
         result['dyeworks']=dyeworks.public(farm)
+        result.pop(winter_dome.KEY,None)  # partial blueprint progress stays hidden
+        dome=winter_dome.public(farm)
+        if dome is not None:
+            result['winter_dome']=dome
         result.pop('tavern',None)  # exposed only as the current-day village_build projection
         from . import village_quests
         result['village_errands']=village_quests.public(farm,now)

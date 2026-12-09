@@ -86,7 +86,7 @@ def test_planting_revision_and_owner_projection():
     assert state['coins'] == before - 40_000
     assert 'plantations' not in project(state, visitor, T0)
     view = project(state, state, T0)['plantations']
-    assert view == [dict(id=1, revision=1, crop='vineyard', harvests=0, state='young',
+    assert view == [dict(id=1, revision=1, crop='vineyard', harvests=0, state='young', dome=False,
                          ready_at=T0 + 8 * economy.DAY, run=None, prune_ready=False, prune_remaining=0)]
     assert project(state, state, T0 + 6 * economy.DAY)['plantations'][0]['state'] == 'growing'
     error('stale_object', cmd, state, 'plant_plantation', data)
@@ -103,13 +103,12 @@ def test_planting_revision_and_owner_projection():
 
 
 def test_winter_boundaries_and_cycle_duration_snapshot():
-    grape, tea = (plantations.CULTURES[crop] for crop in ('vineyard', 'tea_garden'))
     winter, spring = moscow(2027, 12, 1), moscow(2028, 3, 1)
-    assert plantations.cycle_deadline(grape, winter - 1, 1) == winter
-    assert plantations.cycle_deadline(grape, winter - 1, 2) == spring + 1
-    assert plantations.cycle_deadline(grape, winter, 1) == spring + 1
-    assert plantations.cycle_deadline(grape, spring, 1) == spring + 1
-    assert plantations.cycle_deadline(tea, winter, 1) == winter + 1
+    assert plantations.cycle_deadline(True, winter - 1, 1) == winter
+    assert plantations.cycle_deadline(True, winter - 1, 2) == spring + 1
+    assert plantations.cycle_deadline(True, winter, 1) == spring + 1
+    assert plantations.cycle_deadline(True, spring, 1) == spring + 1
+    assert plantations.cycle_deadline(False, winter, 1) == winter + 1
     state = farm()
     cmd(state, 'buy_plantation', {'step': 1}, winter - 1)
     state['economy']['debt'] = 500

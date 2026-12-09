@@ -109,7 +109,7 @@ def base_upkeep(farm, upkeep_config=None, *, at=None):
     total += settings['field_per_hectare'] * sum(
         f.get('ha', 0) for f in farm.get('fields', []) if isinstance(f, dict)
     )
-    return total + sum(upkeep_per_hectare(hectare.get('crop'), at) for hectare in farm.get('plantations', []))
+    return total + sum(upkeep_per_hectare(hectare.get('crop'), at, 'dome' in hectare) for hectare in farm.get('plantations', []))
 
 
 def perk(farm, name, at):

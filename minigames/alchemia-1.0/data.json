@@ -8091,6 +8091,42 @@
       "tier": 6,
       "terminal": true,
       "description": "Три рыжие нити из сердца крокуса. Ткань после них светится, как полдень."
+    },
+    {
+      "id": "double_glazing",
+      "name": "Двойная рама",
+      "category": "materials",
+      "art": "double_glazing",
+      "tier": 4,
+      "terminal": false,
+      "description": "Между двумя стёклами живёт тихий воздух, и мороз остаётся снаружи."
+    },
+    {
+      "id": "hotbed",
+      "name": "Тёплая грядка",
+      "category": "nature",
+      "art": "hotbed",
+      "tier": 7,
+      "terminal": false,
+      "description": "Под землёй тлеет компост, а сверху растут ростки, как в мае."
+    },
+    {
+      "id": "heat_stone",
+      "name": "Тёплый камень",
+      "category": "materials",
+      "art": "heat_stone",
+      "tier": 5,
+      "terminal": false,
+      "description": "Днём копит солнце, а ночью отдаёт его грядке."
+    },
+    {
+      "id": "winter_dome",
+      "name": "Зимний купол",
+      "category": "craft",
+      "art": "winter_dome",
+      "tier": 8,
+      "terminal": true,
+      "description": "Над грядкой стеклянный свод: снаружи метель, внутри лето."
     }
   ],
   "recipes": [
@@ -26831,6 +26867,60 @@
       "b": "gold",
       "result": "saffron",
       "key": "dye+gold"
+    },
+    {
+      "a": "air",
+      "b": "glass",
+      "result": "double_glazing",
+      "key": "air+glass"
+    },
+    {
+      "a": "glass",
+      "b": "glass",
+      "result": "double_glazing",
+      "key": "glass+glass"
+    },
+    {
+      "a": "compost",
+      "b": "soil",
+      "result": "hotbed",
+      "key": "compost+soil"
+    },
+    {
+      "a": "compost",
+      "b": "field",
+      "result": "hotbed",
+      "key": "compost+field"
+    },
+    {
+      "a": "stone",
+      "b": "sun",
+      "result": "heat_stone",
+      "key": "stone+sun"
+    },
+    {
+      "a": "brick",
+      "b": "sun",
+      "result": "heat_stone",
+      "key": "brick+sun"
+    },
+    {
+      "a": "double_glazing",
+      "b": "hotbed",
+      "result": "winter_dome",
+      "key": "double_glazing+hotbed"
+    },
+    {
+      "a": "double_glazing",
+      "b": "greenhouse",
+      "result": "winter_dome",
+      "key": "double_glazing+greenhouse"
+    },
+    {
+      "a": "heat_stone",
+      "b": "hotbed",
+      "result": "winter_dome",
+      "key": "heat_stone+hotbed"
     }
   ],
   "categories": [
@@ -31279,6 +31369,96 @@
           "reward": {
             "points": 10,
             "seal": "Нити полудня"
+          }
+        }
+      ]
+    },
+    {
+      "id": "paths_camp_glasshouse",
+      "title": "Записки оранжерейщика",
+      "world": "makers",
+      "description": "Старый оранжерейщик оставил четыре записки о том, как обмануть зиму. Разгадай их все — и на ферме над плантацией можно будет поставить зимний купол.",
+      "stages": [
+        {
+          "id": "glasshouse_1",
+          "title": "Записка первая. Стекло в два слоя",
+          "brief": "Песок, что выплавлен огнём,\nНе держит стужу за окном.\nНо с тем, чем дышишь, сочетай —\nИ лёд к ростку не подпускай.",
+          "goals": [
+            "glass",
+            "double_glazing"
+          ],
+          "craft": [
+            "double_glazing"
+          ],
+          "riddle": [
+            "double_glazing"
+          ],
+          "ending": "Между стёклами застыл тихий слой воздуха. Мороз рисует узоры только на внешней раме.",
+          "reward": {
+            "points": 10,
+            "seal": "Тихий слой"
+          }
+        },
+        {
+          "id": "glasshouse_2",
+          "title": "Записка вторая. Грядка, что греет",
+          "brief": "Что в куче преет — то и греет,\nПод снегом пар над ним белеет.\nУкрой землёй его потуже —\nИ корни не боятся стужи.",
+          "goals": [
+            "compost",
+            "hotbed"
+          ],
+          "craft": [
+            "hotbed"
+          ],
+          "riddle": [
+            "hotbed"
+          ],
+          "ending": "Компост под землёй задышал паром. Снег над грядкой тает, а корням тепло.",
+          "reward": {
+            "points": 10,
+            "seal": "Пар над снегом"
+          }
+        },
+        {
+          "id": "glasshouse_3",
+          "title": "Записка третья. Камень, что помнит солнце",
+          "brief": "Весь день на солнце он лежит,\nА ночью грядку сторожит:\nЧто днём у неба взял — вернёт,\nРостков не тронет зимний лёд.",
+          "goals": [
+            "sun",
+            "heat_stone"
+          ],
+          "craft": [
+            "heat_stone"
+          ],
+          "riddle": [
+            "heat_stone"
+          ],
+          "ending": "Камни весь день грелись на солнце, а ночью отдали тепло грядке. Иней до неё так и не добрался.",
+          "reward": {
+            "points": 10,
+            "seal": "Камень помнит солнце"
+          }
+        },
+        {
+          "id": "glasshouse_4",
+          "title": "Записка четвёртая. Лето под стеклом",
+          "brief": "Над грядкой, что сама согрета,\nСомкни двойной прозрачный свод —\nИ под снегами будет лето,\nИ урожай — весь круглый год.",
+          "goals": [
+            "double_glazing",
+            "hotbed",
+            "heat_stone",
+            "winter_dome"
+          ],
+          "craft": [
+            "winter_dome"
+          ],
+          "riddle": [
+            "winter_dome"
+          ],
+          "ending": "Купол сомкнулся над тёплой грядкой. Снаружи метель, внутри зреет урожай. Все записки оранжерейщика разгаданы!",
+          "reward": {
+            "points": 10,
+            "seal": "Лето под стеклом"
           }
         }
       ]

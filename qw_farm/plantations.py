@@ -1,7 +1,7 @@
 """Perennial plantations. Each purchased hectare has its own cycle and revision."""
 from datetime import datetime, timedelta, timezone
 
-from . import market, plantation_game, progression
+from . import market, plantation_game, progression, winter_dome
 from .catalog import ITEMS, PLANTATION_UPKEEP, PLANTATION_WINTER_UPKEEP, level
 from .domain import duration, find, inventory, named, need, number, pay
 from .economy import DAY, TZ_OFFSET
@@ -40,6 +40,7 @@ SCHEMAS = {
     'plantation_auto': {'plantation', 'revision'},
     'plantation_start': {'plantation', 'revision', 'op'},
     'plantation_finish': {'plantation', 'run', 'path'},
+    'build_dome': {'plantation', 'revision'},
 }
 
 
@@ -51,17 +52,35 @@ def winter_window(at):
             int(datetime(year + 1, 3, 1, tzinfo=MOSCOW).timestamp()))
 
 
-def upkeep_per_hectare(crop, at=None):
-    if crop == 'vineyard' and at is not None:
+def upkeep_per_hectare(crop, at=None, dome=False):
+    """A dormant vineyard costs less in winter; under a dome it keeps growing and pays the full rate."""
+    if crop == 'vineyard' and at is not None and not dome:
         start, end = winter_window(at)
         if start <= at < end:
             return PLANTATION_WINTER_UPKEEP
     return PLANTATION_UPKEEP
 
 
-def cycle_deadline(spec, at, active_seconds):
+def paused(hectare):
+    """Whether a planting on this hectare sleeps through the winter: its culture does, and no dome covers it."""
+    return CULTURES[hectare['crop']]['winter_pause'] and not hectare.get('dome')
+
+
+def active_between(at, until, pause=True):
+    """Growth seconds between two moments: the time outside dormancy when the planting sleeps in winter."""
+    if not pause:
+        return max(0, until - at)
+    total = 0
+    while at < until:
+        start, end = winter_window(at)
+        total += max(0, min(until, start) - at)
+        at = end
+    return total
+
+
+def cycle_deadline(pause, at, active_seconds):
     """Count growth seconds only outside dormancy, keeping exact boundary deadlines."""
-    if not spec['winter_pause']:
+    if not pause:
         return at + active_seconds
     while active_seconds:
         start, end = winter_window(at)
@@ -73,14 +92,15 @@ def cycle_deadline(spec, at, active_seconds):
     return at
 
 
-def new_cycle(spec, at, harvests, speed=1, farm=None):
+def new_cycle(spec, at, harvests, speed=1, farm=None, pause=None):
+    pause = spec['winter_pause'] if pause is None else pause
     juvenile = spec['juvenile'] if harvests == 0 else 0
     seconds = duration(spec['seconds'] * (juvenile + 1), speed, farm)
     young_seconds = duration(spec['seconds'] * juvenile, speed, farm) if juvenile else 0
     maturity = YOUNG_PCT if harvests < YOUNG_HARVESTS else 100
-    return dict(started_at=at, active_seconds=seconds, ready_at=cycle_deadline(spec, at, seconds),
-                young_until=cycle_deadline(spec, at, young_seconds),
-                season_seconds=spec['seconds'], winter_pause=spec['winter_pause'],
+    return dict(started_at=at, active_seconds=seconds, ready_at=cycle_deadline(pause, at, seconds),
+                young_until=cycle_deadline(pause, at, young_seconds),
+                season_seconds=spec['seconds'], winter_pause=pause,
                 yield_qty=spec['yield_qty'], base_xp=spec['xp'] * XP_MULTIPLIER, maturity_pct=maturity)
 
 
@@ -93,6 +113,7 @@ def cycle_reward(cycle, quality=AUTO_QUALITY, yield_adjustment=0):
 
 def public_catalog():
     return dict(steps=STEPS, cultures=CULTURES, upkeep=PLANTATION_UPKEEP, auto_quality=AUTO_QUALITY, manual_work=True,
+                dome=dict(cost=winter_dome.COST, goods=dict(winter_dome.GOODS)),
                 vineyard_winter_upkeep=PLANTATION_WINTER_UPKEEP,
                 young_harvests=YOUNG_HARVESTS, young_pct=YOUNG_PCT, xp_multiplier=XP_MULTIPLIER)
 
@@ -132,7 +153,7 @@ def owner_view(farm, now):
         if run is not None and now >= run['expires_at']:
             run = None
         result.append(dict(id=hectare['id'], revision=hectare['revision'], crop=crop,
-                           harvests=hectare['harvests'], state=state,
+                           harvests=hectare['harvests'], state=state, dome='dome' in hectare,
                            ready_at=cycle['ready_at'] if cycle is not None else None,
                            run=plantation_game.public(run) if run else None,
                            prune_ready=_prune_ready(hectare), prune_remaining=_prune_remaining(hectare)))
@@ -149,7 +170,7 @@ def _harvest(farm, hectare, now, speed, quality, next_penalty):
     harvests = hectare['harvests']
     adjustment = (PRUNE_BONUS if _prune_remaining(hectare) else 0) - hectare.get('harvest_penalty', 0)
     qty, xp = cycle_reward(ripe_cycle, quality, adjustment)
-    cycle = new_cycle(spec, now, harvests + 1, speed, farm)
+    cycle = new_cycle(spec, now, harvests + 1, speed, farm, paused(hectare))
     inventory(farm, {spec['item']: qty})
     progression.grant_xp(farm, xp, 'harvest', now, True, ripe_cycle['season_seconds'])
     market.count(farm, 'h:' + spec['item'], qty)
@@ -195,6 +216,25 @@ def _finish_run(farm, hectare, run_id, path, now, speed):
     return f'Обрезка завершена. Следующие {PRUNE_HARVESTS} урожая: +{PRUNE_BONUS}%.'
 
 
+def _build_dome(farm, hectare, now):
+    need(winter_dome.ready(farm), 'locked', 'Чертёж купола пока не собран.')
+    need('dome' not in hectare, 'dome_built', 'Над этим гектаром купол уже стоит.')
+    inventory(farm, winter_dome.GOODS, -1)
+    pay(farm, winter_dome.COST)
+    hectare['dome'] = int(now)
+    cycle = hectare['cycle']
+    if cycle is not None and cycle['winter_pause']:
+        # Growth already done before the dome counts; what is left runs on without the winter stop.
+        if now < cycle['ready_at']:
+            done = active_between(cycle['started_at'], now)
+            young = cycle.get('young_until', cycle['started_at'])
+            if young > now:
+                cycle['young_until'] = now + max(0, active_between(cycle['started_at'], young) - done)
+            cycle['ready_at'] = now + max(0, cycle['active_seconds'] - done)
+        cycle['winter_pause'] = False
+    return 'Над гектаром поставлен зимний купол: здесь растут и зимой.'
+
+
 def apply(farm, kind, data, now, speed, command_id):
     if kind == 'buy_plantation':
         step = number(data['step'], high=len(STEPS))
@@ -224,10 +264,12 @@ def apply(farm, kind, data, now, speed, command_id):
         crop = data['crop']
         spec = named(CULTURES, crop)
         need(level(farm['xp']) >= spec['level'], 'locked', f'Нужен уровень {spec["level"]}.')
-        cycle = new_cycle(spec, now, 0, speed, farm)
         pay(farm, spec['cost'])
-        hectare.update(crop=crop, cycle=cycle)
+        hectare['crop'] = crop
+        hectare['cycle'] = new_cycle(spec, now, 0, speed, farm, paused(hectare))
         text = f'Посадка завершена. Культура: {spec["name"]}.'
+    elif kind == 'build_dome':
+        text = _build_dome(farm, hectare, now)
     elif kind == 'uproot_plantation':
         need(hectare['crop'] is not None, 'plantation_empty', 'На гектаре пока ничего не посажено.')
         hectare.update(crop=None, cycle=None, harvests=0)
@@ -253,12 +295,14 @@ def validate(farm):
               type(hectare['revision']) is int and hectare['revision'] >= 0 and
               type(hectare['harvests']) is int and 0 <= hectare['harvests'] <= hectare['revision'])
         crop, cycle = hectare['crop'], hectare['cycle']
+        if 'dome' in hectare:
+            valid(type(hectare['dome']) is int and hectare['dome'] >= 0)
         if crop is None:
             valid(cycle is None and hectare['harvests'] == 0
                   and not {'run', 'pruned_after', 'harvest_penalty'} & set(hectare))
             continue
         valid(type(crop) is str and crop in CULTURES and type(cycle) is dict and
-              type(cycle.get('winter_pause')) is bool and
+              type(cycle.get('winter_pause')) is bool and not (cycle['winter_pause'] and 'dome' in hectare) and
               all(type(cycle.get(k)) is int for k in ('started_at', 'ready_at', 'active_seconds')))
         valid(0 < cycle['active_seconds'] <= cycle['ready_at'] - cycle['started_at'] and
               all(type(cycle.get(k)) is int and cycle[k] > 0 for k in ('yield_qty', 'base_xp', 'season_seconds')) and

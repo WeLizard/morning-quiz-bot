@@ -3094,15 +3094,19 @@ function fieldCropList(){return FC().crops.map(id=>S.catalog.crops[id]).filter(B
 function fieldFuel(f){return FC().fuel*f.ha;}
 function fieldAutoQ(f,F){return f?.run?.rules>=3?F.q_auto_full:F.q_auto;}
 function fieldSprayBonus(q,F){return sprayBonus(q,{sprayBonusBase:F.spray_bonus_base,sprayBonusSpan:F.spray_bonus_span,sprayBonusMax:F.spray_bonus_max});}
-function plantationArt(symbol,viewBox,cls){
- const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS(svg.namespaceURI,'use');
+function plantationArt(symbol,viewBox,cls,overlay=null){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('class',cls);
  svg.setAttribute('viewBox',viewBox);
  svg.setAttribute('preserveAspectRatio','xMidYMid slice');
  svg.setAttribute('aria-hidden','true');
  svg.setAttribute('focusable','false');
- use.setAttribute('href',`/app/farm/assets/plantations-art.svg?v=20261124-coffee-cotton#${symbol}`);
- svg.append(use);
+ // the overlay (the winter dome) shares the scene's viewBox and lies over it
+ for(const id of [symbol,overlay].filter(Boolean)){
+  const use=document.createElementNS(svg.namespaceURI,'use');
+  use.setAttribute('href',`/app/farm/assets/plantations-art.svg?v=20261124-coffee-cotton#${id}`);
+  svg.append(use);
+ }
  return svg;
 }
 
@@ -3115,10 +3119,13 @@ function plantationCard(h,P){
   ready:['ripe','Урожай готов'],
   winter:['winter','Зимняя пауза']
  }[h.state];
- const c=card(`Гектар ${h.id}`,spec?`${spec.name} · ${status}`:status,spec?.item||'home');
+ const c=card(`Гектар ${h.id}${h.dome?' · под куполом':''}`,spec?`${spec.name} · ${status}`:status,spec?.item||'home');
  c.dataset.plantationId=h.id;
  c.dataset.plantationState=h.state;
- c.append(plantationArt(spec?`${h.crop}-${stage}`:'plantation-empty','0 0 640 370','plantation-scene'));
+ if(h.dome)c.dataset.plantationDome='1';
+ const winterNow=(S.me?.meadow_view||S.farm?.meadow_view)?.season==='winter';
+ c.append(plantationArt(spec?`${h.crop}-${stage}`:'plantation-empty','0 0 640 370','plantation-scene',
+  h.dome?(winterNow?'plantation-dome-winter':'plantation-dome'):null));
  const data={plantation:h.id,revision:h.revision};
  const actions=el('div',null,'qw-btn-stack plantation-actions');
  if(!spec){
@@ -3129,6 +3136,7 @@ function plantationCard(h,P){
    actions.append(b);
   }
   note('Выбери культуру для посадки.',c);
+  domeOffer(h,P,c,actions);
  }else{
   const activeRun=h.run&&h.run.expires_at>now()?h.run:null;
   const manual=(label,op,kind='secondary')=>{
@@ -3156,6 +3164,7 @@ function plantationCard(h,P){
    line.append('До сбора · ',countdown);
    c.append(line);
   }
+  if(spec.winter_pause)domeOffer(h,P,c,actions);
   const uproot=button('Выкорчевать',()=>{
    const confirm=button('Да, выкорчевать',()=>{
     $('dialog').close();
@@ -3170,6 +3179,27 @@ function plantationCard(h,P){
  }
  c.append(actions);
  return c;
+}
+
+// Winter dome over one hectare: offered only once the farm knows the whole blueprint (S.me.winter_dome).
+function domeOffer(h,P,c,actions){
+ const offer=S.me.winter_dome;
+ if(h.dome||!offer)return;
+ const wood=offer.goods.wood||0,have=S.me.inventory?.wood||0;
+ const short=[S.me.coins<offer.cost?`${fmt(offer.cost-S.me.coins)} мон.`:'',have<wood?`${fmt(wood-have)} древесины`:''].filter(Boolean);
+ note(`Зимний купол · ${fmt(offer.cost)} мон. и ${fmt(wood)} древесины. Под ним виноград и хлопчатник растут и зимой.`,c);
+ if(short.length)note(`Не хватает: ${short.join(', ')}.`,c);
+ const b=button('Поставить купол',()=>{
+  const confirm=button('Поставить',()=>{
+   $('dialog').close();
+   return command('build_dome',{plantation:h.id,revision:h.revision});
+  },'qw-btn primary');
+  confirm.dataset.plantationAction='confirm-dome';
+  modal(`Поставить купол над гектаром ${h.id}?`,
+   `Купол останется на гектаре и после выкорчёвки. Посадка под ним не засыпает на зиму, а виноградник зимой платит полное содержание. Цена · ${fmt(offer.cost)} мон. и ${fmt(wood)} древесины.`,[confirm]);
+ },'qw-btn secondary wide',short.length>0);
+ b.dataset.plantationAction='dome';
+ actions.append(b);
 }
 
 async function startPlantationWork(h,op){

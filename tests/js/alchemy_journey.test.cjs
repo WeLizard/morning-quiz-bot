@@ -161,11 +161,16 @@ test('подсказка импортированной полной колле�
 });
 
 const dyers = DATA.campaigns.find(c => c.id === 'paths_camp_dyers');
+const glasshouse = DATA.campaigns.find(c => c.id === 'paths_camp_glasshouse');
 const riddleAnswers = dyers.stages.flatMap(s => s.riddle);
+const allRiddleAnswers = DATA.campaigns.flatMap(c => c.stages.flatMap(s => s.riddle || []));
 
-test('записки красильщика: у каждой загадки есть стих и рецепт ответа, подсказок нет', () => {
+test('записки красильщика и оранжерейщика: у каждой загадки есть стих и рецепт ответа, подсказок нет', () => {
     assert.deepEqual(riddleAnswers, ['mordant', 'indigo', 'madder', 'saffron']);
-    for (const s of dyers.stages) {
+    assert.deepEqual(glasshouse.stages.flatMap(s => s.riddle), ['double_glazing', 'hotbed', 'heat_stone', 'winter_dome'],
+        'листы чертежа купола: ферма ждёт именно эти этапы (qw_farm/winter_dome.py)');
+    assert.deepEqual(glasshouse.stages.map(s => s.id), ['glasshouse_1', 'glasshouse_2', 'glasshouse_3', 'glasshouse_4']);
+    for (const s of [...dyers.stages, ...glasshouse.stages]) {
         assert.equal(s.brief.split('\n').length, 4, `${s.id}: стих в четыре строки`);
         assert.equal(s.clue, undefined, `${s.id}: без подсказки`);
         assert.ok(s.brief.split('\n').every(line => line.length <= 38), `${s.id}: строки влезают в телефон`);
@@ -205,9 +210,9 @@ test('записки красильщика: подсказка не раскр�
 
 test('случайная подсказка лаборатории не выдаёт ответы загадок', () => {
     const {env} = engine();
-    env.found = new Set(DATA.elements.map(e => e.id).filter(id => !riddleAnswers.includes(id)));
+    env.found = new Set(DATA.elements.map(e => e.id).filter(id => !allRiddleAnswers.includes(id)));
     for (let i = 0; i < 20; i++) {
         const info = env.findHint(null, env.found, env.knownRecipes);
-        assert.ok(!info || !riddleAnswers.includes(info.target));
+        assert.ok(!info || !allRiddleAnswers.includes(info.target));
     }
 });

@@ -140,6 +140,61 @@ function hectareDraw(s,kind,stage){
   B.L(s,8.25,-.25,0,8.25,8.25,0,winter?'#a5bdb8':'#b9ae88',3);
 }
 function hectare(kind,stage){return art(`${kind}-${stage}`,640,370,(s)=>at(s,320,35,1,()=>hectareDraw(s,kind,stage)))}
+// Winter dome: a glass vault over the hectare's own ground square, z = H·√(1−u²)·√(1−v²) (u, v ∈ [−1, 1]),
+// drawn as an overlay symbol over any plantation scene. Back ribs show dimly through the glass; the winter
+// variant adds snow on the sill and the crown. Same grid and origin as hectareDraw.
+const DOME={lo:-.25,hi:8.25,h:128,ribs:7,steps:28,glass:'#d8eeec',frame:'#eef3ea',back:'#c7d9d4',sill:'#8f9a8c'};
+function domePoint(u,v){const m=(DOME.lo+DOME.hi)/2,r=(DOME.hi-DOME.lo)/2;
+  return [m+u*r,m+v*r,DOME.h*Math.sqrt(Math.max(0,1-u*u))*Math.sqrt(Math.max(0,1-v*v))]}
+function domePoly(s,pts,fill){s.c.beginPath();pts.forEach(([x,y,z],i)=>{const q=P(x,y,z);i?s.c.lineTo(q.x,q.y):s.c.moveTo(q.x,q.y)});s.c.closePath();s.c.fillStyle=fill;s.c.fill()}
+function domeRib(s,fixed,along,front,col,w){
+  // one rib with u (along=false) or v (along=true) fixed; only its front or back half (u+v>0 faces the viewer)
+  const n=DOME.steps,pts=[];
+  for(let i=0;i<=n;i++){const t=-1+2*i/n,[u,v]=along?[t,fixed]:[fixed,t];pts.push({u,v,p:domePoint(u,v)})}
+  for(let i=0;i<n;i++){const a=pts[i],b=pts[i+1];if((a.u+a.v+b.u+b.v>0)!==front)continue;B.L(s,...a.p,...b.p,col,w)}
+}
+function domeDraw(s,winter){
+  if(winter)domeSnowGround(s);
+  const n=DOME.steps,grid=[];
+  for(let i=0;i<=n;i++){grid.push([]);for(let j=0;j<=n;j++)grid[i].push(domePoint(-1+2*i/n,-1+2*j/n))}
+  const ribs=[];for(let k=1;k<=DOME.ribs;k++)ribs.push(-1+2*k/(DOME.ribs+1));
+  for(const front of [false,true]){
+    // glass: one flat tint per half, so overlapping cells never stack into darker seams
+    s.c.out.push(`<g opacity="${front?.2:.14}">`);
+    for(let i=0;i<n;i++)for(let j=0;j<n;j++){const uv=(-1+2*(i+.5)/n)+(-1+2*(j+.5)/n);if((uv>0)!==front)continue;
+      domePoly(s,[grid[i][j],grid[i+1][j],grid[i+1][j+1],grid[i][j+1]],DOME.glass)}
+    s.c.out.push('</g>');
+    for(const r of ribs){const col=front?DOME.frame:DOME.back,w=front?1.7:1;domeRib(s,r,false,front,col,w);domeRib(s,r,true,front,col,w)}
+  }
+  // sunlit reflection on the upper left of the front glass
+  for(const [u,v0,v1] of [[-.12,.05,.55],[.02,.1,.45]]){const q=[];for(let i=0;i<=10;i++)q.push(domePoint(u,v0+(v1-v0)*i/10));
+    s.c.out.push('<g opacity=".55">');for(let i=0;i<10;i++)B.L(s,...q[i],...q[i+1],'#ffffff',2.4);s.c.out.push('</g>')}
+  // the back sill would sit behind the plants, which this overlay cannot do: only the front sill is drawn (snow hides it in winter)
+  if(!winter){B.L(s,DOME.hi,DOME.lo,1,DOME.hi,DOME.hi,1,DOME.sill,3.4);B.L(s,DOME.lo,DOME.hi,1,DOME.hi,DOME.hi,1,DOME.sill,3.4)}
+  const top=P(...domePoint(0,0));s.ellipse(top.x,top.y-2,6,3,DOME.sill);s.ellipse(top.x,top.y-4,3.5,2,'#6f7a6c');
+  if(winter)domeSnow(s);
+}
+function domeSnowGround(s){
+  // a snowy border along the two front edges: outside the glass it is winter. The back edges stay bare: a border there
+  // would lie over the tops of the back-row plants, which stand in front of it.
+  const a=DOME.lo,b=DOME.hi,o=.17;
+  domePoly(s,[[b,a,0],[b+o,a,0],[b+o,b+o,0],[a,b+o,0],[a,b,0],[b,b,0]],C.snow);
+  B.L(s,b+o,a-o,0,b+o,b+o,0,C.snowShade,1.6);B.L(s,a-o,b+o,0,b+o,b+o,0,C.snowShade,1.6);
+}
+function domeSnow(s){
+  // one drift heaped along both front sills, around the front corner, and snow falling around the glass
+  const lo=DOME.lo,hi=DOME.hi,d=.06,n=32,top=[],base=[];
+  for(let i=0;i<=n;i++){const t=2*i/n,[x,y]=t<=1?[hi+d,lo+t*(hi-lo)]:[hi-(t-1)*(hi-lo),hi+d],
+    z=5+3*Math.sin(Math.PI*t/2)+1.5*Math.sin(9*t);top.push([x,y,z]);base.push([x,y,0])}
+  // the corner point sits on both edges
+  top[n/2]=[hi+d,hi+d,top[n/2][2]];base[n/2]=[hi+d,hi+d,0];
+  domePoly(s,[...top,...[...base].reverse()],C.snow);
+  for(let i=0;i<n;i++){B.L(s,...top[i],...top[i+1],'#ffffff',1.6);B.L(s,...base[i],...base[i+1],C.snowShade,1.2)}
+  for(const [x,y,r] of [[60,40,3],[96,92,2.5],[142,22,3],[548,34,3],[590,88,2.5],[500,12,2],[30,150,2.5],[612,160,3],[200,8,2],[446,6,2.5]]){
+    s.c.beginPath();for(let k=0;k<3;k++){const a=k*Math.PI/3;s.c.moveTo(x-320-r*Math.cos(a),y-35-r*Math.sin(a));s.c.lineTo(x-320+r*Math.cos(a),y-35+r*Math.sin(a))}
+    s.c.strokeStyle='#a9c2bf';s.c.lineWidth=1.3;s.c.stroke()}
+}
+function domeArt(winter){return art(winter?'plantation-dome-winter':'plantation-dome',640,370,(s)=>at(s,320,35,1,()=>domeDraw(s,winter)))}
 
 // Preview uses the runtime renderer, including catalogue/placement thumbnails.
 function factoryDraw(s,x=0,y=0,type='tea_factory'){B.drawBuilding(s,{type,x,y,w:2,h:2,level:1,jobs:[]})}
@@ -274,6 +329,8 @@ export async function render(){
   assets['vineyard-winter']=hectare('vineyard','winter');
   assets['cotton_field-winter']=hectare('cotton_field','winter');
   assets['plantation-empty']=hectare('empty','empty');
+  assets['plantation-dome']=domeArt(false);
+  assets['plantation-dome-winter']=domeArt(true);
   for(const id of ['tea_leaf','green_tea','black_tea','wine_zero','raisin'])assets[id]=icon(id);
   for(const [id,draw] of Object.entries(productDrawers))assets[id]=art(id,64,64,draw);
   const bounds={};

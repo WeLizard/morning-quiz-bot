@@ -49,7 +49,7 @@
 /* ---------- section tabs: icon over label, no bottom bar (game mode) ---------- */
 .ncase-nav{position:sticky;top:calc(var(--qw-header-h) + var(--qw-safe-top));z-index:28;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
   padding:0 max(calc(var(--qw-gutter) - 8px + var(--qw-safe-right)),calc((100vw - var(--qw-col-read)) / 2 + var(--qw-gutter) - 8px)) 0 max(calc(var(--qw-gutter) - 8px + var(--qw-safe-left)),calc((100vw - var(--qw-col-read)) / 2 + var(--qw-gutter) - 8px));
-  background:rgb(var(--nc-page-rgb)/.97);border-bottom:1px solid var(--qw-game-line)}
+  background:rgb(var(--nc-page-rgb));border-bottom:1px solid var(--qw-game-line)}
 :root.nc .ncase-nav button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;margin:0;padding:6px 2px 5px;
   border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--qw-game-muted);font:650 var(--qw-fs-caption)/1.15 var(--qw-font);cursor:pointer}
 .ncase-nav .ic{--s:24px;color:inherit}
@@ -316,6 +316,10 @@
 .ncase-pub{display:grid;grid-template-columns:52px minmax(0,1fr);gap:var(--qw-s-3);align-items:center;padding:8px 10px;border-radius:12px;border:1px dashed var(--nc-edge-soft)}
 .ncase-pub img{width:52px;height:52px;object-fit:contain;padding:4px;box-sizing:border-box;border-radius:8px;background:var(--nc-surface-2)}
 .ncase-pub .nc-muted{display:block}
+.ncase-pub.group{grid-template-columns:auto minmax(0,1fr)}
+.ncase-pub.group .pics{display:grid;grid-template-columns:repeat(2,26px);gap:3px;align-content:center}
+.ncase-pub.group .pics :is(img,.ncase-pub-sign){width:26px;height:26px;padding:2px}
+.ncase-pub.group strong{font-weight:600;font-size:var(--qw-fs-small);line-height:1.35}
 .ncase-pub strong{display:block;font:700 var(--qw-fs-body)/1.3 var(--qw-font)}
 .ncase-hearing-note{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--qw-s-2) var(--qw-s-3);align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--nc-shadow);background:rgb(var(--nc-page-rgb)/.6)}
 .ncase-hearing-note .faces{display:flex;align-items:center;gap:4px}
@@ -410,7 +414,31 @@
 :root.nc[data-qw-contrast="1"] .ncase-can .off{color:var(--qw-game-text)}
 :root.nc[data-qw-contrast="1"] .ncase-theory.archived :is(strong,.nc-muted){opacity:1}
 :root.nc[data-qw-contrast="1"] .ncase-theory{border-top-width:2px}
+:root.nc[data-qw-contrast="1"] .ncase-evi-tile{border-width:2px;background:var(--nc-surface)}
+:root.nc[data-qw-contrast="1"] .ncase-evi-tile .mark{background:var(--nc-page);border:1px solid var(--nc-edge)}
+:root.nc[data-qw-contrast="1"] .nc-sheet{border-top-width:2px}
 /* live-case additions to the mockups */
+/* «Улики» as tiles; a tile opens its record in a sheet from below (owner decision 2026-12-10: the live board grew to
+   eight phone screens of full cards). Two columns on a phone, more where the column is wider. */
+.ncase-evi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(132px,100%),1fr));gap:var(--qw-btn-gap)}
+:root.nc .ncase-evi-tile{display:flex;flex-direction:column;gap:4px;min-height:44px;margin:0;padding:8px;box-sizing:border-box;border-radius:12px;border:1px solid var(--nc-edge-soft);
+  background:var(--nc-surface-2);color:var(--qw-game-text);font:inherit;text-align:left;cursor:pointer}
+:root.nc .ncase-evi-tile.claim{border-style:dashed}
+.ncase-evi-tile .pic{position:relative;display:grid;place-items:center;aspect-ratio:3/2;overflow:hidden;border-radius:8px;background:var(--nc-tint)}
+.ncase-evi-tile .pic img{width:100%;height:100%;object-fit:contain;padding:6px;box-sizing:border-box}
+.ncase-evi-tile .pic .sign{color:var(--nc-accent-text)}
+.ncase-evi-tile .pic .sign .ic{--s:34px}
+.ncase-evi-tile .mark{position:absolute;left:6px;top:6px;padding:2px 7px;border-radius:999px;background:rgb(var(--nc-page-rgb)/.86);color:var(--nc-accent-text);font-size:var(--qw-fs-caption);line-height:1.3}
+.ncase-evi-tile .nm{font:650 var(--qw-fs-small)/1.25 var(--qw-font);overflow-wrap:anywhere;hyphens:auto}
+.ncase-evi-tile .sub{font-size:var(--qw-fs-caption);line-height:1.3;color:var(--qw-game-muted)}
+.nc-sheet-scrim{position:fixed;inset:0;z-index:40;background:rgb(0 0 0/.58)}
+.nc-sheet{position:fixed;z-index:41;left:0;right:0;bottom:0;max-height:82vh;max-height:82dvh;overflow:auto;overscroll-behavior:contain;box-sizing:border-box;
+  padding:0 calc(var(--qw-gutter) + var(--qw-safe-right)) calc(var(--qw-s-4) + var(--qw-safe-bottom)) calc(var(--qw-gutter) + var(--qw-safe-left));
+  border-radius:18px 18px 0 0;border-top:1px solid var(--nc-edge);background:var(--nc-surface);box-shadow:0 -14px 40px rgb(0 0 0/.55)}
+.nc-sheet-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:var(--qw-s-2);padding:var(--qw-s-2) 0;background:var(--nc-surface)}
+.nc-sheet-head strong{font:700 var(--qw-fs-body)/1.3 var(--qw-font)}
+.nc-sheet .ncase-evi{padding-top:0;border-top:0}
+@media(min-width:768px){.nc-sheet{left:50%;right:auto;width:min(640px,92vw);transform:translateX(-50%);border:1px solid var(--nc-edge);border-bottom:0}}
 .ncase-event .ncase-scene-art{width:72px;height:96px;aspect-ratio:auto;border-radius:8px}
 .ncase-face.blank,.ncase-act .face.blank{display:grid;place-items:center;color:var(--qw-game-muted)}
 .ncase-act .obj.sign{display:grid;place-items:center;width:48px;height:48px;border-radius:8px;background:var(--nc-tint);box-shadow:inset 0 0 0 1px var(--nc-edge-soft);color:var(--nc-accent-text)}

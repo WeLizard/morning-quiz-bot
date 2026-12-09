@@ -502,7 +502,7 @@ test('screen 7, findings 4, 5 and 7: a finished window closes the place, the fin
     fixture.handle.close();
 });
 
-test('publish buttons name the evidence, a second publication is one card and own chat lines are marked', async () => {
+test('publish buttons name the evidence in the sheet, a second publication is one tile and own chat lines are marked', async () => {
     const state = view();
     state.self.account_id = VIEWER;
     state.public.players = [{account_id: VIEWER, character_id: 'lawyer', name: 'Вера', status: 'active'}, {account_id: 'other', character_id: 'maid', name: 'Нина', status: 'active'}];
@@ -515,12 +515,22 @@ test('publish buttons name the evidence, a second publication is one card and ow
     await settle();
     await button(fixture.host, 'Улики').click(); await settle();
     const named = label => find(fixture.host, node => node.tagName === 'button' && node.attrs?.['aria-label'] === label);
+    const all = (node, test) => [...(test(node) ? [node] : []), ...(node.children || []).filter(child => child && child.children).flatMap(child => all(child, test))];
+    // Tiles carry the title only; the record and its buttons are in the sheet a tile opens (owner decision 2026-12-10).
+    assert.equal(all(fixture.host, node => node.attrs?.['aria-label'] === 'Открыть: Записка у камина').length, 1, 'published twice, one tile; not repeated among own finds');
+    assert.doesNotMatch(fixture.host.textContent, /Текст записки/);
+    await named('Открыть: Записка у камина').click(); await settle();
+    assert.equal(fixture.host.textContent.split('Текст записки').length - 1, 1, 'the sheet shows the record once');
     assert.ok(named('Подтвердить от себя: Записка у камина'));
+    assert.ok(button(fixture.host, 'Подтвердить от себя'), 'the sheet button is short');
+    await button(fixture.host, 'Закрыть').click(); await settle();
+    assert.doesNotMatch(fixture.host.textContent, /Текст записки/, 'the sheet closes');
+    await named('Открыть: Черновик').click(); await settle();
     assert.ok(named('Опубликовать: Черновик'));
-    assert.ok(button(fixture.host, 'Опубликовать') && button(fixture.host, 'Подтвердить от себя'), 'the card button is short');
+    assert.ok(button(fixture.host, 'Опубликовать'));
     assert.equal(button(fixture.host, 'Опубликовать улику'), undefined);
-    assert.equal(fixture.host.textContent.split('Текст записки').length - 1, 2, 'one board card plus the own find');
     assert.match(fixture.host.textContent, /Оригинала больше нет/);
+    await button(fixture.host, 'Закрыть').click(); await settle();
     await button(fixture.host, 'Гостиная').click(); await settle();
     const mine = find(fixture.host, node => String(node.className).split(' ').includes('mine'));
     assert.ok(mine, 'own line is on the right');
@@ -1349,6 +1359,40 @@ test('screen 9: four tabs, the week, one feed of events and lines in time order,
     fixture.handle.close();
 });
 
+test('screen 9: finds one player publishes in one window are one line of the feed, not a card each', async () => {
+    const state = feedState();
+    state.public.observations.push({observation_id: 'log', kind: 'proof', title: 'Журнал ключей', body: {text: 'Выдачи'}},
+        {observation_id: 'roster', kind: 'proof', title: 'Лист обхода', body: {text: 'Обходы'}});
+    state.public.board.push({id: 'b2', owner_account_id: 'a1', kind: 'proof', observation_id: 'log'}, {id: 'b3', owner_account_id: 'a1', kind: 'proof', observation_id: 'roster'},
+        {id: 'b4', owner_account_id: 'a2', kind: 'proof', observation_id: 'log'});
+    const events = [{event_id: 'p1', kind: 'board', window_idx: 4, at: '2026-11-16T07:30:00Z', payload: {board_id: 'b1'}},
+        {event_id: 'p2', kind: 'board', window_idx: 4, at: '2026-11-16T07:31:00Z', payload: {board_id: 'b2'}},
+        {event_id: 'p3', kind: 'board', window_idx: 4, at: '2026-11-16T07:32:00Z', payload: {board_id: 'b3'}},
+        {event_id: 'p4', kind: 'board', window_idx: 4, at: '2026-11-16T07:33:00Z', payload: {board_id: 'b4'}}];
+    const fixture = controller(state, url => url.includes('stream=public') ? {items: events, next_cursor: null} : undefined);
+    await settle();
+    await button(fixture.host, 'Гостиная').click(); await settle();
+    const all = (node, test) => [...(test(node) ? [node] : []), ...(node.children || []).filter(child => child && child.children).flatMap(child => all(child, test))];
+    const pubs = all(fixture.host, node => String(node.className).split(' ').includes('ncase-pub'));
+    assert.equal(pubs.length, 2, 'Кира’s three finds are one line, Олег’s one find is its own');
+    assert.match(pubs[0].textContent, /Горничная.*Кира.*публикует улики · 3.*«Шарф врача», «Журнал ключей», «Лист обхода»/);
+    assert.match(pubs[1].textContent, /Адвокат.*Олег.*публикует улику.*Журнал ключей/);
+    fixture.handle.close();
+});
+
+test('screen 12: a find published by two players is one source to tick', async () => {
+    const state = hearingState('hearing');
+    state.public.board.push({id: 'b3', owner_account_id: VIEWER, kind: 'proof', observation_id: 'note', observation: state.public.board[0].observation});
+    state.menu[0].board_ids = ['b1', 'b2', 'b3'];
+    const fixture = controller(state, accepting);
+    await settle();
+    await button(fixture.host, 'Открыть слушание').click(); await settle();
+    const rows = citeRowsOf(fixture.host);
+    assert.equal(rows.length, 2, 'the proof once and the claim');
+    assert.equal(rows.filter(row => /Журнал ключей/.test(row.textContent)).length, 1);
+    fixture.handle.close();
+});
+
 test('screen 9: a long table reads its end first, «Раньше» adds older lines above, a refresh keeps them', async () => {
     const line = (id, text, window, minute) => ({id, sender_account_id: 'a1', channel: 'square', window_idx: window, at: `2026-11-16T09:${minute}:00Z`, text});
     const newest = [line('n0', 'новая 0', 5, '00'), line('n1', 'новая 1', 5, '01'), line('n2', 'новая 2', 5, '02')];
@@ -1413,9 +1457,10 @@ test('«Досье» keeps the personal events by window; the feed does not show
     fixture.handle.close();
 });
 
-test('screen 10: the board on the left signed «герой · игрок · окно», own finds with a short «Опубликовать» on the right', async () => {
+test('screen 10: the board as tiles on the left, own finds not yet on it on the right; a tile opens the record signed «герой · игрок · окно»', async () => {
     const state = feedState();
     state.public.board.push({id: 'b2', owner_account_id: 'a2', kind: 'claim', observation_id: null, text: 'Хозяин ушёл по льду'});
+    state.public.board.push({...state.public.board[0], id: 'b3', owner_account_id: 'a2'});
     state.public.chronicle.push({event_id: 'e-b1', kind: 'board', window_idx: 4, payload: {board_id: 'b1'}}, {event_id: 'e-b2', kind: 'board', window_idx: 5, payload: {board_id: 'b2'}});
     state.self.observations = [{observation_id: 'key', kind: 'proof', title: 'Ключ сервисной панели', body: {text: 'Бирка старой мастерской'},
         source: {kind: 'action', location: 'library', window_idx: 3}}, {...state.public.observations[0], source: {kind: 'action', location: 'library', window_idx: 2}}];
@@ -1427,14 +1472,25 @@ test('screen 10: the board on the left signed «герой · игрок · ок
     const walk = node => [node, ...(node.children || []).filter(child => child && child.children).flatMap(walk)];
     const columns = walk(fixture.host).filter(node => node.className === 'nc-col');
     assert.equal(columns.length, 2, 'two columns as on the mockup');
-    assert.match(columns[0].textContent, /Доска дела.*Шарф врача.*Горничная · Кира · окно 4/);
-    assert.match(columns[0].textContent, /Утверждение.*Хозяин ушёл по льду.*Версия: Адвокат · Олег · окно 5/);
+    assert.match(columns[0].textContent, /Доска дела.*Шарф врача.*окно 4/);
+    assert.match(columns[0].textContent, /Хозяин ушёл по льду.*версия · окно 5/);
     assert.match(columns[1].textContent, /Твои находки.*Ключ сервисной панели.*Библиотека · окно 3/);
-    assert.match(columns[1].textContent, /Шарф врача.*Библиотека · окно 2 · Уже на доске\./);
+    assert.doesNotMatch(columns[1].textContent, /Шарф врача/, 'a find already on the board is not repeated');
+    assert.match(columns[1].textContent, /Ещё 1 твоя находка уже на доске/);
     assert.match(columns[1].textContent, /Добавить версию.*Опубликовать версию/);
+    const tile = label => find(fixture.host, node => node.tagName === 'button' && node.attrs?.['aria-label'] === `Открыть: ${label}`);
+    await tile('Шарф врача').click(); await settle();
+    const sheet = () => find(fixture.host, node => String(node.className).split(' ').includes('nc-sheet'));
+    assert.match(sheet().textContent, /Шарф врача.*Горничная · Кира; Адвокат · Олег · окно 4/, 'two publishers, one tile, «;» between them');
+    await button(fixture.host, 'Закрыть').click(); await settle();
+    await tile('Хозяин ушёл по льду').click(); await settle();
+    assert.match(sheet().textContent, /Утверждение.*Хозяин ушёл по льду.*Версия: Адвокат · Олег · окно 5/);
+    await button(fixture.host, 'Закрыть').click(); await settle();
+    await tile('Ключ сервисной панели').click(); await settle();
     const publish = find(fixture.host, node => node.tagName === 'button' && node.attrs?.['aria-label'] === 'Опубликовать: Ключ сервисной панели');
     assert.match(publish.textContent, /^Опубликовать · 1 ОД$/);
     await publish.click(); await settle();
+    assert.equal(sheet(), undefined, 'the sheet closes so the confirmation in the dock is in view');
     const dock = find(fixture.host, node => node.className === 'nc-dock');
     assert.match(dock.textContent, /Опубликовать: Ключ сервисной панели · 1 действие из 3/);
     fixture.handle.close();

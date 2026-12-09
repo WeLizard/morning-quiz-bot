@@ -171,6 +171,8 @@ function open(options) {
     let boot = options.bootstrap, fresh = null, ownDraft = '', channel = 'square', recipients = [], invitation = null, lookPick = null, lobbyDraft = '', chatFocus = false;
     // Choices of the removed-player forms outlive the poll re-render, like the chat draft.
     let askGhost = null, askText = ''; const whisperTo = new Map(), hearingPick = new Map(), citePick = new Map(); let accuseOpen = false;
+    // «Улики» are tiles; a tapped tile opens its full record in a sheet from below (owner decision 2026-12-10).
+    let sheetKey = null, feedToBottom = false;
     let viewer = boot?.viewer_account_id || null;
     const pages = {public: {items: [], next_cursor: null}, self: {items: [], next_cursor: null}, messages: {items: [], next_cursor: null}};
     const cursors = new Set(), controller = new AbortController();
@@ -287,6 +289,9 @@ function open(options) {
         if (clock?.closes_at && !view?.public?.final) timer = kit.timer({endsAt: Date.parse(clock.closes_at) / 1000,
             serverNow: Date.parse(view.server_now) / 1000, alive: live, onExpire: refresh});
         header.set({eyebrow, title, clock: timer?.clock});
+        // A sheet from below lives beside the dock, over the page, not inside the scrolled column.
+        const floating = children.filter(child => /nc-sheet(-scrim)?/.test(child?.className || ''));
+        children = children.filter(child => !floating.includes(child));
         const main = put(el('main', 'nc-main ncase-main'), ...children);
         if (info && !notice) main.prepend(kit.alert({tone: 'ok', icon: 'check', title: info}));
         // An unconfirmed write shows one banner with «Повторить»; its network error is not repeated as a second alert.
@@ -298,7 +303,7 @@ function open(options) {
         if (dock) main.classList.add('has-dock');
         if (mainClass) main.classList.add(mainClass);
         if (children.some(child => /\bnc-col\b/.test(child?.className || ''))) main.classList.add('ncase-cols');
-        host.replaceChildren(...[header.node, main, dock].filter(Boolean)); host.dataset.page = 'night';
+        host.replaceChildren(...[header.node, main, dock, ...floating].filter(Boolean)); host.dataset.page = 'night';
     }
     /* Music of the case (MQB-012 stage 4): the shell themes outside a case, the world's day track in the lobby and in a
        morning window, its night track in an evening window, its finale once after the outcome. The player picks the file
@@ -348,7 +353,8 @@ function open(options) {
         ], 'Ночной город');
     }
     function showTab(next) {
-        conversation = null;
+        conversation = null; closeSheet(false);
+        if (next === 'feed' && tab !== 'feed') feedToBottom = true;
         if (next !== 'place' && tab === 'place') Q.nav.push?.({id: 'night-case-section', title: next, onBack: () => { tab = 'place'; render(); return true; }});
         else if (next === 'place' && tab !== 'place') Q.nav.pop?.('night-case-section');
         tab = next; render();
@@ -1476,8 +1482,37 @@ function open(options) {
         record.className += ` ncase-evi${claim ? ' claim-card' : ''}`;
         return record;
     }
-    // Screen 10 «Улики»: the board of the case on the left (what the table has published, signed «герой · игрок · окно»),
-    // on the right the own finds with «Опубликовать», the accusation and a new version.
+    // The sheet from below with one record in full (owner decision 2026-12-10: tiles, the full text on tap). Its actions
+    // close it first: their confirmation is in the dock, which the sheet would cover.
+    function openSheet(key) { sheetKey = key; Q.nav.push?.({id: 'night-case-sheet', onBack: () => { closeSheet(); return true; }}); render(); }
+    function closeSheet(redraw = true) {
+        if (sheetKey == null) return;
+        sheetKey = null; Q.nav.pop?.('night-case-sheet');
+        if (redraw) render();
+    }
+    function sheet(title, ...children) {
+        const scrim = el('div', 'nc-sheet-scrim');
+        scrim.addEventListener('click', () => closeSheet());
+        const shut = kit.button('Закрыть', () => closeSheet(), {kind: 'text', compact: true});
+        const box = put(el('section', 'nc-sheet'), put(el('div', 'nc-sheet-head'), el('strong', null, title), shut), ...children);
+        box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', title);
+        root.setTimeout?.(() => { if (box.isConnected) shut.focus?.(); }, 0);
+        return [scrim, box];
+    }
+    // A tile of «Улики»: the item's picture (or a sign), its title and one short line; the record itself is in the sheet.
+    function evidenceTile(entry) {
+        const {key, item, line, mark} = entry, claim = item.kind === 'claim', art = assets.get(item.art?.asset_id);
+        const pic = art ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'sign'), icon(claim ? 'story' : 'lens'));
+        const title = item.title || (claim ? 'Утверждение' : 'Улика');
+        const tile = put(el('button', `ncase-evi-tile${claim ? ' claim' : ''}`), put(el('span', 'pic'), pic, mark ? el('span', 'mark', mark) : null),
+            el('span', 'nm', title), line ? el('span', 'sub', line) : null);
+        tile.type = 'button'; tile.setAttribute('aria-haspopup', 'dialog'); tile.setAttribute('aria-label', `Открыть: ${title}`);
+        tile.addEventListener('click', () => openSheet(key));
+        return tile;
+    }
+    const tileGrid = entries => put(el('div', 'ncase-evi-grid'), ...entries.map(evidenceTile));
+    // Screen 10 «Улики»: the board of the case (what the table has published, signed «герой · игрок · окно») and the own
+    // finds that are not on the board yet, both as tiles; the accusation and a new version below.
     function board() {
         const all = [...arr(view.public.observations), ...arr(view.self.observations)], observations = new Map(all.map(item => [item.observation_id, item]));
         const signed = account => {
@@ -1485,7 +1520,29 @@ function open(options) {
             return [char ? heroTitle(char) : null, account === view.self.account_id ? 'ты' : seat ? seatName(seat) : null].filter(Boolean).join(' · ');
         };
         const windowOf = row => view.public.board_windows?.[row.id];
-        // One card per published observation: a second publisher is a name on it, not a second copy.
+        const lost = new Set(arr(view.self.personal?.lost_observations));
+        const onBoard = new Set(arr(view.public.board).map(row => row.observation_id).filter(Boolean));
+        // A short button in the sheet names the find for screen readers and in the confirmation; it closes the sheet first.
+        const publish = (row, short, full) => {
+            const node = kit.button(`${short}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => { closeSheet(false); return Promise.resolve(selectAction(row, full)).catch(fail); },
+                {kind: 'secondary', compact: true, disabled: outbox.busy});
+            node.setAttribute('aria-label', full);
+            return node;
+        };
+        const ownActions = item => {
+            const title = item.title || 'улика';
+            return choiceList().filter(row => ['pin', 'ghost_share'].includes(row.quote.kind) && row.quote.params.observation_id === item.observation_id)
+                .map(row => row.quote.kind === 'pin'
+                    ? publish(row, onBoard.has(item.observation_id) ? 'Подтвердить от себя' : 'Опубликовать', `${onBoard.has(item.observation_id) ? 'Подтвердить от себя' : 'Опубликовать'}: ${title}`)
+                    : publish(row, row.label, `${row.label}: ${item.title || 'воспоминание'}`));
+        };
+        const ownWhere = item => {
+            const source = item.source || {};
+            return source.kind === 'ghost' ? `Передано лично от ${heroAs(source.actor_character, 'gen')} — ${mystic() ? 'призрака дела' : 'выбывшего из дела'}`
+                : [source.location ? placeName(source.location) : null, source.window_idx ? `окно ${source.window_idx}` : null].filter(Boolean).join(' · ') || 'Твоя находка';
+        };
+        const mine = new Map(arr(view.self.observations).map(item => [item.observation_id, item]));
+        // One tile per published observation: a second publisher is a name on it, not a second copy.
         const groups = new Map();
         for (const row of arr(view.public.board)) {
             const key = row.observation_id ? `obs:${row.observation_id}` : `row:${row.id}`;
@@ -1493,35 +1550,27 @@ function open(options) {
             const owner = signed(row.owner_account_id);
             if (owner && !groups.get(key).owners.includes(owner)) groups.get(key).owners.push(owner);
         }
-        const publicItems = [...groups.values()].map(({row, owners}) => {
+        // The newest publications first: what the table found last is what a player opens the tab for.
+        const newestFirst = [...groups].map((group, i) => ({group, i, w: Number(windowOf(group[1].row)) || 0})).sort((a, b) => b.w - a.w || a.i - b.i).map(item => item.group);
+        const publicEntries = newestFirst.map(([key, {row, owners}]) => {
             const when = windowOf(row) ? `окно ${windowOf(row)}` : '';
-            if (row.kind === 'claim') return evidenceCard({kind: 'claim', title: text(row.text) || 'Версия игрока'}, ['Версия: ' + (owners.join(', ') || 'игрок'), when].filter(Boolean).join(' · '));
+            if (row.kind === 'claim') return {key, item: {kind: 'claim', title: text(row.text) || 'Версия игрока'}, line: ['версия', when].filter(Boolean).join(' · '),
+                source: ['Версия: ' + (owners.join('; ') || 'игрок'), when].filter(Boolean).join(' · '), actions: []};
             const observation = row.observation || observations.get(row.observation_id);
-            const by = [owners.join(', ') || 'Опубликовано на доске', when].filter(Boolean).join(' · ');
-            return observation ? evidenceCard(observation, by) : evidenceCard({kind: row.kind, title: 'Улика', text: row.text}, by);
+            const own = mine.get(row.observation_id);
+            return {key, item: observation || {kind: row.kind, title: 'Улика', text: row.text}, line: when,
+                // «герой · игрок» pairs: a comma inside «Дочь от первого брака, …» would blur where one ends, so «;» between them.
+                source: [owners.join('; ') || 'Опубликовано на доске', when].filter(Boolean).join(' · '),
+                state: own && lost.has(own.observation_id) ? 'Оригинала больше нет: от него остался пепел.' : '', actions: own ? ownActions(own) : []};
         });
-        const onBoard = new Set(arr(view.public.board).map(row => row.observation_id).filter(Boolean));
-        const lost = new Set(arr(view.self.personal?.lost_observations));
-        // A short button in the card names the find for screen readers and in the confirmation.
-        const publish = (row, short, full) => {
-            const node = kit.button(`${short}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => Promise.resolve(selectAction(row, full)).catch(fail),
-                {kind: 'secondary', compact: true, disabled: outbox.busy});
-            node.setAttribute('aria-label', full);
-            return node;
-        };
-        const personal = arr(view.self.observations).map(item => {
-            const title = item.title || 'улика';
-            const actions = choiceList().filter(row => ['pin', 'ghost_share'].includes(row.quote.kind) && row.quote.params.observation_id === item.observation_id)
-                .map(row => row.quote.kind === 'pin'
-                    ? publish(row, onBoard.has(item.observation_id) ? 'Подтвердить от себя' : 'Опубликовать', `${onBoard.has(item.observation_id) ? 'Подтвердить от себя' : 'Опубликовать'}: ${title}`)
-                    : publish(row, row.label, `${row.label}: ${item.title || 'воспоминание'}`));
-            const source = item.source || {};
-            const where = source.kind === 'ghost' ? `Передано лично от ${heroAs(source.actor_character, 'gen')} — ${mystic() ? 'призрака дела' : 'выбывшего из дела'}`
-                : [source.location ? placeName(source.location) : null, source.window_idx ? `окно ${source.window_idx}` : null].filter(Boolean).join(' · ') || 'Твоя находка';
-            const state = lost.has(item.observation_id) ? 'Оригинала больше нет: от него остался пепел. Записанное тобой — всё, что от него осталось.'
-                : onBoard.has(item.observation_id) ? 'Уже на доске.' : '';
-            return evidenceCard(item, [where, state].filter(Boolean).join(' · '), actions);
+        const ownEntries = arr(view.self.observations).filter(item => !onBoard.has(item.observation_id)).map(item => {
+            const burnt = lost.has(item.observation_id);
+            return {key: `mine:${item.observation_id}`, item, line: burnt ? 'пепел' : ownWhere(item), mark: burnt ? null : 'не на доске',
+                source: ownWhere(item), state: burnt ? 'Оригинала больше нет: от него остался пепел. Записанное тобой — всё, что от него осталось.' : '', actions: ownActions(item)};
         });
+        const alsoOnBoard = arr(view.self.observations).length - ownEntries.length;
+        const open = [...publicEntries, ...ownEntries].find(entry => entry.key === sheetKey);
+        if (sheetKey && !open) closeSheet(false); // the record left the board or the finds (a new view): no empty sheet
         const claimForm = formList().find(row => row.command_kind === 'claim');
         const draft = field('Твоя версия для доски', '', true);
         draft.input.className = 'nc-field ncase-draft'; draft.input.rows = 3;
@@ -1529,16 +1578,18 @@ function open(options) {
         const left = kit.row(button('Опубликовать версию', () => command('claim', {text: draft.input.value})));
         left.classList?.add('ncase-left');
         const column = (...children) => put(el('div', 'nc-col'), ...children.flat().filter(Boolean));
-        return [column(card('lens', 'Доска дела', publicItems.length ? plural(publicItems.length, 'запись', 'записи', 'записей') : '',
-                el('p', 'nc-muted', 'Для обвинения нужны опубликованные доказательства. Слова игроков, версии и показания остаются утверждениями.'),
-                ...(publicItems.length ? publicItems : [p('Доска пока пуста. Опубликованная находка появится здесь для всех за столом.')])),
+        return [column(card('lens', 'Доска дела', publicEntries.length ? plural(publicEntries.length, 'запись', 'записи', 'записей') : '',
+                el('p', 'nc-muted', 'Для обвинения нужны опубликованные доказательства. Слова игроков, версии и показания остаются утверждениями. Нажми на улику, чтобы прочитать её.'),
+                publicEntries.length ? tileGrid(publicEntries) : p('Доска пока пуста. Опубликованная находка появится здесь для всех за столом.')),
                 theoriesCard()),
             column(card('papers', 'Твои находки', 'видишь только ты',
-                ...(personal.length ? personal : [p('Пока нет. Находки появляются после осмотров и разговоров; до публикации их не видит никто.')])),
+                ownEntries.length ? tileGrid(ownEntries) : p(alsoOnBoard ? 'Всё, что ты нашёл, уже на доске.'.replace('нашёл', said('нашёл', 'нашла')) : 'Пока нет. Находки появляются после осмотров и разговоров; до публикации их не видит никто.'),
+                ownEntries.length && alsoOnBoard ? el('p', 'nc-muted', `Ещё ${plural(alsoOnBoard, 'твоя находка', 'твои находки', 'твоих находок')} уже на доске.`) : null),
                 revisionsCard(),
                 ...accuseCards(),
                 claimForm ? card('story', 'Добавить версию', '', draft.input, left) : null,
-                ...testimony(), ...signsSeen())];
+                ...testimony(), ...signsSeen()),
+            ...(open ? sheet(open.item.title || 'Улика', evidenceCard(open.item, [open.source, open.state].filter(Boolean).join(' · '), open.actions)) : [])];
     }
     // Questions to removed players: public, answered «да» or «нет»; the answer is a claim, never evidence.
     function testimony() {
@@ -1596,7 +1647,10 @@ function open(options) {
     function citeRows(form, key) {
         if (!citePick.has(key)) citePick.set(key, new Set());
         const picked = citePick.get(key);
-        return arr(view.public.board).filter(item => arr(form?.board_ids).includes(item.id)).map(entry => {
+        // One row per observation: the same find published by several players is one source, and a hearing counts distinct proofs.
+        const seen = new Set();
+        return arr(view.public.board).filter(item => arr(form?.board_ids).includes(item.id))
+            .filter(item => !item.observation_id || !seen.has(item.observation_id) && seen.add(item.observation_id)).map(entry => {
             const obs = boardObservation(entry), claim = entry.kind === 'claim', art = assets.get(obs?.art?.asset_id);
             const owner = entry.owner_account_id === view.self.account_id ? 'ты' : arr(view.public.players).find(row => row.account_id === entry.owner_account_id)?.name;
             const pic = art ? Object.assign(el('img'), {src: art.url, alt: ''}) : put(el('span', 'sign'), icon(claim ? 'story' : 'lens'));
@@ -1746,6 +1800,32 @@ function open(options) {
         const line = sysLine(EVENT_SIGN[item.kind] || 'calendar', eventText(item));
         return describe ? put(el('div', 'ncase-feed-note'), line, describe) : line;
     }
+    // Publications one after another by the same player in one window are one line with their items, not a card each
+    // (owner decision 2026-12-10: the feed is read like a messenger and must not grow by a screen per window).
+    function feedNodes(rows) {
+        const out = [];
+        let run = null;
+        const flush = () => { if (run) out.push(run.items.length > 1 ? pubGroup(run.items) : feedEvent(run.items[0])); run = null; };
+        for (const row of rows) {
+            const entry = row.node === feedEvent && row.item.kind === 'board' ? arr(view.public.board).find(item => item.id === row.item.payload?.board_id) : null;
+            const key = entry && entry.kind !== 'claim' ? `${entry.owner_account_id}|${row.item.window_idx}` : null;
+            if (key && run?.key === key) { run.items.push(row.item); continue; }
+            flush();
+            if (key) run = {key, items: [row.item]};
+            else out.push(row.node(row.item));
+        }
+        flush();
+        return out;
+    }
+    function pubGroup(items) {
+        const entries = items.map(item => arr(view.public.board).find(row => row.id === item.payload?.board_id)).filter(Boolean);
+        const char = charOfAccount(entries[0]?.owner_account_id);
+        const titles = entries.map(entry => boardObservation(entry)?.title || 'Улика');
+        const pics = entries.slice(0, 4).map(entry => assets.get(boardObservation(entry)?.art?.asset_id)).map(art => art
+            ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'ncase-pub-sign'), icon('lens')));
+        return put(el('article', 'ncase-pub group'), put(el('span', 'pics'), ...pics), put(el('div'), char ? heroWho(char) : el('span', 'ncase-who', 'Участник'),
+            el('span', 'nc-muted', `публикует улики · ${titles.length}`), el('strong', null, titles.map(title => `«${title}»`).join(', '))));
+    }
     function feed() {
         const clock = view.public.clock || {}, now = Number(clock.window_idx) || 1;
         const week = card('calendar', 'Неделя дела', `день ${Math.ceil(now / 2)} из 7`, track());
@@ -1753,13 +1833,15 @@ function open(options) {
         // The shared events and the lines in one order: by time, then the window for an older server without times.
         const rows = [...pages.public.items.map((item, i) => ({item, i, at: item.at, window: item.window_idx, node: feedEvent})),
             ...pages.messages.items.map((item, i) => ({item, i: 1e6 + i, at: item.at, window: item.window_idx, node: sayLine}))];
-        rows.sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : (a.window || 0) - (b.window || 0)) || a.i - b.i);
+        // At one moment the opened window goes first: its scene and finds belong under it.
+        const opens = row => row.node === feedEvent && row.item.kind === 'window' ? 0 : 1;
+        rows.sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : (a.window || 0) - (b.window || 0)) || opens(a) - opens(b) || a.i - b.i);
         const older = pages.public.next_cursor || pages.messages.next_cursor;
         const whisper = formList().some(row => row.command_kind === 'say' && row.channel === 'whisper');
         const intro = view.self.status === 'ghost' ? ghostChatLine()
             : `${whisper ? 'Приватная беседа — только 2–3 игрокам рядом, за 1 действие. ' : ''}${removedWord()} разговаривают отдельно.`;
         const list = put(el('div', 'nc-chat ncase-feed'), older ? kit.row(button('Раньше', async () => { await loadHistory('public', true); await loadHistory('messages', true); render(); })) : null,
-            rows.length ? rows.map(row => row.node(row.item)) : p('Пока тихо. Первая реплика может быть твоей.'));
+            rows.length ? feedNodes(rows) : p('Пока тихо. Первая реплика может быть твоей.'));
         // Who else is at the table and when they last had the case open (owner decision 2026-11-27).
         const seated = arr(view.public.players).filter(row => row.status !== 'departed' && row.account_id !== view.self.account_id)
             .map(row => ({character_id: row.character_id, name: row.name, controller: 'player'}));
@@ -2091,6 +2173,12 @@ function open(options) {
         }
         // A closed case is headed by its title (mockup 14), not by the last place.
         const caseTitle = arr(boot?.cases).find(item => item.id === pub.case_id)?.title;
+        // Only once the lines have come: scrolling an empty feed would leave the reader at its top.
+        if (tab === 'feed' && feedToBottom && (pages.public.items.length || pages.messages.items.length)) {
+            feedToBottom = false;
+            // «Гостиная» opens on the newest lines, like a messenger; older ones are above.
+            root.requestAnimationFrame?.(() => root.scrollTo?.(0, root.document?.documentElement?.scrollHeight || 0));
+        }
         frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar()].filter(Boolean),
             over ? caseTitle || 'Дело закрыто' : arr(pub.locations).find(item => item.id === own.location)?.name || 'Усадьба',
             over ? `Дело закрыто · окно ${clock.window_idx || '—'} из 14` : `Окно ${clock.window_idx || '—'} из 14 · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,

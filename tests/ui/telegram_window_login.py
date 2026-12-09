@@ -125,6 +125,7 @@ def run(base, shots, sizes):
                 farm.wait_for_timeout(3500)
                 farm.screenshot(path=str(Path(shots) / f'farm-{label}.png'))
                 farm.close()
+            page.goto('about:blank')  # a hash change alone does not reload the hub
             page.goto(base + '/app#settings')
             leave = page.get_by_role('button', name='Выйти', exact=True)
             leave.wait_for(timeout=10000)

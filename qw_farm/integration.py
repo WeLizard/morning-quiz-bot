@@ -86,7 +86,7 @@ def register_models():
     return tables(Base.metadata)
 
 
-def install_farm(app, database, settings, *, allowed_user_ids=None, clock=time.time):
+def install_farm(app, database, settings, *, allowed_user_ids=None, clock=time.time, guest_access=None):
     """Preserve host auth, same transaction, moderation and private-test boundary."""
     if os.getenv('QW_FARM_ENABLED') != '1':
         return
@@ -114,7 +114,8 @@ def install_farm(app, database, settings, *, allowed_user_ids=None, clock=time.t
         mode=request.query_params.get('identity')
         need(mode in {None,'guest','telegram'},'identity','Неизвестный способ входа.',422)
         if mode=='guest' or (mode is None and not request.cookies.get('mqb_mini')):
-            need(allowed_user_ids is None,'private_test','Гостевой вход закрыт в этом тестовом контуре.',403)
+            # A private test closes the browser channel unless it opens guests explicitly, like the hub does.
+            need(allowed_user_ids is None or bool(guest_access),'private_test','Гостевой вход закрыт в этом тестовом контуре.',403)
 
         async def gate(session, user_id):
             # Same order as before: maintenance check after the host session is verified.

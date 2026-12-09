@@ -378,3 +378,21 @@ def test_settings_turn_window_login_on_only_by_flag(monkeypatch):
     monkeypatch.setenv('MINI_APP_TELEGRAM_OIDC', '1')
     assert MiniAppSettings.from_env().telegram_oidc is True
 
+
+
+def test_private_test_farm_follows_the_hub_guest_switch(pg_env, monkeypatch):
+    """The loopback stand opens guests explicitly (dev_guest_access): the farm then accepts the browser channel too."""
+    async def run():
+        monkeypatch.setenv('QW_FARM_ENABLED', '1')
+        register_models()
+        async with isolated_database(pg_env) as (db, _schema):
+            for guests, expected in ((False, 403), (True, 401)):
+                app = create_app(database=db, settings=MiniAppSettings(TOKEN, ORIGIN, offline=True),
+                                 allowed_user_ids={UID}, dev_guest_access=guests)
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN) as client:
+                    client.cookies.set('mqb_guest', 'A' * 43)
+                    response = await client.post('/api/farm/v1/start?identity=guest',
+                                                 headers={'Origin': ORIGIN, 'X-QW-Farm': '1'})
+                    # closed: private_test; open: the gate passes and the fake session is refused as usual
+                    assert response.status_code == expected, (guests, response.text)
+    asyncio.run(run())

@@ -2881,5 +2881,5 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
     install_account_merge(app, account_context)
 
     from qw_farm.integration import install_farm
-    install_farm(app, database, settings, allowed_user_ids=allowed_user_ids, clock=clock)
+    install_farm(app, database, settings, allowed_user_ids=allowed_user_ids, clock=clock, guest_access=dev_guest_access)
     return app

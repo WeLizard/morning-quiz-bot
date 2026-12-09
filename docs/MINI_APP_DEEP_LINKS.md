@@ -112,6 +112,10 @@ https://t.me/Quizywizzy_bot/play?startapp=mafia_n1002123346533 — лобби м
 - Экран загрузки Mini App (Main App → Launch Screen) пока по умолчанию. Цвета под хаб
   (`--qw-bg` из `web/shell/qw-tokens.css`): светлая тема — фон и шапка `#f3f4ef`, тёмная —
   `#101317`. Значок — SVG 512×512 с одним `<path>`; своего логотипа у хаба пока нет.
-- Пусто: Login Widget (входа через Telegram на сайте нет), Privacy Policy (действует
-  стандартная политика Telegram), Payments и Stars, Serverless и Games не используются.
+- Privacy Policy до 2026-12-09 была пустой, и действовала стандартная политика Telegram. Своя
+  политика — `https://quiz.mr-lizard.ru/app/privacy` (настройка — `docs/DEPLOYMENT.md`, раздел
+  «Политика конфиденциальности»). Ссылку в Bot Settings → Privacy Policy вписывает владелец проекта
+  после того, как утвердит текст и на сервере заданы оператор и контакт.
+- Пусто: Login Widget (входа через Telegram на сайте нет), Payments и Stars, Serverless и Games
+  не используются.
 - Боевой `@MorningQuizBot` — классический квиз без Mini App, кнопка меню — команды.

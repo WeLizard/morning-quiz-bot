@@ -12,7 +12,8 @@ const exists = file => fs.existsSync(path.join(root, file));
 
 const PAGES = ['web/mini_client/index.html', 'qw_farm/static/index.html', 'minigames/alchemia-1.0/shell.html'];
 const STYLES = ['web/shell/qw-tokens.css', 'web/shell/qw-shell.css', 'web/mini_client/styles.css', 'web/mini_client/night-city.css',
-    'qw_farm/static/style.css', 'qw_farm/static/dasha-game.css', 'qw_farm/static/oleg-game.css', 'minigames/alchemia-1.0/style.css'];
+    'qw_farm/static/style.css', 'qw_farm/static/dasha-game.css', 'qw_farm/static/oleg-game.css', 'minigames/alchemia-1.0/style.css',
+    'web/mini_client/privacy.css'];
 const SCRIPTS = ['web/mini_client/app.js', 'web/mini_client/play-ui.js', 'web/mini_client/night-city-ui.js', 'qw_farm/static/app.js'];
 
 test('every page loads the shared tokens and shell', () => {
@@ -27,7 +28,7 @@ test('every page loads the shared tokens and shell', () => {
 // UI_RULES §7: a page never waits for another host. The Telegram SDK is a pinned local copy that qw-shell.js
 // loads asynchronously, and only for Telegram launches; telegram.org may be unreachable on a player's network.
 test('pages have no external <script src>, <link href> or Telegram SDK tag', () => {
-    for (const page of [...PAGES, 'web/mini_client/alchemy.html']) {
+    for (const page of [...PAGES, 'web/mini_client/alchemy.html', 'web/mini_client/privacy.html']) {
         const html = read(page);
         const external = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)\s*=\s*["']((?:https?:)?\/\/[^"']+)/gi)].map(match => match[1]);
         assert.deepEqual(external, [], `${page} loads ${external.join(', ')}`);

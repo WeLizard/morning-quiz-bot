@@ -9,6 +9,7 @@ import ipaddress
 import json
 import hashlib
 import hmac
+import html
 import logging
 import os
 import re
@@ -281,6 +282,30 @@ async def bounded_request_body(
     return bytes(body)
 
 
+PRIVACY_PAGE = Path(__file__).parent / 'mini_client' / 'privacy.html'
+
+
+def _privacy_contact(value):
+    """A Telegram @name, an e-mail or an https link becomes a link; anything else stays plain text."""
+    text = html.escape(value)
+    if re.fullmatch(r'@[A-Za-z0-9_]{5,32}', value):
+        return f'<a href="https://t.me/{value[1:]}">{text}</a>'
+    if re.fullmatch(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', value):
+        return f'<a href="mailto:{text}">{text}</a>'
+    if re.fullmatch(r'https://\S+', value):
+        return f'<a href="{text}">{text}</a>'
+    return text
+
+
+def render_privacy_page(operator, contact):
+    """The policy names the operator and the contact from the server environment, so personal data stays out of git."""
+    todo = '<mark class="privacy-todo">{}</mark>'.format
+    operator, contact = (operator or '').strip(), (contact or '').strip()
+    page = PRIVACY_PAGE.read_text(encoding='utf-8')
+    page = page.replace('{{OPERATOR}}', html.escape(operator) if operator else todo('будет указан'), 1)
+    return page.replace('{{CONTACT}}', _privacy_contact(contact) if contact else todo('контакт будет указан'), 1)
+
+
 def static_cache_control(path):
     if path in {'/app', '/app/alchemy'}:
         return 'public, max-age=60, must-revalidate'
@@ -354,6 +379,7 @@ def _night_assets():
 NIGHT_ASSETS = _night_assets()
 NIGHT_ASSET_PATHS = frozenset('/app/night/' + name for name in NIGHT_ASSETS)
 CLIENT_ASSETS = frozenset({'app.js', 'address.js', 'telegram-ui.js', 'play-ui.js', 'rating-ui.js', 'styles.css',
+                           'privacy.css', 'privacy.js',
                            'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp'})
 
 
@@ -532,7 +558,7 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
     @app.middleware('http')
     async def boundary(request, call_next):
         static_game_page = request.method in {'GET', 'HEAD'} and request.url.path in {'/app/alchemy'}
-        public_page = request.method in {'GET', 'HEAD'} and request.url.path in {'/app', '/app/alchemy', '/app/app.js', '/app/address.js', '/app/telegram-ui.js', '/app/play-ui.js', '/app/rating-ui.js', '/app/styles.css', '/app/host.webp', '/app/photo.webp', '/app/mafia.webp', '/app/alchemy.webp', '/app/host-card.webp', '/app/mafia-card.webp', '/app/farm-card-v2.webp'}
+        public_page = request.method in {'GET', 'HEAD'} and request.url.path in {'/app', '/app/alchemy', '/app/privacy', '/app/privacy.css', '/app/privacy.js', '/app/app.js', '/app/address.js', '/app/telegram-ui.js', '/app/play-ui.js', '/app/rating-ui.js', '/app/styles.css', '/app/host.webp', '/app/photo.webp', '/app/mafia.webp', '/app/alchemy.webp', '/app/host-card.webp', '/app/mafia-card.webp', '/app/farm-card-v2.webp'}
         public_page = public_page or (request.method in {'GET', 'HEAD'} and
             (request.url.path == '/app/farm' or request.url.path.startswith('/app/farm/assets/')
              or request.url.path in SHELL_ASSET_PATHS or request.url.path in NIGHT_ASSET_PATHS
@@ -731,6 +757,12 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         if asset not in NIGHT_ASSETS:
             raise MiniAppError(404, 'Файл не найден')
         return FileResponse(NIGHT_DIR / asset, media_type=NIGHT_MEDIA_TYPES.get(Path(asset).suffix))
+
+    @app.get('/app/privacy')
+    async def privacy_policy():
+        # Политика конфиденциальности; ссылка для BotFather → Bot Settings → Privacy Policy.
+        # nginx песочницы пропускает к сервису только /app и /api, поэтому страница живёт под /app.
+        return HTMLResponse(render_privacy_page(os.getenv('MQB_PRIVACY_OPERATOR', ''), os.getenv('MQB_PRIVACY_CONTACT', '')))
 
     @app.get('/app/{asset}')
     async def frontend_asset(asset: str):

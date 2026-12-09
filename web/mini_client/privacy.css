@@ -1,0 +1,30 @@
+/* Privacy policy page (/app/privacy). Reading layout on the shell tokens (docs/design/UI_RULES.md §3, §10). */
+*{box-sizing:border-box}
+html{background:var(--qw-bg);color-scheme:dark}
+:root[data-theme="light"]{color-scheme:light}
+body{margin:0;background:var(--qw-bg);color:var(--qw-text);font-family:var(--qw-font);font-size:var(--qw-fs-body);line-height:1.5;
+  -webkit-text-size-adjust:100%}
+.privacy-head,.privacy{max-width:var(--qw-col-read);margin:0 auto;
+  padding-left:calc(var(--qw-gutter) + var(--qw-safe-left));padding-right:calc(var(--qw-gutter) + var(--qw-safe-right))}
+.privacy-head{display:flex;align-items:center;min-height:var(--qw-header-h);padding-top:var(--qw-safe-top)}
+.privacy-brand{display:inline-flex;align-items:center;gap:var(--qw-s-3);min-height:var(--qw-tap);color:var(--qw-text);
+  font-size:var(--qw-fs-control);font-weight:750;text-decoration:none}
+.privacy-mark{width:28px;height:30px;border-radius:11px 11px 9px 9px;background:var(--qw-accent-fill);transform:rotate(-8deg)}
+.privacy{padding-bottom:calc(var(--qw-s-7) + var(--qw-safe-bottom))}
+.privacy h1{font-size:var(--qw-fs-h1);font-weight:800;line-height:1.15;margin:var(--qw-s-4) 0 var(--qw-s-2)}
+.privacy-date{color:var(--qw-muted);font-size:var(--qw-fs-small);margin:0 0 var(--qw-s-5)}
+.privacy section{margin-top:var(--qw-s-5);padding:var(--qw-s-5);background:var(--qw-surface);
+  border:var(--qw-outline-w) solid var(--qw-line);border-radius:var(--qw-r-card)}
+.privacy h2{font-size:var(--qw-fs-h2);font-weight:750;line-height:1.25;margin:0 0 var(--qw-s-3)}
+.privacy h3{font-size:var(--qw-fs-h3);font-weight:700;margin:var(--qw-s-5) 0 var(--qw-s-2)}
+.privacy h2+h3{margin-top:var(--qw-s-3)}
+.privacy p,.privacy li{overflow-wrap:anywhere}
+.privacy p{margin:0 0 var(--qw-s-3)}
+.privacy ul{margin:0 0 var(--qw-s-3);padding-left:1.25em}
+.privacy li+li{margin-top:var(--qw-s-2)}
+.privacy section>:last-child{margin-bottom:0}
+.privacy a{color:var(--qw-accent);text-underline-offset:3px}
+.privacy a:focus-visible,.privacy-brand:focus-visible{outline:var(--qw-focus-w) solid var(--qw-accent);outline-offset:3px;border-radius:4px}
+/* Not yet configured on the server: MQB_PRIVACY_OPERATOR / MQB_PRIVACY_CONTACT. */
+.privacy-todo{padding:0 .3em;border-radius:6px;background:var(--qw-surface-2);color:var(--qw-danger);font-weight:650}
+@media (max-width:359px){.privacy section{padding:var(--qw-s-4)}}

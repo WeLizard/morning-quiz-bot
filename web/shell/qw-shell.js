@@ -33,6 +33,7 @@
         book: '<path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2Zm0 0v16"/>',
         download: '<path d="M12 3v12m-5-5 5 5 5-5M4 21h16"/>',
         bug: '<path d="M9 7.5V7a3 3 0 0 1 6 0v.5M7 9h10v5a5 5 0 0 1-10 0Zm5 0v10M3 13h4m10 0h4M4.5 7.5 7 9.5m12.5-2L17 9.5M4.5 19 7 17m12.5 2L17 17"/>',
+        shield: '<path d="M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6Z"/><path d="m9 12 2 2 4-4"/>',
         close: '<path d="m6 6 12 12M18 6 6 18"/>',
         plus: '<path d="M12 5v14M5 12h14"/>',
     };
@@ -392,6 +393,15 @@
         if (config.onHome) { config.onHome(); return; }
         location.assign(config.home);
     }
+    /** The policy opens beside the app: Telegram's in-app browser inside a Mini App, a new tab in a browser. */
+    function openPrivacy() {
+        const url = new URL('/app/privacy', location.href).href;
+        if (isTelegram() && typeof tg().openLink === 'function') { call(() => tg().openLink(url)); return; }
+        // No 'noopener' feature: with it window.open() always returns null and the fallback would fire too.
+        const opened = window.open(url, '_blank');
+        if (opened) opened.opener = null;
+        else location.assign(url);
+    }
     function openProfile() {
         menu.close();
         if (config.onProfile) { config.onProfile(); return; }
@@ -498,6 +508,7 @@
             items.push({id: 'qw-fullscreen', core: true, icon: active ? 'fullscreen-exit' : 'fullscreen',
                 label: active ? 'Выйти из полного экрана' : 'Во весь экран', onSelect: () => fullscreen.toggle()});
         }
+        if (config.mode === 'hub') items.push({id: 'qw-privacy', core: true, icon: 'shield', label: 'Политика конфиденциальности', onSelect: openPrivacy});
         items.push({id: 'qw-report', core: true, icon: 'bug', label: 'Сообщить о проблеме', onSelect: () => report.open()});
         return items;
     }

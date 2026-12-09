@@ -11,7 +11,9 @@ Everything is real except Telegram's own page: the hub button, the window, the p
 postMessage, the server signature check, /complete, the hub and the farm. The page of oauth.telegram.org is
 replaced by one that returns an id_token signed with the test key for the nonce the hub asked for.
 Checks: the browser login lands on the same account and farm as the stand's Telegram (dev) session, the hub and
-the farm render, logout returns to the login screen. Restore the stand afterwards: run the compose command
+the farm render, logout returns to the login screen. One window login costs three of the ten login requests
+an address may make per minute (/start, /oidc, /complete): the run waits a minute between sizes, and a new run
+should start a minute after the previous one. Restore the stand afterwards: run the compose command
 without the two variables. Docs: docs/MINI_APP_BROWSER_LOGIN.md.
 """
 import argparse
@@ -92,13 +94,17 @@ def run(base, shots, sizes):
         tg_account = api.get(base + '/api/mini/me').json().get('account_id')
         telegram.close()
 
-        for width, height, scheme in sizes:
+        for number, (width, height, scheme) in enumerate(sizes):
             label = f'{width}x{height}-{scheme}'
+            if number:
+                time.sleep(61)   # the per-address login limit (10 a minute) would refuse the next login
             context = chromium.new_context(viewport={'width': width, 'height': height}, color_scheme=scheme)
             context.route('https://oauth.telegram.org/**', telegram_page)
             page = context.new_page()
             errors = []
-            page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
+            # The hub probes its sessions on start; an anonymous 401 there is expected, not an error of the page.
+            page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error'
+                    and not msg.text.startswith('Failed to load resource: the server responded with a status of 401') else None)
             page.goto(base + '/app')
             login = page.get_by_role('button', name='Войти через Telegram')
             login.wait_for(timeout=10000)
@@ -109,7 +115,14 @@ def run(base, shots, sizes):
                 login.click()
             popup = popup_info.value
             ok(popup is not None, f'{label}: the Telegram window opens from the click')
-            page.wait_for_function("() => document.querySelector('#content')?.dataset.page !== 'login'", timeout=15000)
+            try:
+                page.wait_for_function("() => document.querySelector('#content')?.dataset.page !== 'login'", timeout=15000)
+            except Exception:  # noqa: BLE001 - report what the player sees instead of a bare timeout
+                if shots:
+                    page.screenshot(path=str(Path(shots) / f'stuck-{label}.png'), full_page=True)
+                ok(False, f"{label}: login finished; the screen says: {page.inner_text('.telegram-login')!r}")
+                context.close()
+                continue
             page.wait_for_timeout(800)
             me = context.request.get(base + '/api/guest/me')
             profile = me.json() if me.ok else {}
@@ -127,7 +140,7 @@ def run(base, shots, sizes):
                 farm.close()
             page.goto('about:blank')  # a hash change alone does not reload the hub
             page.goto(base + '/app#settings')
-            leave = page.get_by_role('button', name='Выйти', exact=True)
+            leave = page.locator('.qw-danger-zone').get_by_role('button', name='Выйти', exact=True)
             leave.wait_for(timeout=10000)
             leave.click()
             page.get_by_role('button', name='Войти через Telegram').wait_for(timeout=10000)
@@ -148,6 +161,7 @@ def main(argv):
     check = sub.add_parser('run')
     check.add_argument('--base', default='http://127.0.0.1:4185')
     check.add_argument('--shots', help='folder for screenshots (login, hub, farm, logout)')
+    check.add_argument('--only', help='one size, e.g. 1280x800')
     args = parser.parse_args(argv)
     if args.command == 'keys':
         write_keys()
@@ -155,6 +169,8 @@ def main(argv):
     if args.shots:
         Path(args.shots).mkdir(parents=True, exist_ok=True)
     sizes = [(375, 812, 'light'), (390, 844, 'dark'), (1280, 800, 'light')]
+    if args.only:
+        sizes = [size for size in sizes if f'{size[0]}x{size[1]}' == args.only]
     return run(args.base.rstrip('/'), args.shots, sizes)
 
 

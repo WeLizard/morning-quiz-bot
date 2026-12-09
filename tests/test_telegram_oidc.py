@@ -363,6 +363,8 @@ def test_disabled_window_login_keeps_the_bot_path(pg_env, monkeypatch):
             policy = page.headers['content-security-policy']
             assert f"style-src 'self' {LIBRARY_STYLE_HASH};" in policy
             assert "connect-src 'self' https://oauth.telegram.org;" in policy and 'script-src \'self\' https://telegram.org;' in policy
+            other_page = (await client.get('/app/privacy')).headers['content-security-policy']
+            assert LIBRARY_STYLE_HASH not in other_page and 'oauth.telegram.org' not in other_page
             library = await client.get('/app/telegram-login.js')
             assert library.status_code == 200 and "var OIDC_ORIGIN = 'https://oauth.telegram.org';" in library.text
     asyncio.run(run())

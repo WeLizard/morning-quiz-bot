@@ -660,11 +660,13 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
             del response.headers['Pragma']
             response.headers['Cache-Control'] = static_cache_control(request.url.path)
         if public_page:
-            # Pinned telegram-login.js (browser login, web/telegram_oidc.py): the hash of the one <style> it
-            # injects, and oauth.telegram.org for its in-app mode inside Telegram's own browser.
+            # Only the hub page loads the pinned telegram-login.js (browser login, web/telegram_oidc.py): it
+            # gets the hash of the one <style> the library injects and oauth.telegram.org for its in-app
+            # mode inside Telegram's own browser. Other public pages keep the strict policy.
+            hub = request.url.path == '/app'
             response.headers['Content-Security-Policy'] = ("default-src 'none'; script-src 'self' https://telegram.org; "
-                f"style-src 'self' {LIBRARY_STYLE_HASH}; img-src 'self' blob:; font-src 'self'; media-src 'self'; "
-                f"connect-src 'self' {OIDC_ISSUER}; base-uri 'none'; form-action 'self'; "
+                f"style-src 'self'{' ' + LIBRARY_STYLE_HASH if hub else ''}; img-src 'self' blob:; font-src 'self'; media-src 'self'; "
+                f"connect-src 'self'{' ' + OIDC_ISSUER if hub else ''}; base-uri 'none'; form-action 'self'; "
                 "frame-ancestors https://web.telegram.org https://*.telegram.org")
         if static_game_page:
             # Одиночная игра собирается в один HTML: стили, скрипты и графика лежат

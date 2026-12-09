@@ -531,8 +531,25 @@ live probe passed с датой; полноценный пользователь
   Экраны: в лобби хозяин выбирает ведущего, в партии — статус и вкладка ⚙ «Ведущий
   партии»; в админке — раздел «Ведущий «Ночного города»». Проверено локально в браузере
   на dev-БД; песочница не обкатана.
-- Написано, но не подключено: AI-W, диспетчер генерации (`NightCaseAIDispatcher`,
-  gateway/worker). Одобрение и свой ключ создают binding, но сцены остаются авторскими,
-  статус показывает «ИИ сейчас недоступен» (`NightAIWiring.narration_ready=False`).
-  Чтобы подключить: запустить диспетчер в worker с теми же wiring и выставить
-  `narration_ready` только там, где он работает.
+- Генерация сцен подключена флагом `NIGHT_AI_NARRATION_WORKER=true` (одинаково для mini app
+  и game worker, вместе с остальными `NIGHT_*`). С ним сервис партии ставит director hook
+  (`NightCaseServiceFactory(director_template_hash=…)`), а `scripts/run_game_worker.py`
+  запускает отдельной задачей `NightAINarrationWorker`
+  (`application/night_case_ai_narration.py`). Цикл находит открытые задания с привязкой к
+  binding и отдаёт их `NightCaseAIDispatcher`, сеть идёт только через `NightAIGateway` по
+  политикам манифеста. История отдаёт `job_id` задания, текст забирается кнопкой
+  «Прочитать описание»; ответ ИИ подписан «Рассказ ведущего». Без флага заданий нет и статус
+  честно показывает «ИИ сейчас недоступен».
+- Свой ключ работает только с облачными пресетами и требует `NIGHT_NARRATOR_EXTERNAL_ALLOWED`;
+  локальные модели (`ollama` и др.) выдаёт администратор, модели разрешаются манифестом или
+  `NIGHT_AI_MANUAL_PRESETS`.
+- Не подключено: свободное намерение игрока через ИИ (`free_intent`, диспетчер в HTTP-процессе).
+- 2026-12-10: ветка `backup/night-narration-wip-20261121` влита в `main` (MQB-012, этап 10). Проверено:
+  цикл генерации и диспетчер на PostgreSQL с поддельным провайдером (`test_night_ai_narration_worker_postgres.py`,
+  `test_night_ai_dispatch_application_postgres.py`), подключение флагов (`test_night_case_ai_wiring.py`), кнопка
+  «Прочитать описание» с подписью «Рассказ ведущего» (`night_case_ui.test.cjs`).
+  **Написано, но не подключено: нет ключа.** Ни на одном контуре нет провайдера: не выставлены
+  `NIGHT_NARRATOR_ENABLED`, манифест `NIGHT_AI_MANIFEST_PATH`, ключи `NIGHT_AI_MASTER_KEYS` /
+  `NIGHT_AI_RECEIPT_HMAC_KEY` и `NIGHT_AI_NARRATION_WORKER`. Чтобы подключить: владелец даёт ключ облачного
+  провайдера (с лимитами) или разрешает локальную модель; манифест оператора с этим пресетом; четыре переменные —
+  в mini app и в game worker песочницы; затем живая партия с ведущим по разделу «Итог gate» выше.

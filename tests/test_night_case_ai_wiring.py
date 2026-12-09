@@ -208,3 +208,48 @@ def test_admin_catalog_comes_from_operator_manifest(tmp_path):
 
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__, '-q']))
+
+
+def test_narration_worker_flag_turns_on_director_gateway_and_worker(tmp_path, monkeypatch):
+    path = manifest(tmp_path / 'm.json')
+    plain = load_night_ai_wiring(env_for(path))
+    assert (plain.narration_ready, plain.director_template_hash) == (False, None)
+    assert load_night_ai_wiring(env_for(path, NIGHT_AI_NARRATION_WORKER='maybe')) is None
+    wiring = load_night_ai_wiring(env_for(path, NIGHT_AI_NARRATION_WORKER='true'))
+    from application.night_case_ai_dispatch import RENDER_TEMPLATE_HASH, NightCaseAIDispatcher
+    from infrastructure.night_ai_gateway import NightAIGateway
+    assert (wiring.narration_ready, wiring.director_template_hash) == (True, RENDER_TEMPLATE_HASH)
+    gateway = wiring.gateway()
+    assert type(gateway) is NightAIGateway and (gateway.enabled, gateway.external_allowed) == (True, True)
+    assert sorted(gateway._policies) == [('cloud:openai', 1), ('local:ollama', 1)]
+    assert type(wiring.dispatcher(SimpleNamespace(), lambda session: None)) is NightCaseAIDispatcher
+
+
+def test_service_factory_adds_director_only_with_template_hash():
+    from application.night_case_ai_dispatch import RENDER_TEMPLATE_HASH
+    from application.night_case_director import NightCaseDirectorHook
+    from application.night_case_runtime import NightCaseServiceFactory
+    from config.night_case import NightCaseSettings
+    settings = NightCaseSettings(enabled=True, starts_enabled=True, cursor_secret=b'w' * 32, readiness_url='http://127.0.0.1:1/healthz')
+    assert NightCaseServiceFactory(settings)(SimpleNamespace()).transition_hook is None
+    hook = NightCaseServiceFactory(settings, director_template_hash=RENDER_TEMPLATE_HASH)(SimpleNamespace()).transition_hook
+    assert type(hook) is NightCaseDirectorHook and hook.template_hash == RENDER_TEMPLATE_HASH
+    with pytest.raises(ValueError):
+        NightCaseServiceFactory(settings, transition_hook=object(), director_template_hash=RENDER_TEMPLATE_HASH)
+
+
+def test_game_worker_runs_narration_only_with_the_flag(tmp_path, monkeypatch):
+    import logging
+    from scripts.run_game_worker import _night_workers
+    from application.night_case_ai_narration import NightAINarrationWorker
+    from config.night_case import NightCaseSettings
+    settings = NightCaseSettings(enabled=True, starts_enabled=True, cursor_secret=b'w' * 32, readiness_url='http://127.0.0.1:1/healthz')
+    path = manifest(tmp_path / 'm.json')
+    for env, expected in ((env_for(path), None), (env_for(path, NIGHT_AI_NARRATION_WORKER='true'), NightAINarrationWorker)):
+        monkeypatch.setattr('os.environ', env)
+        worker, narration = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
+        assert (worker.service_factory.director_template_hash is not None) == (expected is not None)
+        assert (type(narration) if narration is not None else None) is expected
+    monkeypatch.setattr('os.environ', {})
+    worker, narration = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
+    assert (narration, worker.service_factory.director_template_hash) == (None, None)

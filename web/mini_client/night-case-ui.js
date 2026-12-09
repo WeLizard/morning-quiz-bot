@@ -1767,9 +1767,20 @@ function open(options) {
         return put(el('div', `nc-msg${own ? ' mine' : ''}`), own ? null : portraitFrame(char, face(char, 'ncase-face xs')), put(el('div', 'bub'), who, p(row.text)));
     }
     const sysLine = (sign, value) => put(el('span', 'nc-sys'), icon(sign), value);
+    // History carries only a job reference (contract §9): the text is fetched, and fixed, when the player asks for it.
+    // A text the narrator wrote is signed as the narrator's, never passed off as the authored case.
+    const describeButton = item => {
+        const job = text(item.job_id || item.payload?.job_id);
+        return job ? kit.row(button('Прочитать описание', async () => {
+            const value = await mutate(api(`renderings/${encodeURIComponent(job)}`), {});
+            const body = text(value?.text);
+            notice = body && value?.source === 'ai' ? `Рассказ ведущего: ${body}` : body;
+            render();
+        })) : null;
+    };
     function feedEvent(item) {
         const payload = item.payload || {}, pub = view.public;
-        const describe = payload.job_id ? kit.row(button('Прочитать описание', async () => { const value = await mutate(api(`renderings/${encodeURIComponent(payload.job_id)}`), {}); notice = text(value?.text); render(); })) : null;
+        const describe = describeButton(item);
         if (item.kind === 'window') {
             const words = payload.phase === 'final_hearing' ? 'Началось итоговое слушание' : payload.phase === 'frozen' ? 'Стол остановился: все пропустили окна'
                 : `Открылось окно ${payload.window_idx || item.window_idx} · ${TIME_WORDS[timeOf(payload.opened_at)].toLowerCase()}`;
@@ -1916,7 +1927,7 @@ function open(options) {
             const art = assets.get(found.get(payload.observation_id || arr(payload.observation_ids)[0])?.art?.asset_id);
             const pic = art ? Object.assign(el('img', 'obj'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'sign'), icon(EVENT_SIGN[item.kind] || 'calendar'));
             return put(el('li'), pic, put(el('div'), el('span', 'when', `Окно ${item.window_idx}`), p(eventText(item)),
-                ...(payload.job_id ? [kit.row(button('Прочитать описание', async () => { const value = await mutate(api(`renderings/${encodeURIComponent(payload.job_id)}`), {}); notice = text(value?.text); render(); }))] : [])));
+                describeButton(item)));
         };
         const items = pages.self.items.slice().reverse();
         return card('calendar', 'Твои события', items.length ? plural(items.length, 'запись', 'записи', 'записей') : '',

@@ -414,15 +414,20 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
     owned_db = database is None
     database = database or Database(DatabaseSettings(url=normalize_database_url(os.getenv('MINI_APP_DATABASE_URL', ''))))
     night_case_health = None
-    if night_case_enabled and night_case_service_factory is None and night_case_settings is not None and night_case_settings.enabled:
-        from application.night_case_runtime import NightCaseServiceFactory, NightRuntimeHealthMonitor
-        utc_clock = lambda: datetime.fromtimestamp(clock(), tz=timezone.utc)
-        night_case_service_factory = NightCaseServiceFactory(night_case_settings, clock=utc_clock)
-        night_case_health = NightRuntimeHealthMonitor(database, night_case_settings, clock=utc_clock)
     # AI narrator access (NIGHT_CASE_AI_ACCESS §4/§7): default off; False forces it off in tests.
-    if night_ai_wiring is None and night_case_enabled and night_case_service_factory is not None:
+    builds_night_factory = (night_case_enabled and night_case_service_factory is None
+                            and night_case_settings is not None and night_case_settings.enabled)
+    if night_ai_wiring is None and night_case_enabled and (builds_night_factory or night_case_service_factory is not None):
         from web.night_case_ai_wiring import load_night_ai_wiring
         night_ai_wiring = load_night_ai_wiring(os.environ)
+    if builds_night_factory:
+        from application.night_case_runtime import NightCaseServiceFactory, NightRuntimeHealthMonitor
+        utc_clock = lambda: datetime.fromtimestamp(clock(), tz=timezone.utc)
+        # With the narration worker on, player commands also enqueue the director's render jobs.
+        director = night_ai_wiring.director_template_hash if night_ai_wiring else None
+        night_case_service_factory = NightCaseServiceFactory(night_case_settings, clock=utc_clock,
+                                                             director_template_hash=director)
+        night_case_health = NightRuntimeHealthMonitor(database, night_case_settings, clock=utc_clock)
     night_ai = night_ai_wiring if night_ai_wiring and night_case_enabled and night_case_service_factory is not None else None
 
     def night_ai_factory(session):

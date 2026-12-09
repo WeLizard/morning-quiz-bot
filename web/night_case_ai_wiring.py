@@ -43,8 +43,9 @@ class NightAIWiring:
     registry: ProfileRegistry
     manifest: RuntimeManifest | None = None
     clock: Callable[[], datetime] = _utc_now
-    # True only once a narration dispatcher (worker) turns bindings into generated text.
-    # Until then an approved binding is reported as a fallback, never as a working AI.
+    # True only where the deployment runs the narration worker in the game worker
+    # (``NIGHT_AI_NARRATION_WORKER=true`` for both processes). Without it an approved
+    # binding is reported as a fallback, never as a working AI, and no job is created.
     narration_ready: bool = False
     vault: SecretVault = field(init=False)
     receipts: ReceiptFingerprinter = field(init=False)
@@ -76,6 +77,31 @@ class NightAIWiring:
         return NightCaseAIViews(session, app, ai, runtime_enabled=self.settings.enabled and self.narration_ready,
             external_enabled=self.settings.external_allowed, vault_ready=self.vault_ready)
 
+    @property
+    def director_template_hash(self) -> str | None:
+        """Template hash for the director hook, only where narration is generated."""
+        if not self.narration_ready:
+            return None
+        from application.night_case_ai_dispatch import RENDER_TEMPLATE_HASH
+        return RENDER_TEMPLATE_HASH
+
+    def gateway(self, **kwargs):
+        """The reviewed egress gateway over the operator manifest policies only."""
+        from infrastructure.night_ai_gateway import NightAIGateway
+        policies = list(self.manifest.operator_policies.values()) if self.manifest is not None else []
+        return NightAIGateway(policies, enabled=self.settings.enabled,
+                              external_allowed=self.settings.external_allowed, **kwargs)
+
+    def dispatcher(self, database, app_factory, *, gateway=None):
+        """Durable dispatcher for the worker; ``app_factory`` builds NightCaseApplicationService."""
+        from application.night_case_ai_dispatch import DispatchFlags, NightCaseAIDispatcher
+        flags = DispatchFlags(self.settings.enabled, self.settings.external_allowed)
+
+        def ai_factory(session):
+            return self.control(session, original_starter_resolver=app_factory(session).prove_original_starter)
+        return NightCaseAIDispatcher(database, app_factory, ai_factory, gateway=gateway or self.gateway(),
+                                     flags=lambda: flags, clock=self.clock)
+
     def admin_catalog(self) -> dict:
         """Safe operator catalog for the admin form: no URL, CIDR, CA path or secret."""
         policies = self.manifest.admin_catalog() if self.manifest is not None else []
@@ -96,6 +122,15 @@ class NightAIWiring:
         }
 
 
+def _narration_worker(env: Mapping[str, str]) -> bool:
+    raw = env.get('NIGHT_AI_NARRATION_WORKER', '')
+    if raw in ('', 'false', '0'):
+        return False
+    if raw in ('true', '1'):
+        return True
+    raise ValueError('night_ai_narration_worker_invalid')
+
+
 def load_night_ai_wiring(env: Mapping[str, str]) -> NightAIWiring | None:
     """Build the wiring when the narrator is switched on; otherwise ``None`` (authored only)."""
     try:
@@ -108,9 +143,10 @@ def load_night_ai_wiring(env: Mapping[str, str]) -> NightAIWiring | None:
     try:
         manifest = load_manifest_file(settings.manifest_path,
             expected_environment_id=settings.environment_id, manual_presets=_manual_presets(env))
+        narration = _narration_worker(env)
     except ValueError:
         logger.error('Night AI operator manifest is invalid or unreadable; narrator stays authored')
         return None
     if not settings.master_keys or not settings.receipt_keys:
         logger.warning('Night AI keyrings are not configured; keys cannot be saved, narrator uses keyless profiles only')
-    return NightAIWiring(settings=settings, registry=manifest.registry, manifest=manifest)
+    return NightAIWiring(settings=settings, registry=manifest.registry, manifest=manifest, narration_ready=narration)

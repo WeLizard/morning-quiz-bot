@@ -1257,6 +1257,15 @@ class NightCaseApplicationService:
                 page=rows[:limit]
                 next_key=[page[-1].scope,page[-1].audience_seq] if len(rows)>limit and page else None
             items=[{k:copy.deepcopy(getattr(r,k)) for k in ('event_id','audience_seq','window_idx','kind','payload')}|{'at':_stamp(r.created_at)} for r in page]
+            # Job reference only (contract §9): the text is materialized by get_rendering.
+            jobs={}
+            if page:
+                found=await self.session.execute(select(NightRenderJob.cause_id,NightRenderJob.audience_key,NightRenderJob.job_id)
+                    .where(NightRenderJob.game_id==game_id,NightRenderJob.cause_id.in_([r.event_id for r in page]),
+                           NightRenderJob.audience_key.in_(scopes)).order_by(NightRenderJob.job_id))
+                for cause,audience,job in found.all(): jobs.setdefault((cause,audience),job)
+            for row,item in zip(page,items):
+                if (row.event_id,row.scope) in jobs: item['job_id']=jobs[(row.event_id,row.scope)]
         return {'items':items,'next_cursor':self._cursor(account.id,game_id,cursor_scope,next_key) if next_key is not None else None}
 
     @_atomic

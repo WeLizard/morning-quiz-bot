@@ -1359,6 +1359,20 @@ test('screen 9: four tabs, the week, one feed of events and lines in time order,
     fixture.handle.close();
 });
 
+test('history keeps only a job reference; the narrator text is fetched on request and signed as the narrator', async () => {
+    const state = feedState();
+    const events = [{event_id: 'evt_scene', kind: 'scene', window_idx: 2, at: '2026-11-16T07:30:00Z', payload: {body: {text: 'Метель у лодочного.'}}, job_id: 'job-1'}];
+    const fixture = controller(state, url => url.includes('stream=public') ? {items: events, next_cursor: null}
+        : url.includes('/renderings/job-1') ? {job_id: 'job-1', text: 'Снег глушит шаги у сарая.', source: 'ai'} : undefined);
+    await settle();
+    await button(fixture.host, 'Гостиная').click(); await settle();
+    assert.equal(fixture.calls.filter(call => call.url.includes('/renderings/')).length, 0, 'nothing is materialized before the click');
+    await button(fixture.host, 'Прочитать описание').click(); await settle();
+    assert.equal(fixture.calls.filter(call => call.url.includes('/renderings/job-1')).length, 1);
+    assert.match(fixture.host.textContent, /Рассказ ведущего: Снег глушит шаги у сарая\./);
+    fixture.handle.close();
+});
+
 test('screen 9: finds one player publishes in one window are one line of the feed, not a card each', async () => {
     const state = feedState();
     state.public.observations.push({observation_id: 'log', kind: 'proof', title: 'Журнал ключей', body: {text: 'Выдачи'}},

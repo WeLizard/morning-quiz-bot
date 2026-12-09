@@ -51,6 +51,52 @@ class ProjectionTests(unittest.TestCase):
         # Others may still support it.
         self.assertEqual(quote_action(case, rules, t.state, actor, CommandIntent("vote", {"hearing_id": hearing, "choice": "support", "citations": []}), now_utc=opened).kind, "vote")
 
+    def test_hearing_shows_how_many_voted_but_not_who_or_how(self):
+        """Screen 12: «Сдали голос N из M»; the votes themselves stay out of every view."""
+        case, rules, _, t = setup()
+        actor, voter = PlayerActor("account0"), PlayerActor("account1")
+        for idx in range(2): t = tick(case, rules, t.state, command_id=f"advance{idx}")
+        opened = datetime.fromisoformat(t.state.clock["opened_at"].replace("Z", "+00:00"))
+        for account in ("account0", "account1"):
+            t = step(case, rules, t.state, PlayerActor(account), player_cmd(t.state, account, "seen", command_id=f"seen{account[-1]}000"), now_utc=opened)
+        t = step(case, rules, t.state, actor, player_cmd(t.state, actor.account_id, "accuse", {"suspect": "person_10", "citations": []}, "accuse01"), now_utc=opened)
+        before = project(case, rules, t.state, voter)["hearing"]
+        voters = sum(p["status"] == "active" and p["account_id"] in t.state.hearing["eligible_accounts"] for p in t.state.players)
+        self.assertEqual((before["votes_cast"], before["voters"]), (0, voters))
+        t = step(case, rules, t.state, voter, player_cmd(t.state, voter.account_id, "vote", {"hearing_id": t.state.hearing["id"], "choice": "support", "citations": []}, "vote0001"), now_utc=opened)
+        for viewer in (None, actor, voter):
+            hearing = project(case, rules, t.state, viewer)["hearing"]
+            self.assertEqual(hearing["votes_cast"], 1)
+            self.assertNotIn("votes", hearing)
+            self.assertNotIn("support", json.dumps(hearing))
+
+    def test_final_hearing_counts_ballots_and_the_verdict_opens_after_the_final(self):
+        """Screens 13-14: ballots handed in during the final hearing; after the final the leading suspect and the key proofs."""
+        case, rules, _, t = setup()
+        actor = PlayerActor("account0")
+        accounts = [p["account_id"] for p in t.state.players]
+        for idx in range(14):
+            now = datetime.fromisoformat(t.state.clock["opened_at"].replace("Z", "+00:00"))
+            for account in accounts:
+                t = step(case, rules, t.state, PlayerActor(account), player_cmd(t.state, account, "seen", command_id=f"seen{idx:02d}{account[-2:]}x"), now_utc=now)
+            if t.state.clock["phase"] == "final_hearing":
+                break
+            t = tick(case, rules, t.state, command_id=f"advance{idx:02d}")
+        self.assertEqual(t.state.clock["phase"], "final_hearing")
+        self.assertEqual(project(case, rules, t.state)["final_hearing"], {"voters": len(accounts), "ballots": 0})
+        variant = next(v for v in case.document()["variants"] if v["id"] == t.state.sealed["variant_id"])
+        now = datetime.fromisoformat(t.state.clock["opened_at"].replace("Z", "+00:00"))
+        t = step(case, rules, t.state, actor, player_cmd(t.state, actor.account_id, "final_vote", {"suspect": variant["culprit"], "citations": []}, "final001"), now_utc=now)
+        self.assertEqual(project(case, rules, t.state, actor)["final_hearing"]["ballots"], 1)
+        self.assertNotIn("final_ballots", json.dumps(project(case, rules, t.state)))
+        self.assertNotIn("verdict", json.dumps(project(case, rules, t.state, actor)))
+        t = tick(case, rules, t.state, command_id="advance99")
+        self.assertIsNotNone(t.state.final)
+        verdict = project(case, rules, t.state, actor)["self"]["postmortem"]["verdict"]
+        self.assertEqual((verdict["via"], verdict["suspect"], verdict["votes"], verdict["voters"]), ("final", variant["culprit"], 1, len(accounts)))
+        self.assertEqual([row["observation_id"] for row in verdict["key_proofs"]], list(variant["key_proofs"]))
+        self.assertNotIn("final_hearing", project(case, rules, t.state))
+
     def test_quote_flag_predicate_uses_json_dependency(self):
         raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
         raw["flags"] = [{"id": "lamp_lit", "initial": True}]
@@ -257,7 +303,8 @@ class PersonalProjectionTests(unittest.TestCase):
         self.assertEqual(before, after)
         view = project(case, rules, t.state, viewer)
         personal = view["self"]["personal"]
-        self.assertEqual(set(personal), {"criteria", "completed_steps", "pending_returns", "booked_trips", "work_progress", "lost_observations"})
+        self.assertEqual(set(personal), {"criteria", "completed_steps", "pending_returns", "booked_trips", "work_progress", "lost_observations", "offers"})
+        self.assertEqual(personal["offers"], [], "no letter is offered to this viewer")
         self.assertEqual(personal["completed_steps"], [])
         self.assertEqual(personal["lost_observations"], [])  # taken, not destroyed
         self.assertNotIn("personal", project(case, rules, t.state))
@@ -274,6 +321,13 @@ class PersonalProjectionTests(unittest.TestCase):
         self.assertEqual(len(choices), 2)
         self.assertEqual({json.loads(m.quote.params)["accept"] for m in choices}, {False, True})
         self.assertTrue(all(m.quote.cost == 0 for m in choices))
+        # Screen 23: the recipient sees who offers the letter; nobody else sees the offer.
+        offers = project(case, rules, t.state, recipient)["self"]["personal"]["offers"]
+        self.assertEqual(len(offers), 1)
+        self.assertEqual(offers[0]["offer_event_id"], json.loads(choices[0].quote.params)["offer_event_id"])
+        self.assertTrue(offers[0]["from_character"])
+        for char in ("person_00", "person_01", "person_03"):
+            self.assertEqual(project(case, rules, t.state, PlayerActor(actors[char]))["self"]["personal"]["offers"], [])
         for char in ("person_00", "person_01", "person_03"):
             self.assertFalse(any(isinstance(m, MenuChoice) and m.quote.kind == "story_reply" for m in available_actions(case, rules, t.state, PlayerActor(actors[char]), now_utc=NOW)))
         case, rules, t = __import__("tests.test_night_case_engine", fromlist=["module_setup"]).module_setup()

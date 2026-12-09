@@ -311,7 +311,7 @@ def _reveal_finale(own,sealed):
 
 def _public(case, rules, state, art=None):
     raw=_projection(case,rules,state)
-    allowed=('game_id','case_id','flags','locks','observations','board','chronicle','players','npcs','hearing','final','locations','modules','looks')
+    allowed=('game_id','case_id','flags','locks','observations','board','chronicle','players','npcs','hearing','final_hearing','final','locations','modules','looks')
     result={k:raw[k] for k in allowed if k in raw}
     result['clock']={k:raw['clock'][k] for k in ('timezone','window_idx','window_seq','phase','opened_at','closes_at','freeze_at','forget_at')}
     meta=case.readonly()['meta']
@@ -325,7 +325,7 @@ def _public(case, rules, state, art=None):
 
 
 def _compact_public(public):
-    compact={key:copy.deepcopy(public[key]) for key in ('game_id','case_id','clock','players','npcs','hearing','final','world','style_pack','crime_type','art') if key in public}
+    compact={key:copy.deepcopy(public[key]) for key in ('game_id','case_id','clock','players','npcs','hearing','final_hearing','final','world','style_pack','crime_type','art') if key in public}
     # Public-only frontier captures board/flags/materialized content changes
     # without copying the journal or signaling a private stream's activity.
     compact['public_event_seq']=len(public['chronicle'])
@@ -1020,7 +1020,7 @@ class NightCaseApplicationService:
             and value['frozen_view']['self'].get('account_id')==str(original_id))
         if not valid: raise NightCaseError('game_quarantined',503)
         frozen_public=value['frozen_view']['public']; frozen_self=value['frozen_view']['self']
-        public_fields={'game_id','case_id','clock','flags','locks','observations','board','players','npcs','hearing','final','locations','modules','world','style_pack','crime_type','art','looks'}
+        public_fields={'game_id','case_id','clock','flags','locks','observations','board','players','npcs','hearing','final_hearing','final','locations','modules','world','style_pack','crime_type','art','looks'}
         self_fields={'account_id','character_id','status','location','ap','actor_seq','knowledge_revision','faction','goal','secrets','truth','knowledge','observations','dialogue_cursors','postmortem','modules','communication','personal','role','finished_window','final_ballot'}
         own_max=sum(e['audience'].get('ids')==[str(original_id)] for e in doc['private_events'])
         if (set(frozen_public)-public_fields or set(frozen_self)-self_fields

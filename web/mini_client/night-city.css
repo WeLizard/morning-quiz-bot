@@ -301,6 +301,9 @@
 .nc-alert .qw-btn-row{justify-content:flex-start;margin-top:var(--qw-s-3)}
 .nc-alert.warn{border-color:#7a5826;background:#201a10}
 .nc-alert.warn p{color:#eedfc4}
+.nc-alert.ok{border-color:#4c6a3a;background:#141a12}
+.nc-alert.ok>.ic{color:var(--nc-ok)}
+.nc-alert.ok p{color:#e2ecd8}
 .nc-net{position:sticky;top:calc(var(--qw-header-h) + var(--qw-safe-top));z-index:20;display:flex;align-items:center;gap:var(--qw-s-2);padding:6px calc(var(--qw-gutter) + var(--qw-safe-right)) 6px calc(var(--qw-gutter) + var(--qw-safe-left));
   background:#3a1c1c;border-bottom:1px solid #7a3a34;font:400 var(--qw-fs-small)/1.4 var(--qw-font);color:#ffe0dc}
 .nc-net .ic{--s:28px}

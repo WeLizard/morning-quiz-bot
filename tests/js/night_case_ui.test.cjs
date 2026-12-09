@@ -590,9 +590,10 @@ test('shared scenes come from the verified pack, the played finale only from its
     Object.assign(over.public, {world: 'manor_lake', art: {manifest_sha256: digest, manifest_url: pointer}, final: {code: 'unresolved', at: '2026-11-20T10:00:00Z'}});
     over.self.postmortem = {ending: {text: 'Финал'}, variant_final_text: {text: 'Разгадка'}, variant_art: {asset_id: 'manor_scene_variant_b', alt: 'След по льду', url: sealedUrl}, goal_results: []};
     const done = controller(over, hook); await settle();
-    const finale = images(done.host).find(node => node.className === 'ncase-scene-art');
-    assert.equal(finale.src, sealedUrl);
-    assert.equal(finale.alt, 'След по льду');
+    // Mockup 14: the played variant's sealed picture is the finale hero, its alt is the hero's label.
+    const finale = find(done.host, node => String(node.className).split(' ').includes('nc-hero') && node.attrs?.role === 'img');
+    assert.equal(finale.style.props['--img'], `url(${sealedUrl})`);
+    assert.equal(finale.attrs['aria-label'], 'След по льду');
     done.handle.close();
 
     const unknown = view();
@@ -603,7 +604,8 @@ test('shared scenes come from the verified pack, the played finale only from its
                        {asset_id: 'manor_scene_variant_c', alt: 'x', url: `/app/night/packs/${digest}/assets/scene_ev_blizzard.webp`}]) {
         unknown.self.postmortem = {ending: {text: 'Финал'}, variant_art: art, goal_results: []};
         const missing = controller(unknown, hook); await settle();
-        assert.equal(images(missing.host).filter(node => node.className === 'ncase-scene-art').length, 0);
+        assert.equal(find(missing.host, node => String(node.className).split(' ').includes('nc-hero') && node.attrs?.role === 'img'), undefined);
+        assert.doesNotMatch(JSON.stringify(find(missing.host, node => String(node.className).split(' ').includes('nc-hero'))?.style?.props || {}), /example\.com|scene_ev_blizzard/);
         missing.handle.close();
     }
 });
@@ -687,6 +689,7 @@ function removedView() {
     state.public.players = [{account_id: VIEWER, character_id: 'lawyer', name: 'Вера', status: 'ghost'},
         {account_id: 'other', character_id: 'maid', name: 'Нина', status: 'active'}, {account_id: 'third', character_id: 'cook', name: 'Олег', status: 'active'}];
     state.self.observations = [{observation_id: 'ledger', kind: 'proof', title: 'Книга ключей', body: {text: 'Запись о ключе'}}];
+    state.public.looks = {lawyer: {title: 'Адвокат', title_forms: {acc: 'Адвоката'}}};
     state.public.chronicle = [{event_id: 'h1', kind: 'hearing', window_idx: 4, payload: {hearing_id: 'h', stage: 'closed', resolution: 'wrong', suspect: 'lawyer', resolve_window: 4}}];
     state.public.modules = {ghost_testimony: {questions: [{question_event_id: 'q1', asker_character: 'maid', ghost_character: 'lawyer', text: 'Ключ был у дворецкого?', window_idx: 4, answer_by: 5, answer: null, status: 'open'}]}};
     state.menu = [pick('ghost_share', 'На доску', {observation_id: 'ledger'}, 'share'),
@@ -700,12 +703,16 @@ function removedView() {
 test('a removed player has one action per window: a memory to the board or to one chosen player, or a yes/no answer', async () => {
     const fixture = controller(removedView()); await settle();
     const all = fixture.host.textContent;
-    assert.match(all, /Ты отстранён от расследования/);
+    // Mockup 15: the own portrait muted over the place, the closed hearing as the reason, what is left, one action, the removed players' chat.
+    assert.match(all, /Слушание закрыто · окно 4.*Стол отстранил Адвоката/s);
+    assert.ok(find(fixture.host, node => String(node.className).split(' ').includes('ncase-out-face')), 'the own portrait, muted');
+    assert.match(all, /Что тебе осталось.*Ходить, говорить, обвинять, голосовать/s);
     assert.doesNotMatch(all, /[Пп]ризрак/, 'a case without mysticism never speaks of ghosts');
     assert.doesNotMatch(all, /Осталось действий/, 'a removed player has one action, not action points');
     assert.match(all, /Ключ был у дворецкого\?/);
-    assert.match(all, /Слушание в окне 4: стол поддержал обвинение, но ты не виновен/, 'the removed player sees why');
-    assert.match(all, /Площадь ты по-прежнему читаешь/, 'the square stays readable');
+    assert.match(all, /Обвинение поддержали, но ты не виновен/, 'the removed player sees why');
+    assert.match(all, /Отстранённые.*за столом этого не видят/s, 'the removed players have their own chat');
+    assert.ok(button(fixture.host, 'К переписке'));
     assert.equal(find(fixture.host, node => node.tagName === 'button' && node.textContent.includes('Осмотреть стол')), undefined);
     const to = byLabel(fixture.host, 'Кому передать лично'); to.value = 'cook'; to.events.change();
     await button(fixture.host, 'Улики').click(); await settle();
@@ -750,8 +757,120 @@ test('a frozen table offers «Я здесь» once, in its own notice', async ()
     state.public.clock.phase = 'frozen';
     state.menu.push({kind: 'choice', label: 'Я здесь', quote: {kind: 'seen', params: {}, selection_id: 'seen-selection', cost: 0}});
     const fixture = controller(state); await settle();
-    assert.match(fixture.host.textContent, /Стол ждёт возвращения/);
-    assert.equal((fixture.host.textContent.match(/Я здесь/g) || []).length, 1);
+    assert.match(fixture.host.textContent, /Стол ждёт возвращения.*Окна остановились/s);
+    const buttons = []; (function walk(node) { if (node.tagName === 'button' && /Я здесь/.test(node.textContent)) buttons.push(node); node.children?.forEach?.(child => child.children && walk(child)); })(fixture.host);
+    assert.equal(buttons.length, 1, 'one «Я здесь», in the dock');
+    assert.match(fixture.host.textContent, /Первый вернувшийся открывает следующее окно/);
+    await buttons[0].click(); await settle();
+    assert.ok(fixture.calls.some(row => row.url.endsWith('/intent') && row.body.selection_id === 'seen-selection'));
+    fixture.handle.close();
+});
+
+/* MQB-012 screens 14, 17, 18, 21–23. */
+const nodesBy = (host, cls) => { const out = []; (function walk(node) { if (String(node.className).split(' ').includes(cls)) out.push(node); node.children?.forEach?.(child => child.children && walk(child)); })(host); return out; };
+const buttonsOf = host => { const out = []; (function walk(node) { if (node.tagName === 'button') out.push(node.textContent.trim()); node.children?.forEach?.(child => child.children && walk(child)); })(host); return out; };
+const dockOf = host => nodesBy(host, 'nc-dock')[0];
+
+test('screen 14: the ending heads the finale, the own result, how the table decided, the true story and the cast; the next step is in the dock', async () => {
+    const state = view();
+    state.self.account_id = VIEWER;
+    state.public.looks = {butler: {title: 'Дворецкий', title_forms: {acc: 'Дворецкого'}}, lawyer: {title: 'Адвокат'}};
+    state.public.final = {code: 'solved', at: '2026-11-20T10:00:00Z'};
+    state.self.postmortem = {code: 'solved', ending: {text: 'Исчезновение объяснено. Хозяин жив, и дом услышал правду.'}, variant_final_text: {text: 'Хозяина держал дворецкий.'},
+        goal_results: [{account_id: VIEWER, met: true}], cast: [{character_id: 'lawyer', account_id: VIEWER, faction: 'investigation'}, {character_id: 'butler', account_id: null, faction: 'shadow', part: 'culprit'}],
+        verdict: {via: 'final', suspect: 'butler', votes: 2, voters: 3, ballots: 3, key_proofs: [{observation_id: 'keys', title: 'Журнал ключей', on_board: true}, {observation_id: 'draft', title: 'Копия черновика', on_board: false}]}};
+    const fixture = controller(state); await settle();
+    const all = fixture.host.textContent;
+    const hero = nodesBy(fixture.host, 'nc-hero')[0];
+    assert.match(hero.textContent, /Дело раскрыто.*Исчезновение объяснено\..*Хозяин жив, и дом услышал правду\./s);
+    assert.match(all, /Твой итог.*цель выполнена/s);
+    assert.match(all, /Итоговое слушание.*Стол назвал Дворецкого: 2 голоса из 3\..*На доске были: Журнал ключей\..*Не хватило: Копия черновика\./s);
+    assert.match(all, /Что случилось на самом деле.*Хозяина держал дворецкий\./s);
+    assert.match(all, /Кто был кем.*виновный/s);
+    assert.deepEqual(buttonsOf(dockOf(fixture.host)), ['К компаниям', 'Новое дело'], 'the room owner starts the next case');
+    fixture.handle.close();
+});
+
+test('screen 17: a lost answer is repeated from the dock, «Отмена» drops it; the banner has no second «Повторить»', async () => {
+    let offline = true;
+    const fixture = controller(view(), url => { if (url.endsWith('/intent') && offline) { const error = new Error('offline'); error.network = true; throw error; } });
+    await settle();
+    await byText(fixture.host, 'Осмотреть стол').click(); await settle();
+    assert.match(dockOf(fixture.host).textContent, /Осмотреть стол — ответ не дошёл · повтор не применится дважды/);
+    assert.equal(buttonsOf(fixture.host).filter(label => label === 'Повторить').length, 1, 'one «Повторить», in the dock');
+    offline = false;
+    await button(dockOf(fixture.host), 'Повторить').click(); await settle();
+    assert.equal(fixture.calls.filter(row => row.url.endsWith('/intent')).length, 2, 'the same request again');
+    assert.doesNotMatch(fixture.host.textContent, /ответ не дошёл|не подтверждён/);
+    fixture.handle.close();
+});
+
+test('screen 18: a case that does not open shows the silent line and one «Повторить»', async () => {
+    const fixture = controller(view(), url => { if (url.includes('/night-case/game/') || url.includes('/view')) { const error = new Error('offline'); error.network = true; throw error; } });
+    await settle();
+    const all = fixture.host.textContent;
+    assert.match(all, /Нет связи со столом.*Линия молчит.*Что сохранено/s);
+    assert.deepEqual(buttonsOf(dockOf(fixture.host)), ['Повторить']);
+    fixture.handle.close();
+});
+
+test('screen 21: the place leads to the archive; requests in transit and the answer with its copy to publish', async () => {
+    const state = view();
+    state.menu.push(choice('archive_request', 'Копия реестра завещаний', {query_id: 'will_register'}, 1));
+    state.self.observations = [{observation_id: 'duty_roster', kind: 'proof', title: 'Лист обхода', body: {text: 'Два прохода сторожа'}}];
+    state.self.modules = {archive_requests: {requests: [
+        {query_id: 'rounds_register', label: 'Копия журнала обходов', status: 'delivered', requested_window: 4, answered_window: 5, body: {text: 'Копия нашлась в ящике.'}, observation_ids: ['duty_roster']},
+        {query_id: 'owner_correspondence', label: 'Копия переписки хозяина', status: 'pending', requested_window: 5, answered_window: null, observation_ids: []}]}};
+    state.menu.push(choice('pin', 'Опубликовать', {observation_id: 'duty_roster'}, 0));
+    const fixture = controller(state); await settle();
+    assert.match(fixture.host.textContent, /Архив.*в пути: 1/s);
+    assert.equal(byText(fixture.host, 'Копия реестра завещаний'), undefined, 'the requests are on the archive screen, not on the place');
+    await byText(fixture.host, 'Открыть архив').click(); await settle();
+    assert.equal(find(fixture.host, node => node.attrs?.['aria-current'] === 'page').textContent.replace(/\d+$/, ''), 'Место');
+    const all = fixture.host.textContent;
+    assert.match(all, /Архивный фонд.*Запросить копию/s);
+    assert.match(all, /В пути · ответ в окне 6.*Копия переписки хозяина/s);
+    assert.match(all, /Получено · окно 5.*Копия журнала обходов/s);
+    assert.match(all, /Ответ архива.*Копия нашлась в ящике\..*Лист обхода.*архив · окно 5 · видишь только ты/s);
+    await find(fixture.host, node => node.tagName === 'button' && node.textContent.includes('Копия реестра завещаний')).click(); await settle();
+    assert.equal(fixture.calls.find(row => row.url.endsWith('/intent')).body.selection_id, 'sel-archive_request-Копия реестра завещаний');
+    assert.match(dockOf(fixture.host).textContent, /Копия реестра завещаний · 1 действие из 3/);
+    assert.ok(button(dockOf(fixture.host), 'Запросить'));
+    fixture.handle.close();
+});
+
+test('screen 22: own revisions side by side; the table theories with published links and one mark each', async () => {
+    const state = view();
+    state.self.observations = [{observation_id: 'draft_copy', kind: 'proof', title: 'Копия черновика'}, {observation_id: 'official_will_copy', kind: 'proof', title: 'Официальная папка'}];
+    state.self.modules = {version_archive: {documents: [{id: 'official_doc', family: 'will', revision: 2, observation_id: 'official_will_copy'}, {id: 'draft_doc', family: 'will', revision: 1, observation_id: 'draft_copy'}], comparisons: []}};
+    state.public.observations = [{observation_id: 'ice_steps', kind: 'proof', title: 'Следы на льду'}];
+    state.public.modules = {version_archive: {theories: [{id: 'lake', title: 'Уход через озеро', body: {text: 'Ушёл по льду.'}, state: 'archived', links: [{observation_id: 'ice_steps', relation: 'contradicts'}]},
+        {id: 'inside', title: 'Укрытие внутри дома', body: {text: 'Служебный маршрут.'}, state: 'active', links: []}]}};
+    state.menu.push(choice('version_mark', 'Вернуть', {version_id: 'lake', state: 'active'}), choice('version_mark', 'В архив', {version_id: 'inside', state: 'archived'}));
+    const fixture = controller(state); await settle();
+    await button(fixture.host, 'Улики').click(); await settle();
+    const all = fixture.host.textContent;
+    assert.match(all, /Редакции завещания.*Редакция 1.*Копия черновика.*Редакция 2.*Официальная папка/s);
+    const theories = nodesBy(fixture.host, 'ncase-theory');
+    assert.equal(theories.length, 2);
+    assert.match(theories[0].textContent, /Уход через озеро.*в архиве.*противоречит: Следы на льду.*Вернуть версию/s);
+    assert.ok(String(theories[0].className).includes('archived'));
+    assert.match(theories[1].textContent, /Укрытие внутри дома.*активная.*В архив/s);
+    fixture.handle.close();
+});
+
+test('screen 23: a closed letter is offered on the place; accept or refuse in the dock, at once and for free', async () => {
+    const state = view();
+    state.public.looks = {butler: {title: 'Дворецкий'}};
+    state.self.personal = {offers: [{offer_event_id: 'offer1', from_character: 'butler', original_id: 'letter', body: null, window_idx: 3}]};
+    state.menu.push(choice('story_reply', 'Принять письмо', {offer_event_id: 'offer1', accept: true}), choice('story_reply', 'Отклонить письмо', {offer_event_id: 'offer1', accept: false}));
+    const fixture = controller(state, url => url.endsWith('/confirm') ? {receipt: {accepted: true}} : undefined); await settle();
+    assert.match(fixture.host.textContent, /Письмо.*Дворецкий оставил тебе закрытое письмо/s);
+    assert.match(dockOf(fixture.host).textContent, /Решение только твоё · действий не тратит/);
+    assert.deepEqual(buttonsOf(dockOf(fixture.host)), ['Отклонить письмо', 'Принять письмо']);
+    await button(dockOf(fixture.host), 'Принять письмо').click(); await settle();
+    assert.equal(fixture.calls.find(row => row.url.endsWith('/intent')).body.selection_id, 'sel-story_reply-Принять письмо');
+    assert.ok(fixture.calls.some(row => row.url.endsWith('/confirm')), 'no second confirmation step');
     fixture.handle.close();
 });
 
@@ -793,31 +912,59 @@ test('people nearby come by portrait with the player plate; a hero removed by th
     live.handle.close();
 });
 
-/* MQB-012 screens 12–13: hearings by portrait; claims are shown but cannot be cited. */
-test('a hearing shows accuser and suspect by portrait; the final vote picks a hero tile and cites proofs only', async () => {
+/* MQB-012 screens 12–13: hearings by portrait on their own screen; claims are shown but cannot be cited; the vote is in the dock. */
+function hearingState(phase) {
     const state = view();
     state.public.players = [{account_id: VIEWER, character_id: 'lawyer', name: 'Вера', status: 'active'}, {account_id: 'other', character_id: 'maid', name: 'Нина', status: 'active'}];
-    state.public.looks = {lawyer: {title: 'Адвокат'}, maid: {title: 'Горничная'}, butler: {title: 'Дворецкий'}};
+    state.public.looks = {lawyer: {title: 'Адвокат'}, maid: {title: 'Горничная'}, butler: {title: 'Дворецкий', title_forms: {acc: 'Дворецкого'}}};
     state.public.board = [{id: 'b1', owner_account_id: 'other', kind: 'proof', observation_id: 'note', observation: {observation_id: 'note', kind: 'proof', title: 'Журнал ключей', body: {text: 'Выдачи ключей'}}},
         {id: 'b2', owner_account_id: VIEWER, kind: 'claim', observation_id: null, text: 'Хозяин ушёл по льду'}];
-    state.public.hearing = {id: 'h1', accuser: 'other', suspect: 'butler', resolve_window: 4, initial_citations: ['b1']};
-    state.public.clock.phase = 'final_hearing';
-    state.menu = [{kind: 'form', entry_id: 'vote', label: 'vote', command_kind: 'vote', cost: 0, subject_ids: [], board_ids: ['b1', 'b2'], hearing_id: 'h1'},
-        {kind: 'form', entry_id: 'final_vote', label: 'final_vote', command_kind: 'final_vote', cost: 0, subject_ids: ['maid', 'butler'], board_ids: ['b1', 'b2'], hearing_id: null}];
-    const fixture = controller(state, url => url.endsWith('/quote') ? {} : url.endsWith('/commands') ? {receipt: {accepted: true}} : undefined);
+    if (phase === 'final_hearing') {
+        state.public.clock.phase = 'final_hearing';
+        state.public.final_hearing = {voters: 2, ballots: 1};
+        state.menu = [{kind: 'form', entry_id: 'final_vote', label: 'final_vote', command_kind: 'final_vote', cost: 0, subject_ids: ['maid', 'butler'], board_ids: ['b1', 'b2'], hearing_id: null}];
+    } else {
+        state.public.hearing = {id: 'h1', accuser: 'other', suspect: 'butler', opened_window: 3, resolve_window: 4, initial_citations: ['b1'], voters: 2, votes_cast: 1};
+        state.menu = [{kind: 'form', entry_id: 'vote', label: 'vote', command_kind: 'vote', cost: 0, subject_ids: [], board_ids: ['b1', 'b2'], hearing_id: 'h1'}];
+    }
+    return state;
+}
+const citeRowsOf = host => { const rows = []; (function walk(node) { if (String(node.className).split(' ').includes('ncase-cite')) rows.push(node); node.children?.forEach?.(child => child.children && walk(child)); })(host); return rows; };
+const accepting = url => url.endsWith('/quote') ? {} : url.endsWith('/commands') ? {receipt: {accepted: true}} : undefined;
+
+test('screen 12: the hearing has its own screen — who accuses whom by portrait, the attached evidence, the vote in the dock', async () => {
+    const fixture = controller(hearingState('hearing'), accepting);
     await settle();
-    await button(fixture.host, 'Улики').click(); await settle();
+    await button(fixture.host, 'Открыть слушание').click(); await settle();
+    assert.equal(find(fixture.host, node => node.attrs?.['aria-current'] === 'page').textContent.replace(/\d+$/, ''), 'Улики', 'the hearing belongs to «Улики»');
+    assert.match(fixture.host.textContent, /Слушание · окно 3 · решение в окне 4/);
+    assert.match(fixture.host.textContent, /Горничная обвиняет Дворецкого/);
     const accuse = find(fixture.host, node => String(node.className).split(' ').includes('ncase-accuse'));
     assert.ok(accuse, 'who accuses whom');
-    assert.match(accuse.textContent, /Горничная.*Нина.*обвиняет.*Дворецкий.*ведёт игра.*под подозрением/s);
-    const cites = (host) => { const rows = []; (function walk(node) { if (String(node.className).split(' ').includes('ncase-cite')) rows.push(node); node.children?.forEach?.(child => child.children && walk(child)); })(host); return rows; };
-    assert.equal(cites(fixture.host).filter(row => row.disabled).length, 2, 'the claim row is disabled in both forms');
+    assert.match(accuse.textContent, /Горничная.*Нина.*обвиняет.*Дворецкий.*ведёт игра.*обвиняемый/s);
+    assert.match(fixture.host.textContent, /Приложенные улики.*Журнал ключей/s);
+    assert.equal(citeRowsOf(fixture.host).filter(row => row.disabled).length, 1, 'the claim cannot be cited');
+    assert.match(fixture.host.textContent, /Сдали голос 1 из 2 · кто как голосовал, не видно/);
+    citeRowsOf(fixture.host).find(row => !row.disabled).click();
+    assert.ok(button(fixture.host, 'Возражаю'));
+    await button(fixture.host, 'Поддержать').click(); await settle();
+    const sent = fixture.calls.find(row => row.url.endsWith('/commands'));
+    assert.equal(sent.body.kind, 'vote');
+    assert.deepEqual({...sent.body.params, citations: [...sent.body.params.citations]}, {hearing_id: 'h1', choice: 'support', citations: ['b1']});
+    fixture.handle.close();
+});
+
+test('screen 13: the final hearing picks a hero tile, cites proofs only and votes from the dock', async () => {
+    const fixture = controller(hearingState('final_hearing'), accepting);
+    await settle();
+    await button(fixture.host, 'Перейти к голосованию').click(); await settle();
+    assert.match(fixture.host.textContent, /Итоговое слушание · сдали 1 из 2/);
+    assert.equal(citeRowsOf(fixture.host).filter(row => row.disabled).length, 1, 'the claim row is disabled');
     const tile = find(fixture.host, node => node.attrs?.['aria-label'] === 'Выбрать: Дворецкий');
-    assert.ok(tile); tile.click();
-    assert.equal(tile.attrs['aria-pressed'], 'true');
-    const proofRows = cites(fixture.host).filter(row => !row.disabled);
-    proofRows[proofRows.length - 1].click();
-    await button(fixture.host, 'Отдать голос').click(); await settle();
+    assert.ok(tile); tile.click(); await settle();
+    assert.equal(find(fixture.host, node => node.attrs?.['aria-label'] === 'Выбрать: Дворецкий').attrs['aria-pressed'], 'true');
+    citeRowsOf(fixture.host).find(row => !row.disabled).click();
+    await button(fixture.host, 'Отдать голос: Дворецкий').click(); await settle();
     const sent = fixture.calls.find(row => row.url.endsWith('/commands'));
     assert.equal(sent.body.kind, 'final_vote');
     assert.deepEqual({...sent.body.params, citations: [...sent.body.params.citations]}, {citations: ['b1'], suspect: 'butler'});
@@ -830,7 +977,7 @@ test('the accused sees the charge and can only object (finding 3)', async () => 
     state.public.hearing = {id: 'h1', accuser: 'other', suspect: 'lawyer', resolve_window: 4, initial_citations: []};
     state.menu = [{kind: 'form', entry_id: 'vote', label: 'vote', command_kind: 'vote', cost: 0, subject_ids: [], board_ids: [], hearing_id: 'h1'}];
     const fixture = controller(state); await settle();
-    await button(fixture.host, 'Улики').click(); await settle();
+    await button(fixture.host, 'Открыть слушание').click(); await settle();
     assert.match(fixture.host.textContent, /Обвиняют тебя/);
     assert.ok(button(fixture.host, 'Возражаю'));
     assert.equal(button(fixture.host, 'Поддержать'), undefined);

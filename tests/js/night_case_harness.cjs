@@ -48,12 +48,13 @@ function controller(view, requestHook, options = {}) {
     const wrap = (cls, children) => { const node = make('section', cls); node.append(...children.flat(Infinity)); return node; };
     const kit = {
         button(label, click, opts) { const node = make('button', 'qw-btn ' + opts.kind, label); node.addEventListener('click', click); return node; },
-        panel(opts, ...children) { return wrap('nc-card', [make('h2', '', opts.title), ...children]); },
+        panel(opts, ...children) { return wrap('nc-card', [make('h2', '', opts.title), opts.count ? make('span', 'nc-count', opts.count) : null, ...children].filter(Boolean)); },
         evidence(opts) { return wrap(`nc-evidence ${opts.kind}`, [make('span', 'nc-evidence-kind', opts.kind === 'claim' ? 'Утверждение' : 'Доказательство'), make('strong', '', opts.title),
             opts.image ? Object.assign(make('img', 'pic'), {src: opts.image}) : null, make('span', 'meta', opts.meta), make('p', '', opts.text), ...(opts.children || [])].filter(Boolean)); },
         row(...items) { return wrap('qw-btn-row', items); }, stack(...items) { return wrap('qw-btn-stack', items); },
         scene(opts) { return wrap('nc-hero', [opts.eyebrow ? make('span', 'nc-eyebrow', opts.eyebrow) : null, make('h2', '', opts.title), make('p', '', opts.text || ''), ...(opts.body || []), opts.bar || null]); },
-        alert(opts) { return make('p', '', opts.title); }, netBanner(opts) { return make('p', '', opts.text); },
+        alert(opts) { return make('p', '', opts.title); },
+        netBanner(opts) { const node = wrap('nc-net', [make('span', '', opts.text)]); if (opts.onRetry) node.append(this.button('Повторить', opts.onRetry, {kind: 'secondary'})); return node; },
         roleBadge(opts) { return make('strong', '', opts.title); }, secret(value) { return make('p', '', value); },
         header() { return {node: make('header'), set() {}}; }, timer() { return {clock: make('span'), stop() {}}; },
         loadShell() {}, useWorld() {}, seats(rows) { return wrap('seats', rows.map(row => make('span', '', row.name))); },
@@ -62,7 +63,8 @@ function controller(view, requestHook, options = {}) {
         tag(value) { return make('span', 'nc-tag', value); },
         // World pack art as the kit gives it (frames, emblems, the card back) when a world is in use.
         art(name) { const file = {frame_hero: 'frame_hero', frame_evidence: 'frame_evidence', frame_dossier: 'frame_dossier', card_back_role: 'back_role',
-            emblem_investigation: 'emblem_investigation', emblem_shadow: 'emblem_shadow', emblem_independent: 'emblem_independent'}[name];
+            emblem_investigation: 'emblem_investigation', emblem_shadow: 'emblem_shadow', emblem_independent: 'emblem_independent'}[name]
+                || (/^state_(clock|phone|bell|drawer|versions|salver|chair|pen|candle)$/.test(name) ? name : null);
             return options.worldArt && file ? `/app/night/worlds/manor_lake/${file}.webp` : ''; },
         roleCard(opts) { const node = make('div', 'nc-rolecard back'); const url = this.art('card_back_role');
             if (url) node.append(Object.assign(make('img'), {src: url})); node.addEventListener('click', () => opts.onOpen?.()); return node; },

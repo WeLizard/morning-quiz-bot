@@ -421,6 +421,29 @@ def available_actions(case, rules, state, viewer, *, now_utc):
     return tuple(entries)
 
 
+def _verdict(c, rules, doc, selected, materialized):
+    """Screen 14 «Итоговое слушание»: how the case was decided, opened only after the final.
+
+    A hearing during the week that solved it names its suspect and window; the final hearing gives the leading
+    suspect with its votes out of the active players. The key proofs of the played variant are listed with
+    whether the table had them on the board."""
+    solved = next((e for e in reversed(doc["public"]["chronicle"]) if e["kind"] == "hearing" and e["payload"].get("resolution") == "solved"), None)
+    on_board = {b["observation_id"] for b in doc["public"]["board"] if b["kind"] == "proof"}
+    proofs = [{"observation_id": oid, "title": materialized(oid, None)["title"], "on_board": oid in on_board} for oid in selected["key_proofs"]]
+    if solved:
+        return {"via": "hearing", "window_idx": solved["payload"]["resolve_window"], "suspect": solved["payload"]["suspect"], "key_proofs": proofs}
+    if not doc["final_ballots"] and doc["clock"]["window_idx"] < rules.final_hearing_window:
+        return {"via": None, "key_proofs": proofs}
+    active = {p["account_id"] for p in doc["players"] if p["status"] == "active"}
+    counts = {}
+    for ballot in doc["final_ballots"]:
+        if ballot["account_id"] in active and ballot["suspect"] is not None:
+            counts[ballot["suspect"]] = counts.get(ballot["suspect"], 0) + 1
+    top = max(sorted(counts), key=lambda char: counts[char]) if counts else None
+    return {"via": "final", "suspect": top, "votes": counts.get(top, 0), "voters": len(active),
+            "ballots": sum(b["account_id"] in active for b in doc["final_ballots"]), "key_proofs": proofs}
+
+
 def project(case, rules, state, viewer=None):
     doc, c = _validated(state, case, rules).document(), _case_doc(case)
     player = _player(doc, viewer) if isinstance(viewer, PlayerActor) else None
@@ -445,7 +468,17 @@ def project(case, rules, state, viewer=None):
     for entry in result["chronicle"]:
         if entry["kind"] == "scene" and entry["payload"]["content_event_id"] in scene_art:
             entry["art"] = copy.deepcopy(scene_art[entry["payload"]["content_event_id"]])
-    if result["hearing"]: result["hearing"].pop("votes", None)
+    if result["hearing"]:
+        # Screen 12: how many of those who may vote have voted; who voted and how stays secret.
+        h = doc["hearing"]
+        voters = {p["account_id"] for p in doc["players"] if p["account_id"] in h["eligible_accounts"] and p["status"] == "active"}
+        result["hearing"]["voters"] = len(voters)
+        result["hearing"]["votes_cast"] = sum(v["account_id"] in voters for v in h["votes"])
+        result["hearing"].pop("votes", None)
+    if doc["clock"]["phase"] == "final_hearing" and doc["final"] is None:
+        # Screen 13: ballots handed in so far out of the active players; the ballots themselves stay secret.
+        active = {p["account_id"] for p in doc["players"] if p["status"] == "active"}
+        result["final_hearing"] = {"voters": len(active), "ballots": sum(b["account_id"] in active for b in doc["final_ballots"])}
     if player:
         character = next(x for x in c["characters"] if x["id"] == player["character_id"])
         variant = doc["sealed"]["variant_id"]
@@ -463,7 +496,7 @@ def project(case, rules, state, viewer=None):
             cast = [{"character_id": p["character_id"], "account_id": p["account_id"], "controller": "player", "faction": side(p["character_id"]), "part": part(p["character_id"])} for p in doc["players"]]
             seated = {p["character_id"] for p in doc["players"]}
             cast += [{"character_id": char, "account_id": None, "controller": "npc", "faction": "shadow", "part": part(char)} for char in [selected["culprit"], *selected["accomplices"]] if char not in seated]
-            result["self"]["postmortem"] = {**copy.deepcopy(doc["final"]), "ending": copy.deepcopy(c["endings"][doc["final"]["code"]]), "variant_final_text": copy.deepcopy(selected["final_text"]) if doc["final"]["code"] in {"solved", "unresolved"} else None, "variant_art": copy.deepcopy(selected.get("art")) if doc["final"]["code"] in {"solved", "unresolved"} else None, "cast": cast}
+            result["self"]["postmortem"] = {**copy.deepcopy(doc["final"]), "ending": copy.deepcopy(c["endings"][doc["final"]["code"]]), "variant_final_text": copy.deepcopy(selected["final_text"]) if doc["final"]["code"] in {"solved", "unresolved"} else None, "variant_art": copy.deepcopy(selected.get("art")) if doc["final"]["code"] in {"solved", "unresolved"} else None, "cast": cast, "verdict": _verdict(c, rules, doc, selected, materialized)}
     if c["ruleset_ref"]["version"] == 2:
         result["locations"] = [{"id": l["id"], "name": l["name"], "body": copy.deepcopy(l["body"]), "art": copy.deepcopy(l.get("art")), "connects": _connections(c, doc, l["id"])} for l in sorted(c["locations"], key=lambda x: x["id"])]
         result["modules"] = {}
@@ -490,7 +523,10 @@ def project(case, rules, state, viewer=None):
             for e in own:
                 if e["kind"] != "archive_requested": continue
                 response = next((r for r in own if r["kind"] == "archive_response" and r["payload"]["request_event_id"] == e["event_id"]), None)
-                requests.append({"request_event_id": e["event_id"], "query_id": e["payload"]["query_id"], "due_window": e["payload"]["due_window"], "status": response["payload"]["disposition"] if response else "cancelled_terminal" if doc["final"] else "pending", "response_event_id": response["event_id"] if response else None})
+                # Screen 21: the copy's name, and once it came, the answer, its finds and the window it came in.
+                query = next((q for q in _module(c, "archive_requests")["queries"] if q["id"] == e["payload"]["query_id"]), {})
+                requests.append({"request_event_id": e["event_id"], "query_id": e["payload"]["query_id"], "label": query.get("label"), "requested_window": e["window_idx"], "due_window": e["payload"]["due_window"], "status": response["payload"]["disposition"] if response else "cancelled_terminal" if doc["final"] else "pending", "response_event_id": response["event_id"] if response else None,
+                                 "answered_window": response["window_idx"] if response else None, "body": copy.deepcopy(response["payload"]["body"]) if response else None, "observation_ids": list(response["payload"]["observation_ids"]) if response else []})
             result["self"]["modules"]["archive_requests"] = {"requests": sorted(requests, key=lambda x: x["query_id"])}
         if _enabled(c, "ghost_testimony"):
             result["modules"]["ghost_testimony"] = {"questions": [{"question_event_id": q["event_id"], "asker_character": q["payload"]["asker_character"], "ghost_character": q["payload"]["ghost_character"], "text": q["payload"]["text"], "window_idx": q["window_idx"], "answer_by": q["payload"]["answer_by"], "answer": a["payload"]["answer"] if a else None, "status": "answered" if a else "open" if _question_open(doc, q, a) else "expired"} for q, a in _questions(doc)]}
@@ -508,6 +544,11 @@ def project(case, rules, state, viewer=None):
         own = completed_steps(c, doc, player["account_id"])
         char = next(x for x in c["characters"] if x["id"] == player["character_id"])
         result["self"]["personal"] = {"criteria": copy.deepcopy(char["goal"].get("criteria", char["goal"]["body"])), "completed_steps": sorted(own), "pending_returns": sorted(o["offer_event_id"] for o in open_offers(c, doc) if o["recipient_account_id"] == player["account_id"]), "booked_trips": sorted(s["operation"]["trip"] for s in c["personal_tasks"]["steps"] if s["id"] in own and s["operation"]["kind"] == "book_departure"), "work_progress": [{"work": w["id"], "completed_stages": work_progress(c, doc, player["account_id"], w["id"])} for w in sorted(c["personal_tasks"]["works"], key=lambda x: x["id"]) if w["owner"] == player["character_id"]], "lost_observations": sorted({s["observation"] for o in c["personal_tasks"]["originals"] if original_state(c, doc, o["id"])[0] == "destroyed" for s in o["sections"]} & _known(doc, player["account_id"]))}
+        # Screen 23: a letter offered to this player — who hands it over, the offer's words and the letter's picture.
+        offered = {o["offer_event_id"] for o in open_offers(c, doc) if o["recipient_account_id"] == player["account_id"]}
+        result["self"]["personal"]["offers"] = [{"offer_event_id": e["event_id"], "from_character": e["payload"]["from_character"], "original_id": e["payload"]["original_id"],
+                                                 "body": copy.deepcopy(e["payload"]["body"]), "window_idx": e["window_idx"], "art": copy.deepcopy(item_art.get(e["payload"]["original_id"]))}
+                                                for e in doc["private_events"] if e["kind"] == "story_offer" and e["event_id"] in offered and e["audience"]["ids"] == [player["account_id"]]]
     # Appearance of the party: the kernel keeps raw templates, the projection renders them for these looks.
     renderer = Renderer(c, doc, player["character_id"] if player else None)
     result["looks"] = {cid: public_look(look) for cid, look in sorted(renderer.looks.items())}

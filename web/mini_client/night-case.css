@@ -20,7 +20,7 @@
 .ncase-citations,.ncase-recipients {display:flex;flex-direction:column;gap:var(--qw-s-2)}
 .ncase-claim {color:var(--qw-game-muted);font-size:var(--qw-fs-small)}
 .ncase-proof {color:var(--qw-game-accent);font-size:var(--qw-fs-small)}
-.ncase-main .nc-hero {width:100%;box-sizing:border-box;min-height:200px}
+.ncase-main .nc-hero {box-sizing:border-box;min-height:200px}
 .ncase-main .nc-hero .copy {min-width:0}
 .ncase-role-portrait {width:min(100%,240px);max-height:320px;object-fit:contain;align-self:center}
 .ncase-scene-art {display:block;width:min(100%,240px);aspect-ratio:2/3;height:auto;object-fit:cover;align-self:center;border-radius:var(--qw-r-control)}
@@ -359,7 +359,7 @@
 @media (min-width:768px){.ncase-objhero .ncase-hero-obj{left:auto;right:32px;top:24px;transform:none;width:min(34%,220px)}}
 /* removed: the own portrait, cold and faded; no ghost figure (this world has no mysticism) */
 .ncase-out::before{filter:grayscale(.85) brightness(.7)}
-.ncase-out-face{position:absolute;z-index:-1;right:6%;top:10px;height:calc(var(--hero-top) + 30px);aspect-ratio:2/3;object-fit:cover;object-position:50% 12%;
+.ncase-out-face{position:absolute;z-index:-1;right:6%;top:10px;height:calc(var(--hero-top,140px) + 30px);aspect-ratio:2/3;object-fit:cover;object-position:50% 12%;
   filter:grayscale(1) brightness(1.35) contrast(1.1) drop-shadow(0 0 14px rgb(170 205 215/.35));opacity:.82;-webkit-mask-image:linear-gradient(180deg,#000 55%,transparent);mask-image:linear-gradient(180deg,#000 55%,transparent)}
 .ncase-can{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .ncase-can li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:center;font-size:var(--qw-fs-body);line-height:1.35}

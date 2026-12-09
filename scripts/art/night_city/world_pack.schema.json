@@ -88,6 +88,7 @@
     },
     "backs": {"type": "object", "required": ["role"], "propertyNames": {"enum": ["role", "case", "event"]}, "additionalProperties": {"$ref": "#/$defs/file"}},
     "frames": {"type": "object", "required": ["hero"], "propertyNames": {"enum": ["hero", "evidence", "dossier"]}, "additionalProperties": {"$ref": "#/$defs/frame"}},
+    "states": {"type": "object", "description": "case-state objects of screens 15-23, transparent", "propertyNames": {"enum": ["clock", "phone", "bell", "drawer", "versions", "salver", "chair", "pen", "candle"]}, "additionalProperties": {"$ref": "#/$defs/file"}},
     "music": {
       "type": "object",
       "description": "AAC .m4a tracks (build_music.py): day = lobby / day / vote (loop), night = night (loop; missing -> day), finale = results screen, once. A missing slot is absent; no group = silence.",

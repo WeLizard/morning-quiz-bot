@@ -65,6 +65,10 @@ MANOR_ITEM_SOURCES = {
     'unsigned_will': 'items_states/i_states_08_pen_notebook.png',
 }
 MANOR_ITEMS = len(MANOR_ITEM_SOURCES)
+# World-pack case-state objects: key -> source name; the file is items_states/i_states_<NN>_<name>.png, NN in this order.
+STATE_SOURCES = {'clock': 'stopped_clock', 'phone': 'cut_phone', 'bell': 'service_bell', 'drawer': 'card_drawer',
+                 'versions': 'two_versions', 'salver': 'letter_salver', 'chair': 'empty_chair', 'pen': 'pen_notebook',
+                 'candle': 'candle_stub'}
 MANOR_ART_REFS = 20 + 8 + MANOR_LOOKS + MANOR_SCENES + MANOR_ITEMS            # characters, locations, looks, scenes, items
 MANOR_WEBPS = 20 + 8 * 4 + MANOR_ITEMS + MANOR_LOOKS + MANOR_SCENES          # portraits, place times, items, looks, scenes
 
@@ -75,7 +79,7 @@ def scene_entries(case):
 SEALED_GROUPS = {'variants': 'scene_final_'}      # sealed case group -> source file prefix
 SEALED_DIR = ROOT / 'web/mini_client/night/sealed'  # served as /app/night/sealed/<sha256>.webp, listed nowhere
 
-BUDGET = {'scene': 150_000, 'back': 90_000, 'frame': 90_000, 'frame_small': 60_000, 'icon': 30_000, 'thumb': 20_000}
+BUDGET = {'scene': 150_000, 'back': 90_000, 'frame': 90_000, 'frame_small': 60_000, 'icon': 30_000, 'state': 40_000, 'thumb': 20_000}
 
 
 # ---------------------------------------------------------------- source selection
@@ -484,6 +488,14 @@ def build(world, defaults, out_root, with_places=False):
         if path:
             file, im = trimmed(writer, path, f'frame_{kind}', width, budget, src.rel(path), quality=80)
             frames[kind] = {'file': file, 'aspect': [im.width, im.height], 'hole': hole(im)}
+    # Case-state objects (screens 15-23: pause, no connection, archive, versions, letter, removed, own words).
+    states = {}
+    for n, (key, name) in enumerate(STATE_SOURCES.items(), 1):
+        path = src.find(f'items_states/i_states_{n:02d}_{name}.png')
+        if path:
+            states[key] = trimmed(writer, path, f'state_{key}', 320, 'state', src.rel(path))[0]
+        else:
+            p['missing'].append(f'items_states/{name}')
     total = sum(f['bytes'] for f in writer.files.values())
     over = sorted(name for name, f in writer.files.items() if f['bytes'] > f['budget'])
     music = music_slots(world['id'], out)
@@ -499,6 +511,7 @@ def build(world, defaults, out_root, with_places=False):
         'thumb': 'thumb.webp' if (out / 'thumb.webp').exists() else None,
         **({'music': {slot: {'file': t['file'], 'duration': t['duration']} for slot, t in music.items()}} if music else {}),
         'scenes': scenes, 'places': places, 'portraits': portraits, 'factions': factions, 'backs': backs, 'frames': frames,
+        'states': states,
         'checks': {'contrast': checks, 'contrast_failed': failed, 'over_budget': over, 'missing': p['missing']},
         'total_bytes': total, 'files': {n: {'bytes': f['bytes'], 'kind': f['kind'], 'quality': f['quality'], 'source': f['source']}
                                         for n, f in sorted(writer.files.items())},

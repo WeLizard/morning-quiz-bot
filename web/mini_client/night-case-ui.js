@@ -12,7 +12,7 @@ const copy = value => JSON.parse(JSON.stringify(value));
 const pick = (value, keys) => Object.fromEntries(keys.filter(key => value && Object.hasOwn(value, key)).map(key => [key, value[key]]));
 function playerView(value) {
     const safe = pick(value, ['game_id', 'mode', 'server_now', 'runtime_status', 'final_summary', 'lobby', 'menu', 'history_seats', 'selected_original_account_id']);
-    safe.public = pick(value?.public, ['case_id', 'clock', 'world', 'art', 'locations', 'players', 'npcs', 'board', 'observations', 'modules', 'hearing', 'final', 'flags', 'locks', 'looks']);
+    safe.public = pick(value?.public, ['case_id', 'clock', 'world', 'art', 'locations', 'players', 'npcs', 'board', 'observations', 'modules', 'hearing', 'final_hearing', 'final', 'flags', 'locks', 'looks', 'crime_type']);
     // Only shared scenes leave the public chronicle: id, window, text and picture.
     safe.public.scenes = arr(value?.public?.chronicle).filter(entry => entry?.kind === 'scene')
         .map(entry => ({event_id: entry.event_id, window_idx: entry.window_idx, body: entry.payload?.body, art: entry.art}));
@@ -167,9 +167,10 @@ function open(options) {
     let pinged = {key: '', at: 0};
     // Tab badges count what appeared since the player last looked (in memory: the client keeps nothing on the device).
     const looked = {feed: null, board: null};
+    let lostLabel = '';
     let boot = options.bootstrap, fresh = null, ownDraft = '', channel = 'square', recipients = [], invitation = null, lookPick = null, lobbyDraft = '', chatFocus = false;
     // Choices of the removed-player forms outlive the poll re-render, like the chat draft.
-    let askGhost = null, askText = ''; const whisperTo = new Map(), hearingPick = new Map(); let accuseOpen = false;
+    let askGhost = null, askText = ''; const whisperTo = new Map(), hearingPick = new Map(), citePick = new Map(); let accuseOpen = false;
     let viewer = boot?.viewer_account_id || null;
     const pages = {public: {items: [], next_cursor: null}, self: {items: [], next_cursor: null}, messages: {items: [], next_cursor: null}};
     const cursors = new Set(), controller = new AbortController();
@@ -225,26 +226,23 @@ function open(options) {
     const actionButton = (row, label = row.npc_title && !mentions(row.label, row.npc_title) ? `${row.label} · ${row.npc_title}` : row.label) => button(`${label}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => selectAction(row, label));
     const female = () => view?.self?.role?.gender === 'f';
     const said = (male, fem) => female() ? fem : male;
-    const observationTitle = observationId => [...arr(view?.public?.observations), ...arr(view?.self?.observations)].find(item => item.observation_id === observationId)?.title;
+    // A record the viewer may know: public ones, own finds and what is published on the board.
+    const observationOf = observationId => [...arr(view?.public?.observations), ...arr(view?.self?.observations), ...arr(view?.public?.board).map(entry => entry.observation).filter(Boolean)]
+        .find(item => item.observation_id === observationId) || null;
+    const observationTitle = observationId => observationOf(observationId)?.title;
     // Mysticism belongs to the case: only a case with signs (module ghost_visions) speaks of ghosts.
     const mystic = () => Boolean(view?.public?.modules?.ghost_visions);
     const removedWord = () => mystic() ? 'Призраки' : 'Отстранённые';
     const removedTitle = () => mystic() ? 'Ты — призрак дела' : said('Ты отстранён от расследования', 'Ты отстранена от расследования');
-    // Only a wrong verdict removes a player: the closed hearing that named this character is the reason.
-    const removalReason = () => {
-        const own = view?.self?.character_id;
-        const closed = arr(view?.public?.removals).filter(row => row.suspect === own).at(-1);
-        return closed ? `Слушание в окне ${closed.window_idx}: стол поддержал обвинение, но ${said('ты не виновен', 'ты не виновна')}.` : '';
-    };
     const ghostChatLine = () => `Площадь ты по-прежнему читаешь, но писать туда не можешь. Писать можно только ${mystic() ? 'другим призракам' : 'другим отстранённым'}.`;
     const ghostKinds = new Set(['ghost_share', 'ghost_whisper', 'testimony_answer', 'ghost_sign']);
     const questions = () => arr(view?.public?.modules?.ghost_testimony?.questions);
     const placeName = location => arr(view?.public?.locations).find(item => item.id === location)?.name || 'Усадьба';
     // Zero-cost bookkeeping needs no «Стоимость: 0 ОД» step: the proposal is confirmed right away.
-    const instant = new Set(['seen', 'finish_window']);
+    const instant = new Set(['seen', 'finish_window', 'story_reply']);
     let info = '';
-    const receipts = {claim: 'Версия опубликована на доске.', accuse: 'Обвинение предъявлено: открыто слушание.', vote: 'Твой голос на слушании записан.', final_vote: 'Твой голос записан. Его можно изменить, пока слушание не закрылось.',
-        pin: 'Улика опубликована на доске.', finish_window: 'Окно завершено.', archive_request: 'Запрос отправлен. Ответ придёт в следующем окне — его покажут в «Досье».', seen: 'Отмечено: ты за столом.',
+    const receipts = {claim: 'Версия опубликована на доске.', accuse: 'Обвинение предъявлено: открыто слушание.', vote: 'Твой голос на слушании записан.',
+        pin: 'Улика опубликована на доске.', finish_window: 'Окно завершено.', archive_request: 'Запрос отправлен. Ответ придёт в следующем окне — в архиве и в «Досье».', seen: 'Отмечено: ты за столом.',
         ghost_share: 'Воспоминание опубликовано на доске.', ghost_whisper: 'Воспоминание передано лично.', testimony_answer: 'Ответ записан на доске.', ghost_sign: 'Знак явлен всем за столом.',
         testimony_ask: 'Вопрос задан. Ответ «да» или «нет» появится на доске.'};
 
@@ -252,7 +250,7 @@ function open(options) {
         if (locked || !alive) return;
         locked = true; epoch++; controller.abort(); clearInterval(poll); timer?.stop(); timer = null;
         view = proposal = room = game = boot = invitation = viewer = null;
-        ownDraft = selectedOriginal = notice = askText = ''; recipients = []; channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); accuseOpen = false;
+        ownDraft = selectedOriginal = notice = askText = ''; recipients = []; channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
         ai = aiPresets = aiMode = null; aiAt = 0; aiKeyForm = false;
         outbox.clear(); clearHistory(); assets.clear(); assetWorld = null; worldPack = null; kit.useWorld?.(null);
         Q.nav.pop?.('night-case-room'); Q.nav.pop?.('night-case-section'); Q.nav.pop?.('night-case-pick'); popFlow(); Q.menu.register([], 'Ночной город');
@@ -262,10 +260,20 @@ function open(options) {
             p('Профиль или доступ изменились. Вернись через ⚙ в главное меню, войди в нужный профиль и снова открой дело.'))));
     }
 
+    // Screen 18 «Дело не открылось» (mockup 18): the silent line over the night scene, what is kept, one «Повторить»
+    // (the main menu is reached through ⚙ as everywhere).
+    function netDown(reason = '') {
+        notice = '';   // the hero says it; no second alert over it
+        const again = () => { notice = ''; return game ? refresh() : initialize(); };
+        frame([pictureHero({img: kit.sceneUrl?.({slot: 'night', time: 'night'}) || null, pos: '50% 40%', cls: 'tall', obj: stateObj('phone', 'ncase-hero-obj'),
+                eyebrow: 'Нет связи со столом', title: 'Линия молчит', text: reason || 'Не удалось открыть дело. Проверь связь и попробуй снова.'}),
+            put(el('div', 'nc-col'), card('papers', 'Что сохранено', '', el('p', 'nc-muted', 'Твои ходы, которые сервер подтвердил, сохранены. Неподтверждённый запрос можно повторить: дважды он не применится.')))],
+            'Нет связи', 'Ночной город', kit.dock({hint: '', buttons: [button('Повторить', again, 'primary')]}));
+    }
     function fail(error) {
         if (!live()) return;
         notice = errorText(error);
-        if (!view && !room && !fresh) frame([panel('Связь с делом', p(notice), kit.row(button('Повторить', () => game ? refresh() : initialize())))]);
+        if (!view && !room && !fresh) netDown(error?.network ? '' : notice);
         else render();
     }
     // dock: the bottom action panel (mockups); main then keeps room for it under the last card.
@@ -285,7 +293,8 @@ function open(options) {
         const unconfirmed = outbox.pending && !outbox.busy;
         if (notice && !unconfirmed) main.prepend(kit.alert({title: notice}));
         if (outbox.busy && !proposal?.sending) main.prepend(status(`${sending ? sending + ': ' : ''}отправляем…`));
-        if (unconfirmed) main.prepend(kit.netBanner({text: 'Запрос ещё не подтверждён сервером', onRetry: () => retry().catch(fail)}));
+        const lostHere = /\bncase-lost\b/.test(dock?.className || '');
+        if (unconfirmed) main.prepend(kit.netBanner({text: 'Запрос ещё не подтверждён сервером', onRetry: lostHere ? null : () => retry().catch(fail)}));
         if (dock) main.classList.add('has-dock');
         if (mainClass) main.classList.add(mainClass);
         if (children.some(child => /\bnc-col\b/.test(child?.className || ''))) main.classList.add('ncase-cols');
@@ -347,17 +356,23 @@ function open(options) {
     async function mutate(path, payload) {
         if (outbox.pending || outbox.busy) return;
         notice = ''; info = ''; render();
-        const result = await outbox.send(path, payload);
+        const label = sending;
+        let result;
+        try { result = await outbox.send(path, payload); }
+        finally { lostLabel = outbox.pending ? label || lostLabel || 'Действие' : ''; }
         if (!live()) return result;
         if (result?.receipt?.accepted === false) notice = errors[result.receipt.code] || 'Сервер не применил действие. Выбери доступный вариант снова.';
         return result;
     }
     async function retry() {
-        const pending = outbox.pending;
-        const result = await outbox.retry();
+        const pending = outbox.pending, label = lostLabel;
+        let result;
+        try { result = await outbox.retry(); }
+        finally { if (!outbox.pending) lostLabel = ''; }
         if (!live()) return;
         notice = result?.receipt?.accepted === false ? 'Сервер не применил действие.' : '';
-        if (result?.kind === 'proposal') proposal = {...result.proposal, label: 'Подтвердить выбранное действие'};
+        // A repeated choice keeps its name in the confirmation dock (mockup 17).
+        if (result?.kind === 'proposal') proposal = {...result.proposal, label: label && label !== 'Действие' ? label : 'Подтвердить выбранное действие'};
         if (pending?.path?.endsWith('/confirm') && result?.receipt) proposal = null;
         if (result?.view?.game_id) game = result.view.game_id;
         if (!game && result?.id && pending?.path?.startsWith('/api/guest/rooms')) return enterRoom(result);
@@ -1099,7 +1114,7 @@ function open(options) {
             const fresh = badge(key);
             if (fresh > 0) { const mark = el('b', 'ncase-badge', fresh > 99 ? '99+' : fresh); mark.setAttribute('aria-label', `новых: ${fresh}`); control.append(mark); }
             control.addEventListener('click', () => Promise.resolve((async () => { showTab(key); await loadTab(key); render(); })()).catch(fail));
-            control.setAttribute('aria-current', tab === key ? 'page' : 'false'); return control;
+            control.setAttribute('aria-current', tab === key || tab === 'hearing' && key === 'board' || tab === 'archive' && key === 'place' ? 'page' : 'false'); return control;
         }));
     }
     // Screen 6/11: the role card in the world's hero frame (portrait of this party's look, side sign), then side, secret and goal.
@@ -1185,12 +1200,6 @@ function open(options) {
         if (!artwork) return null;
         return sceneImage(artwork.url, text(art?.alt).slice(0, 300) || artwork.alt || fallback);
     }
-    // The played variant's finale is not in the public pack: after the final the server gives
-    // its sealed address (named by the file's sha256). Nothing else is accepted.
-    function sealedArt(art, fallback) {
-        const url = typeof art?.url === 'string' && /^\/app\/night\/sealed\/[a-f0-9]{64}\.webp$/.test(art.url) ? art.url : null;
-        return url ? sceneImage(url, text(art?.alt).slice(0, 300) || fallback) : null;
-    }
     function sceneImage(url, alt) {
         const image = el('img', 'ncase-scene-art');
         image.src = url; image.alt = alt;
@@ -1198,6 +1207,24 @@ function open(options) {
         return image;
     }
     const sceneOf = eventId => arr(view?.public?.scenes).find(entry => entry.event_id === eventId);
+    // A picture hero as on mockups 12-23: a world scene or a place behind, a case-state object over it.
+    function pictureHero({img = null, pos = '', cls = '', eyebrow = '', title = '', text = '', obj = null, extra = null, node = null} = {}) {
+        const hero = put(el('section', ['nc-hero', obj ? 'ncase-objhero' : '', cls].filter(Boolean).join(' ')), obj, node,
+            put(el('div', 'copy'), eyebrow ? el('span', 'nc-eyebrow', eyebrow) : null, el('h2', null, title), text ? el('p', null, text) : null, extra));
+        hero.style?.setProperty?.('--img', img ? `url(${img})` : 'none');
+        if (pos) hero.style?.setProperty?.('--pos', pos);
+        return hero;
+    }
+    // The world pack's case-state object (clock, phone, bell, drawer, versions, salver, chair, pen, candle); a case item may stand in.
+    function stateObj(key, cls = 'obj', stand = null) {
+        const url = kit.art?.(`state_${key}`) || stand || '';
+        if (!url) return null;
+        const image = el('img', cls); image.src = url; image.alt = '';
+        return image;
+    }
+    const placeUrl = (location, time = sceneTime()) => { const art = assets.get(arr(view?.public?.locations).find(item => item.id === location)?.art?.asset_id); return art ? art.variants?.[time] || art.url : null; };
+    const voteUrl = () => kit.sceneUrl?.({slot: 'vote', time: sceneTime()}) || placeUrl(view?.self?.location);
+    const itemUrl = observationId => assets.get(observationOf(observationId)?.art?.asset_id)?.url || null;
 
     /* ---- case components (mockups docs/design/mockups/night-case, styles in night-case.css; MQB-012 stage 1) ---- */
     const TIME_WORDS = {morning: 'Утро', day: 'День', evening: 'Вечер', night: 'Ночь'};
@@ -1345,7 +1372,7 @@ function open(options) {
         const current = arr(view.public.scenes).filter(entry => entry.window_idx === window_).at(-1);
         const shared = current ? put(el('section', 'nc-card'), put(el('div', 'ncase-event'), sceneArt(current.art, 'Сцена окна'),
             put(el('div'), el('span', 'nc-eyebrow', 'Сейчас в усадьбе'), p(bodyText(current.body))))) : null;
-        if (ghost) return [scene, shared, ...removedActions()];
+        if (ghost) return removedScreen(shared);
         // Finding 7: a player who left the case reads the place and the window's event, nothing to do or go to.
         if (departed) return [scene, shared];
         const found = foundHere(own, location);
@@ -1353,14 +1380,13 @@ function open(options) {
         const people = card('people', 'Кто рядом', nearby.length ? String(nearby.length) : '',
             nearby.length ? put(el('ul', 'ncase-people'), ...nearby.map(person)) : p(said('Сейчас ты здесь один.', 'Сейчас ты здесь одна.')));
         if (own.finished_window && !actingAgain()) return [scene, shared, found, people];
-        const waiting = arr(own.modules?.archive_requests?.requests).filter(item => item.status === 'pending');
         const free = boot?.capabilities?.free_intent === true ? field('Что ты хочешь сделать?', '', true) : null;
         const go = moves.length ? card('door', 'Куда пойти', costLine(moves), put(el('div', 'ncase-map'), ...moves.map(placeTile))) : null;
-        return [scene, shared, found, people,
-            ...actionGroups(acts),
+        return [scene, shared, found, letterCard(), people,
+            ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
+            archiveEntry(acts.filter(row => row.quote.kind === 'archive_request')),
             talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talks.map(talkTile))) : null,
             acts.length || talks.length ? null : card('lens', 'Действия', '', p('Здесь пока нет доступных действий. Можно перейти в другое место или дождаться следующего окна.')),
-            waiting.length ? card('papers', 'Архив', '', p(`Архивных запросов в пути: ${waiting.length}. Ответ придёт в следующем окне — в «Досье».`)) : null,
             go,
             ...(free ? [card('story', 'Своими словами', '', free.node, kit.stack(button('Предложить действие', async () => {
                     const result = await mutate(api('intent'), {request_id: id(), text: free.input.value, selection_id: null});
@@ -1373,10 +1399,8 @@ function open(options) {
     function removedActions() {
         const own = view.self, rows = choiceList().filter(row => ghostKinds.has(row.quote.kind));
         const can = [mystic() ? 'показать знак' : null, 'выложить воспоминание на доску', 'передать его одному игроку лично', 'ответить «да» или «нет» на вопрос'].filter(Boolean);
-        const intro = panel(removedTitle(), removalReason() ? kit.alert({tone: 'warn', icon: 'alert', title: removalReason()}) : null,
-            p(`Ты больше не ходишь, не голосуешь и не обвиняешь. Раз в окно можно сделать одно: ${can.join(', ')}.`),
-            p(ghostChatLine()),
-            rows.length ? null : p('Сейчас действовать нечем: действие этого окна уже сделано или в памяти пока нет того, что можно передать.'));
+        const intro = el('p', 'nc-muted', rows.length ? `Выбери одно: ${can.join(', ')}. Ты отдаёшь только то, что знал твой персонаж.`
+            : 'Сейчас действовать нечем: действие этого окна уже сделано или в памяти пока нет того, что можно передать.');
         const asked = questions().filter(q => q.ghost_character === own.character_id && q.status === 'open').map(q => {
             const answers = rows.filter(row => row.quote.kind === 'testimony_answer' && row.quote.params.question_event_id === q.question_event_id);
             return panel(`Вопрос от ${heroAs(q.asker_character, 'gen')}`, p(`«${q.text}»`), p(`Ответ увидят все. Ответить можно до окна ${q.answer_by}.`),
@@ -1498,8 +1522,6 @@ function open(options) {
                 : onBoard.has(item.observation_id) ? 'Уже на доске.' : '';
             return evidenceCard(item, [where, state].filter(Boolean).join(' · '), actions);
         });
-        const theories = arr(view.public.modules?.version_archive?.theories).map(item => card('story', item.title, item.state === 'archived' ? 'в архиве' : 'активная', p(bodyText(item.body)), item.state === 'archived' ? p('Версия в архиве; её источники сохранены.') : null,
-            kit.row(...choiceList().filter(row => row.quote.kind === 'version_mark' && row.quote.params.version_id === item.id).map(row => actionButton(row, item.state === 'archived' ? `Вернуть версию: ${item.title}` : `В архив: ${item.title}`)))));
         const claimForm = formList().find(row => row.command_kind === 'claim');
         const draft = field('Твоя версия для доски', '', true);
         draft.input.className = 'nc-field ncase-draft'; draft.input.rows = 3;
@@ -1507,15 +1529,16 @@ function open(options) {
         const left = kit.row(button('Опубликовать версию', () => command('claim', {text: draft.input.value})));
         left.classList?.add('ncase-left');
         const column = (...children) => put(el('div', 'nc-col'), ...children.flat().filter(Boolean));
-        return [...hearings(),
-            column(card('lens', 'Доска дела', publicItems.length ? plural(publicItems.length, 'запись', 'записи', 'записей') : '',
+        return [column(card('lens', 'Доска дела', publicItems.length ? plural(publicItems.length, 'запись', 'записи', 'записей') : '',
                 el('p', 'nc-muted', 'Для обвинения нужны опубликованные доказательства. Слова игроков, версии и показания остаются утверждениями.'),
-                ...(publicItems.length ? publicItems : [p('Доска пока пуста. Опубликованная находка появится здесь для всех за столом.')]))),
+                ...(publicItems.length ? publicItems : [p('Доска пока пуста. Опубликованная находка появится здесь для всех за столом.')])),
+                theoriesCard()),
             column(card('papers', 'Твои находки', 'видишь только ты',
                 ...(personal.length ? personal : [p('Пока нет. Находки появляются после осмотров и разговоров; до публикации их не видит никто.')])),
-                ...hearings(['accuse']),
+                revisionsCard(),
+                ...accuseCards(),
                 claimForm ? card('story', 'Добавить версию', '', draft.input, left) : null,
-                ...testimony(), ...signsSeen(), ...theories)];
+                ...testimony(), ...signsSeen())];
     }
     // Questions to removed players: public, answered «да» or «нет»; the answer is a claim, never evidence.
     function testimony() {
@@ -1556,76 +1579,117 @@ function open(options) {
     const tick = () => put(el('span', 'tick'), icon('check'));
     const boardObservation = entry => entry.observation || [...arr(view.public.observations), ...arr(view.self.observations)].find(item => item.observation_id === entry.observation_id);
     const pressToggle = (node, on) => node.setAttribute('aria-pressed', on ? 'true' : 'false');
-    function accusedBlock(hearing) {
+    // Who accuses whom, by portrait, and the evidence the accuser attached.
+    function accusation(hearing) {
         const side = (char, role) => put(el('figure'), portraitFrame(char, face(char, 'ncase-face lg')), put(el('figcaption'), heroWho(char), el('span', 'nc-muted', role)));
         const accuser = charOfAccount(hearing.accuser);
         const attached = arr(view.public.board).filter(entry => arr(hearing.initial_citations).includes(entry.id)).map(entry => {
             const obs = boardObservation(entry);
             return evidenceCard(obs ? {...obs, kind: entry.kind} : {kind: entry.kind, title: entry.kind === 'claim' ? 'Версия игрока' : 'Улика', text: entry.text},
-                entry.kind === 'claim' ? 'утверждение' : 'доказательство');
+                entry.kind === 'claim' ? 'утверждение' : `доказательство${windowOfBoard(entry) ? ` · окно ${windowOfBoard(entry)}` : ''}`);
         });
-        return [put(el('div', 'ncase-accuse'), accuser ? side(accuser, 'обвиняет') : null, put(el('span', 'ncase-scales'), icon('scales')), side(hearing.suspect, 'под подозрением')),
-            attached.length ? el('h3', 'nc-h3', `Приложенные улики · ${attached.length}`) : null, ...attached];
+        const suspectRole = lookOf(hearing.suspect)?.gender === 'f' ? 'обвиняемая' : 'обвиняемый';
+        return {faces: put(el('div', 'ncase-accuse'), accuser ? side(accuser, 'обвиняет') : null, put(el('span', 'ncase-scales'), icon('scales')), side(hearing.suspect, suspectRole)), attached};
     }
-    // A running hearing and the final vote go first; an accusation is one per case and opens from its own card.
-    function hearings(kinds = ['vote', 'final_vote']) {
-        return formList().filter(row => kinds.includes(row.command_kind)).map(form => {
-            const kind = form.command_kind, ballot = view.self.final_ballot, hearing = view.public.hearing;
-            if (!hearingPick.has(kind)) hearingPick.set(kind, kind === 'final_vote' && ballot ? (ballot.suspect || '') : '');
-            const tiles = [];
-            const suspects = kind === 'vote' ? null : put(el('div', 'ncase-suspects'), ...arr(form.subject_ids).map(char => {
-                const tile = put(el('button', 'ncase-suspect'), put(el('span', 'pic'), face(char, 'ncase-suspect-face'), tick()), el('span', 'nm', heroTitle(char)), plateFor(char));
-                tile.type = 'button'; tile.setAttribute('aria-label', `Выбрать: ${heroTitle(char)}`);
-                pressToggle(tile, hearingPick.get(kind) === char);
-                tile.addEventListener('click', () => { hearingPick.set(kind, char); for (const other of tiles) pressToggle(other.node, other.char === char); });
-                tiles.push({char, node: tile});
-                return tile;
-            }));
-            const picked = new Set();
-            const rows = arr(view.public.board).filter(item => arr(form.board_ids).includes(item.id)).map(entry => {
-                const obs = boardObservation(entry), claim = entry.kind === 'claim', art = assets.get(obs?.art?.asset_id);
-                const owner = entry.owner_account_id === view.self.account_id ? 'ты' : arr(view.public.players).find(row => row.account_id === entry.owner_account_id)?.name;
-                const pic = art ? Object.assign(el('img'), {src: art.url, alt: ''}) : put(el('span', 'sign'), icon(claim ? 'story' : 'lens'));
-                const box = el('span', 'box');
-                const row = put(el('button', `ncase-cite${claim ? ' claim' : ''}`), pic,
-                    put(el('span'), el('span', 'nm', obs?.title || entry.text || 'Публичная улика'), el('span', 'sub', claim ? 'утверждение · не считается' : `доказательство${owner ? ` · ${owner}` : ''}`)), box);
-                row.type = 'button'; pressToggle(row, false);
-                if (claim) row.disabled = true;
-                else row.addEventListener('click', () => {
-                    if (picked.has(entry.id)) picked.delete(entry.id); else if (picked.size < 5) picked.add(entry.id); else return;
-                    pressToggle(row, picked.has(entry.id)); box.replaceChildren(...(picked.has(entry.id) ? [tick()] : []));
-                });
-                return row;
+    const windowOfBoard = entry => view.public.board_windows?.[entry.id];
+    // Ticked sources outlive the poll re-render (one set per form: accuse, vote, final_vote).
+    function citeRows(form, key) {
+        if (!citePick.has(key)) citePick.set(key, new Set());
+        const picked = citePick.get(key);
+        return arr(view.public.board).filter(item => arr(form?.board_ids).includes(item.id)).map(entry => {
+            const obs = boardObservation(entry), claim = entry.kind === 'claim', art = assets.get(obs?.art?.asset_id);
+            const owner = entry.owner_account_id === view.self.account_id ? 'ты' : arr(view.public.players).find(row => row.account_id === entry.owner_account_id)?.name;
+            const pic = art ? Object.assign(el('img'), {src: art.url, alt: ''}) : put(el('span', 'sign'), icon(claim ? 'story' : 'lens'));
+            const on = picked.has(entry.id);
+            const row = put(el('button', `ncase-cite${claim ? ' claim' : ''}`), pic,
+                put(el('span'), el('span', 'nm', obs?.title || entry.text || 'Публичная улика'), el('span', 'sub', claim ? 'утверждение · не считается' : `доказательство${owner ? ` · ${owner}` : ''}`)), put(el('span', 'box'), on ? tick() : null));
+            row.type = 'button'; pressToggle(row, on);
+            if (claim) row.disabled = true;
+            else row.addEventListener('click', () => {
+                if (picked.has(entry.id)) picked.delete(entry.id); else if (picked.size < 5) picked.add(entry.id); else return;
+                render();
             });
-            const send = choice => {
-                const params = {citations: [...picked]};
-                if (kind === 'vote') Object.assign(params, {hearing_id: form.hearing_id, choice});
-                else if (choice === 'abstain') params.suspect = null;
-                else {
-                    if (!hearingPick.get(kind)) { notice = 'Выбери участника.'; render(); return null; }
-                    params.suspect = hearingPick.get(kind);
-                }
-                return command(kind, params);
-            };
-            const sources = card('lens', 'Приложи улики', 'до пяти', el('p', 'nc-muted', 'Сервер проверит, хватает ли доказательств. Утверждения ключами не считаются.'),
-                rows.length ? put(el('div', 'ncase-cites'), ...rows) : p('На доске пока нет записей, которые можно приложить.'));
-            // Finding 3 of 2026-11-21: the accused sees the charge and cannot support it against themselves.
-            const accused = hearing?.suspect && hearing.suspect === view.self.character_id;
-            if (kind === 'vote') return [card('scales', 'Идёт слушание', hearing?.resolve_window ? `до окна ${hearing.resolve_window}` : '',
-                    accused ? kit.alert({tone: 'warn', icon: 'alert', title: 'Обвиняют тебя. Возрази и приложи улики в свою защиту: поддержать обвинение против себя нельзя.'})
-                        : el('p', 'nc-muted', 'Поддержи обвинение или возрази. Голос тайный; итог объявят, когда слушание закроется.'), ...(hearing ? accusedBlock(hearing) : [])),
-                sources, accused ? kit.row(button('Возражаю', () => send('oppose'), 'primary'))
-                    : kit.row(button('Возражаю', () => send('oppose')), button('Поддержать', () => send('support'), 'primary'))];
-            if (kind === 'final_vote') return [card('scales', 'Итоговое слушание', '',
-                    el('p', 'nc-muted', 'Кто вывел и скрывал хозяина? Если он всё сделал сам, без помощников, назови его самого. Голос можно изменить, пока слушание не закрылось; итог объявят после закрытия.'),
-                    ballot ? kit.alert({tone: 'ok', icon: 'check', title: `Твой голос записан: ${ballot.suspect ? heroTitle(ballot.suspect) : 'без обвинения'}`}) : null),
-                card('people', 'Твой выбор', '', suspects), sources,
-                kit.row(button('Воздержаться', () => send('abstain')), button(ballot ? 'Изменить голос' : 'Отдать голос', () => send(), 'primary'))];
-            const lead = el('p', 'nc-muted', 'Хватает доказательств против кого-то? Предъяви обвинение: стол решит на слушании, поддержать его или нет. Если стол поддержит обвинение невиновного, тот выбывает из дела.');
-            if (!accuseOpen) return [card('scales', 'Обвинение', 'одно за дело', lead, kit.stack(button('Предъявить обвинение', () => { accuseOpen = true; render(); })))];
-            return [card('scales', 'Обвинение', 'одно за дело', lead), card('people', 'Кого обвинить', '', suspects), sources,
-                kit.row(button('Отмена', () => { accuseOpen = false; hearingPick.delete('accuse'); render(); }), button('Предъявить обвинение', () => send(), 'primary'))];
-        }).flat();
+            return row;
+        });
+    }
+    function citesCard(form, key) {
+        const rows = citeRows(form, key), count = citePick.get(key).size;
+        return card('lens', 'Приложи улики', count ? `выбрано ${count} из 5` : 'до пяти', el('p', 'nc-muted', 'Сервер проверит, хватает ли доказательств. Утверждения ключами не считаются.'),
+            rows.length ? put(el('div', 'ncase-cites'), ...rows) : p('На доске пока нет записей, которые можно приложить.'));
+    }
+    // Suspects as portrait tiles; the pick outlives the poll and names the vote in the dock.
+    function suspectTiles(form, key) {
+        return put(el('div', 'ncase-suspects'), ...arr(form.subject_ids).map(char => {
+            const tile = put(el('button', 'ncase-suspect'), put(el('span', 'pic'), face(char, 'ncase-suspect-face'), hearingPick.get(key) === char ? tick() : null), el('span', 'nm', heroTitle(char)), plateFor(char));
+            tile.type = 'button'; tile.setAttribute('aria-label', `Выбрать: ${heroTitle(char)}`);
+            pressToggle(tile, hearingPick.get(key) === char);
+            tile.addEventListener('click', () => { hearingPick.set(key, char); render(); });
+            return tile;
+        }));
+    }
+    // The accusation: one per case, opened from its own card on «Улики».
+    function accuseCards() {
+        const form = formList().find(row => row.command_kind === 'accuse');
+        if (!form) return [];
+        const lead = el('p', 'nc-muted', 'Хватает доказательств против кого-то? Предъяви обвинение: стол решит на слушании, поддержать его или нет. Если стол поддержит обвинение невиновного, тот выбывает из дела.');
+        if (!accuseOpen) return [card('scales', 'Обвинение', 'одно за дело', lead, kit.stack(button('Предъявить обвинение', () => { accuseOpen = true; render(); })))];
+        const send = () => {
+            if (!hearingPick.get('accuse')) { notice = 'Выбери участника.'; render(); return null; }
+            return command('accuse', {suspect: hearingPick.get('accuse'), citations: [...(citePick.get('accuse') || [])]})
+                .then(result => { if (result?.receipt?.accepted === true) { accuseOpen = false; hearingPick.delete('accuse'); citePick.delete('accuse'); showTab('hearing'); } return result; });
+        };
+        return [card('scales', 'Обвинение', 'одно за дело', lead), card('people', 'Кого обвинить', '', suspectTiles(form, 'accuse')), citesCard(form, 'accuse'),
+            kit.row(button('Отмена', () => { accuseOpen = false; hearingPick.delete('accuse'); citePick.delete('accuse'); render(); }), button('Предъявить обвинение', send, 'primary'))];
+    }
+    // What the final hearing asks, by the kind of case; the manor's case is a disappearance.
+    const FINAL_ASK = {missing: ['Кто вывел и скрывал хозяина?', 'Если хозяин всё сделал сам, без помощников, назови его самого. Голос можно изменить, пока слушание не закрылось.']};
+    const finalAsk = () => FINAL_ASK[view.public.crime_type] || ['Кто виновен?', 'Назови виновного и приложи улики с доски. Голос можно изменить, пока слушание не закрылось.'];
+    const finalPhase = () => view.public.clock?.phase === 'final_hearing' && !view.public.final;
+    // Screen 12 «Слушание» (mockup 12): the vote scene, who accuses whom, the attached evidence; the vote is in the dock.
+    function hearingScreen() {
+        if (finalPhase()) return finalHearingScreen();
+        const pub = view.public, h = pub.hearing, own = view.self;
+        if (!h) return [card('scales', 'Слушание закрыто', '', p('Итог слушания — в «Гостиной у камина».'), kit.stack(button('В Гостиную', () => showTab('feed'))))];
+        const accuser = charOfAccount(h.accuser), mine = h.suspect === own.character_id, form = formList().find(row => row.command_kind === 'vote');
+        const {faces, attached} = accusation(h);
+        const lead = !form ? 'На этом слушании ты не голосуешь. Итог объявят, когда слушание закроется.'
+            : mine ? 'Обвиняют тебя. Возрази и приложи улики в свою защиту: поддержать обвинение против себя нельзя.'
+            : 'Поддержи обвинение или возрази. Голос тайный; итог объявят, когда слушание закроется.';
+        return [pictureHero({img: voteUrl(), pos: '50% 58%', cls: 'short', eyebrow: `Слушание · окно ${h.opened_window || pub.clock?.window_idx || '—'} · решение в окне ${h.resolve_window || '—'}`,
+                title: accuser ? `${heroTitle(accuser)} обвиняет ${heroAs(h.suspect, 'acc')}` : `Обвиняют ${heroAs(h.suspect, 'acc')}`, text: lead}),
+            put(el('div', 'nc-col'), card(null, '', '', faces)),
+            put(el('div', 'nc-col'), card('lens', 'Приложенные улики', attached.length ? String(attached.length) : '', ...(attached.length ? attached : [p('Обвинение предъявили без улик с доски.')])),
+                form ? citesCard(form, 'vote') : null)];
+    }
+    function hearingDock() {
+        if (finalPhase()) return finalHearingDock();
+        const h = view.public.hearing, form = formList().find(row => row.command_kind === 'vote');
+        if (!h) return null;
+        const hint = `${Number.isFinite(h.voters) ? `Сдали голос ${h.votes_cast || 0} из ${h.voters} · ` : ''}кто как голосовал, не видно`;
+        if (!form) return kit.dock({hint, buttons: [button('К доске улик', () => showTab('board'))]});
+        const send = choice => command('vote', {hearing_id: form.hearing_id, choice, citations: [...(citePick.get('vote') || [])]})
+            .then(result => { if (result?.receipt?.accepted === true) { citePick.delete('vote'); render(); } return result; });
+        return kit.dock({layout: 'row', hint, buttons: h.suspect === view.self.character_id ? [button('Возражаю', () => send('oppose'), 'primary')]
+            : [button('Возражаю', () => send('oppose')), button('Поддержать', () => send('support'), 'primary')]});
+    }
+    // Screen 13 «Итоговое слушание» (mockup 13): the suspects by portrait and the sources; the ballot is in the dock.
+    function finalHearingScreen() {
+        const form = formList().find(row => row.command_kind === 'final_vote'), ballot = view.self.final_ballot, count = view.public.final_hearing;
+        if (!hearingPick.has('final_vote')) hearingPick.set('final_vote', ballot ? (ballot.suspect || '') : '');
+        const [title, text_] = finalAsk();
+        return [pictureHero({img: voteUrl(), pos: '50% 58%', cls: 'short', eyebrow: count ? `Итоговое слушание · сдали ${count.ballots} из ${count.voters}` : 'Итоговое слушание', title, text: text_}),
+            ballot ? kit.alert({tone: 'ok', icon: 'check', title: `Твой голос записан: ${ballot.suspect ? heroTitle(ballot.suspect) : 'без обвинения'}. Его можно изменить, пока слушание не закрылось.`}) : null,
+            form ? card('people', 'Твой выбор', '', suspectTiles(form, 'final_vote')) : card('people', 'Итоговое слушание', '', p('На итоговом слушании ты не голосуешь. Итог объявят после закрытия.')),
+            form ? citesCard(form, 'final_vote') : null].filter(Boolean);
+    }
+    function finalHearingDock() {
+        const form = formList().find(row => row.command_kind === 'final_vote'), ballot = view.self.final_ballot;
+        if (!form) return kit.dock({hint: 'Голос тайный до закрытия слушания', buttons: []});
+        const pick = hearingPick.get('final_vote');
+        const send = suspect => command('final_vote', {suspect, citations: [...(citePick.get('final_vote') || [])]});
+        const vote = () => pick ? send(pick) : (notice = 'Выбери, кого назвать.', render(), null);
+        return kit.dock({layout: 'row', hint: 'Голос тайный до закрытия · его можно изменить',
+            buttons: [button('Воздержаться', () => send(null)), button(pick ? `${ballot ? 'Изменить голос' : 'Отдать голос'}: ${heroTitle(pick)}` : 'Отдать голос', vote, 'primary')]});
     }
     // Screen 9 «Гостиная у камина»: the week, then one feed of the table — what the case showed everyone (a new window,
     // a scene, a publication, a hearing) and what the players said, in time order; the reply box is the dock.
@@ -1677,7 +1741,7 @@ function open(options) {
             return put(el('article', 'ncase-hearing-note'), put(el('span', 'faces'), accuser ? portraitFrame(accuser, face(accuser, 'ncase-face sm')) : null, icon('scales'), portraitFrame(suspect, face(suspect, 'ncase-face sm'))),
                 put(el('div'), el('strong', null, accuser ? `${heroTitle(accuser)} обвиняет ${heroAs(suspect, 'acc')}` : `Обвиняют ${heroAs(suspect, 'acc')}`),
                     el('span', 'nc-muted', `Идёт слушание · решение в окне ${payload.resolve_window || item.window_idx + 1}`)),
-                button('К слушанию', () => showTab('board')));
+                button('К слушанию', () => showTab('hearing')));
         }
         const line = sysLine(EVENT_SIGN[item.kind] || 'calendar', eventText(item));
         return describe ? put(el('div', 'ncase-feed-note'), line, describe) : line;
@@ -1801,6 +1865,175 @@ function open(options) {
             sideTag(row.faction), row.account_id ? (goals.get(row.account_id) ? kit.tag?.('цель', {tone: 'ok', icon: 'check'}) || el('span', 'nc-tag ok', 'цель') : el('span', 'nc-tag', 'не вышло')) : null)))) : null;
         return [mine, who];
     }
+    // Screen 14 «Дело закрыто» (mockup 14): the played variant's sealed picture first, the ending as its title; the own result,
+    // how the table decided and the true story on the left, «кто был кем» on the right; the next step is in the dock.
+    const ENDING_WORD = {solved: 'Дело раскрыто', unresolved: 'Дело не раскрыто', shadow_framed: 'Обвинили не того', no_investigators: 'Расследовать некому', forgotten: 'Партия оставлена'};
+    // The played variant's finale is not in the public pack: after the final the server gives
+    // its sealed address (named by the file's sha256). Nothing else is accepted.
+    const sealedUrl = art => typeof art?.url === 'string' && /^\/app\/night\/sealed\/[a-f0-9]{64}\.webp$/.test(art.url) ? art.url : null;
+    function verdictCard(verdict) {
+        if (!verdict) return null;
+        const proofs = arr(verdict.key_proofs), had = proofs.filter(item => item.on_board), missed = proofs.filter(item => !item.on_board);
+        const lead = verdict.via === 'hearing' ? `Стол отстранил ${heroAs(verdict.suspect, 'acc')} на слушании окна ${verdict.window_idx}.`
+            : verdict.via === 'final' ? (verdict.suspect ? `Стол назвал ${heroAs(verdict.suspect, 'acc')}: ${plural(verdict.votes, 'голос', 'голоса', 'голосов')} из ${verdict.voters}.`
+                : verdict.ballots ? 'Стол никого не назвал: все сданные голоса — воздержались.' : 'На итоговом слушании голосов не было.')
+            : 'До итогового слушания дело не дошло.';
+        const names = list => list.map(item => item.title).join(', ');
+        return card('scales', verdict.via === 'hearing' ? 'Решающее слушание' : 'Итоговое слушание', '', el('p', 'nc-lead', lead),
+            had.length ? p(`${had.length === proofs.length ? 'Ключевые доказательства были на доске' : 'На доске были'}: ${names(had)}.`) : null,
+            missed.length ? el('p', 'nc-muted', `${had.length ? 'Не хватило' : 'Ключевых доказательств на доске не было'}: ${names(missed)}.`) : null);
+    }
+    function finaleScreen(final) {
+        const ending = bodyText(final?.ending), cut = /^(.+?[.!?…])\s+(.+)$/s.exec(ending || '');
+        const sealed = sealedUrl(final?.variant_art), img = sealed || kit.sceneUrl?.({slot: 'finale'}) || null;
+        const hero = pictureHero({img, pos: '50% 45%', cls: 'tall', eyebrow: ENDING_WORD[final?.code] || 'Дело закрыто',
+            title: cut ? cut[1] : ending || 'Дело закрыто', text: cut ? cut[2] : ''});
+        if (sealed) { hero.setAttribute('role', 'img'); hero.setAttribute('aria-label', text(final?.variant_art?.alt).slice(0, 300) || 'Развязка дела'); }
+        const truth = bodyText(final?.variant_final_text) ? card('story', 'Что случилось на самом деле', '', p(bodyText(final.variant_final_text))) : null;
+        const [mine, who] = final ? finaleCards(final) : [null, null];
+        return [hero, put(el('div', 'nc-col'), ...[mine, verdictCard(final?.verdict), truth].filter(Boolean)), who ? put(el('div', 'nc-col'), who) : null].filter(Boolean);
+    }
+    // After the final the room can take a new case: only its owner starts one; the server allows it once the game is over.
+    function finaleDock() {
+        return room?.role === 'owner' ? kit.dock({layout: 'row', hint: '', buttons: [button('К компаниям', () => entry()), button('Новое дело', () => newCase(), 'primary')]})
+            : kit.dock({hint: 'Новое дело начнёт хозяин компании: сбор появится здесь же', buttons: [button('К компаниям', () => entry())]});
+    }
+    // Screen 15 «Отстранён» (mockup 15): the own portrait muted over the place, what is left, the action of the window, the removed players' chat.
+    function removedScreen(shared) {
+        const own = view.self, char = own.character_id;
+        const closed = arr(view.public.removals).filter(row => row.suspect === char).at(-1);
+        const hero = pictureHero({img: placeUrl(own.location, 'night') || placeUrl(own.location), pos: '50% 40%', cls: 'ncase-out', node: face(char, 'ncase-out-face'),
+            eyebrow: closed ? `Слушание закрыто · окно ${closed.window_idx}` : removedWord(),
+            title: closed ? `Стол отстранил ${heroAs(char, 'acc')}` : removedTitle(),
+            text: `${closed ? `Обвинение поддержали, но ${said('ты не виновен', 'ты не виновна')}. ` : ''}Ходить, говорить и голосовать ты больше не можешь. Дело ты видишь до развязки.`});
+        const can = (on, line) => put(el('li', on ? 'on' : 'off'), icon(on ? 'check' : 'lock'), el('span', null, line));
+        const left = card('eye', 'Что тебе осталось', '', put(el('ul', 'ncase-can'), can(true, 'Одно действие за окно'), can(true, 'Читать Гостиную у камина'),
+            can(true, 'Смотреть доску улик'), can(true, 'Своё досье и находки'), can(true, `Переписка: ${removedWord().toLowerCase()}`), can(true, 'Развязка и итог дела'),
+            can(false, 'Ходить, говорить, обвинять, голосовать')));
+        const act = put(el('div', 'nc-col'), card('share', 'Раз в окно', choiceList().some(row => ghostKinds.has(row.quote.kind)) ? '1 из 1' : '', ...removedActions()));
+        const chat = card('talk', removedWord(), '', put(el('div', 'ncase-free ncase-empty'), stateObj('chair'),
+            el('p', 'nc-muted', `Сюда пишут те, кого стол отстранил; за столом этого не видят.`)),
+            kit.row(button('К переписке', async () => { channel = 'ghost'; showTab('feed'); await loadTab('feed'); render(); })));
+        return [hero, shared, put(el('div', 'nc-col'), left, chat), act].filter(Boolean);
+    }
+    // Screen 16 «Стол на паузе» (mockup 16): nobody came for many windows; the first «Я здесь» opens the next one.
+    function frozenScreen() {
+        const hero = pictureHero({img: kit.sceneUrl?.({slot: 'lobby', time: 'evening'}) || placeUrl(view.self.location), pos: '50% 55%', cls: 'tall',
+            obj: stateObj('clock', 'ncase-hero-obj'), eyebrow: 'Стол ждёт возвращения', title: 'Окна остановились',
+            text: 'Несколько окон подряд никто не заходил. Всё сохранено: места, находки, записки. Следующее окно откроется, когда кто-нибудь вернётся.'});
+        const next = card('calendar', 'Что будет дальше', '', put(el('div', 'ncase-free'), stateObj('bell'), el('p', 'nc-muted', 'Стол не потерял ничего. Чтобы продолжить, хватит одного человека.')),
+            put(el('ol', 'ncase-next'), el('li', null, 'Первый, кто нажмёт «Я здесь», откроет следующее окно. Действия за это не тратятся.'),
+                el('li', null, 'Остальные успеют вернуться в этом же окне. Кто не вернётся, того персонажа со временем поведёт игра.')));
+        const seats = arr(view.public.players);
+        const table = card('people', 'За столом', plural(seats.length, 'место', 'места', 'мест'), put(el('ul', 'ncase-people'), ...seats.map(seat => {
+            const row = person({character_id: seat.character_id, name: seat.name, controller: 'player'});
+            row.className += ' away'; return row;
+        })));
+        return [hero, put(el('div', 'nc-col'), next), put(el('div', 'nc-col'), table)];
+    }
+    function frozenDock() {
+        const seen = choiceList().find(row => row.quote.kind === 'seen');
+        return seen ? kit.dock({hint: 'Первый вернувшийся открывает следующее окно', buttons: [button('Я здесь', () => selectAction(seen, 'Я здесь'), 'primary')]})
+            : kit.dock({hint: 'Ты здесь · ждём, когда откроется окно', buttons: []});
+    }
+    // Screen 21 «Архив» (mockup 21): copies from the archive fund; paid now, the answer comes in the next window.
+    function archiveRequests() { return arr(view.self.modules?.archive_requests?.requests); }
+    function archiveEntry(rows) {
+        if (!rows.length && !archiveRequests().length) return null;
+        const waiting = archiveRequests().filter(item => item.status === 'pending').length;
+        return card('papers', 'Архив', waiting ? `в пути: ${waiting}` : '', put(el('div', 'ncase-free'), stateObj('drawer'),
+            el('p', 'nc-muted', rows.length ? 'Копии из архивного фонда усадьбы. Ответ приходит в следующем окне.' : 'Твои запросы и ответы архива.')),
+            kit.row(button('Открыть архив', () => showTab('archive'))));
+    }
+    function archiveScreen() {
+        const own = view.self, rows = choiceList().filter(row => row.quote.kind === 'archive_request'), requests = archiveRequests();
+        const hero = pictureHero({img: placeUrl(own.location), pos: '50% 40%', cls: 'short', obj: stateObj('drawer', 'ncase-hero-obj'),
+            eyebrow: 'Архивный фонд', title: 'Запросить копию', text: 'Ответ придёт в следующем окне — сюда и в досье.'});
+        const ask = rows.length ? card('papers', 'Запросить в архиве', costLine(rows), put(el('div', 'ncase-acts one'), ...rows.map(row => actTile(row, row.label, {sign: 'papers'}))),
+            el('p', 'nc-muted', 'Каждую копию можно запросить один раз за дело.'))
+            : card('papers', 'Запросить в архиве', '', p(own.status === 'active' ? 'Здесь запросить нечего: копии запрашивают в месте, где хранится архив, или все они уже запрошены.' : 'Запросы в архив тебе сейчас недоступны.'));
+        const list = requests.length ? card('hourglass', 'Запросы', String(requests.length), put(el('ul', 'ncase-chron'), ...requests.slice().reverse().map(item => {
+            const pic = itemUrl(arr(item.observation_ids)[0]) || kit.art?.('state_drawer');
+            return put(el('li'), pic ? Object.assign(el('img', 'obj'), {src: pic, alt: ''}) : null, put(el('div'),
+                el('span', 'when', item.status === 'pending' ? `В пути · ответ в окне ${item.due_window || Number(item.requested_window) + 1 || '—'}` : `Получено · окно ${item.answered_window || '—'}`),
+                p(item.label || 'Архивный запрос')));
+        }))) : null;
+        const answered = requests.filter(item => item.status !== 'pending').at(-1);
+        const answer = answered ? card('envelope', 'Ответ архива', answered.answered_window ? `окно ${answered.answered_window}` : '',
+            bodyText(answered.body) ? el('p', 'nc-lead', bodyText(answered.body)) : null,
+            ...arr(answered.observation_ids).map(oid => observationOf(oid)).filter(Boolean).map(obs => evidenceCard(obs,
+                `архив${answered.answered_window ? ` · окно ${answered.answered_window}` : ''} · видишь только ты`,
+                choiceList().filter(row => row.quote.kind === 'pin' && row.quote.params.observation_id === obs.observation_id)
+                    .map(row => kit.button('Опубликовать', () => Promise.resolve(selectAction(row, `Опубликовать: ${obs.title || 'копия'}`)).catch(fail), {compact: true, disabled: outbox.busy}))))) : null;
+        return [hero, put(el('div', 'nc-col'), ask, list), answer ? put(el('div', 'nc-col'), answer) : null].filter(Boolean);
+    }
+    // Screen 22 «Версии» (mockup 22): the revisions of one paper side by side (own), the table's theories with their published links.
+    const FAMILY_TITLE = {will: 'Редакции завещания'};
+    function revisionsCard() {
+        const docs = arr(view.self.modules?.version_archive?.documents);
+        if (!docs.length) return null;
+        const families = [...new Set(docs.map(item => item.family))];
+        return families.map(family => {
+            const rows = docs.filter(item => item.family === family).sort((a, b) => a.revision - b.revision);
+            return card('papers', FAMILY_TITLE[family] || 'Редакции документа', 'видишь только ты', put(el('div', 'ncase-revs'), stateObj('versions'),
+                put(el('ul'), ...rows.map(item => put(el('li'), el('b', null, `Редакция ${item.revision}`), ` ${observationTitle(item.observation_id) || 'документ'}`)))),
+                el('p', 'nc-muted', rows.length > 1 ? 'Обе бумаги у тебя. Сравнить их можно действием в месте, где лежат оригиналы.' : 'Другая редакция этой бумаги тебе пока не попадалась.'));
+        });
+    }
+    function theoriesCard() {
+        const theories = arr(view.public.modules?.version_archive?.theories);
+        if (!theories.length) return null;
+        return card('story', 'Версии стола', String(theories.length),
+            el('p', 'nc-muted', 'Версия — общая догадка, не улика. Связь с уликой видна, когда улику опубликовали. Архив не значит «опровергнута»: версию можно вернуть.'),
+            ...theories.map(item => {
+                const archived = item.state === 'archived';
+                const links = arr(item.links).map(link => {
+                    const pic = itemUrl(link.observation_id);
+                    return put(el('span', `ncase-link ${link.relation === 'supports' ? 'supports' : 'contradicts'}`), pic ? Object.assign(el('img'), {src: pic, alt: ''}) : null,
+                        `${link.relation === 'supports' ? 'подтверждает' : 'противоречит'}: ${observationTitle(link.observation_id) || 'улика'}`);
+                });
+                const marks = choiceList().filter(row => row.quote.kind === 'version_mark' && row.quote.params.version_id === item.id)
+                    .map(row => kit.button(archived ? 'Вернуть версию' : 'В архив', () => Promise.resolve(selectAction(row, archived ? `Вернуть версию: ${item.title}` : `В архив: ${item.title}`)).catch(fail), {compact: true, disabled: outbox.busy}));
+                const row = marks.length ? kit.row(...marks) : null;
+                row?.classList?.add('ncase-left');
+                return put(el('article', `ncase-theory${archived ? ' archived' : ''}`), put(el('div', 'top'), el('strong', null, item.title), el('span', 'nc-tag', archived ? 'в архиве' : 'активная')),
+                    el('p', 'nc-muted', bodyText(item.body)), ...links, row);
+            }));
+    }
+    // Screen 23 «Письмо» (mockup 23): a hero offers a closed letter; accepting or refusing costs nothing and is decided in the dock.
+    function openOffer() {
+        const offers = arr(view.self.personal?.offers);
+        for (const offer of offers) {
+            const replies = choiceList().filter(row => row.quote.kind === 'story_reply' && row.quote.params.offer_event_id === offer.offer_event_id);
+            if (replies.length) return {offer, accept: replies.find(row => row.quote.params.accept === true), refuse: replies.find(row => row.quote.params.accept === false)};
+        }
+        return null;
+    }
+    function letterCard() {
+        const open = openOffer();
+        if (!open) return null;
+        const {offer} = open, from = offer.from_character, art = assets.get(offer.art?.asset_id)?.url;
+        const verb = lookOf(from)?.gender === 'f' ? 'оставила' : 'оставил';
+        return card('envelope', 'Письмо', 'без траты действий', put(el('div', 'ncase-letter'), stateObj('salver', 'obj', art),
+            put(el('div', 'from'), face(from, 'ncase-face sm'), heroWho(from)),
+            el('p', 'nc-lead', bodyText(offer.body) || `${heroTitle(from)} ${verb} тебе закрытое письмо. Принять или отказаться?`)),
+            el('p', 'nc-muted', 'Что в письме, узнаешь, только если примешь. Откажешься — письмо останется лежать, и больше его не предложат.'));
+    }
+    function letterDock() {
+        const open = openOffer();
+        if (!open) return null;
+        return kit.dock({layout: 'row', hint: 'Решение только твоё · действий не тратит',
+            buttons: [open.refuse ? button('Отклонить письмо', () => selectAction(open.refuse, 'Отклонить письмо')) : null,
+                open.accept ? button('Принять письмо', () => selectAction(open.accept, 'Принять письмо'), 'primary') : null].filter(Boolean)});
+    }
+    // Screen 17 «Ответ не дошёл» (mockup 17): the same request is repeated from the dock, never applied twice.
+    function lostDock() {
+        if (!outbox.pending || outbox.busy) return null;
+        const node = kit.dock({layout: 'row', hint: `${lostLabel || 'Действие'} — ответ не дошёл · повтор не применится дважды`,
+            buttons: [button('Отмена', () => { outbox.clear(); lostLabel = ''; notice = ''; return refresh(); }), button('Повторить', () => retry(), 'primary')]});
+        node.className += ' ncase-lost';
+        return node;
+    }
     function rules() {
         return [panel('Как идёт дело', p('Четырнадцать окон на семь дней. Окна открывает сервер; заходи в удобное время. На перемещения и действия тратятся очки действий.'),
             p('Личные находки известны только тебе. Публикуй доказательства на доску, сравнивай документы и проверяй показания. Архивные запросы приходят в следующее окно.'),
@@ -1813,7 +2046,7 @@ function open(options) {
         if (!view) {
             // «Новое дело» redraws its own step (a notice, «отправляем…»); a failing step leaves the flow.
             if (fresh && !game) { (fresh.screen === 'case' ? renderCase() : renderWorlds()).catch(error => { fresh = null; fail(error); }); return; }
-            if (game) frame([panel('Связь с твоим делом', p('Чтение партии пока недоступно. Её состояние хранится на сервере.'), kit.row(button('Обновить', refresh)))]);
+            if (game) netDown(notice && !/^Нет связи/.test(notice) ? notice : '');
             else if (room) renderRoom();
             return;
         }
@@ -1829,24 +2062,23 @@ function open(options) {
         if (!view.self) return frame([panel('Дело недоступно', p('Твоё участие не найдено. Вернись к списку компаний.'))]);
         const own = view.self, pub = view.public, clock = pub.clock || {};
         if (own.status === 'active' && (clock.window_idx || 1) <= 1 && !pub.final && !view.final_summary && !selectedOriginal && !roleSeen()) return revealRole(clock);
-        const stateNotice = clock.phase === 'frozen' ? panel('Стол ждёт возвращения', p('Общий простой остановил окна. Отметь возвращение, чтобы продолжить.'),
-            kit.row(...choiceList().filter(row => row.quote.kind === 'seen').map(row => actionButton(row)))) : own.status === 'departed' ? panel('Участие завершено', p('Тебе доступна собственная разрешённая история до выхода и итог дела.')) : own.status === 'ghost' && tab !== 'place' ? panel(removedTitle(), p('Твоё действие окна — во вкладке «Место».')) : null;
+        const frozen = clock.phase === 'frozen' && !pub.final && !view.final_summary;
+        const stateNotice = frozen ? (tab === 'place' ? null : panel('Стол ждёт возвращения', p('Окна остановились. Отметь возвращение на вкладке «Место», чтобы продолжить.'),
+            kit.row(button('К столу', () => showTab('place'))))) : own.status === 'departed' ? panel('Участие завершено', p('Тебе доступна собственная разрешённая история до выхода и итог дела.')) : own.status === 'ghost' && tab !== 'place' ? panel(removedTitle(), p('Твоё действие окна — во вкладке «Место».')) : null;
         const final = own.postmortem;
         const over = pub.final || view.final_summary;
-        const finale = !over ? null : tab === 'place' ? [card('laurel', 'Дело закрыто', '', sealedArt(final?.variant_art, 'Развязка дела'),
-                el('p', 'nc-lead', bodyText(final?.ending)), bodyText(final?.variant_final_text) ? p(bodyText(final?.variant_final_text)) : null), ...(final ? finaleCards(final) : []),
-                // After the final the room can take a new case (mockup 14): only its owner starts one; the server allows it once the game is over.
-                room?.role === 'owner' ? kit.row(button('К компаниям', () => entry()), button('Новое дело', () => newCase(), 'primary'))
-                    : card('people', 'Что дальше', '', p('Новое дело начнёт хозяин компании: сбор появится здесь же.'), kit.row(button('К компаниям', () => entry())))]
+        const finale = !over ? null : tab === 'place' ? finaleScreen(final)
             : card('laurel', 'Дело закрыто', '', p('Развязка, твой итог и «кто был кем» — на вкладке «Место».'), kit.row(button('К итогу', () => showTab('place'), 'primary')));
         const finalHearing = clock.phase === 'final_hearing' && !pub.final;
         // «Гостиная» shows an ordinary hearing in its own feed note (mockup 9); the final hearing keeps the card everywhere.
-        const hearingNotice = (pub.hearing && !(tab === 'feed' && arr(pages.public.items).some(item => item.payload?.hearing_id === pub.hearing.id)) || finalHearing) && tab !== 'board' ? card('scales', finalHearing ? 'Итоговое слушание' : 'Идёт слушание', '',
-            p(finalHearing ? `Неделя подошла к концу. Назови, кто вывел и скрывал хозяина, и приложи улики с доски.${own.final_ballot ? ' Твой голос уже записан — его можно изменить.' : ''}` : 'Посмотри обвинение и опубликованные источники, затем сделай свой выбор.'),
-            kit.row(button(finalHearing ? (own.final_ballot ? 'Изменить голос' : 'Перейти к голосованию') : 'Открыть слушание', () => showTab('board'), 'primary'))) : null;
+        const hearingNotice = (pub.hearing && !(tab === 'feed' && arr(pages.public.items).some(item => item.payload?.hearing_id === pub.hearing.id)) || finalHearing) && tab !== 'hearing' ? card('scales', finalHearing ? 'Итоговое слушание' : 'Идёт слушание', '',
+            p(finalHearing ? `Неделя подошла к концу. ${finalAsk()[0]} Назови и приложи улики с доски.${own.final_ballot ? ' Твой голос уже записан — его можно изменить.' : ''}` : 'Посмотри обвинение и опубликованные источники, затем сделай свой выбор.'),
+            kit.row(button(finalHearing ? (own.final_ballot ? 'Изменить голос' : 'Перейти к голосованию') : 'Открыть слушание', () => showTab('hearing'), 'primary'))) : null;
         // Once the case is closed the place tab is the finale (mockup 14): no place picture or actions under it.
         if (conversation && !talking()) conversation = null;
-        const current = over && tab === 'place' ? [] : tab === 'self' ? role() : tab === 'board' ? board() : tab === 'feed' ? feed() : tab === 'rules' ? rules() : tab === 'narrator' ? narratorTab() : talking() ? talkScreen() : place();
+        if (tab === 'hearing' && (over || !pub.hearing && !finalHearing)) tab = 'board';
+        if (tab === 'archive' && (over || own.status === 'ghost')) tab = 'place';
+        const current = over && tab === 'place' ? [] : tab === 'self' ? role() : tab === 'board' ? board() : tab === 'feed' ? feed() : tab === 'hearing' ? hearingScreen() : tab === 'archive' ? archiveScreen() : tab === 'rules' ? rules() : tab === 'narrator' ? narratorTab() : talking() ? talkScreen() : frozen ? frozenScreen() : place();
         let selector = null;
         if (['finished', 'stopped'].includes(view.runtime_status) && arr(view.history_seats).length > 1) {
             const choice = choose('Твои завершённые роли', [{id: '', label: 'Все твои роли'}, ...view.history_seats.map(seat => ({id: seat.original_account_id, label: `${seat.display_name} · ${seat.role_title}`}))], selectedOriginal);
@@ -1859,10 +2091,11 @@ function open(options) {
         }
         // A closed case is headed by its title (mockup 14), not by the last place.
         const caseTitle = arr(boot?.cases).find(item => item.id === pub.case_id)?.title;
-        frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, tab === 'rules' || tab === 'feed' || talking() ? null : windowBar()].filter(Boolean),
+        frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar()].filter(Boolean),
             over ? caseTitle || 'Дело закрыто' : arr(pub.locations).find(item => item.id === own.location)?.name || 'Усадьба',
-            over ? `Дело закрыто · окно ${clock.window_idx || '—'} из 14` : `Окно ${clock.window_idx || '—'} из 14 · ${TIME_WORDS[sceneTime()].toLowerCase()}`,
-            confirmDock() || (talking() ? talkDock() : tab === 'feed' && !over ? composeDock() : null), tab === 'feed' ? 'ncase-chatmain' : '');
+            over ? `Дело закрыто · окно ${clock.window_idx || '—'} из 14` : `Окно ${clock.window_idx || '—'} из 14 · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,
+            lostDock() || confirmDock() || (over ? (tab === 'place' ? finaleDock() : null) : talking() ? talkDock() : tab === 'hearing' ? hearingDock()
+                : frozen && tab === 'place' ? frozenDock() : tab === 'feed' ? composeDock() : tab === 'place' ? letterDock() : null), tab === 'feed' ? 'ncase-chatmain' : '');
     }
     function close() {
         if (!alive) return;

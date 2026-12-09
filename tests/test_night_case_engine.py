@@ -417,6 +417,13 @@ class ModuleEngineTests(unittest.TestCase):
         self.assertEqual(t.state.players[0]["last_seen_window"], 1)
         self.assertEqual(decode_state(encode_state(t.state), case, rules).document(), t.state.document())
         self.assertLess(next(i for i,e in enumerate(t.events) if e["kind"] == "archive_response"), next(i for i,e in enumerate(t.events) if e["kind"] == "window_digest"))
+        # Screen 21: the request names its copy and, once answered, carries the answer and its finds.
+        from domain.night_case_projection import project
+        request = project(case, rules, t.state, PlayerActor("account0"))["self"]["modules"]["archive_requests"]["requests"][0]
+        query = case.document()["module_data"]["archive_requests"]["queries"][0]
+        self.assertEqual((request["label"], request["status"], request["requested_window"], request["answered_window"]), (query["label"], "delivered", 1, 2))
+        self.assertEqual(request["observation_ids"], ["archive_copy"])
+        self.assertEqual(request["body"], response["payload"]["body"])
         t = tick(case, rules, t.state, command_id="advance02")
         self.assertFalse(any(e["kind"] == "archive_response" for e in t.events))
 

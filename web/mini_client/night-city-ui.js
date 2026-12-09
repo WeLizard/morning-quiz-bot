@@ -256,6 +256,9 @@ kit.art = name => {
     if (frame) return packUrl(pack.frames?.[frame[1]]?.file);
     const emblem = /^emblem_(shadow|investigation|independent)$/.exec(value);
     if (emblem) return packUrl(pack.factions?.[emblem[1]]?.emblem);
+    // Case-state objects of screens 15-23 (pause, no connection, archive, versions, letter, removed, own words).
+    const state = /^state_(clock|phone|bell|drawer|versions|salver|chair|pen|candle)$/.exec(value);
+    if (state) return packUrl(pack.states?.[state[1]]);
     return '';
 };
 /** Frame geometry of the pack as CSS custom properties: aspect (--fa) and the window's insets (--fl, --ft, --fr, --fb). */

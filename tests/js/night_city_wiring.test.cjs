@@ -2,16 +2,14 @@
 // Wiring guard of Night City, client half (MQB-012 stage 0; the server half is tests/test_night_city_wiring.py).
 // The live case client is drawn on every tab with a pack that holds one asset of each group; the guard gathers
 // every picture and sound address the screens use and checks which pack groups reach the player.
-// NOT_DRAWN_YET lists the groups no screen uses on 2026-11-26 (MQB-012 §1.2-1.3). It only shrinks: a group that
+// NOT_DRAWN_YET lists the groups no screen uses (MQB-012 §1.2-1.3; empty since 2026-12-09, case states are on screens 15-23). It only shrinks: a group that
 // starts being drawn fails the test until its line is deleted, a new group nobody draws fails too.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const {controller, find, settle} = require('./night_case_harness.cjs');
 
-const NOT_DRAWN_YET = {
-    state: 'case-state objects (pause, no connection, archive, letter): stage 2, screens 15-23',
-};
+const NOT_DRAWN_YET = {};
 
 const sort = value => Array.isArray(value) ? value.map(sort) : value && typeof value === 'object'
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sort(value[key])])) : value;
@@ -31,7 +29,6 @@ function pack() {
         evening: 'assets/location_library_evening.webp', night: 'assets/location_library_night.webp'});
     add('manor_scene_ev_blizzard', 'assets/scene_ev_blizzard.webp', 'Метель');
     add('manor_item_key', 'assets/item_key.webp', 'Ключ');
-    add('manor_state_clock', 'assets/state_clock.webp', 'Часы');
     const manifest = {schema: 'nc-assets/2', world: 'manor_lake', files, assets};
     const digest = crypto.createHash('sha256').update(JSON.stringify(sort(manifest))).digest('hex');
     return {manifest, digest, pointer: `/app/night/packs/${digest}/assets.json`};
@@ -53,16 +50,18 @@ function fullView({digest, pointer}) {
             role: {title: 'Адвокат', art: art('manor_char_lawyer__f40')}, goal: {body: {text: 'Цель'}, criteria: {text: 'Критерий'}},
             nearby: [{character_id: 'cook', title: 'Повар', art: art('manor_char_cook')}], observations: [], secrets: []},
         menu: [{kind: 'choice', label: 'Осмотреть стол', quote: {kind: 'act', params: {action_id: 'inspect_desk'}, selection_id: 'sel', cost: 1}},
-            {kind: 'choice', label: 'Библиотека', quote: {kind: 'move', params: {location: 'library'}, selection_id: 'sel-move', cost: 1}}]};
+            {kind: 'choice', label: 'Библиотека', quote: {kind: 'move', params: {location: 'library'}, selection_id: 'sel-move', cost: 1}},
+            // The archive entry on the place draws the world's case-state object (mockup 21).
+            {kind: 'choice', label: 'Копия реестра', quote: {kind: 'archive_request', params: {query_id: 'register'}, selection_id: 'sel-archive', cost: 1}}]};
 }
 
-// Which pack group an address belongs to: case packs by file name, world packs (frames, backs, emblems, music) by folder.
+// Which pack group an address belongs to: case packs by file name, world packs (frames, backs, emblems, music, case states) by folder.
 function group(url) {
     const name = url.split('/').pop();
     if (/^character_[a-z0-9_]+__[a-z0-9]+\.webp$/.test(name)) return 'look';
-    const world = /\/night\/worlds\/[a-z_]+\/(frame|back|emblem|music)_/.exec(url);
+    const world = /\/night\/worlds\/[a-z_]+\/(frame|back|emblem|music|state)_/.exec(url);
     if (world) return world[1];
-    const prefix = /^(character|location|scene|item|state)_/.exec(name);
+    const prefix = /^(character|location|scene|item)_/.exec(name);
     return prefix ? {character: 'portrait', location: 'place'}[prefix[1]] || prefix[1] : 'other';
 }
 

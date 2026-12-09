@@ -39,13 +39,17 @@ CASES_BEING_WRITTEN = {
     'eternal_hotel': '18+, only the premise (stage 8, B5)',
 }
 
-# Known gaps on 2026-11-26 (after Manor v5), matching MQB-012 §1.3. Each line goes when its gap is wired.
+OTHER_WORLDS = ('night_express', 'black_bay', 'newsprint_city', 'palace_masks', 'polar_star', 'circus', 'campus', 'sand_city',
+                'neon_city', 'prohibition', 'deep_choir', 'dead_air', 'velvet_circle', 'eternal_hotel')
+# Known gaps on 2026-11-26 (after Manor v5), matching MQB-012 §1.3; Manor closed its own on 2026-12-09.
+# Each line goes when its gap is wired.
 KNOWN_GAPS = {
-    # §1.3 item 6: time-of-day place maps are not built for any world pack (build_world_pack.py --places).
-    **{f'world:{w}:places_not_built': 'MQB-012 §1.3.6' for w in (
-        'manor_lake', 'night_express', 'black_bay', 'newsprint_city', 'palace_masks', 'polar_star', 'circus',
-        'campus', 'sand_city', 'neon_city', 'prohibition', 'deep_choir', 'dead_air', 'velvet_circle',
-        'eternal_hotel')},
+    # §1.3 item 6: a world without a case has no place pictures by time of day (build_world_pack.py --places);
+    # a world with a case draws its places from the case pack.
+    **{f'world:{w}:places_not_built': 'MQB-012 §1.3.6' for w in OTHER_WORLDS},
+    # The case-state objects of screens 15-23 (clock, phone, bell, drawer, versions, salver, chair, pen, candle)
+    # are drawn for the Manor only; the other worlds get theirs with their cases (stage 7).
+    **{f'world:{w}:no_states': 'MQB-012 stage 7: state objects come with the case of the world' for w in OTHER_WORLDS},
     # §1.3 item 8: old case packs no current case binds to; deleting them is the owner's call (B3).
     # 701d7ecb is the Manor v4 pack; the mockups in docs/design/mockups/night-case still draw from it.
     'pack:701d7ecb:unbound': 'MQB-012 §1.3.8, question B3',
@@ -96,6 +100,25 @@ def case_art_ids(case: dict) -> tuple[set[str], set[str]]:
     return public, sealed
 
 
+TIMES = ('morning', 'day', 'evening', 'night')
+STATES = ('clock', 'phone', 'bell', 'drawer', 'versions', 'salver', 'chair', 'pen', 'candle')
+
+
+def case_places_drawn(world: str) -> bool:
+    """A world with a case draws its places from the case pack: every location of the case in all four times."""
+    for path in case_files():
+        case = _json(path)
+        if case['meta'].get('world') != world:
+            continue
+        pointer = NIGHT / 'sealed' / f'case-{case_hash(path)}.json'
+        if not pointer.is_file():
+            return False
+        assets = _json(NIGHT / 'packs' / _json(pointer)['manifest_sha256'] / 'assets.json')['assets']
+        return all(set(TIMES) <= set((assets.get((loc.get('art') or {}).get('asset_id')) or {}).get('variants') or {})
+                   for loc in case.get('locations', []))
+    return False
+
+
 def world_gaps() -> set[str]:
     gaps = set()
     index = _json(NIGHT / 'worlds/index.json')
@@ -122,8 +145,11 @@ def world_gaps() -> set[str]:
             if not file or not (folder / file).is_file():
                 gaps.add(f'world:{world}:no_music:{slot}')
         places = pack.get('places') or {}
-        if not places or any(v is None for place in places.values() for v in (place.get('times') or {None: None}).values()):
+        if (not places or any(v is None for place in places.values() for v in (place.get('times') or {None: None}).values()))                 and not case_places_drawn(world):
             gaps.add(f'world:{world}:places_not_built')
+        states = pack.get('states') or {}
+        if set(STATES) - set(states) or any(not (folder / str(name)).is_file() for name in states.values()):
+            gaps.add(f'world:{world}:no_states')
         if world not in with_case and world not in CASES_BEING_WRITTEN:
             gaps.add(f'world:{world}:no_case')
     return gaps

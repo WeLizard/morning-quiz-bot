@@ -158,6 +158,15 @@ def test_active_time_skips_whole_winters():
     assert plantations.active_between(WINTER - DAY, next_winter + DAY) == DAY + next_winter - SPRING
 
 
+def test_cotton_sleeps_and_pays_like_a_vineyard_in_winter():
+    for crop in ('vineyard', 'cotton_field'):
+        assert plantations.upkeep_per_hectare(crop, WINTER + DAY) == catalog.PLANTATION_WINTER_UPKEEP
+        assert plantations.upkeep_per_hectare(crop, WINTER - DAY) == catalog.PLANTATION_UPKEEP
+        assert plantations.upkeep_per_hectare(crop, WINTER + DAY, True) == catalog.PLANTATION_UPKEEP
+    for crop in ('tea_garden', 'coffee_grove', None):
+        assert plantations.upkeep_per_hectare(crop, WINTER + DAY) == catalog.PLANTATION_UPKEEP
+
+
 def test_domed_vineyard_pays_full_upkeep_in_winter():
     assert plantations.upkeep_per_hectare('vineyard', WINTER + DAY) == catalog.PLANTATION_WINTER_UPKEEP
     assert plantations.upkeep_per_hectare('vineyard', WINTER + DAY, True) == catalog.PLANTATION_UPKEEP

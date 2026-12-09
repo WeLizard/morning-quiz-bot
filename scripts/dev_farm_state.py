@@ -1,0 +1,116 @@
+"""Put the local dev demo farm into a state worth looking at: level, coins, goods, plantation hectares, Alchemy notes.
+
+Only for the loopback dev database of the Docker stack (127.0.0.1:55433/morning_quiz_dev); refuses any other DSN.
+The running Mini App reads the farm from the database, so a reload of the page shows the new state.
+
+    python scripts/dev_farm_state.py --level 46 --coins 500000 --item wood=300 \
+        --plantations empty,empty --notes glasshouse
+    python scripts/dev_farm_state.py --plantations vineyard@-1d,cotton_field@winter --notes none
+
+Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
+winter) or an offset like ``-3d``. ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
+or ``none``; a named bridge gets every note learned.
+"""
+import argparse
+import asyncio
+import json
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import asyncpg  # noqa: E402
+
+from qw_farm import alchemy_notes, catalog, plantations  # noqa: E402
+from qw_farm.domain import validate_state  # noqa: E402
+
+DSN = 'postgresql://mqb_dev:local-development-only@127.0.0.1:55433/morning_quiz_dev'
+DEMO_USER = '900000000091'
+DAY = 86400
+
+
+def planted_at(when, now):
+    if when in ('', 'now'):
+        return now
+    if when == 'winter':
+        return plantations.winter_window(now)[0] - DAY
+    if when.endswith('d'):
+        return now + int(float(when[:-1]) * DAY)
+    raise SystemExit(f'unknown plantation time: {when}')
+
+
+def hectares(spec, now):
+    result = []
+    for n, item in enumerate(filter(None, spec.split(',')), start=1):
+        crop, _, when = item.partition('@')
+        if crop == 'empty':
+            result.append(dict(id=n, revision=1, crop=None, harvests=0, cycle=None))
+            continue
+        if crop not in plantations.CULTURES:
+            raise SystemExit(f'unknown culture: {crop}; known: {", ".join(plantations.CULTURES)}')
+        hectare = dict(id=n, revision=1, crop=crop, harvests=0)
+        hectare['cycle'] = plantations.new_cycle(plantations.CULTURES[crop], planted_at(when, now), 0,
+                                                 pause=plantations.paused(hectare))
+        result.append(hectare)
+    if result and len(result) not in plantations.STEP_ENDS:
+        raise SystemExit(f'hectares come in land steps: {", ".join(map(str, plantations.STEP_ENDS))}')
+    return result
+
+
+def apply_notes(farm, keys, now):
+    bridges = {bridge.key: bridge for bridge in alchemy_notes.bridges()}
+    wanted = set(bridges) if keys == ['all'] else set() if keys == ['none'] else set(keys)
+    if wanted - set(bridges):
+        raise SystemExit(f'unknown notes: {", ".join(sorted(wanted - set(bridges)))}; known: {", ".join(bridges)}')
+    for key, bridge in bridges.items():
+        farm.pop(key, None)
+        if key in wanted:
+            bridge.learn(farm, set(bridge.unlock_of), now)
+
+
+async def main(args):
+    url = urlsplit(args.dsn)
+    if (url.hostname, url.port, url.path) != ('127.0.0.1', 55433, '/morning_quiz_dev'):
+        raise SystemExit('only the local dev database 127.0.0.1:55433/morning_quiz_dev is allowed')
+    now = int(time.time())
+    conn = await asyncpg.connect(args.dsn)
+    try:
+        account = await conn.fetchval('select account_id from account_identities where provider_subject=$1', args.user)
+        if account is None:
+            raise SystemExit(f'no account for {args.user}; open the Mini App once to create it')
+        row = await conn.fetchrow('select id, payload, xp, coins from farm_states where account_id=$1', account)
+        if row is None:
+            raise SystemExit('the demo player has no farm yet; open the farm once')
+        farm = json.loads(row['payload']) if isinstance(row['payload'], str) else dict(row['payload'])
+        xp = catalog.LEVELS[args.level - 1] if args.level else row['xp']
+        coins = row['coins'] if args.coins is None else args.coins
+        for item in args.item:
+            name, _, qty = item.partition('=')
+            if name not in catalog.ITEMS:
+                raise SystemExit(f'unknown item: {name}')
+            farm.setdefault('inventory', {})[name] = int(qty)
+        if args.plantations is not None:
+            farm['plantations'] = hectares(args.plantations, now)
+        if args.notes:
+            apply_notes(farm, args.notes.split(','), now)
+        validate_state(dict(farm, xp=xp, coins=coins))
+        await conn.execute('update farm_states set payload=$1::jsonb, xp=$2, coins=$3, revision=revision+1 where id=$4',
+                           json.dumps(farm, ensure_ascii=False), xp, coins, row['id'])
+        print(f'farm {row["id"]}: level {catalog.level(xp)}, {coins} coins, '
+              f'{len(farm.get("plantations", []))} ha, notes {[k for k in alchemy_notes.keys() if k in farm]}')
+    finally:
+        await conn.close()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--dsn', default=DSN)
+    parser.add_argument('--user', default=DEMO_USER, help='Telegram id of the dev player')
+    parser.add_argument('--level', type=int)
+    parser.add_argument('--coins', type=int)
+    parser.add_argument('--item', action='append', default=[], metavar='ITEM=QTY')
+    parser.add_argument('--plantations', metavar='SPEC,...')
+    parser.add_argument('--notes', metavar='KEY,...|all|none')
+    asyncio.run(main(parser.parse_args()))

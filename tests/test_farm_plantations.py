@@ -69,7 +69,7 @@ def test_sequential_purchases_have_stable_ids_and_upkeep():
     assert before - state['coins'] == sum(s['cost'] for s in plantations.STEPS.values())
     error('already_owned', cmd, state, 'buy_plantation', {'step': 3})
     assert catalog.public_catalog()['plantations']['upkeep'] == 1200
-    assert catalog.public_catalog()['plantations']['vineyard_winter_upkeep'] == 600
+    assert catalog.public_catalog()['plantations']['winter_upkeep'] == 600
 
 
 def test_planting_revision_and_owner_projection():
@@ -85,6 +85,8 @@ def test_planting_revision_and_owner_projection():
     cmd(state, 'plant_plantation', data)
     assert state['coins'] == before - 40_000
     assert 'plantations' not in project(state, visitor, T0)
+    assert 'plantation_winter' not in project(state, visitor, T0)
+    assert project(state, state, T0)['plantation_winter'] == list(plantations.winter_window(T0))
     view = project(state, state, T0)['plantations']
     assert view == [dict(id=1, revision=1, crop='vineyard', harvests=0, state='young', dome=False,
                          ready_at=T0 + 8 * economy.DAY, run=None, prune_ready=False, prune_remaining=0)]

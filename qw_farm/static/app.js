@@ -3130,7 +3130,7 @@ function plantationCard(h,P){
  const actions=el('div',null,'qw-btn-stack plantation-actions');
  if(!spec){
   for(const [crop,culture] of Object.entries(P.cultures)){
-   const b=button(`${culture.name} · ${fmt(culture.cost)} мон.`,()=>command('plant_plantation',{...data,crop}),
+   const b=button(`${culture.name} · ${fmt(culture.cost)} мон.`,()=>plantCulture(h,crop,culture,P),
     'qw-btn secondary',S.me.level<culture.level||S.me.coins<culture.cost);
    b.dataset.plantationCrop=crop;
    actions.append(b);
@@ -3181,6 +3181,31 @@ function plantationCard(h,P){
  return c;
 }
 
+// A culture that sleeps in winter is planted only after a warning when its first harvest would not ripen before December:
+// the planting waits for spring and the hectare pays the winter upkeep meanwhile.
+function winterPlantingWarning(h,culture,P){
+ const winter=S.me?.plantation_winter;
+ if(!culture.winter_pause||h.dome||!winter)return '';
+ const [start,end]=winter,at=now(),grow=culture.seconds*(culture.juvenile+1)/(S.speed||1);
+ if(at>=end||at+grow<=start)return '';
+ // The season edge is a Moscow calendar date (server winter_window), not a moment in the player's zone.
+ const spring=new Date(end*1000).toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'});
+ const upkeep=P.winter_upkeep!=null?` Пока посадка спит, гектар платит ${fmt(P.winter_upkeep)} монет в сутки.`:'';
+ return (at>=start?`Сейчас зима: ${culture.name.toLowerCase()} начнёт расти только ${spring}.`
+  :`${culture.name} не успеет дать первый урожай до зимы. С 1 декабря посадка уснёт и продолжит расти ${spring}.`)+upkeep;
+}
+
+function plantCulture(h,crop,culture,P){
+ const data={plantation:h.id,revision:h.revision,crop},warning=winterPlantingWarning(h,culture,P);
+ if(!warning)return command('plant_plantation',data);
+ const confirm=button('Всё равно посадить',()=>{
+  $('dialog').close();
+  return command('plant_plantation',data);
+ },'qw-btn primary');
+ confirm.dataset.plantationAction='confirm-plant';
+ modal(`Посадить: ${culture.name.toLowerCase()}?`,warning,[confirm]);
+}
+
 // Winter dome over one hectare: offered only once the farm knows the whole blueprint (S.me.winter_dome).
 function domeOffer(h,P,c,actions){
  const offer=S.me.winter_dome;
@@ -3196,7 +3221,7 @@ function domeOffer(h,P,c,actions){
   },'qw-btn primary');
   confirm.dataset.plantationAction='confirm-dome';
   modal(`Поставить купол над гектаром ${h.id}?`,
-   `Купол останется на гектаре и после выкорчёвки. Посадка под ним не засыпает на зиму, а виноградник зимой платит полное содержание. Цена · ${fmt(offer.cost)} мон. и ${fmt(wood)} древесины.`,[confirm]);
+   `Купол останется на гектаре и после выкорчёвки. Посадка под ним не засыпает на зиму, а виноград и хлопчатник зимой платят полное содержание. Цена · ${fmt(offer.cost)} мон. и ${fmt(wood)} древесины.`,[confirm]);
  },'qw-btn secondary wide',short.length>0);
  b.dataset.plantationAction='dome';
  actions.append(b);
@@ -3229,7 +3254,8 @@ function renderPlantations(p){
  const panel=el('div',null,'plantations-panel'),mine=S.me.plantations||[],next=NAV.nextPlantationStep(P.steps,mine.length);
  p.append(panel);
  note('На каждом гектаре растёт одна многолетняя культура. После сбора начинается новый сезон.',panel);
- if(P.vineyard_winter_upkeep!=null)note(`Зимой содержание виноградника — ${fmt(P.vineyard_winter_upkeep)} монет за гектар в сутки.`,panel);
+ const sleepers=Object.values(P.cultures).filter(c=>c.winter_pause).map(c=>c.name.toLowerCase());
+ if(P.winter_upkeep!=null&&sleepers.length)note(`С 1 декабря по 1 марта ${sleepers.join(' и ')} спят. Содержание спящего гектара — ${fmt(P.winter_upkeep)} монет в сутки.`,panel);
  if(mine.length){
   panel.append(el('h3',`Мои плантации · ${mine.length} га`,'subheading'));
   for(const h of mine)panel.append(plantationCard(h,P));

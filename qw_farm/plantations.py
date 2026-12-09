@@ -53,8 +53,8 @@ def winter_window(at):
 
 
 def upkeep_per_hectare(crop, at=None, dome=False):
-    """A dormant vineyard costs less in winter; under a dome it keeps growing and pays the full rate."""
-    if crop == 'vineyard' and at is not None and not dome:
+    """A culture that sleeps in winter (vineyard, cotton) costs less then; under a dome it keeps growing and pays the full rate."""
+    if crop in CULTURES and CULTURES[crop]['winter_pause'] and at is not None and not dome:
         start, end = winter_window(at)
         if start <= at < end:
             return PLANTATION_WINTER_UPKEEP
@@ -114,7 +114,7 @@ def cycle_reward(cycle, quality=AUTO_QUALITY, yield_adjustment=0):
 def public_catalog():
     return dict(steps=STEPS, cultures=CULTURES, upkeep=PLANTATION_UPKEEP, auto_quality=AUTO_QUALITY, manual_work=True,
                 dome=dict(cost=winter_dome.COST, goods=dict(winter_dome.GOODS)),
-                vineyard_winter_upkeep=PLANTATION_WINTER_UPKEEP,
+                winter_upkeep=PLANTATION_WINTER_UPKEEP,
                 young_harvests=YOUNG_HARVESTS, young_pct=YOUNG_PCT, xp_multiplier=XP_MULTIPLIER)
 
 

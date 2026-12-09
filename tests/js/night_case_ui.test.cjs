@@ -1359,6 +1359,18 @@ test('screen 9: four tabs, the week, one feed of events and lines in time order,
     fixture.handle.close();
 });
 
+test('the giver of a letter reads that the answer is pending, not the question written to the one who receives it', async () => {
+    const state = feedState();
+    const events = [{event_id: 'evt_given', kind: 'story_result', window_idx: 3, at: '2026-11-16T07:30:00Z',
+        payload: {step_id: 'return_letter', disposition: 'offered', observation_ids: [], body: {text: 'Дворецкий протягивает тебе запечатанное письмо. Взять его?', mentions: []}}}];
+    const fixture = controller(state, url => url.includes('stream=self') ? {items: events, next_cursor: null} : undefined);
+    await settle();
+    await button(fixture.host, 'Досье').click(); await settle();
+    assert.match(fixture.host.textContent, /предложила? отдать письмо\. Ответ придёт/);
+    assert.doesNotMatch(fixture.host.textContent, /протягивает тебе/);
+    fixture.handle.close();
+});
+
 test('history keeps only a job reference; the narrator text is fetched on request and signed as the narrator', async () => {
     const state = feedState();
     const events = [{event_id: 'evt_scene', kind: 'scene', window_idx: 2, at: '2026-11-16T07:30:00Z', payload: {body: {text: 'Метель у лодочного.'}}, job_id: 'job-1'}];

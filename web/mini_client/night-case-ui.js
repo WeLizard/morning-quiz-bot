@@ -1894,6 +1894,10 @@ function open(options) {
         const player = character => heroTitle(character), as = heroAs;
         const boardRow = arr(view.public.board).find(row => row.id === payload.board_id);
         const who = account => account === own.account_id ? 'Ты' : arr(view.public.players).find(row => row.account_id === account)?.name || 'Участник';
+        // The giver's own receipt carries the offer text, which the case writes to the one who receives it
+        // («…протягивает тебе… Взять его?»): the giver is told in their own words that the answer is pending.
+        if (item.kind === 'story_result' && payload.disposition === 'offered')
+            return said('Ты предложил отдать письмо. Ответ придёт, когда его примут или откажутся.', 'Ты предложила отдать письмо. Ответ придёт, когда его примут или откажутся.');
         if (bodyText(payload.body)) return bodyText(payload.body);
         switch (item.kind) {
         case 'window': return payload.phase === 'final_hearing' ? 'Началось итоговое слушание: каждый называет, кто скрывал хозяина.' : payload.phase === 'frozen' ? 'Стол остановился: все пропустили окна.' : `Открылось окно ${payload.window_idx || item.window_idx}.`;

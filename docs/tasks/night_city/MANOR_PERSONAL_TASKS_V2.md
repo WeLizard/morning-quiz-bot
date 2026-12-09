@@ -172,6 +172,9 @@ Responses issue_commitment имеют body, в точности равный Com
 Для offered всегда создаётся личный `story_offer` адресату-PC и явное подтверждение
 отправителю `story_result(disposition="offered",observation_ids=[])`.
 Их body берётся из Original.offer_body, без содержания письма и утверждения о принятии.
+Offer_body пишется адресату («…протягивает тебе… Взять его?»), поэтому отправителю клиент показывает
+`story_result(offered)` своими словами — «Ты предложил(а) отдать письмо. Ответ придёт…» (2026-12-10:
+на живой партии дворецкий видел вопрос, обращённый к дочери).
 Успешный PersonalStep.responses применяется только после принятия: до него не выдаются
 success observations и не пишется step_done. При отказе остаётся только closed decision.
 Получатель active/fog в return_location принимает или отклоняет через

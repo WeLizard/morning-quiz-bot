@@ -41,8 +41,8 @@ class MiniAppSettings:
     telegram_proxy: str = field(default='', repr=False)
     # Registered Main Mini App short name for t.me/<bot>/<short>?startapp=...; '' = bot-level link.
     mini_app_short_name: str = 'play'
-    # Log In with Telegram (OpenID Connect) in an ordinary browser. Turn on only after the site
-    # origin is in BotFather → Login Widget → Allowed URLs (docs/MINI_APP_BROWSER_LOGIN.md).
+    # Log In with Telegram (OpenID Connect) in an ordinary browser. Turn on only after BotFather →
+    # Login Widget lists <origin>/app in Redirect URIs (docs/MINI_APP_BROWSER_LOGIN.md).
     telegram_oidc: bool = False
 
     def __post_init__(self):

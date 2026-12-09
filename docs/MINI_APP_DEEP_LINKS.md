@@ -117,7 +117,9 @@ https://t.me/Quizywizzy_bot/play?startapp=mafia_n1002123346533 — лобби м
   «Политика конфиденциальности»). Ссылку в Bot Settings → Privacy Policy вписывает владелец проекта
   после того, как утвердит текст и на сервере заданы оператор и контакт. 2026-12-09 владелец отложил это
   до появления платных функций: пока поле пустое, страница доступна из меню ⚙ хаба.
-- Пусто: Login Widget (входа через Telegram на сайте нет; с 2026-12-09 код входа через окно Telegram
-  готов, домен в Allowed URLs вписывает владелец, шаги — [MINI_APP_BROWSER_LOGIN](MINI_APP_BROWSER_LOGIN.md)),
-  Payments и Stars, Serverless и Games не используются.
+- Login Widget (2026-12-09): переключён на OpenID Connect, старый виджет у бота выключен навсегда.
+  Redirect URI — `https://quiz.mr-lizard.ru/app`, Trusted Origin — `https://quiz.mr-lizard.ru`,
+  подпись RS256. Это вход через окно Telegram в обычном браузере:
+  [MINI_APP_BROWSER_LOGIN](MINI_APP_BROWSER_LOGIN.md).
+- Пусто: Payments и Stars, Serverless и Games не используются.
 - Боевой `@MorningQuizBot` — классический квиз без Mini App, кнопка меню — команды.

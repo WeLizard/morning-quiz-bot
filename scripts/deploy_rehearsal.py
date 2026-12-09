@@ -14,7 +14,7 @@ Steps:
    that the services are active and the farm page answers.
 
 Migrations (``alembic/versions``) stop the deploy: they need a database backup first, see docs/DEPLOYMENT.md.
-Changes the Docker trial bot runs (bot handlers) are listed: its image is rebuilt only with the owner's yes.
+Changes the Docker trial bot runs (bot handlers) are listed; scripts/deploy_rehearsal_bot.py rolls the bot (owner's yes).
 The tool never touches player data, .env, venv or git-ignored files (Night City art packs go by hand).
 """
 
@@ -97,7 +97,8 @@ def main(argv: list[str] | None = None) -> int:
     for f in delete:
         print('  -', f)
     if bot:
-        print(f'note: {len(bot)} file(s) the Docker trial bot runs; its image is not rebuilt by this tool (owner\'s yes).')
+        print(f'note: {len(bot)} file(s) the Docker trial bot runs; roll the bot with scripts/deploy_rehearsal_bot.py '
+              '(owner\'s yes).')
     if migrations:
         raise SystemExit('migrations changed: back up the database and run alembic first (docs/DEPLOYMENT.md)')
     if not copy and not delete:

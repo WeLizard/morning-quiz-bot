@@ -22,57 +22,64 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-async def setup_bot_commands(application: "Application", app_config: "AppConfig") -> None:
+MENU_BUTTON_TEXT = 'Играть'
+
+
+def command_menus(app_config: "AppConfig", farm: bool = False) -> dict:
+    """Command lists per scope: what a player sees in a private chat, in a group, and as a group admin.
+
+    Telegram picks the narrowest scope, so the admin list repeats the group one. Commands left out of a list
+    still work; the menu only shows what makes sense there. ``/mafia`` needs a group; ``/farm`` is private-only
+    and registered only with the farm enabled. Admin commands check chat-admin rights themselves.
     """
-    Устанавливает команды бота для всех скоупов.
-    Должна вызываться после регистрации всех обработчиков, но до запуска бота.
-    
-    Args:
-        application: Экземпляр Application из python-telegram-bot
-        app_config: Конфигурация приложения с настройками команд
-    """
-    # Команды для обычных пользователей и админов чатов
-    bot_commands = [
-        # Основные команды
-        BotCommand(app_config.commands.start, "🚀 Начать работу с ботом"),
-        BotCommand(app_config.commands.help, "ℹ️ Помощь по командам"),
-        BotCommand(app_config.commands.quiz, "🏁 Начать викторину"),
+    c = app_config.commands
+    private = [
+        BotCommand(c.start, "🚀 Открыть QuizzyWizzy"),
+        *([BotCommand("farm", "🌾 Карточка моей фермы")] if farm else []),
+        BotCommand(c.quiz, "🏁 Викторина"),
+        BotCommand("photo_quiz", "🖼️ Фото-загадки"),
+        BotCommand(c.mystats, "📊 Моя статистика"),
+        BotCommand(c.global_top, "🏆 Глобальный рейтинг"),
+        BotCommand(c.categories, "📚 Категории вопросов"),
+        BotCommand(c.admin_settings, "⚙️ Настройки викторины"),
+        BotCommand(c.stop_quiz, "🛑 Остановить викторину"),
+        BotCommand(c.help, "ℹ️ Помощь"),
+        BotCommand(c.cancel, "↩️ Отменить действие"),
+    ]
+    group = [
+        BotCommand(c.quiz, "🏁 Викторина"),
+        BotCommand("photo_quiz", "🖼️ Фото-загадки"),
         BotCommand("mafia", "🌒 Собрать стол «Ночного города»"),
-        BotCommand(app_config.commands.categories, "📚 Список категорий"),
-        BotCommand(app_config.commands.category_stats, "📊 Статистика категорий"),
-        BotCommand(app_config.commands.chatcategories, "🎲 Очередь категорий с весами"),
-        BotCommand(app_config.commands.top, "🏆 Показать рейтинг"),
-        BotCommand(app_config.commands.global_top, "🏆 Показать глобальный рейтинг"),
-        BotCommand(app_config.commands.mystats, "📊 Показать вашу статистику"),
-        BotCommand(app_config.commands.stop_quiz, "🛑 Остановить текущую викторину"),
-        BotCommand(app_config.commands.cancel, "↩️ Отменить текущее действие"),
-        
-        # Фото-викторина
-        BotCommand("photo_quiz", "🖼️ Фото-викторина"),
-        BotCommand("stop_photo_quiz", "🛑 Остановить фото-викторину"),
-        BotCommand("photo_quiz_help", "ℹ️ Помощь по фото-викторине"),
-        
-        # Админские команды (безопасные для админов чатов)
-        BotCommand(app_config.commands.admin_settings, "⚙️ Настройки бота (админ)"),
-        BotCommand(app_config.commands.reset_categories_stats, "🔄 Сброс статистики категорий (админ)"),
-        BotCommand(app_config.commands.chat_stats, "📊 Статистика викторин (админ)"),
-        BotCommand("scheduler_status", "📅 Статус планировщика (админ)"),
+        BotCommand(c.top, "🏆 Рейтинг чата"),
+        BotCommand(c.global_top, "🏆 Глобальный рейтинг"),
+        BotCommand(c.mystats, "📊 Моя статистика"),
+        BotCommand(c.categories, "📚 Категории вопросов"),
+        BotCommand(c.category_stats, "📊 Статистика категорий"),
+        BotCommand(c.stop_quiz, "🛑 Остановить викторину"),
+        BotCommand("stop_photo_quiz", "🛑 Остановить фото-загадки"),
+        BotCommand(c.help, "ℹ️ Помощь"),
+        BotCommand(c.cancel, "↩️ Отменить действие"),
     ]
-    
-    # Команды ТОЛЬКО для суперадминов (не показываются в меню)
-    # Эти команды работают, но не отображаются в списке команд
-    # Доступ к ним контролируется через проверку прав в обработчиках
-    superadmin_commands = [
-        # BotCommand("maintenance", "🔧 Режим обслуживания"),
-        # BotCommand("backup", "💾 Создать бэкап"),
-        # BotCommand("backups", "📋 Список бэкапов"),
-        # BotCommand("restore", "🔄 Восстановить из бэкапа"),
-        # BotCommand("deletebackup", "🗑️ Удалить бэкап"),
-        # BotCommand("backupstats", "📊 Статистика бэкапов"),
+    admins = group + [
+        BotCommand(c.admin_settings, "⚙️ Настройки бота в чате"),
+        BotCommand(c.chatcategories, "🎲 Очередь категорий с весами"),
+        BotCommand(c.chat_stats, "📊 Статистика викторин чата"),
+        BotCommand(c.reset_categories_stats, "🔄 Сброс статистики категорий"),
+        BotCommand("scheduler_status", "📅 Статус расписания"),
     ]
-    
+    return {"default": private, "private_chats": private, "group_chats": group, "chat_admins": admins}
+
+
+async def setup_bot_commands(application: "Application", app_config: "AppConfig", farm: bool = False) -> None:
+    """
+    Устанавливает команды бота для лички, групп и админов групп и кнопку Mini App.
+    Должна вызываться после регистрации всех обработчиков, но до запуска бота.
+    """
+    menus = command_menus(app_config, farm)
+
     # Функция для установки команд с retry
     async def set_commands_with_retry(scope=None, scope_name="default", max_retries=3):
+        bot_commands = menus[scope_name]
         """Устанавливает команды с повторными попытками при таймаутах"""
         for attempt in range(max_retries):
             try:
@@ -118,7 +125,7 @@ async def setup_bot_commands(application: "Application", app_config: "AppConfig"
             mini_url = configured_url()
             if mini_url:
                 from telegram import MenuButtonWebApp, WebAppInfo
-                await application.bot.set_chat_menu_button(menu_button=MenuButtonWebApp('Morning Quiz', WebAppInfo(mini_url)))
+                await application.bot.set_chat_menu_button(menu_button=MenuButtonWebApp(MENU_BUTTON_TEXT, WebAppInfo(mini_url)))
         except (ValueError, TelegramError):
             logger.warning('Mini App menu was not configured; classic commands remain available')
         scope_results = [
@@ -139,8 +146,8 @@ async def setup_bot_commands(application: "Application", app_config: "AppConfig"
         successful_scopes = sum(1 for success in scope_results if success)
         if successful_scopes == len(scope_results):
             logger.info(
-                "✅ Команды бота успешно установлены для всех скоупов (%s команд).",
-                len(bot_commands),
+                "✅ Команды бота установлены: личка %s, группы %s, админы %s.",
+                len(menus["private_chats"]), len(menus["group_chats"]), len(menus["chat_admins"]),
             )
         else:
             logger.warning(

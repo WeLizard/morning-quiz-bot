@@ -539,7 +539,8 @@ async def main() -> None:
         if mafia_handlers:
             application_instance.add_handlers(mafia_handlers.get_handlers())
         from handlers.farm_widget_handlers import FarmWidgetHandlers, farm_enabled
-        if data_manager.postgres_storage and farm_enabled():
+        farm_card = bool(data_manager.postgres_storage and farm_enabled())
+        if farm_card:
             # /farm в личке: живая карточка фермы (виджет Bot API 10.4) поверх того же FarmService.
             application_instance.add_handlers(
                 FarmWidgetHandlers(data_manager.postgres_storage.database).get_handlers())
@@ -619,7 +620,7 @@ async def main() -> None:
         from modules.telegram_api_ext import allowed_updates as telegram_allowed_updates, api_support
         logger.info("python-telegram-bot %(ptb)s: нативно Bot API %(ptb_bot_api)s, адаптер до %(target_bot_api)s", api_support())
         # Устанавливаем команды бота ДО запуска
-        await setup_bot_commands(application_instance, app_config)
+        await setup_bot_commands(application_instance, app_config, farm=farm_card)
 
         # Инициализируем Application перед запуском
         await application_instance.initialize()

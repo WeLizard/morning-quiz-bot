@@ -85,3 +85,12 @@ https://t.me/Quizywizzy_bot/play?startapp=mafia_n1002123346533 — лобби м
 (`WizzyPlayHub`), поэтому официальная ссылка — `t.me/Quizywizzy_bot/play`.
 Вариант с `/app` Telegram тоже открывает, но правильнее использовать `/play`
 (его же показывает BotFather в разделе Direct Links).
+
+Адреса в BotFather (2026-12-09). У `@Quizywizzy_bot` в разделе Mini Apps три адреса:
+кнопка меню, Main App и прямая ссылка `play`. Все три должны вести прямо на
+`https://quiz.mr-lizard.ru/app`. До 2026-12-09 Main App и `play` вели на старый
+`quizzywizzy.duckdns.org/app`, а тот перенаправляет на новый домен. С Bot API 10.2
+у бота включено Same-Origin Restriction: страница с чужого домена не может вызывать
+методы Telegram, поэтому Mini App открывался пустым (Telegram Web). Кнопку меню
+можно прочитать через `getChatMenuButton`; Main App и `play` видны и меняются
+только в BotFather.

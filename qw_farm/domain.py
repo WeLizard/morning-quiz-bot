@@ -756,8 +756,14 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         if catalog.PLANTATIONS_WIRED:
             result['plantations']=plantations.owner_view(farm,now)
             result['plantation_winter']=list(plantations.winter_window(now))
+            vintage=plantations.vintage_view(farm,now)
+            if vintage is not None:
+                result['plantation_vintage']=vintage
+            else:
+                result.pop('plantation_vintage',None)
         else:
             result.pop('plantations',None)
+            result.pop('plantation_vintage',None)
         from . import wine_aging
         result.pop('wine_aging',None)
         aging=wine_aging.public(farm,now)

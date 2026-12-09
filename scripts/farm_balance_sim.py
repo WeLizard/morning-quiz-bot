@@ -1523,6 +1523,52 @@ def plantation_payback_report(days, crew_only=False):
     return '\n'.join(output)
 
 
+def plantation_bonus_report(days=365):
+    """Humate and the grape harvest festival (FARM_PLANTATIONS.md 4.3 and 6) on six planted hectares for a year.
+
+    Both add harvest quantity only, never experience, so their effect on the L50 pace runs through coins (audit rule: pace ~ s/4,
+    where s is the extra coin income in percent of income_ref). Raw harvest at stock price; humate is costed by its inputs
+    (2 compost + 1 wood -> 3 humate). The festival is taken from the real calendar (qw_farm.festivals.vintage)."""
+    from qw_farm import festivals as FE, plantations as PT
+
+    start = datetime.combine(date(2027, 3, 1), day_time(), PT.MOSCOW)
+    humate_cost = PT.HUMATE_PER_HECTARE * (2 * C.ITEMS['compost']['price'] + C.ITEMS['wood']['price']) / 3
+    ref = C.income_ref(46)
+    output = [f'Six hectares of one culture from {start.date()}, {days} days, sessions of the profile, raw harvest at stock price.',
+              f'Humate on every season: {PT.HUMATE_PER_HECTARE} per hectare (inputs {humate_cost:.0f} coins), +{PT.HUMATE_BONUS}% quantity.',
+              f'income_ref(L46) = {ref}; L50 pace ~ coins% / 4; experience is the same in every column.',
+              'profile crop          quality  base/day  +humate/day  +festival/day  coins%  pace%']
+    worst = 0.0
+    for profile in ('active', 'casual'):
+        sessions = PROFILES[profile]['sessions']
+        quality = 90 if profile == 'casual' else 110
+        midnight = int(start.timestamp())
+        for crop, spec in PT.CULTURES.items():
+            price = C.ITEMS[spec['item']]['price']
+            totals = []
+            for humate, festival in ((False, False), (True, False), (True, True)):
+                cycle, harvests, value, xp = PT.new_cycle(spec, midnight + sessions[0], 0), 0, 0.0, 0
+                for i in range(days):
+                    for session in sessions:
+                        now = midnight + i * DAY + session
+                        if now < cycle['ready_at']:
+                            continue
+                        fest = FE.vintage(now) if festival and crop == FE.VINTAGE['crop'] else None
+                        qty, got_xp = PT.cycle_reward(cycle, quality, PT.HUMATE_BONUS if humate else 0, fest['quality'] if fest else 0)
+                        value += qty * price - (humate_cost if humate else 0)
+                        xp += got_xp
+                        harvests += 1
+                        cycle = PT.new_cycle(spec, now, harvests)
+                totals.append((value * 6 / days, xp))
+            assert len({x for _, x in totals}) == 1, 'humate and the festival must not change experience'
+            base, fed, fest = (v for v, _ in totals)
+            coins = (fest - base) / ref * 100
+            worst = max(worst, coins / 4)
+            output.append(f'{profile:7} {crop:13} {quality:>7}  {base:>8.0f}  {fed - base:>+11.0f}  {fest - fed:>+13.0f}  {coins:>6.2f}  {coins / 4:>5.2f}')
+    output.append(f'Worst L50 pace change: +{worst:.2f}% (decision 12.8: at most +2%).')
+    return '\n'.join(output)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\r\n')[0])
     ap.add_argument('--days', type=int, default=25)
@@ -1542,6 +1588,7 @@ def main():
     ap.add_argument('--field-manual-share', type=int, help='manual/max model: percent of the operations done by hand, the rest by autopilot (default 100)')
     ap.add_argument('--field-payback', action='store_true', help='measure the payback of every field step in isolation (profiles active/casual/online, manual and auto)')
     ap.add_argument('--plantation-payback', action='store_true', help='model the first vineyard and tea hectare from three seasonal starts')
+    ap.add_argument('--plantation-bonus', action='store_true', help='humate and the grape harvest festival on six hectares: coins and the L50 pace')
     ap.add_argument('--plantation-crew-only', action='store_true', help='use the 90%% crew for all profiles in --plantation-payback')
     ap.add_argument('--sim-field-upkeep', type=int, help='SIMULATION ONLY: coins per hectare per day')
     ap.add_argument('--sim-field-fuel', type=int, help='SIMULATION ONLY: coins per hectare per operation')
@@ -1553,6 +1600,9 @@ def main():
     args = ap.parse_args()
     if args.craft_capacity:
         run_craft_capacity()
+        return
+    if args.plantation_bonus:
+        print(plantation_bonus_report(max(args.days, 365)))
         return
     if args.plantation_payback:
         print(plantation_payback_report(max(args.days, 42), args.plantation_crew_only))

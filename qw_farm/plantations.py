@@ -1,7 +1,7 @@
 """Perennial plantations. Each purchased hectare has its own cycle and revision."""
 from datetime import datetime, timedelta, timezone
 
-from . import market, plantation_game, progression, winter_dome
+from . import festivals, market, plantation_game, progression, winter_dome
 from .catalog import ITEMS, PLANTATION_UPKEEP, PLANTATION_WINTER_UPKEEP, level
 from .domain import duration, find, inventory, named, need, number, pay
 from .economy import DAY, TZ_OFFSET
@@ -31,6 +31,11 @@ AUTO_QUALITY = 90
 XP_MULTIPLIER = 8
 PRUNE_HARVESTS = 4
 PRUNE_BONUS = 15
+# Humate on a hectare (FARM_FERTILIZERS.md, FARM_PLANTATIONS.md 4.3): 6 units a hectare add 10% to the quantity of the current
+# cycle's harvest. The percent is frozen in the cycle when spent; a cycle takes humate once; an unripe cycle that is uprooted loses it.
+HUMATE_ITEM = 'humate'
+HUMATE_PER_HECTARE = 6
+HUMATE_BONUS = 10
 MOSCOW = timezone(timedelta(seconds=TZ_OFFSET))
 
 SCHEMAS = {
@@ -41,6 +46,7 @@ SCHEMAS = {
     'plantation_start': {'plantation', 'revision', 'op'},
     'plantation_finish': {'plantation', 'run', 'path'},
     'build_dome': {'plantation', 'revision'},
+    'fertilize_plantation': {'plantation', 'revision'},
 }
 
 
@@ -104,9 +110,11 @@ def new_cycle(spec, at, harvests, speed=1, farm=None, pause=None):
                 yield_qty=spec['yield_qty'], base_xp=spec['xp'] * XP_MULTIPLIER, maturity_pct=maturity)
 
 
-def cycle_reward(cycle, quality=AUTO_QUALITY, yield_adjustment=0):
-    """Quantity (half up) and base XP for the frozen cycle, before XP bonuses."""
-    qty = (cycle['yield_qty'] * cycle['maturity_pct'] * quality * (100 + yield_adjustment) + 500_000) // 1_000_000
+def cycle_reward(cycle, quality=AUTO_QUALITY, yield_adjustment=0, festival_quality=0):
+    """Quantity (half up) and base XP for the frozen cycle, before XP bonuses. ``festival_quality`` (the grape harvest festival)
+    raises the quality of the quantity only: festivals never add experience (FARM_FESTIVALS_DESIGN.md)."""
+    qty = (cycle['yield_qty'] * cycle['maturity_pct'] * (quality + festival_quality) * (100 + yield_adjustment)
+           + 500_000) // 1_000_000
     xp = cycle['base_xp'] * quality // 100
     return qty, xp
 
@@ -114,6 +122,8 @@ def cycle_reward(cycle, quality=AUTO_QUALITY, yield_adjustment=0):
 def public_catalog():
     return dict(steps=STEPS, cultures=CULTURES, upkeep=PLANTATION_UPKEEP, auto_quality=AUTO_QUALITY, manual_work=True,
                 dome=dict(cost=winter_dome.COST, goods=dict(winter_dome.GOODS)),
+                humate=dict(item=HUMATE_ITEM, per_hectare=HUMATE_PER_HECTARE, bonus=HUMATE_BONUS),
+                vintage=dict(crop=festivals.VINTAGE['crop'], quality=festivals.VINTAGE['quality']),
                 winter_upkeep=PLANTATION_WINTER_UPKEEP,
                 young_harvests=YOUNG_HARVESTS, young_pct=YOUNG_PCT, xp_multiplier=XP_MULTIPLIER)
 
@@ -156,8 +166,18 @@ def owner_view(farm, now):
                            harvests=hectare['harvests'], state=state, dome='dome' in hectare,
                            ready_at=cycle['ready_at'] if cycle is not None else None,
                            run=plantation_game.public(run) if run else None,
-                           prune_ready=_prune_ready(hectare), prune_remaining=_prune_remaining(hectare)))
+                           prune_ready=_prune_ready(hectare), prune_remaining=_prune_remaining(hectare),
+                           humate=cycle.get('humate_pct', 0) if cycle is not None else 0))
     return result
+
+
+def vintage_view(farm, now):
+    """«Праздник сбора винограда» for the plantations panel: its end, the quality bonus and the yearly gift, or None."""
+    fest = festivals.vintage(now)
+    if fest is None:
+        return None
+    return dict(ends_at=fest['ends_at'], quality=fest['quality'], gift=fest['item']['name'],
+                got=festivals.vintage_got(farm, fest))
 
 
 def _require_ripe(hectare, now):
@@ -168,8 +188,10 @@ def _require_ripe(hectare, now):
 def _harvest(farm, hectare, now, speed, quality, next_penalty):
     spec, ripe_cycle = CULTURES[hectare['crop']], hectare['cycle']
     harvests = hectare['harvests']
-    adjustment = (PRUNE_BONUS if _prune_remaining(hectare) else 0) - hectare.get('harvest_penalty', 0)
-    qty, xp = cycle_reward(ripe_cycle, quality, adjustment)
+    adjustment = ((PRUNE_BONUS if _prune_remaining(hectare) else 0) + ripe_cycle.get('humate_pct', 0)
+                  - hectare.get('harvest_penalty', 0))
+    fest = festivals.vintage(now) if hectare['crop'] == festivals.VINTAGE['crop'] else None
+    qty, xp = cycle_reward(ripe_cycle, quality, adjustment, fest['quality'] if fest else 0)
     cycle = new_cycle(spec, now, harvests + 1, speed, farm, paused(hectare))
     inventory(farm, {spec['item']: qty})
     progression.grant_xp(farm, xp, 'harvest', now, True, ripe_cycle['season_seconds'])
@@ -180,7 +202,22 @@ def _harvest(farm, hectare, now, speed, quality, next_penalty):
     else:
         hectare.pop('harvest_penalty', None)
     hectare.pop('run', None)
-    return f'{ITEMS[spec["item"]]["name"]} ×{qty}, качество {quality}%.'
+    text = f'{ITEMS[spec["item"]]["name"]} ×{qty}, качество {quality}%'
+    if fest is None:
+        return text + '.'
+    text += f' и +{fest["quality"]}% в праздник сбора винограда.'
+    gift = festivals.grant_vintage(farm, fest)
+    return text + (f' Праздничный подарок: «{gift}» — в коллекции праздников.' if gift else '')
+
+
+def _fertilize(farm, hectare, now):
+    cycle = hectare['cycle']
+    need(cycle is not None, 'plantation_empty', 'На гектаре пока ничего не посажено.')
+    need(now < cycle['ready_at'], 'plantation_ripe', 'Урожай уже созрел. Гумат вносят в новый сезон, после сбора.')
+    need('humate_pct' not in cycle, 'plantation_fertilized', 'В этот сезон гумат уже внесён.')
+    inventory(farm, {HUMATE_ITEM: HUMATE_PER_HECTARE}, -1)
+    cycle['humate_pct'] = HUMATE_BONUS
+    return f'Гумат внесён: урожай этого сезона +{HUMATE_BONUS}%.'
 
 
 def _start_run(farm, hectare, op, now, command_id):
@@ -270,6 +307,8 @@ def apply(farm, kind, data, now, speed, command_id):
         text = f'Посадка завершена. Культура: {spec["name"]}.'
     elif kind == 'build_dome':
         text = _build_dome(farm, hectare, now)
+    elif kind == 'fertilize_plantation':
+        text = _fertilize(farm, hectare, now)
     elif kind == 'uproot_plantation':
         need(hectare['crop'] is not None, 'plantation_empty', 'На гектаре пока ничего не посажено.')
         hectare.update(crop=None, cycle=None, harvests=0)
@@ -307,6 +346,8 @@ def validate(farm):
         valid(0 < cycle['active_seconds'] <= cycle['ready_at'] - cycle['started_at'] and
               all(type(cycle.get(k)) is int and cycle[k] > 0 for k in ('yield_qty', 'base_xp', 'season_seconds')) and
               type(cycle.get('maturity_pct')) is int and 0 < cycle['maturity_pct'] <= 100)
+        if 'humate_pct' in cycle:
+            valid(type(cycle['humate_pct']) is int and 0 < cycle['humate_pct'] <= 100)
         young_until = cycle.get('young_until', cycle['started_at'])
         valid(type(young_until) is int and cycle['started_at'] <= young_until <= cycle['ready_at'])
         if 'run' in hectare:

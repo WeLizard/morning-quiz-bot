@@ -89,7 +89,7 @@ def test_planting_revision_and_owner_projection():
     assert project(state, state, T0)['plantation_winter'] == list(plantations.winter_window(T0))
     view = project(state, state, T0)['plantations']
     assert view == [dict(id=1, revision=1, crop='vineyard', harvests=0, state='young', dome=False,
-                         ready_at=T0 + 8 * economy.DAY, run=None, prune_ready=False, prune_remaining=0)]
+                         ready_at=T0 + 8 * economy.DAY, run=None, prune_ready=False, prune_remaining=0, humate=0)]
     assert project(state, state, T0 + 6 * economy.DAY)['plantations'][0]['state'] == 'growing'
     error('stale_object', cmd, state, 'plant_plantation', data)
     error('plantation_occupied', cmd, state, 'plant_plantation', {**data, 'revision': 1})
@@ -236,3 +236,70 @@ def test_farm_service_replays_and_rejects_stale_tab():
         assert live['inventory']['grape'] == 53 and live['plantations'][0]['harvests'] == 1
         assert [k for k, kind in unit.records if kind == 'plantation_auto'] == ['harvest-plantation-1']
     asyncio.run(scenario())
+
+
+def _planted(crop, at, hectares=1):
+    state = farm()
+    cmd(state, 'buy_plantation', {'step': 1}, at)
+    if hectares > 1:
+        cmd(state, 'buy_plantation', {'step': 2}, at)
+    for n in range(1, hectares + 1):
+        cmd(state, 'plant_plantation', dict(plantation=n, revision=0, crop=crop), at)
+    return state
+
+
+def _auto(state, n, at):
+    hectare = state['plantations'][n - 1]
+    before = state['inventory'].get(plantations.CULTURES[hectare['crop']]['item'], 0)
+    xp = state['xp']
+    cmd(state, 'plantation_auto', dict(plantation=n, revision=hectare['revision']), at)
+    return state['inventory'][plantations.CULTURES[hectare['crop']]['item']] - before, state['xp'] - xp
+
+
+def test_humate_adds_ten_percent_to_one_season_of_one_hectare():
+    state = _planted('tea_garden', T0, hectares=2)
+    data = dict(plantation=1, revision=1)
+    error('missing_goods', cmd, state, 'fertilize_plantation', data)
+    state['inventory']['humate'] = 13
+    cmd(state, 'fertilize_plantation', data)
+    assert state['inventory']['humate'] == 7
+    assert state['plantations'][0]['cycle']['humate_pct'] == 10 and state['plantations'][0]['revision'] == 2
+    error('stale_object', cmd, state, 'fertilize_plantation', data)
+    error('plantation_fertilized', cmd, state, 'fertilize_plantation', dict(plantation=1, revision=2))
+    assert [h['humate'] for h in project(state, state, T0)['plantations']] == [10, 0]
+    assert catalog.public_catalog()['plantations']['humate'] == dict(item='humate', per_hectare=6, bonus=10)
+    validate_state(json.loads(json.dumps(state)))
+    ripe = state['plantations'][0]['cycle']['ready_at']
+    error('plantation_ripe', cmd, state, 'fertilize_plantation', dict(plantation=2, revision=1), ripe)
+    (fed, fed_xp), (plain, plain_xp) = _auto(state, 1, ripe), _auto(state, 2, ripe)
+    young = 95 * 60 * 90
+    assert (fed, plain) == ((young * 110 + 500_000) // 1_000_000, (young * 100 + 500_000) // 1_000_000)
+    assert fed_xp == plain_xp                                           # humate gives harvest, not experience
+    assert 'humate_pct' not in state['plantations'][0]['cycle']         # the next season starts unfertilized
+    cmd(state, 'fertilize_plantation', dict(plantation=1, revision=3), ripe)
+    cmd(state, 'uproot_plantation', dict(plantation=1, revision=4), ripe)
+    assert state['inventory']['humate'] == 1                            # an uprooted unripe season loses its humate
+    error('plantation_empty', cmd, state, 'fertilize_plantation', dict(plantation=1, revision=5), ripe)
+
+
+def test_grape_harvest_festival_raises_quality_and_gives_the_gift_once_a_year():
+    spring = moscow(2027, 4, 1)
+    fair_day, after = moscow(2027, 10, 2) + 3600, moscow(2027, 10, 6) + 3600
+    fest, plain = _planted('vineyard', spring, hectares=2), _planted('vineyard', spring)
+    tea = _planted('tea_garden', spring)
+    view = project(fest, fest, fair_day)['plantation_vintage']
+    assert view == dict(ends_at=moscow(2027, 10, 6), quality=10, gift='Корзинка сборщика винограда', got=False)
+    assert 'plantation_vintage' not in project(fest, fest, after)
+    (qty, xp), (base_qty, base_xp) = _auto(fest, 1, fair_day), _auto(plain, 1, after)
+    young = 98 * 60
+    assert (qty, base_qty) == ((young * 100 * 100 + 500_000) // 1_000_000, (young * 90 * 100 + 500_000) // 1_000_000)
+    assert xp == base_xp                                                # festivals never add experience
+    assert fest['festivals']['harvest_fair-2027']['rewards'] == {'fest_harv_vintage': 1}
+    assert project(fest, fest, fair_day)['plantation_vintage']['got'] is True
+    _auto(fest, 2, fair_day)
+    assert fest['festivals']['harvest_fair-2027']['rewards'] == {'fest_harv_vintage': 1}
+    assert 'harvest_fair-2027' not in plain.get('festivals', {})
+    tea_qty, _ = _auto(tea, 1, fair_day)
+    assert tea_qty == (95 * 60 * 90 * 100 + 500_000) // 1_000_000 and 'harvest_fair-2027' not in tea.get('festivals', {})
+    validate_state(json.loads(json.dumps(fest)))
+    assert 'fest_harv_vintage' in project(fest, fest, after)['festival']['collection']

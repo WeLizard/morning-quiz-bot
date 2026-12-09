@@ -577,6 +577,8 @@ CONTENT['harvest_fair'] = dict(
         _g('fest_harv_cart', 'Телега обоза на площади', 'village', 'village', 6, 60, source='task:convoy', note='ячейка площади'),
         _g('fest_harv_gate', 'Колосковый венок на ворота', 'wall', 'fence', 5, 60, source='task:wreath'),
         _g('fest_harv_pumpkin', 'Тыква года', 'keepsake', 'farm1', 5, 0, source='keepsake'),
+        # «Праздник сбора винограда» (FARM_PLANTATIONS.md 6): the first vineyard harvest on a fair day gives it once a year
+        _g('fest_harv_vintage', 'Корзинка сборщика винограда', 'decor', 'farm1', 30, 60, source='vintage'),
     ])
 
 # «Тыквенная ночь» (9.2 item 10): the Jack's gifts and the scares are their own systems (horseman.py, the night layer).
@@ -629,7 +631,7 @@ def validate_content():
         assert len(ids) == len(set(ids))
         for g in c['goods']:
             assert g['kind'] in KINDS and g['place'] in PLACES and g['limit'] >= 1 and g['seller'] in ('agata', 'sonya', 'magpie', 'host')
-            assert g['source'] in ('fair', 'keepsake', 'tower') or g['source'].startswith(('task:', 'battle:'))
+            assert g['source'] in ('fair', 'keepsake', 'tower', 'vintage') or g['source'].startswith(('task:', 'battle:'))
             assert g['source'] == 'keepsake' or g['k'] > 0
             assert not g['ref'] or (g['orchard'] and g['ref'] in ITEMS)
         tids = [t['id'] for t in c['tasks']]
@@ -652,6 +654,34 @@ def validate_content():
 
 
 validate_content()
+
+
+# «Праздник сбора винограда» (FARM_PLANTATIONS.md 6): on the fair days of the autumn harvest fair a vineyard harvest gets
+# +10 quality points on its quantity (never on experience) and, once a year, the festival's vintage gift.
+VINTAGE = dict(festival='harvest_fair', crop='vineyard', quality=10, item='fest_harv_vintage')
+assert good_of(VINTAGE['festival'], VINTAGE['item'])['source'] == 'vintage'
+
+
+def vintage(now):
+    """The grape harvest festival acting right now: dict(key, ends_at, quality, item) or None."""
+    cur = current(now)
+    if cur is None or cur['id'] != VINTAGE['festival'] or cur['phase'] != 'fair':
+        return None
+    g = good_of(VINTAGE['festival'], VINTAGE['item'])
+    return dict(key=cur['key'], ends_at=cur['fair_ends_at'], quality=VINTAGE['quality'], item=dict(id=g['id'], name=g['name']))
+
+
+def vintage_got(farm, fest):
+    return owned(peek(farm, fest['key']), fest['item']['id']) > 0
+
+
+def grant_vintage(farm, fest):
+    """Give this year's vintage gift once; its name, or None when the farm already has it."""
+    e = entry(farm, fest['key'])
+    if owned(e, fest['item']['id']):
+        return None
+    e['rewards'][fest['item']['id']] = 1
+    return fest['item']['name']
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -726,7 +756,7 @@ def validate(farm):
             for k, q in e[part].items():
                 g = goods.get(k)
                 ok = g is not None and type(q) is int and 0 < q and (
-                    g['source'] in source if source else g['source'].startswith(('task:', 'battle:')) or g['source'] == 'tower')
+                    g['source'] in source if source else g['source'].startswith(('task:', 'battle:')) or g['source'] in ('tower', 'vintage'))
                 need(ok, 'invalid_festivals', 'Некорректное состояние праздников.', 500)
         for k in {*e['bought'], *e['rewards']}:
             need(owned(e, k) <= goods[k]['limit'], 'invalid_festivals', 'Некорректное состояние праздников.', 500)

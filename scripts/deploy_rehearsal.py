@@ -1,0 +1,144 @@
+"""Roll the committed HEAD to the sandbox: changed runtime files only, with a rollback archive and a build stamp.
+
+    python scripts/deploy_rehearsal.py --dry-run     # what would change, nothing touched
+    python scripts/deploy_rehearsal.py               # deploy HEAD over the stamped commit on the sandbox
+
+Steps:
+1. Reads build_info.json on the sandbox. The deploy starts only from a clean stamp (``dirty: false``) whose commit
+   is an ancestor of HEAD, so the diff ``stamp..HEAD`` is exactly what the sandbox lacks.
+2. Takes the runtime files of that diff (the set scripts/stamp_build.py compares) plus ``--also`` paths.
+3. Saves the current server copies of those files into ``backups/deploy-<from>-<to>-<UTC>.tar.gz`` with the list of
+   files the deploy adds (``*.added``), keeping the three newest deploy archives. Rollback is printed at the end.
+4. Unpacks ``git archive HEAD`` of the files there and removes files deleted in git.
+5. Restarts the services when Python changed (static files are served with no-store), stamps the build and checks
+   that the services are active and the farm page answers.
+
+Migrations (``alembic/versions``) stop the deploy: they need a database backup first, see docs/DEPLOYMENT.md.
+Changes the Docker trial bot runs (bot handlers) are listed: its image is rebuilt only with the owner's yes.
+The tool never touches player data, .env, venv or git-ignored files (Night City art packs go by hand).
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stamp_build  # noqa: E402  (same folder; shares the runtime file set and ssh helpers)
+
+DEFAULT_REMOTE = 'serverold:/home/lizard/mqb-rehearsal'
+SERVICES = ('mqb-mini-app', 'mqb-game-worker', 'mqb-rehearsal-admin')
+SITE_HOST = 'quiz.mr-lizard.ru'
+KEEP_BACKUPS = 3
+# Code the Docker trial bot imports; the systemd services above do not run it.
+BOT_PATHS = ('bot.py', 'handlers/', 'modules/', 'app_config.py', 'data_manager.py', 'state.py', 'utils.py')
+SMOKE = r'''
+import sys, urllib.request
+req = urllib.request.Request('http://127.0.0.1:8081/app/farm', headers={'Host': sys.argv[1], 'X-Forwarded-Proto': 'https'})
+with urllib.request.urlopen(req, timeout=20) as r:
+    body = r.read().decode('utf-8', 'replace')
+    print(r.status, 'app.js' in body)
+'''
+
+
+def git(*args: str) -> str:
+    return stamp_build.run('git', *args).decode('utf-8')
+
+
+def ssh(host: str, command: str, data: bytes | None = None, check: bool = True) -> str:
+    proc = subprocess.run(['ssh', '-o', 'BatchMode=yes', host, command], input=data, capture_output=True)
+    if check and proc.returncode:
+        raise SystemExit(f'ssh {host} failed ({proc.returncode}): {proc.stderr.decode("utf-8", "replace").strip()}\n'
+                         f'command: {command}')
+    return proc.stdout.decode('utf-8', 'replace')
+
+
+def plan(base: str, also: list[str]) -> tuple[list[str], list[str]]:
+    """(files to copy from HEAD, files to delete) between the stamped commit and HEAD."""
+    copy, delete = set(), set()
+    for line in git('diff', '--name-status', '--no-renames', base, 'HEAD').splitlines():
+        status, _, path = line.partition('\t')
+        if not (stamp_build.is_runtime(path) or any(path == a or path.startswith(a.rstrip('/') + '/') for a in also)):
+            continue
+        (delete if status.startswith('D') else copy).add(path)
+    return sorted(copy), sorted(delete)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description='Deploy the committed HEAD to the sandbox.')
+    parser.add_argument('--remote', default=DEFAULT_REMOTE, help=f'host:/app/dir (default {DEFAULT_REMOTE})')
+    parser.add_argument('--also', action='append', default=[],
+                        help='extra committed path the services read outside the runtime dirs (repeatable)')
+    parser.add_argument('--dry-run', action='store_true', help='print the plan only')
+    args = parser.parse_args(argv)
+    host, app_dir = stamp_build.split_remote(args.remote)
+    q = stamp_build.quote
+
+    stamp = json.loads(ssh(host, f'cat {q(app_dir + "/build_info.json")}'))
+    base = stamp['commit']
+    if stamp.get('dirty'):
+        raise SystemExit(f'the sandbox stamp {stamp["build"]} is dirty ({len(stamp.get("changed_files", []))} changed, '
+                         f'{len(stamp.get("extra_files", []))} extra): deploy by hand or restamp after fixing it')
+    head = git('rev-parse', '--short', 'HEAD').strip()
+    if subprocess.run(['git', 'merge-base', '--is-ancestor', base, 'HEAD'], cwd=stamp_build.ROOT).returncode:
+        raise SystemExit(f'the sandbox commit {base} is not an ancestor of HEAD {head}')
+    copy, delete = plan(base, args.also)
+    migrations = [f for f in copy + delete if f.startswith('alembic/versions/')]
+    bot = [f for f in copy + delete if f.startswith(BOT_PATHS)]
+    restart = any(f.endswith('.py') for f in copy + delete)
+    print(f'{args.remote}: {base} -> {head}; copy {len(copy)}, delete {len(delete)}, '
+          f'restart: {", ".join(SERVICES) if restart else "no (static only)"}')
+    for f in copy:
+        print('  +', f)
+    for f in delete:
+        print('  -', f)
+    if bot:
+        print(f'note: {len(bot)} file(s) the Docker trial bot runs; its image is not rebuilt by this tool (owner\'s yes).')
+    if migrations:
+        raise SystemExit('migrations changed: back up the database and run alembic first (docs/DEPLOYMENT.md)')
+    if not copy and not delete:
+        print('nothing to deploy')
+        return 0
+    if args.dry_run:
+        return 0
+
+    tag = f'deploy-{base}-{head}-{datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")}'
+    archive = f'backups/{tag}.tar.gz'
+    listing = '\n'.join(copy + delete).encode('utf-8') + b'\n'
+    # Back up what exists now; remember what is new so a rollback can remove it.
+    ssh(host, f'cd {q(app_dir)} && mkdir -p backups && cat > backups/{tag}.files && '
+              f'while IFS= read -r f; do [ -e "$f" ] && printf "%s\\n" "$f"; done < backups/{tag}.files > backups/{tag}.existing; '
+              f'while IFS= read -r f; do [ -e "$f" ] || printf "%s\\n" "$f"; done < backups/{tag}.files > backups/{tag}.added; '
+              f'tar -czf {q(archive)} -T backups/{tag}.existing && rm backups/{tag}.files backups/{tag}.existing', data=listing)
+    if copy:
+        payload = subprocess.run(['git', 'archive', '--format=tar', 'HEAD', '--', *copy], cwd=stamp_build.ROOT,
+                                 check=True, capture_output=True).stdout
+        ssh(host, f'tar -xf - -C {q(app_dir)}', data=payload)
+    if delete:
+        ssh(host, f'cd {q(app_dir)} && xargs -d "\\n" rm -f --', data='\n'.join(delete).encode('utf-8') + b'\n')
+    # Keep the three newest deploy archives (only this tool's own deploy-* files).
+    ssh(host, f'cd {q(app_dir)}/backups && ls -1t deploy-*.tar.gz 2>/dev/null | tail -n +{KEEP_BACKUPS + 1} | '
+              f'while IFS= read -r a; do rm -f -- "$a" "${{a%.tar.gz}}.added"; done')
+    if restart:
+        ssh(host, 'sudo -n systemctl restart ' + ' '.join(SERVICES))
+    stamp_build.main(['--remote', args.remote])
+    states = ssh(host, 'systemctl is-active ' + ' '.join(SERVICES), check=False).split()
+    smoke = ssh(host, f'sleep 3; cd {q(app_dir)} && venv/bin/python - {SITE_HOST}', data=SMOKE.encode('utf-8'),
+                check=False).strip()
+    print(f'services: {dict(zip(SERVICES, states))}; farm page: {smoke or "no answer"}')
+    print(f'rollback: ssh {host} "cd {app_dir} && tar -xzf {archive} && xargs -d \'\\n\' rm -f -- < backups/{tag}.added'
+          + (f' && sudo -n systemctl restart {" ".join(SERVICES)}"' if restart else '"')
+          + f' && python scripts/stamp_build.py --remote {args.remote}')
+    ok = all(s == 'active' for s in states) and smoke.startswith('200 True')
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    reconfigure = getattr(sys.stdout, 'reconfigure', None)
+    if reconfigure:
+        reconfigure(encoding='utf-8', errors='replace')
+    raise SystemExit(main())

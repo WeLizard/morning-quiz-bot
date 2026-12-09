@@ -3104,7 +3104,7 @@ function plantationArt(symbol,viewBox,cls,overlay=null){
  // the overlay (the winter dome) shares the scene's viewBox and lies over it
  for(const id of [symbol,overlay].filter(Boolean)){
   const use=document.createElementNS(svg.namespaceURI,'use');
-  use.setAttribute('href',`/app/farm/assets/plantations-art.svg?v=20261124-coffee-cotton#${id}`);
+  use.setAttribute('href',`/app/farm/assets/plantations-art.svg?v=20261209-winter-dome#${id}`);
   svg.append(use);
  }
  return svg;

@@ -103,15 +103,12 @@ class AlchemyJourneyService:
         row = await AlchemyService(self.database)._locked_account_progress(
             session, account_id, user_id=user_id)
         moment = _resolve_now(now)
-        inserted = await session.scalar(insert(AlchemyClaimCommand).values(
-            id=command_id, account_id=account_id, fingerprint=fingerprint, result={},
-            created_at=moment).on_conflict_do_nothing().returning(AlchemyClaimCommand.id))
-        if not inserted:
-            receipt = await session.get(AlchemyClaimCommand, command_id)
+        receipt = await session.get(AlchemyClaimCommand, command_id)
+        if receipt is not None:
             if receipt.account_id != account_id or receipt.fingerprint != fingerprint:
                 raise MiniAppError(409, 'Идентификатор уже использован для другой команды', code='command_reused')
             return dict(receipt.result)
-        # Every refusal below raises, so the transaction drops the receipt and no key is spent.
+        # Refusals come before the receipt is written, so they never spend a key.
         if catalog_revision != catalog.revision:
             raise MiniAppError(409, 'Каталог изменился. Обнови игру и повтори.', code='catalog_changed')
         stage = catalog.stages.get(stage_id)
@@ -124,6 +121,19 @@ class AlchemyJourneyService:
         answer = next((item for item in stage.riddle if item not in opened), None)
         if answer is None:
             raise MiniAppError(409, 'Загадка уже разгадана', code='riddle_solved')
+        # A shown step the player has not made yet is shown again for free.
+        last = await session.scalar(select(AlchemyClaimCommand).where(
+            AlchemyClaimCommand.account_id == account_id, AlchemyClaimCommand.fingerprint == fingerprint)
+            .order_by(AlchemyClaimCommand.created_at.desc()).limit(1))
+        shown = (last.result or {}).get('recipe', {}).get('key') if last else None
+        if shown in catalog.recipes and catalog.recipes[shown][2] not in collection(row)['discovered']:
+            return {**dict(last.result), **await journey_projection(session, account_id, moment),
+                    'command_id': command_id, 'repeated': True}
+        inserted = await session.scalar(insert(AlchemyClaimCommand).values(
+            id=command_id, account_id=account_id, fingerprint=fingerprint, result={},
+            created_at=moment).on_conflict_do_nothing().returning(AlchemyClaimCommand.id))
+        if not inserted:
+            raise MiniAppError(409, 'Команда ключа уже обрабатывается; повтори', code='command_reused')
         if await _keys_used(session, account_id, moment) > RIDDLE_KEYS_PER_WEEK:  # counts this one
             raise MiniAppError(409, 'Ключи этой недели кончились', code='no_keys')
         step = riddle_step(answer, opened, catalog.recipes)
@@ -132,7 +142,7 @@ class AlchemyJourneyService:
         a, b, result_element = catalog.recipes[step]
         result = {**await journey_projection(session, account_id, moment), 'command_id': command_id,
                   'stage_id': stage_id, 'recipe': {'key': step, 'a': a, 'b': b},
-                  'final': result_element == answer}
+                  'final': result_element == answer, 'repeated': False}
         (await session.get(AlchemyClaimCommand, command_id)).result = result
         return result
 

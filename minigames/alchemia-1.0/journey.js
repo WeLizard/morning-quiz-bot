@@ -30,7 +30,7 @@ async function useRiddleKey(step){
  const result=await window.MQBAlchemySync?.riddleKey(step.id);
  if(!result?.ok){showToast('Ключ не сработал',result?.message||journeyNotice(),null,'failure');return;}
  const r=R.get(result.data.recipe?.key);if(!r){showToast('Ключ не сработал','Обнови игру и попробуй снова.',null,'failure');return;}
- state.pinned=null;hint={recipe:r,target:r.result,stage:2,key:true,final:!!result.data.final};persist();showHint();
+ state.pinned=null;hint={recipe:r,target:r.result,stage:2,key:true,final:!!result.data.final,repeated:!!result.data.repeated};persist();showHint();
 }
 function stageTarget(step){const opened=stageOpened(),recipes=stageRecipes();return step.goals.find(id=>!opened.has(id))||(step.craft||[]).find(id=>!DATA.recipes.some(r=>r.result===id&&recipes.has(r.key)))||null;}
 function campaignCurrent(c){return c.stages.find(step=>!journeyClaims().includes(step.id))||null;}

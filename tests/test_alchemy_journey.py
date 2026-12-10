@@ -431,50 +431,60 @@ def test_riddle_step_walks_a_shortest_path_from_the_collection():
 
 def test_riddle_keys_three_a_week_not_saved_up(pg_env):
     from datetime import timedelta
-    from application.alchemy_journey import AlchemyJourneyService
+    from application.alchemy_journey import AlchemyJourneyService, riddle_keys
     monday = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
-    dyers = [s for s in CATALOG.stages.values() if s.campaign_id == 'paths_camp_dyers']
     async def run():
         async with isolated_database(pg_env) as (db, _):
             service, raw, account_id = await guest(db)
-            # Everything before the dyers' notes is opened; their answers are not.
-            answers = {item for stage in dyers for item in stage.riddle}
-            await service.guest_sync(raw, expected_account_id=account_id,
-                discovered=sorted(CATALOG.element_ids - answers), crafted=[])
+            # Only the four elements and the fabric: the answer is several steps away.
+            await service.guest_sync(raw, expected_account_id=account_id, discovered=['fabric'])
             async def key(command_id, stage_id='dyers_1', when=monday):
                 async with db.transaction() as session:
                     return await AlchemyJourneyService(db, session).use_riddle_key(
                         account_id=UUID(account_id), command_id=command_id, stage_id=stage_id,
                         catalog_revision=REVISION, now=when)
+            async def make(response):
+                result = CATALOG.recipes[response['recipe']['key']][2]
+                assert result != 'mordant'
+                await service.guest_sync(raw, expected_account_id=account_id, discovered=[result])
             with pytest.raises(MiniAppError) as later:
                 await key('key-not-current', 'dyers_2')
             assert later.value.code == 'stage_not_current'
             first = await key('key-week1-0001')
-            a, b, result = CATALOG.recipes[first['recipe']['key']]
+            a, b, _ = CATALOG.recipes[first['recipe']['key']]
             assert first['recipe'] == {'key': first['recipe']['key'], 'a': a, 'b': b}
-            assert 'result' not in first['recipe'] and first['final'] is (result == 'mordant')
-            assert first['riddle_keys']['left'] == 2
+            assert {a, b} <= BASE_ELEMENTS | {'fabric'} and first['final'] is False
+            assert first['riddle_keys']['left'] == 2 and first['repeated'] is False
             assert await key('key-week1-0001') == first, 'a repeated command spends nothing'
-            await key('key-week1-0002', when=monday + timedelta(days=2))
-            third = await key('key-week1-0003', when=monday + timedelta(days=5))
+            again = await key('key-week1-0002', when=monday + timedelta(days=1))
+            assert again['repeated'] is True and again['recipe'] == first['recipe']
+            assert again['riddle_keys']['left'] == 2, 'an unmade step is shown again for free'
+            await make(first)
+            second = await key('key-week1-0003', when=monday + timedelta(days=2))
+            assert second['recipe'] != first['recipe'] and second['riddle_keys']['left'] == 1
+            await make(second)
+            third = await key('key-week1-0004', when=monday + timedelta(days=5))
             assert third['riddle_keys']['left'] == 0
+            await make(third)
             with pytest.raises(MiniAppError) as empty:
-                await key('key-week1-0004', when=monday + timedelta(days=6))
+                await key('key-week1-0005', when=monday + timedelta(days=6))
             assert empty.value.code == 'no_keys'
             # Moscow Monday renews to three, never more: the unused week is not carried over.
             next_week = datetime(2026, 12, 13, 21, 0, 1, tzinfo=timezone.utc)
             async with db.transaction() as session:
-                from application.alchemy_journey import riddle_keys
                 assert (await riddle_keys(session, UUID(account_id), next_week))['left'] == 3
                 assert (await riddle_keys(session, UUID(account_id), next_week + timedelta(days=21)))['left'] == 3
             renewed = await key('key-week2-0001', when=next_week)
             assert renewed['riddle_keys']['left'] == 2
             async with db.transaction() as session:
                 assert await session.scalar(select(func.count()).select_from(AlchemyStageClaim)) == 0
-            # Once the answer is opened the note is solved: no key is spent on it.
+            # Once the answer is opened the note is solved and sealed; no key is spent on it.
             await service.guest_sync(raw, expected_account_id=account_id, discovered=['mordant'],
                 crafted=[k for k, r in CATALOG.recipes.items() if r[2] == 'mordant'][:1])
             assert 'dyers_1' in (await service.guest_progress(raw))['claims']
+            with pytest.raises(MiniAppError) as solved:
+                await key('key-week2-0002', when=next_week)
+            assert solved.value.code == 'stage_not_current'
     asyncio.run(run())
 
 

@@ -32436,7 +32436,7 @@ function showKeyHint(){
  const r=hint.recipe,stage=hint.stage,keys=serverJourney.keys,last=hint.final;
  const left=keys?`осталось ${keys.left} из ${keys.limit} на неделе`:'';
  const result=stage===3&&!last;
- const content=`<div class="hint-card">${art(result?r.result:'potion')}<div class="eyebrow">Ключ к записке${left?' · '+left:''}</div><h3 style="margin-top:10px">${last?'Последний шаг к разгадке':'Шаг к разгадке'}</h3><p>Соедини «${name(r.a)}» и «${name(r.b)}». ${last?'Что получится — и есть ответ записки.':'Это приблизит тебя к ответу записки.'}</p><div class="hint-formula"><div class="hint-ingredient">${art(r.a)}<span>${name(r.a)}</span></div><span>+</span><div class="hint-ingredient">${art(r.b)}<span>${name(r.b)}</span></div>${result?`<span>=</span><div class="hint-ingredient">${art(r.result)}<span>${name(r.result)}</span></div>`:''}</div><div class="button-row">${!last&&stage<3?`<button class="secondary" data-action="hint-next">Показать результат ${icon('arrow')}</button>`:''}<button class="primary" data-load-recipe="${r.key}">${icon('lab')} На рабочий стол</button></div></div>`;
+ const content=`<div class="hint-card">${art(result?r.result:'potion')}<div class="eyebrow">Ключ к записке${left?' · '+left:''}</div><h3 style="margin-top:10px">${last?'Последний шаг к разгадке':'Шаг к разгадке'}</h3><p>${hint.repeated?'Ключ не потрачен: этот опыт ещё не сделан. ':''}Соедини «${name(r.a)}» и «${name(r.b)}». ${last?'Что получится — и есть ответ записки.':'Это приблизит тебя к ответу записки.'}</p><div class="hint-formula"><div class="hint-ingredient">${art(r.a)}<span>${name(r.a)}</span></div><span>+</span><div class="hint-ingredient">${art(r.b)}<span>${name(r.b)}</span></div>${result?`<span>=</span><div class="hint-ingredient">${art(r.result)}<span>${name(r.result)}</span></div>`:''}</div><div class="button-row">${!last&&stage<3?`<button class="secondary" data-action="hint-next">Показать результат ${icon('arrow')}</button>`:''}<button class="primary" data-load-recipe="${r.key}">${icon('lab')} На рабочий стол</button></div></div>`;
  openModal('Ключ к записке','Один опыт ближе к ответу',content,'hint');
 }
 function loadPair(key){
@@ -32677,7 +32677,7 @@ async function useRiddleKey(step){
  const result=await window.MQBAlchemySync?.riddleKey(step.id);
  if(!result?.ok){showToast('Ключ не сработал',result?.message||journeyNotice(),null,'failure');return;}
  const r=R.get(result.data.recipe?.key);if(!r){showToast('Ключ не сработал','Обнови игру и попробуй снова.',null,'failure');return;}
- state.pinned=null;hint={recipe:r,target:r.result,stage:2,key:true,final:!!result.data.final};persist();showHint();
+ state.pinned=null;hint={recipe:r,target:r.result,stage:2,key:true,final:!!result.data.final,repeated:!!result.data.repeated};persist();showHint();
 }
 function stageTarget(step){const opened=stageOpened(),recipes=stageRecipes();return step.goals.find(id=>!opened.has(id))||(step.craft||[]).find(id=>!DATA.recipes.some(r=>r.result===id&&recipes.has(r.key)))||null;}
 function campaignCurrent(c){return c.stages.find(step=>!journeyClaims().includes(step.id))||null;}

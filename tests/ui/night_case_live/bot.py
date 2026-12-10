@@ -3,6 +3,7 @@
     python tests/ui/night_case_live/bot.py play --players 4
     python tests/ui/night_case_live/bot.py play --heroes investigator,daughter,butler,doctor,maid,cook,gardener,lawyer --solve
     python tests/ui/night_case_live/bot.py play --players 3 --wrong-accusation --run p3-removed
+    python tests/ui/night_case_live/bot.py play --players 4 --screens-only --run screens   # 4, 5, 6, 7, 20 only
 
 Needs the stand app and worker running (stand.py). Each run makes fresh guests, a company and a lobby, seats the
 players (named heroes, or "any seat"), starts the case and plays every window through the same API and menu the
@@ -101,9 +102,12 @@ class Game:
         for pl, hero in zip(self.players, heroes):
             if hero:
                 pl.lobby(self.game, 'seat', {'character_id': hero, 'look_id': None})
-            pl.lobby(self.game, 'ready', {'name': pl.name, 'address_form': pl.form, 'ready': True})
+            if pl is not lead:
+                pl.lobby(self.game, 'ready', {'name': pl.name, 'address_form': pl.form, 'ready': True})
         self.report['game'] = self.game
         self.log(f'game {self.game} room {self.room} seats {heroes}')
+        self.pick(lead)
+        lead.lobby(self.game, 'ready', {'name': lead.name, 'address_form': lead.form, 'ready': True})
         self.open(lead)
         self.shot(lead, '04_lobby')
         lead.click('Начать дело')
@@ -163,6 +167,75 @@ class Game:
             self.shots.mkdir(parents=True, exist_ok=True)
             if pl.page is not None:
                 pl.page.screenshot(path=str(self.shots / f'missed_{name}.png'), full_page=True)
+
+    def pick(self, pl):
+        """Screen 5: a hero with two characters opened before the player is ready (own seat, else a free hero)."""
+        try:
+            self.open(pl)
+            heroes = pl.page.locator('button.ncase-hero:not([disabled])').filter(has_text='персонаж')
+            own = heroes.and_(pl.page.locator('[aria-pressed="true"]'))
+            (own if own.count() else heroes).first.click()
+            pl.page.get_by_role('button', name=re.compile('^Любой из')).wait_for(timeout=8000)
+            pl.page.wait_for_timeout(600)
+            self.shot(pl, '05_pick')
+        except Exception as error:  # a missing screen is a finding, not a reason to stop the game
+            self.log(f'05_pick: {error}')
+
+    def free_text(self):
+        """Screen 20 «Своими словами» on the place. The stand has no AI host (no provider key), so the browser is told
+        the host is on and the host's reading of the words is the stand's: the typed text goes to the server as the
+        first examination offered here. The server's proposal, the card «Ведущий понял так» and the dock are real;
+        the proposal is then cancelled, so nothing is spent."""
+        lead = self.lead
+        v = lead.view(self.game)
+        row = next((m for m in v['menu'] if (m.get('quote') or {}).get('kind') == 'act'), None)
+        if row is None:
+            self.log('20_free: no action to map the words to')
+            return
+
+        def boot(route):
+            response = route.fetch()
+            body = response.json()
+            body.setdefault('capabilities', {})['free_intent'] = True
+            route.fulfill(response=response, json=body)
+
+        def intent(route):
+            sent = json.loads(route.request.post_data or '{}')
+            if sent.get('text'):
+                sent = {**sent, 'text': None, 'selection_id': row['quote']['selection_id']}
+            route.continue_(post_data=json.dumps(sent))
+        ctx = lead.ctx  # the page is made on the first open; routes on the context cover it
+        ctx.route('**/api/night-case/bootstrap*', boot)
+        ctx.route(f'**/api/night-case/games/{self.game}/intent*', intent)
+        try:
+            self.open(lead)
+            page = lead.page
+            self.past_role(lead)
+            page.get_by_role('textbox', name='Что ты хочешь сделать?').fill(
+                'Посмотреть, нет ли на подоконнике в библиотеке следов воска')
+            lead.click('Предложить действие')
+            page.get_by_text('Ведущий понял так').wait_for(timeout=10000)
+            page.wait_for_timeout(600)
+            self.shot(lead, '20b_free_page')
+            # For the sheet: one phone screen from «Своими словами» down to the dock, as the player sees it there.
+            page.set_viewport_size({'width': 390, 'height': 844})
+            page.wait_for_timeout(400)
+            page.get_by_text('Своими словами', exact=True).first.evaluate(
+                "e => { e.closest('section, .qw-panel, .nc-card')?.scrollIntoView({block: 'start'});"
+                " const bar = document.querySelector('nav.ncase-tabs'); scrollBy(0, -((bar?.getBoundingClientRect().bottom || 0) + 12)); }")
+            page.wait_for_timeout(500)
+            page.screenshot(path=str(self.shots / '20_free_390.png'))
+            self.report['screens']['20_free'] = lead.key
+            self.save()
+            lead.click('Отмена')
+        except Exception as error:
+            self.log(f'20_free: {error}')
+            self.shots.mkdir(parents=True, exist_ok=True)
+            if lead.page is not None:
+                lead.page.screenshot(path=str(self.shots / 'missed_20_free.png'), full_page=True)
+        finally:
+            ctx.unroute('**/api/night-case/bootstrap*')
+            ctx.unroute(f'**/api/night-case/games/{self.game}/intent*')
 
     def role_and_place(self):
         lead = self.lead
@@ -309,6 +382,19 @@ class Game:
             text = f"{place}: {'обошла' if female else 'обошёл'} всё, нового нет."
         pl.command(self.game, v, 'say', {'channel': 'square', 'recipients': [], 'text': text}, 'Сказать')
 
+    @staticmethod
+    def past_role(pl):
+        """The first window opens on the role card for everyone: a player turns it and reads it first.
+        The card is drawn a moment after the dock, so wait for either the tabs or the card's button."""
+        page = pl.page
+        card = page.get_by_role('button', name='Перевернуть карту')
+        page.locator('nav.ncase-tabs').or_(card).first.wait_for(timeout=15000)
+        if card.count():
+            pl.click('Перевернуть карту')
+            page.get_by_role('button', name=re.compile('^Понятно')).first.click()
+            page.locator('nav.ncase-tabs').wait_for(timeout=10000)
+            page.wait_for_timeout(800)
+
     def window_shots(self, name):
         """Each player's own screen on the phone at the end of a window: what they saw before it closed."""
         out = self.run / 'windows'
@@ -317,15 +403,7 @@ class Game:
             try:
                 self.open(pl)
                 page = pl.page
-                # The first window opens on the role card for everyone: a player turns it and reads it first.
-                # The card is drawn a moment after the dock, so wait for either the tabs or the card's button.
-                card = page.get_by_role('button', name='Перевернуть карту')
-                page.locator('nav.ncase-tabs').or_(card).first.wait_for(timeout=15000)
-                if card.count():
-                    pl.click('Перевернуть карту')
-                    page.get_by_role('button', name=re.compile('^Понятно')).first.click()
-                    page.locator('nav.ncase-tabs').wait_for(timeout=10000)
-                    page.wait_for_timeout(800)
+                self.past_role(pl)
                 full = page.evaluate('Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)')
                 page.set_viewport_size({'width': 390, 'height': max(844, min(full, 5000))})
                 page.wait_for_timeout(400)
@@ -488,6 +566,10 @@ class Game:
     def play(self):
         self.setup()
         self.role_and_place()
+        self.free_text()
+        if self.args.screens_only:
+            self.log('screens only: the game is left running after the first window opened')
+            return
         for _ in range(40):
             v = self.view(self.lead)
             if v['public'].get('final'):
@@ -587,6 +669,8 @@ def main(argv=None):
     play.add_argument('--case', default=str(stand.REPO / 'content' / 'night_city' / 'manor_lake.case.json'))
     play.add_argument('--seed', type=int, default=7)
     play.add_argument('--run')
+    play.add_argument('--screens-only', action='store_true',
+                      help='stop after the lobby, the pick (5), the role, the place and own words (20)')
     finish = sub.add_parser('finish', help='an earlier run whose game has ended: shoot and save its end (after a crash)')
     finish.add_argument('run')
     finish.add_argument('--solve', action='store_true', help='record the run as played with --solve')
@@ -596,6 +680,9 @@ def main(argv=None):
     hub.add_argument('--player', default='p01')
     hub.add_argument('--solve', action='store_true')
     hub.add_argument('--case', default=str(stand.REPO / 'content' / 'night_city' / 'manor_lake.case.json'))
+    free = sub.add_parser('free', help='shoot screen 20 with the first guest of an earlier run whose game still runs')
+    free.add_argument('run')
+    free.add_argument('--case', default=str(stand.REPO / 'content' / 'night_city' / 'manor_lake.case.json'))
     look = sub.add_parser('look', help='shoot what one guest of an earlier run sees now (no moves in the game)')
     look.add_argument('run')
     look.add_argument('player', help='p01, p02, …')
@@ -617,6 +704,10 @@ def main(argv=None):
                 game.open(pl, args.tab, args.button)
                 print(pl.buttons())
                 snap(pl.page, game.shots, args.name, full=not args.screen)
+                return
+            if args.command == 'free':
+                game = Game.resume(args, browser)
+                game.free_text()
                 return
             if args.command == 'hub':
                 game = Game.resume(args, browser)

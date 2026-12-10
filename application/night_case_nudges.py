@@ -2,7 +2,10 @@
 
 The room in the mini app stays the source of truth; a nudge only says that something is waiting there.
 It carries public facts only — the window number, that a hearing opened and on whom (the accusation is
-public), that a whisper or a letter arrived — never a role, a secret, a clue or the text of a message.
+public), that a whisper or a letter arrived — never a clue or the text of a message. The one exception is the
+start nudge: it carries the player's own «Досье» (role, side, secrets, goal; owner decision В12, 2026-12-10),
+built from that player's own projection and sent only to their private chat. It goes to every seated player,
+the one who pressed «Начать» included, so the dossier is at hand in Telegram.
 
 Nudges are written into the shared notification outbox in the same transaction as the move that caused
 them. Dedupe is per game, event and Telegram user, so a replayed command or a racing deadline never sends
@@ -14,13 +17,16 @@ from datetime import datetime, timedelta, time
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from application.room_group import room_group_chat
 from application.room_telegram import telegram_members
 from domain.night_case_text import chosen_looks, public_look
 from storage.models import Account, NightGameSealed, Room
 from storage.notifications import NotificationQueue
 
 KIND = 'night_case.nudge'
+GROUP_KIND = 'night_case.group'
 EVENTS = frozenset({'start', 'window', 'hearing', 'whisper', 'letter', 'final'})
+GROUP_EVENTS = frozenset({'window', 'hearing', 'final'})
 # Account-wide switch in «Профиль → Настройки игр» (domain/account_game_preferences.py); absent means on.
 PREFERENCE = 'night_case_notifications'
 _PLAYING = {'active', 'fog', 'ghost'}
@@ -31,29 +37,44 @@ def _hero_name(case_doc, doc, character_id):
     return str(look.get('name') or look.get('title') or '')[:80]
 
 
-def case_nudges(case_doc, before, after, messages, events, *, actor_account=None):
-    """What each player should hear about one transition: [(account id, event, dedupe part, extra)].
+def _public_facts(case_doc, before, after):
+    """The public facts of one transition: [(event, dedupe part, extra, who hears it)].
 
-    ``before`` is the kernel before the transition (None at start); ``events`` and ``messages`` are the
-    transition's own. The actor already saw the change in the app and is not nudged about it.
+    The start, a new window, a hearing opened (the accusation is public) and the end of the case. Shared by the
+    private nudges and the group summaries, so both tell the same story.
     """
     clock = after['clock']
     playing = [p['account_id'] for p in after['players'] if p['status'] in _PLAYING]
-    result = []
+    facts = []
     if before is None:
-        result += [(a, 'start', 'start', {}) for a in playing]
+        facts.append(('start', 'start', {}, playing))
     elif after['final'] is not None:
         if before['final'] is None:
-            result += [(p['account_id'], 'final', 'final', {}) for p in after['players']]
+            facts.append(('final', 'final', {'final_code': after['final'].get('code')},
+                          [p['account_id'] for p in after['players']]))
     elif (clock['window_seq'] != before['clock']['window_seq'] and clock['phase'] in {'investigation', 'final_hearing'}
           and clock['opened_at'] is not None):
         extra = {'window_idx': clock['window_idx'], 'window_seq': clock['window_seq'],
                  'final_hearing': clock['phase'] == 'final_hearing'}
-        result += [(a, 'window', f"window:{clock['window_seq']}", extra) for a in playing]
+        facts.append(('window', f"window:{clock['window_seq']}", extra, playing))
     hearing = after.get('hearing')
     if after['final'] is None and hearing and (before is None or (before.get('hearing') or {}).get('id') != hearing['id']):
         extra = {'hearing_id': hearing['id'], 'suspect': _hero_name(case_doc, after, hearing['suspect'])}
-        result += [(a, 'hearing', hearing['id'], extra) for a in hearing['eligible_accounts']]
+        facts.append(('hearing', hearing['id'], extra, hearing['eligible_accounts']))
+    return facts
+
+
+def case_nudges(case_doc, before, after, messages, events, *, actor_account=None):
+    """What each player should hear about one transition: [(account id, event, dedupe part, extra)].
+
+    ``before`` is the kernel before the transition (None at start); ``events`` and ``messages`` are the
+    transition's own. The actor already saw the change in the app and is not nudged about it, except at the
+    start: that nudge carries the player's own dossier.
+    """
+    result = []
+    for event, part, extra, accounts in _public_facts(case_doc, before, after):
+        extra = {k: v for k, v in extra.items() if k != 'final_code'}
+        result += [(a, event, part, extra) for a in accounts]
     for message in messages:
         if message['channel'] == 'whisper':
             result += [(a, 'whisper', 'whisper:' + message['id'], {}) for a in message['recipient_account_ids']
@@ -62,7 +83,44 @@ def case_nudges(case_doc, before, after, messages, events, *, actor_account=None
         if event['kind'] in {'story_offer', 'ghost_whisper_received'} and event['audience']['kind'] == 'accounts':
             name = 'letter' if event['kind'] == 'story_offer' else 'whisper'
             result += [(a, name, 'event:' + event['event_id'], {}) for a in event['audience']['ids']]
-    return [r for r in result if r[0] != actor_account]
+    return [r for r in result if r[0] != actor_account or r[1] == 'start']
+
+
+def group_summaries(case_doc, before, after):
+    """The open summaries of one transition for the company's group (owner decision В11): [(event, part, extra)].
+
+    A new window, a hearing and the end of the case; never who is who, a secret, a clue or a message.
+    """
+    return [(event, part, extra) for event, part, extra, _ in _public_facts(case_doc, before, after)
+            if event in GROUP_EVENTS]
+
+
+SIDES = {'investigation': 'Твоя сторона — следствие', 'shadow': 'Твоя сторона — Тень'}
+DOSSIER_LIMIT = 1200   # per text piece; a Telegram message holds 4096 characters with markup
+
+
+def _text(value) -> str:
+    """Body text of a case field ({"text": …} or a plain string), trimmed for a Telegram page."""
+    if hasattr(value, 'get') and 'body' in value:   # a secret: {"variants": …, "body": {"text": …}}
+        value = value['body']
+    raw = value.get('text') if hasattr(value, 'get') else value
+    text = ' '.join(str(raw or '').split())
+    return text if len(text) <= DOSSIER_LIMIT else text[:DOSSIER_LIMIT - 1].rstrip() + '…'
+
+
+def dossier_card(own) -> dict:
+    """The private dossier of the «Досье» card in Telegram (owner decision В12, 2026-12-10): role, secret, goal.
+
+    Built from the player's own projection (the same ``self`` the «Досье» screen shows), at the start of the case.
+    Only this player's role, side, secrets and goal; never the truth of the case, other players or clues.
+    """
+    role = own.get('role') or {}
+    faction = own.get('faction')
+    side = SIDES.get(faction) or ('Ты сама по себе' if role.get('gender') == 'f' else 'Ты сам по себе')
+    goal = own.get('goal') or {}
+    return {'title': _text(role.get('title'))[:80], 'age': role.get('age') if type(role.get('age')) is int else None,
+            'side': side, 'bio': _text(role.get('bio')), 'secrets': [_text(s) for s in (own.get('secrets') or [])][:4],
+            'goal': _text(goal.get('body')), 'criteria': _text(goal.get('criteria')), 'shadow': faction == 'shadow'}
 
 
 def after_quiet_hours(now: datetime, rules_doc) -> datetime:
@@ -78,14 +136,21 @@ def after_quiet_hours(now: datetime, rules_doc) -> datetime:
     return datetime.combine(day, end, zone).astimezone(now.tzinfo)
 
 
-async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, after, messages, events, actor_key, now) -> int:
-    """Queue the nudges of one transition, inside the caller's transaction. Returns how many were new."""
+async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, after, messages, events, actor_key, now,
+                              dossier=None) -> int:
+    """Queue the nudges and the group summaries of one transition, inside the caller's transaction.
+
+    Returns how many were new. ``dossier(account_id)`` gives the player's own projection; the start nudge then
+    carries the «Досье» card. The company's group (``application/room_group.py``) gets one summary per fact.
+    """
+    if not game.room_id:
+        return 0
     actor = actor_key if actor_key and actor_key != 'system' else None
     planned = case_nudges(case_doc, before, after, messages, events, actor_account=actor)
-    if not planned or not game.room_id:
-        return 0
-    members = dict(await telegram_members(session, game.room_id, {a for a, *_ in planned}))
-    if not members:
+    summaries = group_summaries(case_doc, before, after)
+    members = dict(await telegram_members(session, game.room_id, {a for a, *_ in planned})) if planned else {}
+    group = await room_group_chat(session, game.room_id) if summaries else None
+    if not members and group is None:
         return 0
     room = await session.get(Room, game.room_id)
     base = {'game_id': game.id, 'room_id': game.room_id, 'room_title': (room.title if room else '')[:80],
@@ -96,10 +161,16 @@ async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, aft
         user_id = members.get(_uuid(account))
         if user_id is None:
             continue
+        if event == 'start' and dossier is not None:
+            extra = {**extra, 'dossier': dossier_card(dossier(str(account)))}
         queued += await NotificationQueue.enqueue_in(
             session, kind=KIND, dedupe_key=f'night:{game.id}:{part}:{user_id}',
             payload={**base, 'event': event, 'account_id': str(account), **extra},
             game_id=game.id, chat_id=user_id, user_id=user_id, available_at=due)
+    for event, part, extra in summaries if group is not None else ():
+        queued += await NotificationQueue.enqueue_in(
+            session, kind=GROUP_KIND, dedupe_key=f'night:{game.id}:group:{part}',
+            payload={**base, 'event': event, **extra}, game_id=game.id, chat_id=group, user_id=None, available_at=due)
     return queued
 
 
@@ -112,8 +183,17 @@ async def nudge_is_current(session, payload) -> bool:
     account = await session.get(Account, _uuid(payload.get('account_id')))
     if account is None or (account.game_preferences or {}).get(PREFERENCE) is False:
         return False
-    if payload.get('event') not in EVENTS:
+    return payload.get('event') in EVENTS and await _fact_is_current(session, payload)
+
+
+async def summary_is_current(session, payload, chat_id) -> bool:
+    """Delivery-time check of a group summary: the group still serves this company and the fact still stands."""
+    if payload.get('event') not in GROUP_EVENTS or await room_group_chat(session, payload.get('room_id')) != chat_id:
         return False
+    return await _fact_is_current(session, payload)
+
+
+async def _fact_is_current(session, payload) -> bool:
     sealed = await session.get(NightGameSealed, payload.get('game_id'))
     if sealed is None or sealed.lifecycle not in {'running', 'finished'}:
         return False

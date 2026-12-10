@@ -3,8 +3,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from application.night_case_nudges import after_quiet_hours, case_nudges
-from handlers.mafia_handlers import NIGHT_NUDGE_LINES, render_night_nudge
+from application.night_case_nudges import after_quiet_hours, case_nudges, dossier_card
+from handlers.mafia_handlers import NIGHT_NUDGE_LINES, render_night_dossier, render_night_nudge
 
 HERO = {'gender': 'm', 'title_forms': {}, 'bio': ''}
 CASE = {'meta': {'title': 'Тайна усадьбы'}, 'characters': [
@@ -27,9 +27,82 @@ def events_of(result):
     return sorted((account, event) for account, event, *_ in result)
 
 
-def test_start_tells_every_seated_player_but_the_one_who_started():
+def test_start_tells_every_seated_player_the_one_who_started_included():
+    # The start nudge carries the player's own dossier, so the owner who pressed «Начать» gets it too.
     result = case_nudges(CASE, None, state(), [], [], actor_account='a0')
-    assert events_of(result) == [('a1', 'start'), ('a2', 'start')]
+    assert events_of(result) == [('a0', 'start'), ('a1', 'start'), ('a2', 'start')]
+
+
+OWN = {'role': {'title': 'Дворецкий', 'gender': 'm', 'age': 60, 'bio': {'text': 'Служит  двадцать\nлет.'}},
+       'faction': 'investigation', 'secrets': [{'variants': {}, 'body': {'text': 'Видел <лодку> ночью.'}}],
+       'goal': {'id': 'g', 'body': {'text': 'Найди виновного.'}, 'criteria': {'text': 'Слушание назовёт его.'}},
+       'truth': {'text': 'TRUTH_OF_THE_CASE'}, 'knowledge': ['CLUE'], 'private_events': ['WHISPER']}
+
+
+def test_the_dossier_card_holds_only_the_players_own_role_secret_and_goal():
+    card = dossier_card(OWN)
+    assert card == {'title': 'Дворецкий', 'age': 60, 'side': 'Твоя сторона — следствие', 'bio': 'Служит двадцать лет.',
+                    'secrets': ['Видел <лодку> ночью.'], 'goal': 'Найди виновного.', 'criteria': 'Слушание назовёт его.',
+                    'shadow': False}
+    assert 'TRUTH' not in repr(card) and 'CLUE' not in repr(card) and 'WHISPER' not in repr(card)
+    shadow = dossier_card({**OWN, 'faction': 'shadow'})
+    assert shadow['side'] == 'Твоя сторона — Тень' and shadow['shadow'] and 'TRUTH' not in repr(shadow)
+    alone = {**OWN, 'faction': 'independent', 'role': {**OWN['role'], 'gender': 'f'}}
+    assert dossier_card(alone)['side'] == 'Ты сама по себе'
+    assert dossier_card({**OWN, 'faction': 'independent'})['side'] == 'Ты сам по себе'
+    assert len(dossier_card({**OWN, 'role': {'bio': {'text': 'а' * 5000}}})['bio']) == 1200
+
+
+def test_the_dossier_pages_are_escaped_and_paged_by_buttons():
+    payload = {'case_title': 'Тайна усадьбы', 'room_title': 'Наши', 'event': 'start', 'dossier': dossier_card(OWN)}
+    url = 'https://t.me/bot/app?startapp=roomid_x'
+    text, rows = render_night_nudge(payload, url=url, item_id='0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e0e')
+    assert '<b>Роль: Дворецкий</b>, 60' in text and 'Твоя сторона — следствие' in text and 'Видел' not in text
+    assert [b.text for b in rows[0]] == ['· Роль ·', 'Тайна', 'Цель'] and rows[1][0].url == url
+    assert all(len(b.callback_data.encode()) <= 64 for b in rows[0])
+    secret, rows = render_night_dossier(payload, 's', url=url, item_id='i')
+    assert 'Видел &lt;лодку&gt; ночью.' in secret and [b.text for b in rows[0]][1] == '· Тайна ·'
+    goal, _ = render_night_dossier(payload, 'g', url=url, item_id='i')
+    assert 'Найди виновного.' in goal and 'Засчитают, если: Слушание назовёт его.' in goal
+    shadow = {**payload, 'dossier': dossier_card({**OWN, 'faction': 'shadow'})}
+    assert 'Как всё было на самом деле' in render_night_dossier(shadow, 's', url=url, item_id='i')[0]
+    # Without the outbox id (no way to page it) the start nudge stays the short public line.
+    assert 'Переверни карту' in render_night_nudge(payload, url=url)[0]
+
+
+def test_only_the_addressee_can_page_the_dossier(monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from handlers.mafia_handlers import MafiaHandlers
+    import handlers.mafia_handlers as handlers
+
+    row = SimpleNamespace(id='n1', kind='night_case.nudge', user_id=42,
+                          payload={'event': 'start', 'case_title': 'Тайна', 'dossier': dossier_card(OWN)})
+
+    class Session:
+        async def get(self, model, key):
+            return row if key == 'n1' else None
+
+    class Database:
+        @asynccontextmanager
+        async def transaction(self):
+            yield Session()
+
+    answers = []
+    monkeypatch.setattr(handlers, 'acknowledge', AsyncMock(side_effect=lambda q, text=None, **kw: answers.append(text)))
+    for user, data, edited in ((42, 'ncd:n1:g', True), (43, 'ncd:n1:g', False), (42, 'ncd:n2:g', False),
+                               (42, 'ncd:n1:x', False)):
+        query = SimpleNamespace(data=data, edit_message_text=AsyncMock())
+        update = SimpleNamespace(callback_query=query, effective_user=SimpleNamespace(id=user))
+        asyncio.run(MafiaHandlers(Database()).night_dossier(update, SimpleNamespace(bot=SimpleNamespace(username='Bot'))))
+        assert query.edit_message_text.await_count == int(edited), (user, data)
+        if edited:
+            assert 'Найди виновного.' in query.edit_message_text.await_args.args[0]
+        else:
+            assert answers[-1] == 'Досье — в деле, во вкладке «Досье».'
 
 
 def test_a_new_window_is_one_nudge_per_playing_seat_and_a_frozen_table_is_silent():
@@ -134,3 +207,93 @@ def test_the_bot_sends_a_current_nudge_with_the_open_button_and_skips_a_stale_on
         else:
             bot.send_message.assert_not_awaited()
             queue.skipped.assert_awaited_once()
+
+
+def test_the_group_hears_windows_hearings_and_the_end_but_not_the_start_or_private_mail():
+    from application.night_case_nudges import group_summaries
+    assert group_summaries(CASE, None, state()) == []
+    window = group_summaries(CASE, state(window_seq=1), state(window_seq=2))
+    assert window == [('window', 'window:2', {'window_idx': 2, 'window_seq': 2, 'final_hearing': False})]
+    hearing = {'id': 'h1', 'suspect': 'butler', 'eligible_accounts': ['a1', 'a2']}
+    assert [e for e, *_ in group_summaries(CASE, state(), state(hearing=hearing))] == ['hearing']
+    assert group_summaries(CASE, state(), state(hearing=hearing))[0][2]['suspect'] == 'Арчибальд'
+    final = group_summaries(CASE, state(), state(phase='finished', final={'code': 'solved'}))
+    assert final == [('final', 'final', {'final_code': 'solved'})]
+    # The final code is for the group line only; a player's final nudge stays as it was.
+    assert all('final_code' not in extra for *_, extra in case_nudges(
+        CASE, state(), state(phase='finished', final={'code': 'solved'}), [], []))
+
+
+def test_group_lines_are_public_and_the_end_never_quotes_the_ending():
+    import re
+    from handlers.mafia_handlers import NIGHT_GROUP_LINES, NIGHT_GROUP_RESULTS, render_night_group
+    base = {'case_title': 'Тайна <усадьбы>', 'room_title': 'Наши', 'window_idx': 3, 'window_count': 14,
+            'suspect': 'Арчибальд'}
+    url = 'https://t.me/bot/app?startapp=roomid_x'
+    for event in ('window', 'hearing', 'final'):
+        text, rows = render_night_group({**base, 'event': event, 'final_code': 'solved'}, url=url)
+        assert text.startswith('🌒 <b>Тайна &lt;усадьбы&gt;</b> · Наши\n') and rows[0][0].url == url
+    assert 'Открылось окно 3 из 14' in render_night_group({**base, 'event': 'window'})[0]
+    assert 'Итоговое слушание' in render_night_group({**base, 'event': 'window', 'final_hearing': True})[0]
+    assert 'обвиняют: Арчибальд' in render_night_group({**base, 'event': 'hearing'})[0]
+    assert 'дело раскрыто' in render_night_group({**base, 'event': 'final', 'final_code': 'solved'})[0]
+    assert 'итог — в деле' in render_night_group({**base, 'event': 'final', 'final_code': 'new_code'})[0]
+    assert render_night_group({**base, 'event': 'start'}) is None
+    assert render_night_group({**base, 'event': 'whisper'}) is None
+    assert all(set(re.findall(r'{(\w+)}', line)) <= {'window_idx', 'window_count', 'suspect', 'result'}
+               for line in NIGHT_GROUP_LINES.values())
+    import json
+    from pathlib import Path
+    endings = json.loads(Path('content/night_city/manor_lake.case.json').read_text(encoding='utf-8'))['endings']
+    assert set(endings) <= set(NIGHT_GROUP_RESULTS), 'every ending of the case has its own short group line'
+    assert not {e['text'] for e in endings.values()} & set(NIGHT_GROUP_RESULTS.values())
+
+
+def _delo(chat_type, args, *, admin_status='member'):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from handlers.mafia_handlers import MafiaHandlers
+
+    message = SimpleNamespace(reply_text=AsyncMock())
+    chat = SimpleNamespace(id=-100, type=chat_type, title='Наши')
+    update = SimpleNamespace(effective_message=message, effective_user=SimpleNamespace(id=42), effective_chat=chat)
+    bot = SimpleNamespace(get_chat_member=AsyncMock(return_value=SimpleNamespace(status=admin_status)))
+    asyncio.run(MafiaHandlers(None).delo(update, SimpleNamespace(args=args, bot=bot)))
+    return message.reply_text.await_args
+
+
+def test_delo_explains_itself_outside_a_group_and_without_a_code():
+    assert 'пишут в группе' in _delo('private', ['K7Q4-MD2X']).args[0]
+    help_call = _delo('supergroup', [])
+    assert '/delo КОД' in help_call.args[0] and help_call.kwargs['parse_mode'] == 'HTML'
+
+
+def test_a_group_the_bot_was_removed_from_is_unlinked_and_the_summary_skipped(monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from telegram.error import Forbidden
+
+    import application.night_case_nudges as nudges
+    import application.room_group as room_group
+    from handlers.mafia_handlers import MafiaHandlers
+
+    class Database:
+        @asynccontextmanager
+        async def transaction(self):
+            yield object()
+
+    forgotten = AsyncMock()
+    monkeypatch.setattr(nudges, 'summary_is_current', AsyncMock(return_value=True))
+    monkeypatch.setattr(room_group, 'forget_group', forgotten)
+    item = {'id': 'n1', 'kind': nudges.GROUP_KIND, 'game_id': 'g', 'chat_id': -100, 'user_id': None, 'claim_version': 1,
+            'payload': {'event': 'window', 'window_idx': 2, 'window_count': 14, 'room_id': 'r', 'case_title': 'Тайна'}}
+    queue = SimpleNamespace(delivered=AsyncMock(), skipped=AsyncMock(), uncertain=AsyncMock(), retry_after=AsyncMock())
+    bot = SimpleNamespace(username='Bot', send_message=AsyncMock(side_effect=Forbidden('bot was kicked')))
+    asyncio.run(MafiaHandlers(Database())._deliver_night_group(SimpleNamespace(bot=bot), queue, 'w', item))
+    assert forgotten.await_args.args[1] == -100
+    queue.skipped.assert_awaited_once()

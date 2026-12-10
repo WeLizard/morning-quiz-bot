@@ -7,7 +7,7 @@ import os
 import time
 
 from telegram import InputPollOption, InlineKeyboardButton as Button, InlineKeyboardMarkup, Poll, Update
-from telegram.error import Forbidden, RetryAfter, TelegramError
+from telegram.error import ChatMigrated, Forbidden, RetryAfter, TelegramError
 from telegram.ext import CallbackQueryHandler, CommandHandler
 
 from application.mafia import MafiaApplicationService
@@ -43,18 +43,94 @@ NIGHT_NUDGE_LINES = {
 }
 
 
-def render_night_nudge(payload: dict, *, url: str | None = None):
-    """Private nudge about a «Ночной город» case. Never a role, a secret, a clue or the text of a message."""
+# Open summaries in the company's group (owner decision В11): no names of roles, no secrets, no ending text
+# (the ending of a case gives its answer away to anyone in the group who has not played it yet).
+NIGHT_GROUP_LINES = {
+    'window': 'Открылось окно {window_idx} из {window_count} — у всех снова есть ходы.',
+    'final_hearing': 'Итоговое слушание, окно {window_idx} из {window_count}: пора назвать виновного.',
+    'hearing': 'У камина слушание, обвиняют: {suspect}. Голосовать можно до конца следующего окна.',
+    'final': 'Дело закрыто: {result}. Кто был кем — в деле.',
+}
+NIGHT_GROUP_RESULTS = {
+    'solved': 'дело раскрыто, доказательства сошлись',
+    'shadow_framed': 'обвинили не того, Тень ушла от ответа',
+    'no_investigators': 'расследовать стало некому',
+    'unresolved': 'метель кончилась раньше, чем стол договорился',
+    'forgotten': 'партию оставили без выводов',
+}
+DELO_HELP = ('Чтобы сюда приходили открытые сводки дела — новые окна, слушания и итог, — хозяин компании пишет '
+             '<code>/delo КОД</code> с кодом приглашения компании (в приложении: компания → «Пригласить»). '
+             'Роли, тайны и письма в группу не попадают. Отключить: <code>/delo стоп</code>.')
+DELO_STOP = {'стоп', 'stop', 'off', 'выкл'}
+
+DOSSIER_PAGES = {'r': 'Роль', 's': 'Тайна', 'g': 'Цель'}
+DOSSIER_CALLBACK = 'ncd'
+
+
+def _night_title(payload: dict) -> str:
+    title = f'🌒 <b>{escape(str(payload.get("case_title") or "Ночной город"))}</b>'
+    if payload.get('room_title'):
+        title += ' · ' + escape(str(payload['room_title']))
+    return title
+
+
+def render_night_nudge(payload: dict, *, url: str | None = None, item_id: str | None = None):
+    """Private nudge about a «Ночной город» case. Never a clue or the text of a message.
+
+    The start nudge of a player may carry their own «Досье» (role, secret, goal; owner decision В12): it is
+    sent only to that player, in their private chat, and is paged by the buttons «Роль / Тайна / Цель».
+    """
     event = payload.get('event')
     line = NIGHT_NUDGE_LINES.get('final_hearing' if event == 'window' and payload.get('final_hearing') else event)
     if line is None:
         return None
+    if event == 'start' and item_id and isinstance(payload.get('dossier'), dict):
+        return render_night_dossier(payload, 'r', url=url, item_id=item_id)
     values = {key: escape(str(payload.get(key, ''))) for key in ('window_idx', 'window_count', 'suspect')}
-    title = f'🌒 <b>{escape(str(payload.get("case_title") or "Ночной город"))}</b>'
-    if payload.get('room_title'):
-        title += ' · ' + escape(str(payload['room_title']))
     rows = [[Button('Открыть дело', url=url)]] if url else []
-    return f'{title}\n{line.format(**values)}', rows
+    return f'{_night_title(payload)}\n{line.format(**values)}', rows
+
+
+def render_night_group(payload: dict, *, url: str | None = None):
+    """An open summary for the company's group. Public facts only, the same ones the case shows everyone."""
+    event = payload.get('event')
+    line = NIGHT_GROUP_LINES.get('final_hearing' if event == 'window' and payload.get('final_hearing') else event)
+    if line is None:
+        return None
+    values = {key: escape(str(payload.get(key, ''))) for key in ('window_idx', 'window_count', 'suspect')}
+    values['result'] = NIGHT_GROUP_RESULTS.get(payload.get('final_code'), 'итог — в деле')
+    rows = [[Button('Открыть дело', url=url)]] if url else []
+    return f'{_night_title(payload)}\n{line.format(**values)}', rows
+
+
+def render_night_dossier(payload: dict, page: str, *, url: str | None, item_id: str):
+    """One page of the private «Досье» card: role and side, secrets, or goal."""
+    card = payload['dossier']
+    lines = [_night_title(payload), 'Дело началось. Это твоё досье — никому его не показывай.', '']
+    if page == 's':
+        lines.append('<b>Тайна</b>')
+        lines.extend(f'• {escape(text)}' for text in card.get('secrets') or [] if text)
+        if not card.get('secrets'):
+            lines.append('Тайн у тебя нет.')
+        if card.get('shadow'):
+            lines.extend(['', 'Как всё было на самом деле — в деле, во вкладке «Досье».'])
+    elif page == 'g':
+        lines.append('<b>Цель</b>')
+        lines.append(escape(card.get('goal') or 'Цель — в деле.'))
+        if card.get('criteria'):
+            lines.extend(['', f'<i>Засчитают, если: {escape(card["criteria"])}</i>'])
+    else:
+        page = 'r'
+        head = f'<b>Роль: {escape(card.get("title") or "—")}</b>'
+        if card.get('age'):
+            head += f', {card["age"]}'
+        lines.extend([head, escape(card.get('side') or '')])
+        if card.get('bio'):
+            lines.extend(['', escape(card['bio'])])
+    tabs = [Button(('· ' + name + ' ·') if key == page else name, callback_data=f'{DOSSIER_CALLBACK}:{item_id}:{key}')
+            for key, name in DOSSIER_PAGES.items()]
+    rows = [tabs] + ([[Button('Открыть дело', url=url)]] if url else [])
+    return '\n'.join(lines), rows
 
 
 def room_phase_url(bot_username, room_id):
@@ -438,7 +514,7 @@ class MafiaHandlers:
                  'photo.question', 'photo.hint', 'photo.feedback',
                  'photo.result', 'photo.finished', 'farm.request',
                  'problem_report.text', 'problem_report.images', 'mafia.room_phase',
-                 'night_case.nudge'}
+                 'night_case.nudge', 'night_case.group'}
         # Pause this delivery kind before claiming: pending rows and their deadlines stay intact.
         if os.getenv('MQB_FARM_REQUEST_DELIVERY_ENABLED', '1') == '0':
             kinds.discard('farm.request')
@@ -448,6 +524,7 @@ class MafiaHandlers:
         # «Ночной город» case nudges, the same way.
         if os.getenv('MQB_NIGHT_CASE_DELIVERY_ENABLED', '1') == '0':
             kinds.discard('night_case.nudge')
+            kinds.discard('night_case.group')
         for _ in range(20):
             item = await queue.claim(worker_id, kinds=kinds)
             if item is None:
@@ -466,6 +543,9 @@ class MafiaHandlers:
                     continue
                 if item['kind'] == 'night_case.nudge':
                     await self._deliver_night_nudge(context, queue, worker_id, item)
+                    continue
+                if item['kind'] == 'night_case.group':
+                    await self._deliver_night_group(context, queue, worker_id, item)
                     continue
                 if item['kind'] == 'farm.request':
                     payload = item['payload']
@@ -558,12 +638,110 @@ class MafiaHandlers:
         from application.night_case_nudges import nudge_is_current
         payload = item['payload']
         rendered = render_night_nudge(
-            payload, url=room_phase_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
+            payload, url=room_phase_url(getattr(context.bot, 'username', None), payload.get('room_id', '')),
+            item_id=item['id'])
         await self._send_private_nudge(context, queue, worker_id, item, rendered,
                                        lambda session: nudge_is_current(session, payload))
 
-    async def _send_private_nudge(self, context, queue, worker_id, item, rendered, is_current):
-        """Send one private nudge; a stale one or a closed private chat is a quiet skip."""
+    async def _deliver_night_group(self, context, queue, worker_id, item):
+        """One open summary in the company's group; a group the bot was removed from is unlinked."""
+        from application.night_case_nudges import summary_is_current
+        from application.room_group import forget_group, move_group
+        payload, chat_id = item['payload'], item['chat_id']
+        rendered = render_night_group(
+            payload, url=room_phase_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
+
+        async def unlink(_error):
+            async with self.database.transaction() as session:
+                await forget_group(session, chat_id)
+
+        async def migrated(error):
+            # A group upgraded to a supergroup: the old id is dead for good, so the one send to the new id is safe.
+            async with self.database.transaction() as session:
+                await move_group(session, chat_id, error.new_chat_id)
+            text, rows = rendered
+            await context.bot.send_message(error.new_chat_id, text, parse_mode='HTML',
+                                           reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+        await self._send_private_nudge(context, queue, worker_id, item, rendered,
+                                       lambda session: summary_is_current(session, payload, chat_id),
+                                       on_forbidden=unlink, on_migrated=migrated)
+
+    async def delo(self, update: Update, context):
+        """``/delo КОД`` in a group: the company's owner links the group for open case summaries (В11)."""
+        from datetime import datetime, timezone
+        from application.room_group import GroupLinkRefused, link_group, unlink_group
+        from storage.games import GameRepository
+        message, user, group = update.effective_message, update.effective_user, self._group(update)
+        if not message or not user:
+            return
+        if group is None:
+            await message.reply_text('Команду /delo пишут в группе, куда добавлен бот: тогда туда будут '
+                                     'приходить открытые сводки дела вашей компании.')
+            return
+        args = list(getattr(context, 'args', None) or [])
+        if not args:
+            await message.reply_text(DELO_HELP, parse_mode='HTML')
+            return
+        try:
+            member = await context.bot.get_chat_member(group.id, user.id)
+            admin = getattr(member, 'status', None) in {'creator', 'administrator'}
+        except TelegramError:
+            admin = False
+        stop = args[0].lower() in DELO_STOP
+        async with self.database.transaction() as session:
+            account_id = await GameRepository(session).existing_account_for_telegram_user(user.id)
+            if account_id is None:
+                reply = ('Сначала открой бота в личке и зайди в приложение. Потом повтори '
+                         '<code>/delo</code> здесь.')
+            else:
+                # A refusal is answered from inside the transaction: a wrong code is counted (room_limits).
+                try:
+                    if stop:
+                        room = await unlink_group(session, account_id=account_id, chat_id=group.id,
+                                                  sender_is_admin=admin)
+                        reply = ('Эта группа и так не получает сводки дела.' if room is None else
+                                 f'Сводки компании «{escape(room.title)}» сюда больше не приходят.')
+                    else:
+                        room = await link_group(session, account_id=account_id, chat_id=group.id,
+                                                chat_title=group.title or '', code=' '.join(args),
+                                                now=datetime.now(timezone.utc), sender_is_admin=admin)
+                        reply = (f'Готово: сюда будут приходить открытые сводки компании «{escape(room.title)}» — '
+                                 'новые окна, слушания и итог дела. Роли, тайны и письма сюда не попадают. '
+                                 'Отключить: <code>/delo стоп</code>.')
+                except GroupLinkRefused as refused:
+                    reply = escape(refused.message)
+        await message.reply_text(reply, parse_mode='HTML')
+
+    async def night_dossier(self, update: Update, context):
+        """Page the private «Досье» card. Only the player it was sent to can turn its pages."""
+        from storage.models import NotificationOutbox
+        query, user = update.callback_query, update.effective_user
+        if not query or not user:
+            return
+        parts = query.data.split(':') if isinstance(query.data, str) else []
+        item = None
+        if len(parts) == 3 and parts[2] in DOSSIER_PAGES:
+            async with self.database.transaction() as session:
+                item = await session.get(NotificationOutbox, parts[1])
+        payload = item.payload if item is not None else None
+        if (item is None or item.kind != 'night_case.nudge' or item.user_id != user.id
+                or not isinstance(payload, dict) or not isinstance(payload.get('dossier'), dict)):
+            await acknowledge(query, 'Досье — в деле, во вкладке «Досье».', alert=True)
+            return
+        text, rows = render_night_dossier(
+            payload, parts[2], item_id=item.id,
+            url=room_phase_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
+        await acknowledge(query)
+        try:
+            await query.edit_message_text(text, parse_mode='HTML', reply_markup=InlineKeyboardMarkup(rows))
+        except TelegramError as error:
+            # The same page pressed twice: Telegram refuses an unchanged message, nothing to do.
+            if 'not modified' not in str(error).lower():
+                raise
+
+    async def _send_private_nudge(self, context, queue, worker_id, item, rendered, is_current, *,
+                                  on_forbidden=None, on_migrated=None):
+        """Send one nudge; a stale one or a chat closed to the bot is a quiet skip."""
         stale = rendered is None
         if not stale:
             async with self.database.transaction() as session:
@@ -577,9 +755,17 @@ class MafiaHandlers:
                 item['chat_id'], text, parse_mode='HTML',
                 reply_markup=InlineKeyboardMarkup(rows) if rows else None,
             )
-        except Forbidden:
-            # The player never opened the bot or blocked it: Telegram refuses, nothing to retry.
+        except Forbidden as error:
+            # The player never opened the bot or blocked it (or the bot left the group): nothing to retry.
+            if on_forbidden is not None:
+                await on_forbidden(error)
             await queue.skipped(item['id'], worker_id, claim_version=item['claim_version'])
+        except ChatMigrated as error:
+            if on_migrated is None:
+                await queue.uncertain(item['id'], worker_id, 'ChatMigrated', claim_version=item['claim_version'])
+                return
+            await on_migrated(error)
+            await queue.delivered(item['id'], worker_id, claim_version=item['claim_version'])
         except RetryAfter as error:
             seconds = error.retry_after
             if hasattr(seconds, 'total_seconds'):
@@ -811,5 +997,7 @@ class MafiaHandlers:
     def get_handlers(self):
         return [
             CommandHandler('mafia', self.open),
+            CommandHandler('delo', self.delo),
             CallbackQueryHandler(self.callback, pattern=r'^mafia:'),
+            CallbackQueryHandler(self.night_dossier, pattern=rf'^{DOSSIER_CALLBACK}:'),
         ]

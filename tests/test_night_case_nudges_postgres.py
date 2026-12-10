@@ -1,16 +1,18 @@
 """«Ночной город» nudges on PostgreSQL: a real case writes them in the move's transaction, once, publicly."""
 import unittest
-from datetime import datetime
-from uuid import uuid4
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from application.night_case_nudges import KIND, nudge_is_current
+from application.night_case_nudges import GROUP_KIND, KIND, nudge_is_current, summary_is_current
+from application.room_group import GroupLinkRefused, link_group, room_group_chat, unlink_group
 from domain.night_case_engine import _due
-from storage.models import Account, AccountIdentity, NightGameSealed, NotificationOutbox, User
+from storage.models import Account, AccountIdentity, NightGameSealed, NotificationOutbox, RoomJoinAttempt, User
 from tests import test_night_case_application as base
 
-# Everything a nudge may carry. Anything else (a role, a secret, a clue, a message text) is a leak.
+# Everything a nudge may carry. Anything else (a clue, a message text) is a leak; the start nudge alone carries
+# the player's own dossier, checked against their own projection.
 PUBLIC_PAYLOAD = {'game_id', 'room_id', 'room_title', 'case_title', 'window_count', 'event', 'account_id',
                   'window_idx', 'window_seq', 'final_hearing', 'hearing_id', 'suspect'}
 
@@ -38,10 +40,10 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
                 session.add(AccountIdentity(account_id=account, provider='telegram', provider_subject=str(uid),
                                             verified_at=self.now, linked_at=self.now))
 
-    async def nudges(self, game):
+    async def nudges(self, game, kind=KIND):
         async with self.db.transaction() as session:
             return list((await session.scalars(select(NotificationOutbox).where(
-                NotificationOutbox.game_id == game, NotificationOutbox.kind == KIND)
+                NotificationOutbox.game_id == game, NotificationOutbox.kind == kind)
                 .order_by(NotificationOutbox.available_at, NotificationOutbox.user_id))).all())
 
     async def tick(self, game, command_id):
@@ -62,24 +64,35 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
     async def test_start_and_windows_nudge_telegram_players_once_with_public_facts_only(self):
         game, *_ = await self.running()
         rows = await self.nudges(game)
-        # The owner pressed «Начать»; the browser-only player has no Telegram.
+        # Everyone seated with Telegram, the owner who pressed «Начать» included; the browser-only player has none.
         self.assertEqual(sorted((r.payload['event'], r.user_id) for r in rows),
-                         sorted(('start', self.telegram[a]) for a in self.accounts[1:3]))
+                         sorted(('start', uid) for uid in self.telegram.values()))
+        await self.assert_own_dossiers(game, rows)
         command = await self.tick(game, 'nudge-tick-1')
         windows = [r for r in await self.nudges(game) if r.payload['event'] == 'window']
         self.assertEqual(sorted(r.user_id for r in windows), sorted(self.telegram.values()))
         self.assertEqual({r.payload['window_idx'] for r in windows}, {2})
         self.assertTrue(all(r.available_at == self.now for r in windows), 'a 09:00/19:00 window is not quiet time')
         for row in await self.nudges(game):
-            self.assertLessEqual(set(row.payload), PUBLIC_PAYLOAD)
+            self.assertLessEqual(set(row.payload), PUBLIC_PAYLOAD | ({'dossier'} if row.payload['event'] == 'start' else set()))
             self.assertEqual(row.chat_id, row.user_id)
         # A replayed tick is the same transition: nothing new is queued.
         async with self.db.transaction() as session:
             await self.service(session).advance_due(game_id=game, command=command)
-        self.assertEqual(len(await self.nudges(game)), 5)
+        self.assertEqual(len(await self.nudges(game)), 6)
         self.assertTrue(await self.current(windows[0]))
         await self.tick(game, 'nudge-tick-2')
         self.assertFalse(await self.current(windows[0]), 'a window that has passed is not worth a message')
+
+    async def assert_own_dossiers(self, game, rows):
+        """Each start nudge holds exactly the dossier its addressee sees in the app (their own projection)."""
+        from application.night_case_nudges import dossier_card
+        for row in rows:
+            async with self.db.transaction() as session:
+                view = await self.service(session).get_view(account_id=UUID(row.payload['account_id']), game_id=game)
+            card = row.payload['dossier']
+            self.assertTrue(card['title'] and card['goal'] and card['side'], card)
+            self.assertEqual(card, dossier_card(view['self']))
 
     async def test_switched_off_reminders_are_dropped_at_delivery_and_the_end_reaches_everyone(self):
         game, *_ = await self.running()
@@ -98,6 +111,78 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         finals = [r for r in await self.nudges(game) if r.payload['event'] == 'final']
         self.assertEqual(sorted(r.user_id for r in finals), sorted(self.telegram.values()))
         self.assertTrue(await self.current(next(r for r in finals if r.user_id == self.telegram[self.owner])))
+
+
+    async def link(self, account, code, chat, *, admin=False):
+        """``/delo`` as the bot runs it: a refusal is answered inside the transaction, so a wrong code is counted."""
+        async with self.db.transaction() as session:
+            try:
+                return await link_group(session, account_id=account, chat_id=chat, chat_title='Наши', code=code,
+                                        now=datetime.now(timezone.utc), sender_is_admin=admin)
+            except GroupLinkRefused as refused:
+                return refused
+
+    async def invite_code(self):
+        from application.rooms import RoomApplicationService
+        async with self.db.transaction() as session:
+            invite = await RoomApplicationService(session).create_invite(
+                account_id=self.owner, room_id=self.room, expires_in_seconds=3600, max_uses=5)
+        return invite['short_code']
+
+    async def test_the_owner_links_a_group_by_code_and_it_gets_open_summaries_once(self):
+        code, chat = await self.invite_code(), -1_000_000_000_000 - uuid4().int % 1_000_000
+        refused = await self.link(self.accounts[1], code, chat, admin=True)
+        self.assertIsInstance(refused, GroupLinkRefused)
+        self.assertIn('только хозяин', refused.message)
+        wrong = await self.link(self.owner, 'AAAA-AAAA', chat)
+        self.assertEqual(wrong.message, 'Код не подходит. Проверь буквы и цифры.')
+        async with self.db.transaction() as session:
+            fails = list((await session.scalars(select(RoomJoinAttempt).where(
+                RoomJoinAttempt.account_id == self.owner, RoomJoinAttempt.kind == 'code_fail'))).all())
+        self.assertEqual(len(fails), 1, 'a wrong code counts against guessing, like in the app')
+        room = await self.link(self.owner, code.lower().replace('-', ' '), chat)
+        self.assertEqual(room.id, self.room)
+
+        game, *_ = await self.running()
+        self.assertEqual(await self.nudges(game, GROUP_KIND), [], 'the start (and who is who) stays private')
+        command = await self.tick(game, 'group-tick-1')
+        rows = await self.nudges(game, GROUP_KIND)
+        self.assertEqual([(r.payload['event'], r.payload['window_idx'], r.chat_id, r.user_id) for r in rows],
+                         [('window', 2, chat, None)])
+        self.assertLessEqual(set(rows[0].payload), PUBLIC_PAYLOAD - {'account_id'})
+        async with self.db.transaction() as session:
+            await self.service(session).advance_due(game_id=game, command=command)
+            self.assertTrue(await summary_is_current(session, rows[0].payload, chat))
+        self.assertEqual(len(await self.nudges(game, GROUP_KIND)), 1, 'a replayed tick posts nothing new')
+
+        # A stranger cannot switch it off; the owner can, and a queued summary is then dropped.
+        async with self.db.transaction() as session:
+            with self.assertRaises(GroupLinkRefused):
+                await unlink_group(session, account_id=self.accounts[2], chat_id=chat, sender_is_admin=False)
+        async with self.db.transaction() as session:
+            self.assertEqual((await unlink_group(session, account_id=self.owner, chat_id=chat,
+                                                 sender_is_admin=False)).id, self.room)
+            self.assertIsNone(await room_group_chat(session, self.room))
+            self.assertFalse(await summary_is_current(session, rows[0].payload, chat))
+
+    async def test_a_new_link_moves_the_company_and_the_end_is_summed_up_without_the_ending_text(self):
+        code = await self.invite_code()
+        first, second = (-1_000_000_000_000 - uuid4().int % 1_000_000 for _ in range(2))
+        await self.link(self.owner, code, first)
+        await self.link(self.owner, code, second)
+        async with self.db.transaction() as session:
+            self.assertEqual(await room_group_chat(session, self.room), second, 'one group per company')
+        game, *_ = await self.running()
+        for i in range(40):
+            async with self.db.transaction() as session:
+                if (await session.get(NightGameSealed, game)).lifecycle == 'finished':
+                    break
+            await self.tick(game, f'group-end-{i:03d}')
+        finals = [r for r in await self.nudges(game, GROUP_KIND) if r.payload['event'] == 'final']
+        self.assertEqual(len(finals), 1)
+        self.assertEqual(finals[0].chat_id, second)
+        self.assertLessEqual(set(finals[0].payload), (PUBLIC_PAYLOAD - {'account_id'}) | {'final_code'})
+        self.assertTrue(finals[0].payload['final_code'])
 
 
 if __name__ == '__main__':

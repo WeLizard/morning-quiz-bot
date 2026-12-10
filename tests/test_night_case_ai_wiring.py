@@ -154,6 +154,30 @@ def test_mini_app_mounts_ai_routes_behind_room_principal_and_csrf(monkeypatch):
     asyncio.run(run())
 
 
+def test_free_text_is_offered_only_where_the_host_speaks(monkeypatch):
+    """Screen 20 «Своими словами»: the field appears with the durable dispatcher, i.e. a configured host."""
+    from application.night_case_ai_dispatch import NightCaseAIDispatcher
+    from infrastructure.night_ai_gateway import NightAIGateway
+
+    class SpeakingWiring(FakeWiring):
+        narration_ready = True
+        built = []
+
+        def dispatcher(self, database, app_factory):
+            dispatcher = NightCaseAIDispatcher(database, app_factory, lambda session: self.ai,
+                                               gateway=NightAIGateway([], enabled=True, external_allowed=False))
+            self.built.append(dispatcher)
+            return dispatcher
+
+    async def run():
+        wiring = SpeakingWiring()
+        async with client_for(mini_app(monkeypatch, wiring)) as client:
+            boot = await client.get('/api/night-case/bootstrap')
+            assert boot.json()['capabilities'] == {'legacy_mafia': True, 'free_intent': True, 'ai_narrator': True}
+        assert len(wiring.built) == 1
+    asyncio.run(run())
+
+
 def admin_app(router):
     session = SimpleNamespace(csrf='csrf-test')
     auth = SimpleNamespace(configured=True, get_session=lambda request: session)

@@ -439,10 +439,14 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         return night_ai.views(session, night_case_service_factory(session))
 
     if night_ai is not None and night_case_orchestrator is None:
-        # The orchestrator carries the starter's AI choice into the start transaction;
-        # without an intent transport it never offers free-text intent.
+        # The orchestrator carries the starter's AI choice into the start transaction. Free text («Своими словами»,
+        # screen 20) needs the durable dispatcher; it is given only where the host is configured to speak
+        # (NIGHT_AI_NARRATION_WORKER, the same gate as narration), otherwise the field stays hidden.
         from application.night_case_orchestrator import NightCaseOrchestrator
-        night_case_orchestrator = NightCaseOrchestrator(database, night_case_service_factory, night_ai_factory)
+        dispatcher = (night_ai.dispatcher(database, night_case_service_factory)
+                      if getattr(night_ai, 'narration_ready', False) else None)
+        night_case_orchestrator = NightCaseOrchestrator(database, night_case_service_factory, night_ai_factory,
+                                                        dispatcher=dispatcher)
     # Offline is fail-closed for groups; it never substitutes a permissive verifier.
     verifier = membership if membership is not None else (
         None if settings.offline or not settings.bot_token else TelegramMembership(settings.bot_token, proxy=settings.telegram_proxy))

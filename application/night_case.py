@@ -938,7 +938,8 @@ class NightCaseApplicationService:
             await self.transition_hook(TransitionContext(locked,case,rules,now,actor_key,command_summary),transition)
         # Private Telegram nudges: public facts only, deduped, delivered by the bot (MQB-012 stage 11).
         await enqueue_case_nudges(self.session,game=locked.game,case_doc=case.readonly(),rules_doc=rules.document(),
-            before=before,after=doc,messages=transition.messages,events=transition.events,actor_key=actor_key,now=now)
+            before=before,after=doc,messages=transition.messages,events=transition.events,actor_key=actor_key,now=now,
+            dossier=lambda account:_projection(case,rules,state,account)['self'])
         await self.session.flush()
         return state
 

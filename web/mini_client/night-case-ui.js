@@ -170,7 +170,7 @@ function open(options) {
     let lostLabel = '';
     let boot = options.bootstrap, fresh = null, ownDraft = '', channel = 'square', recipients = [], invitation = null, lookPick = null, lobbyDraft = '', chatFocus = false;
     // Choices of the removed-player forms outlive the poll re-render, like the chat draft.
-    let askGhost = null, askText = ''; const whisperTo = new Map(), hearingPick = new Map(), citePick = new Map(); let accuseOpen = false;
+    let askGhost = null, askText = '', freeText = ''; const whisperTo = new Map(), hearingPick = new Map(), citePick = new Map(); let accuseOpen = false;
     // «Улики» are tiles; a tapped tile opens its full record in a sheet from below (owner decision 2026-12-10).
     let sheetKey = null, feedToBottom = false;
     let viewer = boot?.viewer_account_id || null;
@@ -252,7 +252,7 @@ function open(options) {
         if (locked || !alive) return;
         locked = true; epoch++; controller.abort(); clearInterval(poll); timer?.stop(); timer = null;
         view = proposal = room = game = boot = invitation = viewer = null;
-        ownDraft = selectedOriginal = notice = askText = ''; recipients = []; channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
+        ownDraft = selectedOriginal = notice = askText = freeText = ''; recipients = []; channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
         ai = aiPresets = aiMode = null; aiAt = 0; aiKeyForm = false;
         outbox.clear(); clearHistory(); assets.clear(); assetWorld = null; worldPack = null; kit.useWorld?.(null);
         Q.nav.pop?.('night-case-room'); Q.nav.pop?.('night-case-section'); Q.nav.pop?.('night-case-pick'); popFlow(); Q.menu.register([], 'Ночной город');
@@ -450,7 +450,8 @@ function open(options) {
         const price = ghostKinds.has(proposal.kind) ? 'твоё единственное действие в этом окне'
             : cost ? `${plural(cost, 'действие', 'действия', 'действий')} из ${left}` : 'без траты действий';
         const split = /^([^:]{2,24}):\s/.exec(proposal.label || '');
-        const verb = CONFIRM_VERB[proposal.kind] || (split ? split[1] : 'Подтвердить');
+        // Own words (screen 20) are confirmed as such: the label names what the host understood, the verb stays plain.
+        const verb = proposal.free ? 'Подтвердить' : CONFIRM_VERB[proposal.kind] || (split ? split[1] : 'Подтвердить');
         return kit.dock({layout: 'row', hint: `${proposal.label || 'Действие'} · ${price}`,
             buttons: [cancel, button(verb, () => confirmProposal().catch(fail), 'primary')]});
     }
@@ -1386,7 +1387,8 @@ function open(options) {
         const people = card('people', 'Кто рядом', nearby.length ? String(nearby.length) : '',
             nearby.length ? put(el('ul', 'ncase-people'), ...nearby.map(person)) : p(said('Сейчас ты здесь один.', 'Сейчас ты здесь одна.')));
         if (own.finished_window && !actingAgain()) return [scene, shared, found, people];
-        const free = boot?.capabilities?.free_intent === true ? field('Что ты хочешь сделать?', '', true) : null;
+        const free = boot?.capabilities?.free_intent === true ? field('Что ты хочешь сделать?', freeText, true) : null;
+        free?.input.addEventListener('input', () => { freeText = free.input.value; });
         const go = moves.length ? card('door', 'Куда пойти', costLine(moves), put(el('div', 'ncase-map'), ...moves.map(placeTile))) : null;
         return [scene, shared, found, letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
@@ -1394,12 +1396,27 @@ function open(options) {
             talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talks.map(talkTile))) : null,
             acts.length || talks.length ? null : card('lens', 'Действия', '', p('Здесь пока нет доступных действий. Можно перейти в другое место или дождаться следующего окна.')),
             go,
-            ...(free ? [card('story', 'Своими словами', '', free.node, kit.stack(button('Предложить действие', async () => {
-                    const result = await mutate(api('intent'), {request_id: id(), text: free.input.value, selection_id: null});
-                    notice = result?.kind === 'clarification' ? 'Уточни действие: выбери одну из доступных кнопок. Пока ничего не потрачено.' : '';
-                    if (result?.kind === 'proposal') proposal = {...result.proposal, label: 'Предложенное действие'};
-                    render();
-                })))] : [])];
+            ...(free ? freeIntent(free, acts.concat(talks)) : [])];
+    }
+    // Screen 20 «Своими словами» (with the AI host): the host maps the words to one of the actions offered here;
+    // nothing is spent until the player confirms, and words it cannot map are answered with «Уточни действие».
+    function freeIntent(free, rows) {
+        const intro = put(el('div', 'ncase-free'), stateObj('pen'), el('p', 'nc-muted',
+            'Опиши, что хочешь сделать. Ведущий подберёт подходящее действие из доступных. Пока ты не подтвердишь, ничего не тратится.'));
+        const ask = card('story', 'Своими словами', '', intro, free.node, kit.row(button('Предложить действие', async () => {
+            const result = await mutate(api('intent'), {request_id: id(), text: free.input.value, selection_id: null});
+            notice = result?.kind === 'clarification' ? 'Уточни действие: выбери одну из доступных кнопок. Пока ничего не потрачено.' : '';
+            if (result?.kind === 'proposal') {
+                const row = rows.find(item => item.quote.selection_id === result.proposal.selection_id);
+                proposal = {...result.proposal, free: true, kind: row?.quote.kind, label: `Предложенное действие: ${row?.npc_title ? `${row.label} · ${row.npc_title}` : row?.label || 'действие'}`};
+            }
+            render();
+        })));
+        const row = proposal?.free ? rows.find(item => item.quote.selection_id === proposal.selection_id) : null;
+        const understood = row ? card('vial', 'Ведущий понял так', '', put(el('div', 'ncase-acts one'),
+            actTile(row, row.npc_title || row.label, {face: row.npc_character_id || null, sub: plural(Number(row.quote.cost) || 0, 'действие', 'действия', 'действий')})),
+            el('p', 'nc-muted', 'Если ведущий не поймёт, он скажет: «Уточни действие: выбери одну из доступных кнопок. Пока ничего не потрачено».')) : null;
+        return [ask, understood];
     }
     // A removed player: one free action per window (MANOR_MODULES_V2 §9). Everything offered comes from the menu.
     function removedActions() {

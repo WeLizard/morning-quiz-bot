@@ -1290,6 +1290,19 @@ for _id, _n, _p, _l, _col, (_oid, _on, _rn) in DYE_ROWS:
 for _id, _n, _p, _col in (('woad', 'Вайда', 14, '#5f7a9a'), ('madder_root', 'Корень марены', 24, '#a8503f'),
                           ('saffron_stigma', 'Рыльца шафрана', 65, '#d8552f')):
     ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='expedition', level=30)
+# Own beds of woad and madder (owner's decision 2026-12-10): a farm that has come back from BED_EXPEDITIONS expeditions grows
+# them on its beds. Two hours and thin on purpose: the beds are a steady trickle for the dyeworks, the expeditions stay the
+# rich source with finds and notes. Medium class, so not a field crop (the field loop above has run: ``field`` is set here). Saffron stays an expedition-only good (the caravan with a neighbour).
+# A crop with ``expeditions`` opens by crop_open, never by the plain level.
+BED_EXPEDITIONS = 10
+for _id, _n, _c, _q, _x, _col in (('woad', 'Вайда', 22, 3, 5, '#5f7a9a'), ('madder_root', 'Марена', 24, 2, 6, '#a8503f')):
+    CROPS[_id] = dict(id=_id, name=_n, cost=_c, seconds=7200, yield_qty=_q, price=ITEMS[_id]['price'], xp=_x, level=30, color=_col,
+                      field=False, expeditions=BED_EXPEDITIONS)
+
+
+def crop_open(crop, lv, expeditions=0):
+    """Whether a farm of level ``lv`` that has come back from ``expeditions`` expeditions may sow ``crop``."""
+    return lv >= crop['level'] and expeditions >= crop.get('expeditions', 0)
 ITEMS['mordant'] = dict(id='mordant', name='Протрава', price=19, color='#cfc7b2', kind='product', bound=True, level=25)
 BUILDINGS['dyeworks'] = dict(id='dyeworks', name='Красильня', cost=8000, level=25, w=2, h=2, decor=False)
 # recipe id (the note that teaches it), name, inputs, outputs, seconds

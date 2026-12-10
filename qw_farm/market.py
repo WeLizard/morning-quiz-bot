@@ -135,14 +135,14 @@ def reference_daily_income(lv):
     plots = int(PLOT_LIMITS[typical_size(lv)] * 0.7)
     best = 0
     for c in CROPS.values():
-        if c['level'] <= lv:
+        if c['level'] <= lv and not c.get('expeditions'):   # the reference farm has no expedition beds
             profit = c['yield_qty'] * ITEMS[c['id']]['price'] - c['cost']
             best = max(best, profit * min(3, 86400 / c['seconds'] * 0.5))
     return round(0.5 * plots * best)
 
 
 def _crop_prices(lv):
-    return sorted(ITEMS[c['id']]['price'] for c in CROPS.values() if c['level'] <= lv)
+    return sorted(ITEMS[c['id']]['price'] for c in CROPS.values() if c['level'] <= lv and not c.get('expeditions'))
 
 
 # --- caravan ---------------------------------------------------------------------------------------------
@@ -228,7 +228,8 @@ def make_contracts(farm, day):
     m = farm['market']
     lv = level(farm['xp'])
     rng = _rng(farm['id'], 'contracts', day)
-    crops = sorted(c['id'] for c in CROPS.values() if c['level'] <= lv and c['seconds'] <= 14400 and not c.get('orchard'))   # orchard fruit grows on trees
+    crops = sorted(c['id'] for c in CROPS.values() if c['level'] <= lv and c['seconds'] <= 14400 and not c.get('orchard')
+                   and not c.get('expeditions'))   # orchard fruit grows on trees; woad and madder go to the dyeworks, not to contracts
     types = {o['type'] for o in farm['objects']}
     recipes = sorted(r['id'] for r in RECIPES.values() if textile.recipe_level(farm, r) <= lv and r['building'] in types and not r.get('exclusive')
                      and sum(ITEMS[k]['price'] for k in r['outputs']) >= 8)
@@ -408,7 +409,7 @@ def max_extra_daily(lv, orders_per_day=6):
         xp = max(5, value // CARAVAN['xp_div']) * (100 + REP_BONUS * MAX_REP_LEVEL) // 100
         out['caravan'] = round((coins - value + xp) * 24 / CARAVAN['cooldown_hours'])
     plots = 4 + min(10, lv // 2)
-    wheatish = [c for c in CROPS.values() if c['level'] <= lv and c['seconds'] <= 14400]
+    wheatish = [c for c in CROPS.values() if c['level'] <= lv and c['seconds'] <= 14400 and not c.get('expeditions')]
     dearest = max(c['yield_qty'] * plots * ITEMS[c['id']]['price'] for c in wheatish)
     contracts = max(5 + lv, round(dearest * 0.15)) + max(6 + lv, round((140 + 8 * lv) * 0.2)) + 6 + 2 * lv
     xps = 2 + lv // 4 + 3 + lv // 3 + 4 + lv // 2

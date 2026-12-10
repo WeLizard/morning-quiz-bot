@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,calmBattle,playerLook,CALM_KEY} from './santa-battle.js?v=20261126-exit';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261124-coffee-cotton';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261210-dye-beds';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -18,10 +18,10 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261116-building-effects';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261209-expeditions';
+import * as NAV from './farm_nav.js?v=20261210-dye-beds';
 import {drawPlotCard} from './lumberjack_art.js';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261209-expeditions';
-import {CLASS_LABEL,LONG_HINT,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js';
+import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
 // The Telegram bridge (SDK, safe-area, fullscreen, BackButton, header colors) is the shared shell: window.QW from /app/shell/qw-shell.js.
 const QW=globalThis.QW;
@@ -714,7 +714,7 @@ function showSeedCard(ms=0){seedCardVisible=true;clearTimeout(seedCardTimer);upd
 function hideSeedCard(){clearTimeout(seedCardTimer);seedCardVisible=false;$('seedcard').hidden=true;}
 // [лента][Всё]: the seeds scroll in #seed-track; «Всё» is the bar's own last block, so it never covers the last seeds.
 function renderSeeds(){const bar=$('seedbar'),parent=$('seed-track'),scroll=parent.scrollLeft;parent.replaceChildren();bar.querySelector('#catalog-button')?.remove();bar.querySelector('#fert-toggle')?.remove();bar.hidden=!own();$('quick-stack').hidden=!own();$('harvest-all').hidden=!own();$('harvest-status').hidden=!own();updateSeedCard();updateRepeat();if(!own())return;
- for(let c of sortSeeds(Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard),S.me.level)){let locked=c.level>S.me.level,st=seedStats(c,S.catalog.items[c.id].price,S.speed,S.catalog.crop_classes),b=button(null,()=>{S.seed=c.id;renderSeeds();showSeedCard(2600);document.body.classList.remove('panel-open');},`seed ${S.seed===c.id?'active':''} cls-${st.cls}`,locked);b.addEventListener('pointerenter',()=>{if(c.id===S.seed)showSeedCard(2600);});b.addEventListener('pointerleave',()=>{if(c.id===S.seed)hideSeedCard();});b.addEventListener('focus',()=>{if(c.id===S.seed)showSeedCard(2600);});b.addEventListener('blur',()=>{if(c.id===S.seed)hideSeedCard();});const details=el('small',null,'seed-details');if(locked)details.append(el('span',`С ${c.level} ур.`));else details.append(el('span',`${fmt(c.cost)} мон.`),el('span',seedTimeText(st.seconds)));b.append(icon(c.id),el('span',c.name),details);b.dataset.class=st.cls;b.setAttribute('aria-label',locked?`${c.name}: нужен уровень ${c.level}`:seedLine(c,st));bindInfoPress(b,()=>({kind:'crop',id:c.id,name:c.name,level:c.level,locked,lock:locked?`С ${c.level} ур.`:''}));parent.append(b);}
+ for(let c of sortSeeds(Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard),S.me.level,expeditionsDone())){let lock=cropLock(c,S.me.level,expeditionsDone()),locked=!!lock,st=seedStats(c,S.catalog.items[c.id].price,S.speed,S.catalog.crop_classes),b=button(null,()=>{S.seed=c.id;renderSeeds();showSeedCard(2600);document.body.classList.remove('panel-open');},`seed ${S.seed===c.id?'active':''} cls-${st.cls}`,locked);b.addEventListener('pointerenter',()=>{if(c.id===S.seed)showSeedCard(2600);});b.addEventListener('pointerleave',()=>{if(c.id===S.seed)hideSeedCard();});b.addEventListener('focus',()=>{if(c.id===S.seed)showSeedCard(2600);});b.addEventListener('blur',()=>{if(c.id===S.seed)hideSeedCard();});const details=el('small',null,'seed-details');if(locked)details.append(el('span',lock.short));else details.append(el('span',`${fmt(c.cost)} мон.`),el('span',seedTimeText(st.seconds)));b.append(icon(c.id),el('span',c.name),details);b.dataset.class=st.cls;b.setAttribute('aria-label',locked?`${c.name}: ${lock.long}`:seedLine(c,st));bindInfoPress(b,()=>({kind:'crop',id:c.id,name:c.name,level:c.level,locked,lock:locked?lock.short:''}));parent.append(b);}
  for(const k of MERCH.seedPacks(S.catalog,stock,S.me.level)){const b=button(null,()=>{S.seed=k.id;renderSeeds();document.body.classList.remove('panel-open');},`seed ${S.seed===k.id?'active':''} cls-pack`);b.dataset.seedPack=k.id;const d=el('small',null,'seed-details');d.append(el('span','из пакета'),el('span',`осталось ${k.left}`));b.append(icon(k.id),el('span',k.name),d);b.setAttribute('aria-label',`${k.name}: посадить из пакета, осталось ${k.left}`);parent.append(b);}
  // «Недавнее»: the last placed buildings, trees, decor and roads, one tap back to placement (E1 variant B).
  const recent=recentEntries();
@@ -727,7 +727,7 @@ function renderSeeds(){const bar=$('seedbar'),parent=$('seed-track'),scroll=pare
  parent.scrollLeft=scroll;}
 function seedLine(c,st){return `${c.name} — семена ${fmt(c.cost)} мон., ${st.label}, ${timeText(st.seconds)}, урожай ×${c.yield_qty}, ≈${fmt(st.perHour)} мон./ч, ≈${fmt(st.xpPerHour)} опыта/ч`+(st.cls==='long'?`. ${LONG_HINT}.`:'');}
 // The card of the chosen seed: class, time, income and XP per hour, and a hint for long crops.
-function updateSeedCard(){const box=$('seedcard'),c=S.catalog?.crops[S.seed];if(!own()||!c||c.exotic||c.level>S.me.level){box.hidden=true;return;}
+function updateSeedCard(){const box=$('seedcard'),c=S.catalog?.crops[S.seed];if(!own()||!c||c.exotic||cropLock(c,S.me.level,expeditionsDone())){box.hidden=true;return;}
  const st=seedStats(c,S.catalog.items[c.id].price,S.speed,S.catalog.crop_classes),sig=[c.id,st.seconds,S.me.level].join();if(box.dataset.sig===sig){box.hidden=!seedCardVisible;return;}box.dataset.sig=sig;box.hidden=!seedCardVisible;box.dataset.class=st.cls;
  const head=el('div',null,'seedcard-head');head.append(el('b',c.name),el('span',st.label,'seedcard-class'),el('span',timeText(st.seconds)));
  box.replaceChildren(head,el('div',`урожай ×${c.yield_qty} · ≈${fmt(st.perHour)} мон./ч · ≈${fmt(st.xpPerHour)} опыта/ч`,'seedcard-line'));
@@ -743,8 +743,8 @@ function tapMachine(id){const plan=planTap(id,S.lastRun,S.me,S.catalog,now());
  if(plan){runPlan(plan);return;}
  const spec=S.catalog.equipment[id],box=el('div');
  if(id==='tractor'){const [w,sel]=field('Культура для трактора','select');
-  for(const crop of sortSeeds(Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard),S.me.level).filter(c=>c.level<=S.me.level)){const st=seedStats(crop,S.catalog.items[crop.id].price,S.speed,S.catalog.crop_classes),o=el('option',`${crop.name} · ${st.label} · ${timeText(st.seconds)} · ${crop.cost} мон.`);o.value=crop.id;sel.append(o);}
-  sel.value=S.catalog.crops[S.seed]?.level<=S.me.level?S.seed:sel.options[0]?.value;box.append(w,el('p','Засеет свободные грядки (до 24 за рейс). В следующий раз машина по нажатию повторит этот рейс сама.','note'));
+  for(const crop of sortSeeds(Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard),S.me.level,expeditionsDone()).filter(c=>!cropLock(c,S.me.level,expeditionsDone()))){const st=seedStats(crop,S.catalog.items[crop.id].price,S.speed,S.catalog.crop_classes),o=el('option',`${crop.name} · ${st.label} · ${timeText(st.seconds)} · ${crop.cost} мон.`);o.value=crop.id;sel.append(o);}
+  sel.value=[...sel.options].some(o=>o.value===S.seed)?S.seed:sel.options[0]?.value;box.append(w,el('p','Засеет свободные грядки (до 24 за рейс). В следующий раз машина по нажатию повторит этот рейс сама.','note'));
   modal(spec.name,box,[button('Засеять',safe(async()=>{const plan=planMachine({machine:id,crop:sel.value,replant:false},S.me,S.catalog,now());if(!plan.ok){toast(plan.why,true);return;}$('dialog').close();await runPlan(plan);}),'primary')]);return;}
  const [w,replant]=checkbox('Сразу пересеять те же культуры',true);box.append(w,el('p','Уберёт готовые зерновые (до 24 грядок за рейс). В следующий раз машина по нажатию повторит этот рейс сама.','note'));
  modal(spec.name,box,[button('Отправить комбайн',safe(async()=>{const plan=planMachine({machine:id,crop:'',replant:replant.checked},S.me,S.catalog,now());if(!plan.ok){toast(plan.why,true);return;}$('dialog').close();await runPlan(plan);}),'primary')]);}
@@ -1723,7 +1723,7 @@ function renderTeam(p){
    if(!owned)c.append(button(`Купить за ${spec.cost}`,()=>command('buy_equipment',{equipment:spec.id}),'primary wide',S.me.coins<spec.cost||S.me.level<spec.level));
    else if(spec.id==='tractor'){
     const [w,sel]=field('Культура для трактора','select');
-    for(let crop of sortSeeds(Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard),S.me.level).filter(c=>c.level<=S.me.level)){const st=seedStats(crop,S.catalog.items[crop.id].price,S.speed,S.catalog.crop_classes);let o=el('option',`${crop.name} · ${st.label} · ${timeText(st.seconds)} · ${crop.cost} мон./грядка`);o.value=crop.id;sel.append(o);}sel.value=S.tractorCrop||S.lastRun?.tractor?.crop||S.seed;if(!sel.value)sel.value=sel.options[0]?.value;
+    for(let crop of sortSeeds(Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard),S.me.level,expeditionsDone()).filter(c=>!cropLock(c,S.me.level,expeditionsDone()))){const st=seedStats(crop,S.catalog.items[crop.id].price,S.speed,S.catalog.crop_classes);let o=el('option',`${crop.name} · ${st.label} · ${timeText(st.seconds)} · ${crop.cost} мон./грядка`);o.value=crop.id;sel.append(o);}sel.value=S.tractorCrop||S.lastRun?.tractor?.crop||S.seed;if(!sel.value)sel.value=sel.options[0]?.value;
     const info=el('p',null,'note'),go=button('',()=>{S.tractorCrop=sel.value;runPlan(planMachine({machine:spec.id,crop:sel.value,replant:false},S.me,S.catalog,now()));},'secondary wide');
     const upd=()=>{const plan=planMachine({machine:spec.id,crop:sel.value,replant:false},S.me,S.catalog,now());info.textContent=plan.ok?`Засеем ${plan.count} грядок: ${fmt(plan.cost)} монет на семена. За рейс — не больше 24 грядок.`:plan.why;go.textContent=plan.ok?`Засеять свободные · ${plan.count}`:'Засеять свободные';go.disabled=!plan.ok;};
     sel.onchange=()=>{S.tractorCrop=sel.value;upd();};upd();
@@ -1776,6 +1776,8 @@ function routeCategory(route){const k=route?.category||route?.kind;return k==='f
 function tripCategory(trip){return trip.kind==='fishing'||trip.kind==='expedition'?trip.kind:routeCategory(S.catalog.routes[trip.route]);}
 // Words of the three kinds of trips: the forest walk, fishing, the far expedition.
 const TRIP_WORDS={forest:{name:'Вылазка',cancel:'Отменить вылазку',loot:'находок'},fishing:{name:'Рыбалка',cancel:'Отменить рыбалку',loot:'улова'},expedition:{name:'Экспедиция',cancel:'Отменить экспедицию',loot:'добычи'}};
+// Expeditions the farm has come back from: woad and madder beds open after catalog.crops[id].expeditions of them.
+function expeditionsDone(){return S.me?.expeditions?.total||0;}
 function expeditionLevel(){const l=Object.values(S.catalog?.routes||{}).filter(r=>r.kind==='expedition').map(r=>r.level);return l.length?Math.min(...l):0;}
 function tripEarlyLoot(trip){
  const total=Math.max(1,trip.ready_at-trip.started_at),elapsed=Math.max(0,now()-trip.started_at),loot={},pct=undoRules().late_loot_pct;

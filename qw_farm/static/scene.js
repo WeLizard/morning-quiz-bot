@@ -1016,6 +1016,10 @@ export class FarmScene {
    return true;
   }
   switch(id){
+  // woad (own dye bed, FARM_DYEWORKS §6): blue-green rosette, a tall stem and a dome of tiny yellow flowers; madder: stems with
+  // star whorls of narrow leaves, dark berries and the red root showing when ripe.
+  case 'woad':{for(let k=-2;k<=2;k++)L(x,y-1,-Math.PI/2+k*.45,7,1.5,k%2?'#7a9c8e':'#8aad9b');this.line(x,y,sx,y-h*1.2,'#6f8f8a',1.3);for(let k=-1;k<=1;k+=2)this.line(sx,y-h*.85,sx+k*5,y-h*1.05,'#6f8f8a',1);const col=ok?'#e8c64a':'#c9cf7a';for(const [dx,dy] of [[-5,1.05],[0,1.2],[5,1.05],[-2.5,1.13],[2.5,1.13]]){this.ellipse(sx+dx,y-h*dy,2.4,1.8,col);if(ok)this.ellipse(sx+dx+.6,y-h*dy-.6,1,.8,'#f3dc78')}return true;}
+  case 'madder_root':{for(let k=-1;k<=1;k++){const bx=sx+k*5,by=y-h*(.9-Math.abs(k)*.15);this.line(x,y,bx,by,'#7f9a6a',1);for(const t of [.45,.75])for(let a=0;a<4;a++)L(x+(bx-x)*t,y+(by-y)*t,a*Math.PI/2+.4,4,1.1,'#8fae6f');if(ok){this.ellipse(bx,by,1.2,1.2,'#3b2a33');this.ellipse(bx+1.5,by+1,1,1,'#4a3240')}}if(ok){this.line(x-3,y+.5,x-5,y+1.5,'#b8574c',1.4);this.line(x+2,y+.5,x+4.5,y+1.2,'#c26a55',1.2);this.ellipse(x,y,2.2,1.1,'#b8574c')}return true;}
   case 'beet':for(let k=-1;k<=1;k++){this.line(x+k*2,y-1,sx+k*4,y-h*.8,'#b9607a',1.3);L(sx+k*4,y-h*.8,-Math.PI/2+k*.5,7,2.6,k?'#6f9a5d':'#7fab68')}this.ellipse(x,y-1,3.4,2.6,'#b3566f');return true;
   case 'cucumber':this.line(x,y,x-7,y-1,ST,1);this.line(x,y,x+8,y-1,ST,1);this.ellipse(x-7,y-3,5,2.6,'#6aa05b');this.ellipse(x+8,y-3,5,2.6,'#5f9553');this.ellipse(x,y-6,4,2.4,'#78ab66');this.ellipse(x+2,y,2*(1+f*.6),1.2*(1+f*.5),ok?'#4f8a3f':'#8bb86f');this.ellipse(x-4,y-2,1.8,3,ok?'#4f8a3f':'#8bb86f');return true;
   case 'peas':this.line(x,y,sx,y-h*1.2,'#7fae62',1.2);this.line(x+5,y+1,x+5,y-h*1.3,'#a68b60',.9);for(let k=0;k<4;k++)L(sx,y-h*(.3+k*.22),k%2?-.4:Math.PI+.4,5,1.7,'#8dbb70');for(let k=0;k<3;k++)this.ellipse(sx+(k%2?4:-4),y-h*(.4+k*.2),3,1.2,ok?'#6fa856':'#a6cf84');return true;
@@ -1068,6 +1072,8 @@ export class FarmScene {
   const fruit=(col,n)=>{if(f>.42)for(let k=0;k<n;k++)this.ellipse(x+(k-(n-1)/2)*4,y-4-k%2*3,1.6+(f-.42)*5,1.6+(f-.42)*5,col)};
   const G='#719856',G2='#8daf66',G3='#5f8a4e';
   switch(id){
+  case 'woad':for(let k=-2;k<=2;k++)this.leaf(x,y-1,up+k*.5,3+g*4,1.2,k%2?'#7a9c8e':'#8aad9b');break;
+  case 'madder_root':this.line(x,y,sx,top,'#7f9a6a',.9);for(const t of [.5,.9])for(let a=0;a<4;a++)this.leaf(x+(sx-x)*t,y+(top-y)*t,a*Math.PI/2+.4,2+g*1.5,.8,'#8fae6f');break;
   case 'wheat':grass(3,'#8fb06a','#a4b672',1);if(f>.45)this.ellipse(sx,top,1.2,2.4,'#d9c777');break;
   case 'oat':grass(4,'#8cae7e','#a2bd8a',.95);if(f>.45){this.ellipse(sx-2,top+1,1,2,'#cdb86f');this.ellipse(sx+2,top,1,2,'#cdb86f')}break;
   case 'rye':grass(3,'#8aa08c','#9db39a',1.3);if(f>.45)this.ellipse(sx,top,1,3,'#c2ae7a');break;

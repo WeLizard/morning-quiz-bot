@@ -17,7 +17,7 @@ K = {30: .091, 120: .183, 300: .289, 900: .5, 1800: .707, 3600: 1, 7200: 1.414, 
 # The r9 crop set. R16 (levels 18-50, docs/tasks/FARM_GROWTH_PLAN.md) added crops to the catalog later; they deliberately repeat
 # the top r9 tiers (the same few time/yield/XP rows from level 18 to 50) and are not on the r9 value law, so the r9 rules below
 # are checked on the r9 crops only. What must hold for every crop (grid, class, field flag) has its own test at the end of the file.
-R9_CROPS = {k: c for k, c in CROPS.items() if k not in R16_CROP_IDS}
+R9_CROPS = {k: c for k, c in CROPS.items() if k not in R16_CROP_IDS and not c.get('expeditions')}
 STARTERS = {'wheat', 'carrot', 'corn', 'clover'}       # the first minutes of the game are not on the law
 BANDS = {
     (1, 4): dict(fast={'wheat', 'carrot', 'corn', 'clover', 'beet', 'strawberry', 'basil'},
@@ -44,7 +44,7 @@ def test_catalog_validates_and_is_versioned():
     validate()
     assert VERSION == 'farm-2026-10-r9'
     assert set(CROP_TUNING_R9) == set(R9_CROPS)      # every r9 crop is tuned; later crops live in the R16 rows
-    assert set(CROP_TUNING_R9).isdisjoint(R16_CROP_IDS) and set(CROPS) == set(R9_CROPS) | R16_CROP_IDS
+    assert set(CROP_TUNING_R9).isdisjoint(R16_CROP_IDS) and set(CROPS) == set(R9_CROPS) | R16_CROP_IDS | {'woad', 'madder_root'}
 
 
 def test_every_crop_time_is_on_the_grid_and_matches_the_tuning_table():

@@ -344,7 +344,7 @@ class Sim:
         lv = self.lv()
         rows = []
         for c in C.CROPS.values():
-            if c['level'] <= lv and not c.get('orchard'):   # fruit grows on trees now (FARM_ORCHARD.md)
+            if c['level'] <= lv and not c.get('orchard') and not c.get('expeditions'):   # fruit grows on trees now (FARM_ORCHARD.md); dye beds feed the dyeworks
                 profit = c['yield_qty'] * c['price'] - c['cost']
                 e = self.eff(c['seconds'], now)
                 rows.append(((c['xp'] + 0.25 * profit) / e, c))

@@ -45,6 +45,9 @@ from storage.models import (ChatMember, Game, GameEvent, Room,
 from storage.notifications import NotificationQueue
 
 
+ROOM_BUSY_WITH_CASE = 'В этой компании идёт дело. Быструю партию собери в другой компании.'
+
+
 def _atomic_game_command(method):
     """Keep command receipt, state transition, event and result all-or-nothing.
 
@@ -539,10 +542,16 @@ class MafiaApplicationService:
             raise ValueError('Стол в этой комнате уже создан.')
         from domain.mafia import new_room_lobby
         lobby = new_room_lobby(room_id, account_id, name, room.world)
-        row = await self.games.create_room_current(
-            room_id=room_id, mode='mafia', state=lobby,
-            actor_account_id=account_id,
-        )
+        try:
+            row = await self.games.create_room_current(
+                room_id=room_id, mode='mafia', state=lobby,
+                actor_account_id=account_id,
+            )
+        except ValueError as error:
+            if str(error) == 'active_game_conflict':
+                # One game per room: a week-long case holds the company until it ends.
+                raise ValueError(ROOM_BUSY_WITH_CASE) from None
+            raise
         cached, result = await self.games.reserve_command(
             command_id=command_id, game_id=row.id, actor_account_id=account_id,
             kind='mafia.room.create', expected_revision=None,

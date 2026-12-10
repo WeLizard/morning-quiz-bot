@@ -689,9 +689,10 @@ function open(options) {
     };
     const popFlow = () => { Q.nav.pop?.('night-case-case'); Q.nav.pop?.('night-case-new'); };
     // «6 человек · идёт дело, окно 5» (mockup 1, «Твои компании»).
-    function companyLine(row) {
+    function companyLine(row, item = null) {
         const people = plural(Number(row?.members) || 1, 'человек', 'человека', 'человек');
-        const state = !row || ['none', 'stopped'].includes(row.status) ? 'свободна'
+        const state = item?.game === 'mafia' ? 'идёт быстрая партия'
+            : !row || ['none', 'stopped'].includes(row.status) ? 'свободна'
             : row.status === 'lobby' ? `сбор на дело, за столом ${row.players || 1}`
             : row.status === 'running' ? `идёт дело, окно ${row.window?.idx || 1}`
             : row.status === 'finished' ? 'дело закрыто' : row.status === 'interrupted' ? 'дело на паузе' : 'дело недоступно';
@@ -726,10 +727,12 @@ function open(options) {
             ...playing.flatMap(({item, row}) => myCase(item, row, arts.get(row.room_id)))) : null;
         const list = el('ul', 'nc-list ncase-rows');
         for (const item of rooms) {
-            const row = cases.get(item.id), action = button('Открыть', () => enterRoom(item));
+            // A company at a quick-game table opens that table, not the case screens.
+            const row = cases.get(item.id), quickTable = item.game === 'mafia' && typeof options.quick === 'function';
+            const action = button('Открыть', () => quickTable ? options.quick(item) : enterRoom(item));
             action.classList.add('compact');
             list.append(put(el('li'), thumbImg(row?.world || item.world), put(el('div'), el('span', 'ttl', item.title || 'Компания'),
-                el('span', 'meta', mine ? companyLine(row) : item.role === 'owner' ? 'ты хозяин' : 'ты участник')), action));
+                el('span', 'meta', mine ? companyLine(row, item) : item.game === 'mafia' ? 'идёт быстрая партия' : item.role === 'owner' ? 'ты хозяин' : 'ты участник')), action));
         }
         if (!rooms.length) list.append(put(el('li', 'nc-empty'), el('span', 'nc-muted', 'Собери компанию и пригласи друзей: «Новое дело» внизу. Играть можно от 3 до 12 — сколько пришло, столько и играет, невзятых героев ведёт игра.')));
         const code = field('Код или ссылка приглашения');
@@ -741,10 +744,15 @@ function open(options) {
             const value = await mutate('/api/guest/rooms/join', params);
             if (value) await enterRoom(value);
         })));
+        // The short game of the first version stays as its own mode (owner's answer В14, 2026-12-10): the week-long case
+        // is the main thing here, the quick game is offered beside it and opens its own screens (night-city-ui.js).
+        const quick = typeof options.quick === 'function' ? kit.panel({icon: 'moon', title: 'Быстрая партия', count: '4–12 игроков'},
+            p('Партия на один вечер с тайными ролями: ночь, день, голосование, пока одна из сторон не победит. Ведёт приложение, около 20 минут.'),
+            kit.stack(button('Собрать стол', () => options.quick()))) : null;
         frame([kit.scene({shell: 'entry', size: 'tall', eyebrow: 'Детективы на неделю', title: 'Ночной город', text: 'Детективные истории в разных мирах. Компания берёт дело и неделю живёт в нём: заходи, когда удобно, игра сама напишет, что случилось.'}),
             put(el('div', 'nc-col'), mineCard, join),
             put(el('div', 'nc-col'), open ? openTables(arr(open.items).filter(item => item.game === 'night_case')) : null,
-                kit.panel({icon: 'table', title: 'Твои компании', count: rooms.length ? String(rooms.length) : ''}, list))],
+                kit.panel({icon: 'table', title: 'Твои компании', count: rooms.length ? String(rooms.length) : ''}, list), quick)],
         'Ночной город', 'QuizzyWizzy', kit.dock({buttons: [button('Новое дело', () => showWorlds(null), 'primary')]}));
     }
     /* «Новое дело» (mockups 2–3): a world, then its case, then the company. `fresh.room` is set when an owner

@@ -209,12 +209,16 @@ def test_standalone_mafia_uses_account_membership_and_shared_deadline_worker(pg_
                     ) for index, account_id in enumerate(accounts)
                 ])
             async with database.transaction() as session:
+                rooms = RoomApplicationService(session)
+                assert [item['game'] for item in await rooms.list_mine(account_id=accounts[1])] == [None]
                 lobby = await MafiaApplicationService(session).create_room_lobby(
                     room_id=room_id, account_id=accounts[0], name='Игрок 1',
                     command_id='room-mafia-create-0001',
                 )
                 assert lobby['is_host'] and lobby['joined']
                 assert 'assignments' not in lobby
+                # The case entry tells a company with a quick-game table from a free one.
+                assert [item['game'] for item in await rooms.list_mine(account_id=accounts[1])] == ['mafia']
             async with database.transaction() as session:
                 service = MafiaApplicationService(session)
                 for index, account_id in enumerate(accounts[1:], 2):

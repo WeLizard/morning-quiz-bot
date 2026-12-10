@@ -472,15 +472,23 @@ const ncWrites = (app, suffix) => app.requests.filter(r => r.path === ncq(`${NCB
 async function ncEntry(app) { await findButton(app.content, 'Открыть дело').click(); await flush(); await flush(); }
 async function ncTable(app) { await ncEntry(app); await findButton(app.content, 'Открыть').click(); await flush(); await flush(); await flush(); }
 
-test('Case enabled opens the weekly case with no Mafia prototype entry, even when the server allows it', async () => {
+test('Case enabled opens the weekly case first; «Быстрая партия» opens the short game and leads back to the case', async () => {
     const overrides = ncOverrides(ncLobby(), {
         '/api/night-case/bootstrap?identity=guest': {status: 200, body: {enabled: true, capabilities: {legacy_mafia: true}}},
+        [ncq('/api/guest/rooms')]: {status: 200, body: {items: []}},
     });
     const app = await application(true, '', {savedGuest: true, manualTimers: true, nightCaseEnabled: true, overrides});
     await ncEntry(app);
     assert.equal(app.nightCaseMounts.length, 1);
-    assert.equal(app.nightCaseMounts[0].openLegacy, undefined);
-    assert.ok(!app.requests.some(row => row.path.includes('/mafia/')));
+    assert.ok(!app.requests.some(row => row.path.includes('/mafia/')), 'the case entry asks nothing of the short game');
+    assert.equal(typeof app.nightCaseMounts[0].quick, 'function', 'owner\'s answer В14: the short game is offered beside the case');
+    app.nightCaseMounts[0].quick(); await flush(); await flush();
+    assert.equal(app.content.querySelector('h1').textContent, 'Быстрая партия');
+    assert.ok(findButton(app.content, 'Собрать компанию'));
+    assert.doesNotMatch(app.content.textContent, /[Дд]ело/, 'the short game never calls itself a case');
+    assert.equal(typeof app.qw.rootBack, 'function', 'the first screen of the short game has ‹');
+    app.qw.rootBack(); await flush(); await flush();
+    assert.equal(app.nightCaseMounts.length, 2, '‹ from the short game returns to the case entry; «Главное меню» stays the hub');
 });
 
 test('Night City entry is one screen for Telegram and the browser: company, invitation, rooms, open tables, Telegram group', async () => {
@@ -536,7 +544,7 @@ test('«Собрать компанию» creates the room and the owner\'s tabl
     await ncEntry(app);
     await findButton(app.content, 'Собрать компанию').click(); await flush(); await flush(); await flush();
     const create = app.requests.find(r => r.path === ncq('/api/guest/rooms') && r.options.method === 'POST');
-    assert.equal(JSON.parse(create.options.body).title, 'Ночной город');
+    assert.equal(JSON.parse(create.options.body).title, 'Быстрая партия');
     assert.match(JSON.parse(create.options.body).request_id, /^00000000-/);
     const table = ncWrites(app, '/lobby')[0];
     assert.deepEqual(JSON.parse(table.options.body), {});
@@ -662,9 +670,9 @@ test('leaving: a seat in an unstarted table, or the room itself; during a game t
     await ncTable(playing);
     assert.ok(!playing.qw.items.some(item => item.id === 'nc-unseat'));
     playing.qw.items.find(item => item.id === 'nc-leave').onSelect(); await flush();
-    assert.match(playing.content.textContent, /твой герой выбудет из дела/);
+    assert.match(playing.content.textContent, /твой герой выбудет из партии/);
     await findButton(playing.content, 'Остаться').click(); await flush();
-    assert.doesNotMatch(playing.content.textContent, /выбудет из дела/);
+    assert.doesNotMatch(playing.content.textContent, /выбудет из партии/);
     playing.qw.items.find(item => item.id === 'nc-leave').onSelect(); await flush();
     await findButton(playing.content, 'Покинуть комнату').click(); await flush(); await flush();
     const leave = playing.requests.find(r => r.path === ncq(`${NCB}/leave`));
@@ -934,8 +942,8 @@ test('Night City runs in game mode: no hub chrome, back leads to the main menu, 
     assert.equal(app.qw.mode, 'game');
     assert.equal(app.qw.rootBack, null, 'game root: BackButton and ⚙ lead to the main menu via onHome');
     assert.equal(typeof app.qw.onHome, 'function');
-    assert.equal(app.content.querySelector('h1').textContent, 'Ночной город');
-    assert.match(app.content.textContent, /Ночной город · Дело 01/);
+    assert.equal(app.content.querySelector('h1').textContent, 'Быстрая партия');
+    assert.match(app.content.textContent, /Ночной город/);
     assert.equal(app.content.querySelectorAll('button').some(b => /К играм|К комнатам/.test(b.textContent)), false);
     assert.deepEqual(Array.from(app.qw.items, item => item.id), ['nc-rules']);
     await app.ui.back(); await flush(); await flush();

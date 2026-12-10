@@ -82,8 +82,43 @@ test('Case entry is the game root: no Mafia, no single-case hero, companies and 
     assert.doesNotMatch(all, /Хозяин исчез|Твои комнаты/);
     for (const label of ['Твои компании', 'Новое дело', 'Войти по приглашению']) assert.match(all, new RegExp(label));
     assert.equal(opened, 0);
+    assert.doesNotMatch(all, /Быстрая партия/, 'no quick game unless the app offers it');
     fixture.handle.close();
     assert.equal(fixture.intervals.size, 0);
+});
+
+test('Case entry offers «Быстрая партия» beside the case: one button, the case stays the main action (В14)', async () => {
+    let quick = 0;
+    const fixture = controller(view(), url => url === '/api/guest/rooms' ? {items: []} : undefined,
+        {target: null, bootstrap: {enabled: true, viewer_account_id: VIEWER}, quick: () => quick++});
+    await settle();
+    const textOf = node => [node.textContent || '', ...(node.children || []).map(textOf)].join(' ');
+    assert.match(textOf(fixture.host), /Быстрая партия/);
+    assert.doesNotMatch(textOf(fixture.host), /побаловаться/);
+    const gather = find(fixture.host, node => node.tagName === 'button' && node.textContent === 'Собрать стол');
+    assert.ok(gather);
+    assert.doesNotMatch(gather.className, /primary/, 'the primary action of the entry is «Новое дело»');
+    await gather.click(); await settle();
+    assert.equal(quick, 1);
+    fixture.handle.close();
+});
+
+test('a company with a quick-game table is listed as such, not «свободна»', async () => {
+    const fixture = controller(view(), url => url === '/api/guest/rooms' ? {items: [{id: 'q', title: 'Быстрая партия', role: 'owner', game: 'mafia'}, {id: 'f', title: 'Пятничная', role: 'owner', game: null}]}
+        : url === '/api/night-case/mine' ? {items: []} : undefined, {target: null, bootstrap: {enabled: true, viewer_account_id: VIEWER}});
+    await settle();
+    const textOf = node => [node.textContent || '', ...(node.children || []).map(textOf)].join(' ');
+    const all = textOf(fixture.host);
+    assert.match(all, /1 человек · идёт быстрая партия/);
+    assert.match(all, /1 человек · свободна/);
+    const opened = [];
+    fixture.handle.close();
+    const again = controller(view(), url => url === '/api/guest/rooms' ? {items: [{id: 'q', title: 'Быстрая партия', role: 'owner', game: 'mafia'}]}
+        : url === '/api/night-case/mine' ? {items: []} : undefined, {target: null, bootstrap: {enabled: true, viewer_account_id: VIEWER}, quick: room => opened.push(room.id)});
+    await settle();
+    await find(again.host, node => node.tagName === 'button' && node.textContent === 'Открыть').click(); await settle();
+    assert.deepEqual(opened, ['q'], '«Открыть» leads to the quick-game table of that company');
+    again.handle.close();
 });
 
 test('a company is one step below the root: Back returns to the company list', async () => {

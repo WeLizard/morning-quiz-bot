@@ -1888,18 +1888,22 @@
         if (target && target === state.nightTarget) { consumeNightLaunch(target); state.nightTarget = null; }
         state.page = 'mafia'; nav.hidden = true; feedback.textContent = ''; content.replaceChildren(); content.dataset.page = 'night';
         const identity = state.authenticated ? 'telegram' : 'guest';
+        // «Быстрая партия» (the short mafia game, owner's answer В14 2026-12-10) opens from the case entry; ‹ on its
+        // first screen leads back there. A Telegram group's /mafia link (chatId) opens it directly.
+        const quick = target?.mode === 'legacy_mafia';
         shell({game: true, onHome: () => { if (state.authenticated) navigate('home'); else guestHome(); }});
         if (!window.NightCity) { note(content, 'Ночной город не загрузился. Обнови приложение.', 'error'); return; }
-        // The Mafia prototype is not a menu item: with the weekly case enabled every room and
-        // invite opens the case. Only an explicit chat id or mode reaches the prototype.
-        const legacy = target?.chatId || target?.mode === 'legacy_mafia';
+        // With the weekly case enabled every room and invite opens the case; only an explicit chat id or the
+        // quick-game mode reaches the short game.
+        const legacy = target?.chatId || quick;
         if (window.NightCase && !legacy) {
             try {
                 const bootstrap = await guestRequest(`/api/night-case/bootstrap?identity=${identity}`);
                 if (version !== generation) return;
                 if (bootstrap.enabled === true) {
                     window.NightCity.close();
-                    window.NightCase.open({host: content, target, identity, bootstrap, isCurrent: () => version === generation});
+                    window.NightCase.open({host: content, target, identity, bootstrap, isCurrent: () => version === generation,
+                        quick: room => openNightCity({mode: 'legacy_mafia', ...(room?.id ? {room} : {})})});
                     return;
                 }
                 window.NightCase.close();
@@ -1917,6 +1921,7 @@
             target = {...rest, short: code};
         }
         window.NightCity.open({host: content, target, identity, gm, botUsername: state.botUsername,
+            exit: quick && window.NightCase ? () => openNightCity() : null,
             isCurrent: () => version === generation,
             groups: state.authenticated ? state.chats.filter(chat => ['group', 'supergroup'].includes(chat.type)) : [],
             telegram: () => (tg?.initData ? tg : null)

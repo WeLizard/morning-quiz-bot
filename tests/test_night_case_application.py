@@ -531,7 +531,8 @@ class NightApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
                         room_id=self.room,account_id=self.owner,name='Owner',command_id=uuid4().hex)
                 return True
             except ValueError as e:
-                self.assertEqual(str(e),'active_game_conflict'); return False
+                from application.mafia import ROOM_BUSY_WITH_CASE
+                self.assertEqual(str(e),ROOM_BUSY_WITH_CASE); return False  # the player reads why, not a code
         self.assertEqual(sorted(await asyncio.wait_for(asyncio.gather(night(),mafia()),20)),[False,True])
 
     async def test_fence_is_first_sql_and_generic_command_api_rejects_internal_markers(self):

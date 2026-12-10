@@ -13,7 +13,7 @@ from domain.mafia import MIN_PLAYERS, MAX_PLAYERS, open_table_summary
 from domain.night_worlds import require_age_ok, world_age, world_or_default
 from storage.models import Game, NightGameSealed, Room, RoomInvite, RoomMembership
 from storage.admin_actions import operation_fence
-from storage.games import GameRepository
+from storage.games import GameRepository, night_family_unfinished
 from application import room_limits
 from application.room_limits import InviteRejected, RoomRateLimited  # noqa: F401  (re-exported for adapters)
 
@@ -124,7 +124,15 @@ class RoomApplicationService:
                 Room.kind == 'standalone',
             ).order_by(Room.created_at.desc(), Room.id)
         )).all()
-        return [self.projection(room, membership) for room, membership in rows]
+        # Which Night City game holds each company now: a week-long case or a quick game («Быстрая партия»), so the
+        # case entry does not call a company with a quick-game table «свободна» (owner's answer В14, 2026-12-10).
+        playing = {}
+        if rows:
+            games = (await self.session.scalars(select(Game).where(
+                Game.room_id.in_([room.id for room, _ in rows]), Game.is_current.is_(True),
+                Game.mode.in_(['mafia', 'night_case'])))).all()
+            playing = {game.room_id: game.mode for game in games if night_family_unfinished(game)}
+        return [{**self.projection(room, membership), 'game': playing.get(room.id)} for room, membership in rows]
 
     async def get_mine(self, *, account_id: UUID, room_id: str) -> dict:
         row = await self.session.execute(

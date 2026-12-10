@@ -1,13 +1,16 @@
-/* «Ночной город»: the room app over the kit of night-city-kit.js (loaded first).
-   The shared entry (company, invitation, your rooms, open tables, Telegram group), rooms, invites and links, and the
-   short mafia test game as a thin layer over the kit (MQB-004; a platform check, not the future game — the prototype
-   MQB-012 removes in stage 12).
+/* «Ночной город» · «Быстрая партия»: the short mafia game over the kit of night-city-kit.js (loaded first).
+   Its own entry (company, invitation, your rooms, open tables, Telegram group), rooms, invites and links (MQB-004).
+   It stays beside the week-long case as a separate mode (owner's answer В14 in MQB-012, 2026-12-10): the case
+   entry offers «Быстрая партия», and these screens say «Быстрая партия», never «дело».
    DOM is built with createElement only: names, messages and server text are never parsed as HTML. */
 (() => {
 'use strict';
 const NightCity = window.NightCity;
 const {kit, parseLaunch, parseInvite} = NightCity;
 const {DEFAULT_WORLD, SHELL_ART, WORLD_ID, ageBadge, attr, clockText, el, http, later, packUrl, put, rich, setVar, shell, textNode, uncertain, uuid, withClass, within} = NightCity.lib;
+
+// The quick game gathers its own company, apart from the companies that play a week-long case (one game per room).
+const QUICK_ROOM = 'Быстрая партия';
 
 /* ================= app ================= */
 const ROLES = {
@@ -74,10 +77,10 @@ function open(options) {
         const lobby = ctx.view === 'table' ? ctx.data?.lobby : null;
         kit.music.follow(lobby ? {world: kit.world, status: lobby.status} : {shell: true});
     }
-    function menu(items) { Q.menu.register(items.filter(Boolean), 'Ночной город'); }
+    function menu(items) { Q.menu.register(items.filter(Boolean), 'Быстрая партия'); }
     // Menu glyphs come from the shell's vector sprite, never from a world's art.
     const menuIcon = name => `<use href="${SHELL_ART}icons.svg#nc-i-${name}"/>`;
-    const rulesItem = () => ({id: 'nc-rules', label: 'Правила дела', hint: 'роли, фазы, кто побеждает', icon: menuIcon('papers'), onSelect: () => showOverlay('rules')});
+    const rulesItem = () => ({id: 'nc-rules', label: 'Правила партии', hint: 'роли, фазы, кто побеждает', icon: menuIcon('papers'), onSelect: () => showOverlay('rules')});
 
     /* ---------- the world of the table: loaded lazily, applied when ready ---------- */
     /** Loads the pack of a world and applies it. Waits for the art only briefly: a slower pack re-skins the table when it arrives,
@@ -129,7 +132,7 @@ function open(options) {
         const thumb = entry ? kit.thumbUrl(entry) : '';
         const story = entry ? kit.panel({icon: 'story', title: 'Сюжет'}, put(el('div', `nc-story${thumb ? '' : ' nothumb'}`), thumb ? Object.assign(el('img'), {src: thumb, alt: ''}) : null,
             put(el('div'), put(el('strong'), entry.title, ageBadge(18)), entry.era ? el('span', null, entry.era) : null))) : null;
-        frame({eyebrow: 'Ночной город · Для взрослых', title: ctx.view === 'table' ? tableTitle() : 'Ночной город', scene: {shell: 'invite'}, main: [
+        frame({eyebrow: 'Быстрая партия · Для взрослых', title: ctx.view === 'table' ? tableTitle() : 'Быстрая партия', scene: {shell: 'invite'}, main: [
             kit.scene({shell: 'invite', size: 'tall', eyebrow: put(el('span', 'nc-age-plate'), ageBadge(18)), title: 'Только для взрослых', text: 'В этом сюжете есть сцены для взрослых. Тебе есть 18?'}),
             story ? put(el('div', 'nc-span nc-col'), story) : null],
             dock: kit.dock({layout: 'row', hint: 'Ответ запомнится на этом устройстве', buttons: [kit.button('Назад', () => { Q.nav.pop?.('nc-age'); ageBack(); }), kit.button('Мне есть 18', () => ageYes(), {kind: 'primary'})]})});
@@ -141,14 +144,14 @@ function open(options) {
     async function showEntry(message = null) {
         stopTable(); ctx.view = 'entry'; ctx.room = ctx.group = ctx.data = null; ctx.notice = message;
         kit.useWorld(null); ctx.worldWanted = null;     // the shell has no world
-        Q.nav.setRoot(null);
+        Q.nav.setRoot(typeof options.exit === 'function' ? () => options.exit() : null);   // opened from the case entry: ‹ leads back there
         menu([rulesItem()]);
         const rooms = kit.panel({icon: 'calendar', title: 'Твои комнаты'}, kit.note('Загружаем…'));
         const tables = el('div', 'nc-open-slot');
         const join = kit.panel({icon: 'key', title: 'Войти по приглашению'},
             kit.joinField({onSubmit: (text, button) => joinByText(text, button)}),
             kit.note('Код или ссылку присылает хозяин комнаты.'));
-        frame({eyebrow: 'Ночной город · Дело 01', title: 'Ночной город', scene: {shell: 'rooms'}, main: [
+        frame({eyebrow: 'Ночной город', title: 'Быстрая партия', scene: {shell: 'rooms'}, main: [
             kit.scene({shell: 'entry', size: 'tall', eyebrow: 'Мафия · 4–12 игроков', title: 'Город засыпает',
                 text: 'Роли тайные, ведущий — приложение. Партия около 20 минут.',
                 body: kit.stack(kit.button('Собрать компанию', gatherCompany, {kind: 'primary', icon: 'people', crumb: 'nc-gather'}))}),
@@ -237,8 +240,8 @@ function open(options) {
         gathering = true; ctx.notice = null;
         try {
             const data = await request('/api/guest/rooms');
-            let room = (data.items || []).find(item => item.role === 'owner' && item.title === 'Ночной город');
-            if (!room) room = await request('/api/guest/rooms', {method: 'POST', body: {request_id: uuid(), title: 'Ночной город'}});
+            let room = (data.items || []).find(item => item.role === 'owner' && item.title === QUICK_ROOM);
+            if (!room) room = await request('/api/guest/rooms', {method: 'POST', body: {request_id: uuid(), title: QUICK_ROOM}});
             if (alive()) await openRoom({...room, role: 'owner'});
         } catch (error) { if (alive()) showEntry({text: error.message}); }
         finally { gathering = false; }
@@ -288,7 +291,7 @@ function open(options) {
         stopTable(); ctx.view = 'expired'; ctx.notice = null; Q.nav.setRoot(() => showEntry());
         kit.useWorld(null); ctx.worldWanted = null;
         menu([rulesItem()]);
-        frame({eyebrow: 'Ночной город · Приглашение', title: 'Ночной город', scene: {shell: 'invite'}, main: [
+        frame({eyebrow: 'Быстрая партия · Приглашение', title: 'Быстрая партия', scene: {shell: 'invite'}, main: [
             kit.scene({shell: 'invite', eyebrow: 'Приглашение', title: 'Ссылка больше не работает',
                 text: `${detail || 'Приглашение больше не действует.'} Попроси у хозяина комнаты новую ссылку — или садись за другой стол.`}),
             put(el('div', 'nc-col'),
@@ -307,14 +310,14 @@ function open(options) {
         stopTable(); ctx.view = 'table'; ctx.room = room; ctx.group = null; ctx.notice = null; ctx.sit = sit;
         Q.nav.setRoot(() => showEntry());
         ensureWorld(room.world);
-        frame({eyebrow: 'Ночной город · Комната', title: room.title || 'Комната', scene: {shell: 'loading'}, main: [loadingScene('Комната')]});
+        frame({eyebrow: 'Быстрая партия · Комната', title: room.title || 'Комната', scene: {shell: 'loading'}, main: [loadingScene('Комната')]});
         await refresh(true);
     }
     async function openGroup(group) {
         stopTable(); ctx.view = 'table'; ctx.group = group; ctx.room = null; ctx.notice = null; ctx.sit = false;
         Q.nav.setRoot(() => showEntry());
         ensureWorld(DEFAULT_WORLD);
-        frame({eyebrow: 'Ночной город · Telegram-группа', title: group.title || 'Группа', scene: {shell: 'loading'}, main: [loadingScene('Telegram-группа')]});
+        frame({eyebrow: 'Быстрая партия · Telegram-группа', title: group.title || 'Группа', scene: {shell: 'loading'}, main: [loadingScene('Telegram-группа')]});
         await refresh(true);
     }
     /** The shell's «loading» picture while the table and its world arrive (the street lamp), not an empty page. */
@@ -403,7 +406,7 @@ function open(options) {
         if (ctx.view !== 'table') return;
         if (!ctx.data) {
             const lost = pendingCommands.get(tableKey());
-            return frame({eyebrow: 'Ночной город', title: tableTitle(), scene: {slot: 'vote'}, net: ctx.net, main: [
+            return frame({eyebrow: 'Быстрая партия', title: tableTitle(), scene: {slot: 'vote'}, net: ctx.net, main: [
                 kit.alert({icon: 'hourglass', title: lost ? `${lost.label} — ответ не дошёл` : 'Нет связи со столом',
                     text: 'Когда связь вернётся, проверим сами — второй раз действие не засчитается.',
                     actions: [kit.button('Проверить сейчас', () => refresh(true), {compact: true})]})]});
@@ -450,7 +453,7 @@ function open(options) {
             const name = event.eliminated ? event.eliminated_name || seatName(lobby, event.eliminated) : null;
             const revealed = name && lobby.status === 'finished' ? lobby.players.find(player => player.seat === event.eliminated)?.role : null;
             const suffix = revealed ? [' — ', {cls: ROLES[revealed]?.cls, text: ROLES[revealed]?.title.toLowerCase()}] : [];
-            if (event.type === 'started') items.push({icon: 'table', when: 'Начало дела', what: 'Роли розданы, город засыпает'});
+            if (event.type === 'started') items.push({icon: 'table', when: 'Начало партии', what: 'Роли розданы, город засыпает'});
             else if (event.type === 'night_result') items.push({icon: 'moon', when: `Ночь ${event.round} → утро`,
                 what: name ? ['Ночью мафия вывела из игры: ', {b: name}, ...suffix] : event.saved ? 'Доктор спас цель мафии' : 'Ночь прошла без потерь'});
             else items.push({icon: 'scales', when: `День ${event.round} · голосование`,
@@ -490,7 +493,7 @@ function open(options) {
     /* --- room screens --- */
     function renderNoTable() {
         menu([rulesItem()]);
-        frame({eyebrow: 'Ночной город · Комната', title: tableTitle(), scene: {slot: 'lobby', time: 'evening'}, main: [
+        frame({eyebrow: 'Быстрая партия · Комната', title: tableTitle(), scene: {slot: 'lobby', time: 'evening'}, main: [
             kit.scene({slot: 'lobby', time: 'evening', eyebrow: 'Комната', title: 'Стол ещё не накрыт',
                 text: ctx.group ? 'Сядь за стол первым — остальные присоединятся из группы.' : 'Хозяин комнаты откроет стол, и здесь появятся места.'}),
         ], dock: ctx.group ? kit.dock({buttons: [kit.button('Сесть за стол', event => command('/lobby/join', {}, 'Место за столом', event.currentTarget), {kind: 'primary'})]}) : null});
@@ -533,7 +536,7 @@ function open(options) {
     }
     async function shareInvite(invite) {
         const tg = options.telegram?.();
-        const text = `Садись за стол «${ctx.room.title || 'Ночной город'}» в Ночном городе.${invite.short_code ? ` Код: ${invite.short_code}` : ''}`;
+        const text = `Садись за стол «${ctx.room.title || QUICK_ROOM}»: быстрая партия в Ночном городе.${invite.short_code ? ` Код: ${invite.short_code}` : ''}`;
         const url = (tg?.initData && invite.telegram_url) || invite.web_url || invite.telegram_url;
         if (tg?.initData && tg.openTelegramLink && url) {
             try { tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`); return; } catch { /* fall back */ }
@@ -557,7 +560,7 @@ function open(options) {
         }, {kind: 'danger'});
         ctx.leaveConfirm = kit.alert({icon: 'door', title: seated ? 'Покинуть стол?' : 'Покинуть комнату?',
             text: seated ? 'Место освободится. Сесть снова можно, пока партия не началась.'
-                : inGame ? 'Идёт партия: твой герой выбудет из дела. Вернуться в комнату можно только по новому приглашению.'
+                : inGame ? 'Идёт партия: твой герой выбудет из партии. Вернуться в комнату можно только по новому приглашению.'
                     : 'Вернуться в комнату можно только по новому приглашению.',
             actions: [kit.button('Остаться', () => { ctx.leaveConfirm = null; render(); }), leave]});
         render();
@@ -614,7 +617,7 @@ function open(options) {
             {room: true, onAccepted: () => { ctx.room = {...ctx.room, world: picked}; ctx.worldPick = null; dropOverlay(); }});
         const confirm = kit.button(pickedTitle && picked !== now ? `Выбрать: ${pickedTitle}` : 'Выбрать', event => { if (adult && !age18Known()) askAge18(() => choose(null), picked); else choose(event.currentTarget); },
             {kind: 'primary', disabled: !index || picked === now || ctx.net});
-        frame({eyebrow: 'Ночной город · Сюжет', title: tableTitle(), scene: {slot: 'cover'}, net: ctx.net, main: [
+        frame({eyebrow: 'Быстрая партия · Сюжет', title: tableTitle(), scene: {slot: 'cover'}, net: ctx.net, main: [
             put(el('div', 'nc-span nc-col'), kit.panel({icon: 'story', title: 'Сюжет комнаты', count: index ? `${index.worlds.length} миров` : ''},
                 kit.note('Сюжет меняет вид стола: места, портреты, карты и цвет. Правила партии те же. Менять можно до начала партии.'), content))],
             dock: kit.dock({layout: 'row', hint: picked === now ? 'Выбери другой сюжет — его увидят все за столом' : 'Сюжет увидят все за столом', buttons: [kit.button('Назад', closeOverlay), confirm]})});
@@ -647,7 +650,7 @@ function open(options) {
     function renderPortrait(lobby) {
         const mine = me(lobby);
         const taken = lobby.players.filter(player => !player.is_me).map(player => player.portrait).filter(Number.isFinite);
-        frame({eyebrow: 'Ночной город · Комната', title: tableTitle(), scene: {slot: 'lobby', time: 'evening'}, net: ctx.net, main: [
+        frame({eyebrow: 'Быстрая партия · Комната', title: tableTitle(), scene: {slot: 'lobby', time: 'evening'}, net: ctx.net, main: [
             put(el('div', 'nc-span nc-col'), kit.panel({icon: 'people', title: 'Твой портрет за столом', count: 'видят все'},
                 kit.note('Портрет — только лицо за столом: роль он не выдаёт. Занятые другими недоступны.'),
                 kit.portraits({count: Math.min(Number(lobby.portrait_count) || kit.PORTRAITS, kit.PORTRAITS), selected: mine?.portrait ?? null, taken, disabled: ctx.net,
@@ -682,7 +685,7 @@ function open(options) {
                     buttons: [readyButton, kit.button('Начать ночь', event => command('/lobby/start', {expected_revision: lobby.revision}, 'Начало ночи', event.currentTarget), {kind: 'primary', disabled: !lobby.can_start})]})
                 : kit.dock({hint: ctx.room?.role === 'owner' ? '' : 'Начнёт ведущий, когда все будут готовы', buttons: [readyButton]});
         }
-        frame({eyebrow: 'Ночной город · Комната', title: tableTitle(), scene: {slot: 'lobby', time: 'evening'}, net: ctx.net, dock, main: [
+        frame({eyebrow: 'Быстрая партия · Комната', title: tableTitle(), scene: {slot: 'lobby', time: 'evening'}, net: ctx.net, dock, main: [
             kit.scene({slot: 'lobby', time: 'evening', eyebrow: playing ? 'Идёт партия' : 'Собираем стол', title, text,
                 body: kit.track({total: 12, taken: total, ready, label: `${total} из 12 мест занято, ${ready} готовы`})}),
             left, right]});
@@ -690,7 +693,7 @@ function open(options) {
     function renderRoleBack(lobby) {
         menu(tableMenu(lobby));
         const turn = () => { seenRole.add(`${tableKey()}:${lobby.phase_revision}`); showOverlay('role'); };
-        frame({eyebrow: `Ночной город · Ночь ${lobby.round}`, title: tableTitle(), clock: clockFor(lobby)?.clock, scene: {slot: 'night', time: 'night'}, net: ctx.net,
+        frame({eyebrow: `Быстрая партия · Ночь ${lobby.round}`, title: tableTitle(), clock: clockFor(lobby)?.clock, scene: {slot: 'night', time: 'night'}, net: ctx.net,
             main: [put(el('div', 'nc-span nc-col nc-reveal'), el('span', 'nc-eyebrow', `Роли розданы · ночь ${lobby.round}`), kit.roleCard({face: false, onOpen: turn}),
                 kit.secret('Роль увидишь только ты. Убедись, что экран никто не видит.'))],
             dock: kit.dock({buttons: [kit.button('Открыть свою роль', turn, {kind: 'primary', crumb: 'nc-role-open'})]})});
@@ -699,15 +702,15 @@ function open(options) {
         const info = ROLES[role.role] || ROLES.citizen, lobby = ctx.data.lobby;
         seenRole.add(`${tableKey()}:${lobby.phase_revision}`);
         const team = role.teammates?.length ? kit.note(['Напарники: ', ...role.teammates.flatMap((mate, i) => [i ? ', ' : '', {b: mate.name}])]) : null;
-        frame({eyebrow: `Ночной город · ${lobby.status === 'night' ? 'Ночь' : 'День'} ${lobby.round || 1}`, title: tableTitle(), clock: clockFor(lobby)?.clock,
+        frame({eyebrow: `Быстрая партия · ${lobby.status === 'night' ? 'Ночь' : 'День'} ${lobby.round || 1}`, title: tableTitle(), clock: clockFor(lobby)?.clock,
             scene: {slot: 'night', time: 'night'}, net: ctx.net,
             main: [put(el('div', 'nc-span nc-role-pair'), kit.roleCard({face: true, title: info.title, side: info.side, faction: info.faction, onClose: closeOverlay}),
                 kit.panel({}, kit.note(info.about, 'nc-lead'), team, kit.abilities(info.rows.map(([icon, term, text]) => ({icon, term, text}))), kit.secret('Не показывай экран соседям')))],
             dock: kit.dock({hint: `Карточку можно открыть снова: «${info.you} · Показать»`, buttons: [kit.button(lobby.status === 'night' ? 'Понятно, к ночи' : 'Понятно', closeOverlay, {kind: 'primary'})]})});
     }
     function renderRules() {
-        frame({eyebrow: 'Ночной город · Правила', title: 'Правила дела', scene: {slot: 'vote'}, main: [
-            kit.scene({slot: 'vote', size: 'short', eyebrow: 'Правила', title: 'Как идёт дело', text: 'Короткая партия: ночь, день, голосование — пока одна из сторон не победит.'}),
+        frame({eyebrow: 'Быстрая партия · Правила', title: 'Правила партии', scene: {slot: 'vote'}, main: [
+            kit.scene({slot: 'vote', size: 'short', eyebrow: 'Правила', title: 'Как идёт партия', text: 'Короткая партия: ночь, день, голосование — пока одна из сторон не победит.'}),
             put(el('div', 'nc-col'), kit.panel({icon: 'papers', title: 'Ход партии'}, kit.abilities(RULES.map(([icon, term, text]) => ({icon, term, text}))))),
             put(el('div', 'nc-col'), kit.panel({icon: 'seal', title: 'Роли'}, kit.abilities(Object.values(ROLES).map(info => ({icon: info.icon, term: info.title, text: info.about}))))),
         ], dock: kit.dock({buttons: [kit.button('Понятно', closeOverlay, {kind: 'primary'})]})});
@@ -779,12 +782,12 @@ function open(options) {
         const advance = hostAdvance(lobby, 'Объявить утро', 'Все ночные роли сделали ход');
         if (advance && !dock) dock = kit.dock({hint: advance.hint, buttons: [advance.button]});
         main.push(put(el('div', 'nc-col'), caseLog(lobby)));
-        frame({eyebrow: `Ночной город · Ночь ${lobby.round}`, title: tableTitle(), clock: timer?.clock, scene: {slot: 'night', time: 'night'}, net: ctx.net, main, dock});
+        frame({eyebrow: `Быстрая партия · Ночь ${lobby.round}`, title: tableTitle(), clock: timer?.clock, scene: {slot: 'night', time: 'night'}, net: ctx.net, main, dock});
     }
     function nightHeadline(lobby) {
         const last = [...(lobby.history || [])].reverse().find(event => event.type === 'night_result' && event.round === lobby.round);
         if (!last) return {title: 'Город просыпается', text: 'Обсудите, кого подозреваете.'};
-        if (last.eliminated) return {title: `${last.eliminated_name || seatName(lobby, last.eliminated)} выбывает`, text: 'Роль откроется в конце дела. Обсудите, кто мог это сделать.'};
+        if (last.eliminated) return {title: `${last.eliminated_name || seatName(lobby, last.eliminated)} выбывает`, text: 'Роль откроется в конце партии. Обсудите, кто мог это сделать.'};
         return last.saved ? {title: 'Все живы', text: 'Доктор спас цель мафии. Обсудите, кто на кого охотился.'} : {title: 'Ночь прошла тихо', text: 'Никто не выбыл. Обсудите, кого подозреваете.'};
     }
     function seatsAtTable(lobby) {
@@ -798,7 +801,7 @@ function open(options) {
     function renderDay(lobby, role) {
         const timer = clockFor(lobby), head = nightHeadline(lobby);
         const advance = hostAdvance(lobby, 'Открыть голосование сейчас', 'Ты ведущий: можно не ждать, если все договорились');
-        frame({eyebrow: `Ночной город · День ${lobby.round}`, title: tableTitle(), clock: timer?.clock, scene: {slot: 'day', time: 'morning'}, net: ctx.net,
+        frame({eyebrow: `Быстрая партия · День ${lobby.round}`, title: tableTitle(), clock: timer?.clock, scene: {slot: 'day', time: 'morning'}, net: ctx.net,
             main: [kit.scene({slot: 'day', time: 'morning', eyebrow: `Утро после ночи ${lobby.round}`, title: head.title, text: head.text, steps: kit.steps(PHASES, 'day'), bar: timer?.bar}),
                 put(el('div', 'nc-col'), role ? badge(lobby, role, investigationLine(lobby, role) || {mafia: 'не выдай себя', doctor: 'защищаешь одного игрока за ночь', citizen: 'твоё оружие — обсуждение и голос'}[role.role] || '') : null,
                     lostCommandAlert(), chatPanel(lobby, role)),
@@ -812,7 +815,7 @@ function open(options) {
         const advance = hostAdvance(lobby, 'Подвести итоги', 'Все голоса сданы');
         const voted = role?.voted;
         const chosen = confirmedTargets.get(`${tableKey()}:${lobby.phase_revision}`);
-        frame({eyebrow: `Ночной город · День ${lobby.round}`, title: tableTitle(), clock: timer?.clock, scene: {slot: 'vote'}, net: ctx.net,
+        frame({eyebrow: `Быстрая партия · День ${lobby.round}`, title: tableTitle(), clock: timer?.clock, scene: {slot: 'vote'}, net: ctx.net,
             main: [kit.scene({slot: 'vote', size: 'short', eyebrow: `Голосование · день ${lobby.round}`, title: 'Кого вывести из игры?',
                     text: 'Голос тайный. Выбывает тот, у кого больше всех голосов; при ничьей никто.', steps: kit.steps(PHASES, 'voting'), bar: timer?.bar}),
                 put(el('div', 'nc-col'), lostCommandAlert(), voted ? kit.alert({icon: 'check', title: chosen ? `Твой голос — против: ${chosen}` : 'Голос принят', text: 'Ждём остальных. Голос нельзя изменить.'}) : null,
@@ -824,9 +827,9 @@ function open(options) {
         const timer = clockFor(lobby), info = ROLES[role.role] || ROLES.citizen;
         const event = (lobby.history || []).find(item => item.eliminated === role.seat);
         const how = event ? (event.type === 'night_result' ? `Мафия выбрала тебя ночью ${event.round}.` : `Город вывел тебя днём ${event.round}.`) : '';
-        frame({eyebrow: `Ночной город · ${lobby.status === 'night' ? 'Ночь' : 'День'} ${lobby.round}`, title: tableTitle(), clock: timer?.clock, scene: {slot: 'out', time: 'evening'}, net: ctx.net,
+        frame({eyebrow: `Быстрая партия · ${lobby.status === 'night' ? 'Ночь' : 'День'} ${lobby.round}`, title: tableTitle(), clock: timer?.clock, scene: {slot: 'out', time: 'evening'}, net: ctx.net,
             main: [kit.scene({slot: 'out', time: 'evening', eyebrow: 'Ты вне игры', title: 'Смотришь партию',
-                    text: `${how} Можно следить за ходом дела до финала — роли откроются всем в конце.`.trim(), steps: kit.steps(PHASES, lobby.status), bar: timer?.bar}),
+                    text: `${how} Можно следить за ходом партии до финала — роли откроются всем в конце.`.trim(), steps: kit.steps(PHASES, lobby.status), bar: timer?.bar}),
                 put(el('div', 'nc-col'), kit.roleBadge({title: info.you, line: 'вне игры · для других роль пока тайна', icon: info.icon, faction: info.faction}), chatPanel(lobby, role, {readOnly: true})),
                 put(el('div', 'nc-col'), seatsAtTable(lobby), caseLog(lobby))]});
     }
@@ -846,8 +849,8 @@ function open(options) {
         });
         const exit = kit.button('Выйти', () => showEntry(), {icon: 'door'});
         const again = lobby.is_host ? kit.button('Сыграть ещё', event => command('/restart', {expected_revision: lobby.revision}, 'Новая партия', event.currentTarget), {kind: 'primary', icon: 'repeat'}) : null;
-        frame({eyebrow: 'Ночной город · Дело закрыто', title: tableTitle(), scene: {slot: 'finale'}, net: ctx.net,
-            main: [kit.scene({slot: 'finale', size: 'tall', eyebrow: `Дело закрыто · ${lobby.round || 1} дн.`, title: abandoned ? 'Стол опустел' : town ? 'Город победил' : 'Мафия взяла город',
+        frame({eyebrow: 'Быстрая партия · Партия окончена', title: tableTitle(), scene: {slot: 'finale'}, net: ctx.net,
+            main: [kit.scene({slot: 'finale', size: 'tall', eyebrow: `Итог · ${lobby.round || 1} дн.`, title: abandoned ? 'Стол опустел' : town ? 'Город победил' : 'Мафия взяла город',
                     text: abandoned ? 'Несколько раундов подряд никто не играл, партия закрыта без победителя.' : town ? 'Вся мафия выведена из игры.' : 'Мафии за столом стало не меньше, чем мирных.'}),
                 put(el('div', 'nc-col'), role ? kit.roleBadge({title: (ROLES[role.role] || ROLES.citizen).you, line: abandoned ? 'партия закрыта без победителя' : (town ? role.role !== 'mafia' : role.role === 'mafia') ? 'твоя сторона победила' : 'твоя сторона проиграла',
                     icon: (ROLES[role.role] || ROLES.citizen).icon, faction: (ROLES[role.role] || ROLES.citizen).faction}) : null,

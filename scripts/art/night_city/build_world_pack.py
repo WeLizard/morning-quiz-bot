@@ -36,11 +36,11 @@ CANON = ROOT / 'docs/tasks/night_city/worlds/canon'
 TIMES = ['morning', 'day', 'evening', 'night']
 PREVIEW_WORLDS = ['manor_lake', 'neon_city', 'circus']
 SCHEMA = 'nc-world-pack/1'
-MANOR_CASE_CANONICAL_SHA256 = '3e23930509daf49805cd8c6e9541893ab7aa95a53fd58b90545dbe717434dcf3'
+MANOR_CASE_CANONICAL_SHA256 = '58d436ac56b17bd9107892fa92ab7f420076c9da87c9fe6189ec1c653f137e4f'
 MANOR_LOOKS = 20                                  # extra appearance portraits from characters_variants/
 MANOR_SCENES = 10                                 # public scenes from scenes_events/: 6 case events, 4 turning scenes
 MANOR_SEALED = 5                                  # per-variant finales: withheld from the pack until the final
-MANOR_CASE_VERSION = 5
+MANOR_CASE_VERSION = 6
 # Case item -> source picture under the style pack (MANOR_V5_PLOT.md section 4). Every authored item has one.
 MANOR_ITEM_SOURCES = {
     'service_key': 'items/i_S1_06_tagged_key.png', 'housekeeper_keys': 'items/i_S1_03_key_ring.png',

@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-MANOR_HASH = '3e23930509daf49805cd8c6e9541893ab7aa95a53fd58b90545dbe717434dcf3'
+MANOR_HASH = '58d436ac56b17bd9107892fa92ab7f420076c9da87c9fe6189ec1c653f137e4f'
 
 
 def _flag(env, key):

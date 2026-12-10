@@ -17,7 +17,7 @@ SCHEMA = ROOT / 'scripts/art/night_city/assets_manifest.schema.json'
 IMMUTABLE_SCHEMA = ROOT / 'scripts/art/night_city/immutable_assets_manifest.schema.json'
 CASE = ROOT / 'content/night_city/manor_lake.case.json'
 ART = ROOT / 'docs/tasks/night_city/art_batch2/noir_print_a'
-PINNED_CASE_HASH = '3e23930509daf49805cd8c6e9541893ab7aa95a53fd58b90545dbe717434dcf3'
+PINNED_CASE_HASH = '58d436ac56b17bd9107892fa92ab7f420076c9da87c9fe6189ec1c653f137e4f'
 
 
 def case_art_refs(groups=('characters', 'locations', 'scenes', 'items')):
@@ -275,7 +275,7 @@ class ManorAssetExportTests(unittest.TestCase):
     def test_pinned_case_version_and_hash(self):
         case = json.loads(CASE.read_text(encoding='utf-8'))
         canonical = json.dumps(case, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('utf-8')
-        self.assertEqual(case['meta']['version'], 5)
+        self.assertEqual(case['meta']['version'], 6)
         self.assertEqual(hashlib.sha256(canonical).hexdigest(), PINNED_CASE_HASH)
 
 

@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -44,13 +45,15 @@ def check_seats(case_bytes, case, args, budget):
             if status != "found": slow.append({"variant_id": variant_id, "seats": list(seats), "status": status, "reason": reason})
             done += 1
             if done % 200 == 0: print(f"seats: {done}/{len(jobs)}", file=sys.stderr, flush=True)
-    # The budget counts wall-clock seconds, and parallel workers slow each other down: a class that ran out of time
-    # in the pool is searched again alone, with the same budget, so the verdict does not depend on the machine's load
-    # (2026-12-10: Manor v6 failed one class under load that takes 3-6 s alone).
+    # The time budget only stops a runaway search (commands and states are bounded on their own), and parallel
+    # workers slow each other down. A class that ran out of time in the pool is searched again alone with
+    # --recheck-seconds, so the verdict does not depend on the machine's load or speed. 2026-12-10: Manor v6
+    # tables of 10-12 seats take 9-10.5 s alone and failed the 10 s budget; with 60 s every one finds its witness.
     rechecked = [s for s in slow if s["reason"] == "time_budget"]
     if rechecked:
         print(f"seats: {len(rechecked)} class(es) out of time in parallel, searched again one at a time", file=sys.stderr, flush=True)
-        _seat_worker_init(case_bytes, args.timezone, args.seed, budget)
+        _seat_worker_init(case_bytes, args.timezone, args.seed,
+                          replace(budget, max_seconds=max(budget.max_seconds, args.recheck_seconds)))
         for item in rechecked:
             variant_id, seats, status, reason, seconds = _seat_worker((item["variant_id"], tuple(item["seats"])))
             statuses[(variant_id, seats)] = status
@@ -75,6 +78,8 @@ def main(argv=None):
     parser.add_argument("--max-commands", type=int, default=2000)
     parser.add_argument("--max-states", type=int, default=5000)
     parser.add_argument("--max-seconds", type=float, default=10.0)
+    parser.add_argument("--recheck-seconds", type=float, default=60.0,
+                        help="seats: time budget for a class searched again alone after it ran out of time in parallel")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     report = {"scope": args.scope, "scope_passed": False, "publishable": False,

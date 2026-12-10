@@ -41,14 +41,15 @@ class SeatsRecheck(unittest.TestCase):
         def report(case, plan, statuses):
             return {"P1": {"failed": [k for k in statuses if statuses[k] != "found"]}}
 
-        args = SimpleNamespace(workers=2, timezone="Europe/Berlin", seed=42)
+        args = SimpleNamespace(workers=2, timezone="Europe/Berlin", seed=42, recheck_seconds=60.0)
         with mock.patch("concurrent.futures.ProcessPoolExecutor", FakePool), \
                 mock.patch.object(validator, "seating_plan", return_value=PLAN), \
                 mock.patch.object(validator, "seating_report", side_effect=report), \
-                mock.patch.object(validator, "_seat_worker_init"), \
+                mock.patch.object(validator, "_seat_worker_init") as init, \
                 mock.patch.object(validator, "_seat_worker", side_effect=worker):
-            result = validator.check_seats(b"", None, args, None)
+            result = validator.check_seats(b"", None, args, validator.SearchBudget(2000, 5000, 10.0))
         self.assertEqual(alone, [("variant_a", ("maid",))])  # only the one that ran out of time
+        self.assertEqual(init.call_args.args[3].max_seconds, 60.0)  # alone, with the longer budget
         self.assertEqual(result["rechecked_alone"], 1)
         self.assertEqual(result["P1"]["failed"], [("variant_b", ("lawyer",))])
         self.assertEqual([s["seats"] for s in result["not_found"]], [["lawyer"]])

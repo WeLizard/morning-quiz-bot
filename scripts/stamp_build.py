@@ -34,6 +34,9 @@ FILE_NAME = 'build_info.json'
 RUNTIME_DIRS = ('alembic', 'application', 'config', 'domain', 'handlers', 'minigames',
                 'modules', 'qw_farm', 'storage', 'web')
 RUNTIME_ROOT_FILES = ('alembic.ini', 'requirements.txt')  # plus top-level *.py
+# Read by the services outside those folders: the «Ночной город» case (config/night_case.py builds the allowed cases
+# from it) and its schema (domain/night_case_v2_format.py). Missing them broke two case releases.
+RUNTIME_EXTRA = ('content/night_city/', 'docs/tasks/night_city/case.v2.schema.json')
 
 REMOTE_HASH = (
     'set -e; cd "$1"; shift; '
@@ -60,6 +63,8 @@ def digest(data: bytes) -> str:
 def is_runtime(path: str) -> bool:
     if '/' not in path:
         return path.endswith('.py') or path in RUNTIME_ROOT_FILES
+    if any(path == extra or (extra.endswith('/') and path.startswith(extra)) for extra in RUNTIME_EXTRA):
+        return True
     return path.split('/', 1)[0] in RUNTIME_DIRS and '/__pycache__/' not in path \
         and not path.endswith('.pyc')
 
@@ -88,7 +93,7 @@ def ignored(paths: list[str]) -> set[str]:
 
 
 def worktree_hashes() -> dict[str, str]:
-    files = [f for f in git_lines('ls-files', '--cached', '--others', '--', *RUNTIME_DIRS, '.')
+    files = [f for f in git_lines('ls-files', '--cached', '--others', '--', *RUNTIME_DIRS, *RUNTIME_EXTRA, '.')
              if is_runtime(f)]
     hashes = {}
     for f in files:
@@ -111,7 +116,7 @@ def quote(value: str) -> str:
 
 
 def remote_hashes(host: str, directory: str) -> dict[str, str]:
-    command = f'bash -c {quote(REMOTE_HASH)} _ {quote(directory)} ' + ' '.join(RUNTIME_DIRS)
+    command = f'bash -c {quote(REMOTE_HASH)} _ {quote(directory)} ' + ' '.join(RUNTIME_DIRS + tuple(e.rstrip('/') for e in RUNTIME_EXTRA))
     out = run('ssh', host, command)
     hashes = {}
     for line in out.decode('utf-8').splitlines():

@@ -10,7 +10,8 @@ deploy_rehearsal.py does not reach it. This tool:
 2. Builds a layer over the running bot image with the runtime tree of HEAD (``git archive``, the set
    stamp_build.py compares). Python dependencies come from the base image: when requirements.txt changed since the
    running image, the tool stops (the image must be rebuilt from the Dockerfile then).
-3. Creates the new container with the running one's environment, mounts and host network, stops the old one and
+3. Creates the new container with the running one's environment plus the secrets it shares with the Mini App
+   (``SHARED_ENV``, read from /etc/mqb/mini-app.env on the server), mounts and host network, stops the old one and
    starts the new one. It waits for the bot to finish startup (the command menu log line) and rolls back by itself
    when it does not.
 4. Keeps the previous container stopped as ``<name>-old`` for a manual rollback, which it prints; older stopped
@@ -33,10 +34,12 @@ from deploy_rehearsal import DEFAULT_REMOTE, git, ssh  # noqa: E402
 LABEL = 'com.welizard.purpose=trial-bot'
 READY = 'Команды бота установлены'  # modules/bot_commands_setup.py logs it once the bot has started
 WAIT_SECONDS = 120
+# The Mini App's env (/etc/mqb/mini-app.env) keys the bot must carry too: /delo checks codes issued in the app.
+SHARED_ENV = ('MQB_ROOM_CODE_SECRET',)
 
 REMOTE = r'''
 set -euo pipefail
-old=$1 head=$2 base=$3 ready=$4 wait=$5
+old=$1 head=$2 base=$3 ready=$4 wait=$5 shared=$6
 d=$(mktemp -d /tmp/mqb-bot-build.XXXXXX)
 trap 'rm -rf "$d"' EXIT
 mkdir "$d/runtime"
@@ -53,6 +56,13 @@ image=mqb-trial-bot:serverold-rehearsal-$head new=mqb-trial-bot-$head
 docker build -q -t "$image" "$d" > /dev/null
 docker inspect "$old" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed '/^$/d' > "$d/env"
 chmod 600 "$d/env"
+# Secrets the bot shares with the Mini App come from its env file: a code issued in the app must hash the same here.
+for key in $shared; do
+  line=$(grep -E "^$key=" /etc/mqb/mini-app.env | tail -n 1 || true)
+  [ -n "$line" ] || { echo "no $key in /etc/mqb/mini-app.env: the bot cannot read the app's invite codes"; exit 4; }
+  sed -i "/^$key=/d" "$d/env"
+  printf '%s\n' "$line" >> "$d/env"
+done
 volumes=()
 while IFS=$'\t' read -r src dst rw; do
   [ -n "$src" ] || continue
@@ -128,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     payload = subprocess.run(['git', 'archive', '--format=tar', 'HEAD', '--', *paths], cwd=stamp_build.ROOT,
                              check=True, capture_output=True).stdout
     command = 'bash -c ' + shlex.quote(REMOTE) + ' _ ' + ' '.join(
-        shlex.quote(v) for v in (old, head, base, READY, str(WAIT_SECONDS)))
+        shlex.quote(v) for v in (old, head, base, READY, str(WAIT_SECONDS), ' '.join(SHARED_ENV)))
     proc = subprocess.run(['ssh', '-o', 'BatchMode=yes', host, command], input=payload, capture_output=True)
     print(proc.stdout.decode('utf-8', 'replace').rstrip())
     if proc.returncode:

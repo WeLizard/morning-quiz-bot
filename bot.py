@@ -337,6 +337,20 @@ async def save_state_on_shutdown(application: Application) -> None:
         logger.error(f"❌ Ошибка сохранения при shutdown: {e}")
 
 
+def configure_room_code_secret(bot_token: str) -> None:
+    """Key invite codes as the Mini App does, so /delo finds a code issued in the app.
+
+    The app keys a short code with MQB_ROOM_CODE_SECRET, or else with its MINI_APP_BOT_TOKEN. The bot must
+    carry the same secret; without it every code from the app is «Код не подходит».
+    """
+    from application import room_limits
+
+    room_limits.configure_code_secret(os.getenv('MINI_APP_BOT_TOKEN') or bot_token)
+    if len((os.getenv('MQB_ROOM_CODE_SECRET') or '').strip()) < 32:
+        logger.warning('MQB_ROOM_CODE_SECRET не задан: /delo найдёт код из приложения, только если и приложение '
+                       'работает без него на том же токене бота')
+
+
 async def main() -> None:
     """Main entry point for the Morning Quiz Bot"""
     logger.info("Запуск бота...")
@@ -363,6 +377,7 @@ async def main() -> None:
         if not app_config.bot_token:
             logger.critical("Токен бота не найден. Укажите BOT_TOKEN в .env или конфигурации.")
             return
+        configure_room_code_secret(app_config.bot_token)
         # Конфигурация валидна: только теперь разбираемся с дублирующими процессами
         check_and_kill_duplicate_bots()
         logger.debug(f"AppConfig инициализирован. Режим отладки: {app_config.debug_mode}")

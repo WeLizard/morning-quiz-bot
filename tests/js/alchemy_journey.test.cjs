@@ -40,7 +40,7 @@ function engine() {
     return {env, rendered, notices};
 }
 
-test('старые локальные печати валидируются отдельно и не открывают серверные этапы', () => {
+test('старые локальные печати не засчитываются, а старые открытия засчитываются', () => {
     const {env} = engine();
     env.state = env.cleanSave({format: 'alchemia', version: 2,
         discovered: DATA.elements.map(e => e.id), recipeKeys: DATA.recipes.map(r => r.key),
@@ -50,7 +50,8 @@ test('старые локальные печати валидируются от
     assert.equal(env.stageEligible(stage), false);
     assert.equal(env.rewardPoints(), 0);
     env.serverJourney.status = 'ready';
-    assert.equal(env.stageEligible(stage), false, 'локальная коллекция не подтверждает серверные ингредиенты');
+    assert.equal(env.stageEligible(stage), true, 'открытое когда угодно считается для этапа');
+    assert.deepEqual(json(env.journeyClaims()), [], 'локальная печать сервером не считается');
 });
 
 test('сохранение только серверных печатей проходит cleanSave без локальных рецептов', () => {
@@ -147,17 +148,17 @@ test('смена профиля инвалидирует все live печат�
     assert.deepEqual(json(env.state.serverClaims), [stage.id], 'локальный cache прежнего аккаунта не стирается');
 });
 
-test('подсказка импортированной полной коллекции строит путь от verified базы', () => {
+test('подсказка этапа строит путь от всей коллекции, а не только от подтверждённой сервером', () => {
     const {env} = engine();
     env.serverJourney.status = 'ready';
     env.serverJourney.verifiedDiscovered = [...env.BASE];
+    env.found = new Set([...env.BASE, 'steam']);
+    env.knownRecipes = new Set(['fire+water']);
     env.investigateCampaign(first.id);
-    assert.ok(env.hint, 'полная local коллекция не замыкает подсказку обратно в тот же экран');
-    assert.equal(env.hint.verified, true);
-    assert.equal(env.hint.alternative, true, 'старый локальный результат можно получить заново');
-    assert.ok(env.BASE.includes(env.hint.recipe.a));
-    assert.ok(env.BASE.includes(env.hint.recipe.b));
-    assert.ok(!env.BASE.includes(env.hint.recipe.result));
+    const target = env.stageTarget(stage);
+    assert.ok(target && !env.found.has(target));
+    assert.ok(env.hint, 'для недостающей цели есть подсказка');
+    assert.ok(env.found.has(env.hint.recipe.a) && env.found.has(env.hint.recipe.b), 'из уже открытого');
 });
 
 const dyers = DATA.campaigns.find(c => c.id === 'paths_camp_dyers');
@@ -202,7 +203,8 @@ test('записки красильщика: неразгаданный отве
 test('записки красильщика: подсказка не раскрывает ответ загадки', () => {
     const {env, notices} = engine();
     env.serverJourney.status = 'ready';
-    env.serverJourney.verifiedDiscovered = [...env.BASE, 'fabric', 'acid', 'clay'];
+    env.serverJourney.verifiedDiscovered = [...env.BASE];
+    env.found = new Set([...env.BASE, 'fabric', 'acid', 'clay']);
     env.investigateCampaign(dyers.id);
     assert.equal(env.hint, null, 'рецепт ответа не подсказан');
     assert.equal(notices.at(-1)[0], 'Подсказок у записки нет');

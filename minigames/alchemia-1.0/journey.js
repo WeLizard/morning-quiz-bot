@@ -1,8 +1,9 @@
 /* Local expedition seals and server-confirmed seals have separate authority. */
 function serverMode(){return serverJourney.status!=='local';}
 function journeyClaims(){return serverMode()?serverJourney.claims:state.claims;}
-function stageOpened(){return serverMode()?new Set(serverJourney.verifiedDiscovered):found;}
-function stageRecipes(){return serverMode()?new Set(serverJourney.verifiedCrafted):knownRecipes;}
+// A stage counts by the whole collection: an opened element stays opened, whenever it was found.
+function stageOpened(){return serverMode()?new Set([...found,...serverJourney.verifiedDiscovered]):found;}
+function stageRecipes(){return serverMode()?new Set([...knownRecipes,...serverJourney.verifiedCrafted]):knownRecipes;}
 function stageEligible(step){
  const opened=stageOpened(),recipes=stageRecipes();
  return (!serverMode()||serverJourney.status==='ready')&&step.goals.every(id=>opened.has(id))&&(step.craft||[]).every(id=>DATA.recipes.some(r=>r.result===id&&recipes.has(r.key)));
@@ -111,7 +112,7 @@ function investigateCampaign(id){
    const direct=DATA.recipes.find(r=>r.result===target&&opened.has(r.a)&&opened.has(r.b));
    const info=direct?{recipe:direct,target}:findHint(target,opened,recipes);
    if(info){state.pinned=null;hint={...info,alternative:true,verified:true,stage:1};persist();showHint();return;}
-   showToast('Повтори опыты онлайн','Для печати нужны подтверждённые сервером рецепты. Начни с воды, земли, огня и воздуха.',null,'normal');return;
+   showToast('Нужен новый опыт','Из открытого пока не получается. Попробуй другие сочетания.',null,'normal');return;
   }
   showCampaign(c.id);return;
  }

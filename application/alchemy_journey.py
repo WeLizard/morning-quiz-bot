@@ -23,6 +23,42 @@ async def journey_projection(session, account_id):
                 'claimed_at': row.claimed_at.isoformat()} for row in rows]}
 
 
+def collection(row):
+    """Everything the player has opened counts for a stage: server crafts, imported
+    offline progress and discoveries made before server checks existed alike."""
+    return {'discovered': set(row.discovered or []) | set(row.verified_discovered or []),
+            'crafted': set(row.crafted or []) | set(row.verified_crafted or [])}
+
+
+def _seal(account_id, stage, catalog, moment):
+    return AlchemyStageClaim(account_id=account_id, stage_id=stage.id,
+        campaign_id=stage.campaign_id, catalog_revision=catalog.revision,
+        reward={'points': stage.points, 'seal': stage.seal}, claimed_at=moment)
+
+
+async def claim_ready(session, account_id, row, moment):
+    """Seal every stage whose goals the player already has, in campaign order.
+
+    Called under the locked progress row, so it serializes with claim_stage."""
+    catalog = load_catalog()
+    claimed = set((await session.scalars(select(AlchemyStageClaim.stage_id).where(
+        AlchemyStageClaim.account_id == account_id))).all())
+    opened, fresh = collection(row), []
+    for stage in catalog.stages.values():  # campaign order: previous stages come first
+        if stage.id in claimed:
+            continue
+        try:
+            validate_stage(stage, claimed=claimed, **opened, recipes=catalog.recipes)
+        except ValueError:
+            continue
+        session.add(_seal(account_id, stage, catalog, moment))
+        claimed.add(stage.id)
+        fresh.append(stage.id)
+    if fresh:
+        await session.flush()
+    return fresh
+
+
 class AlchemyJourneyService:
     def __init__(self, database, session):
         self.database, self.session = database, session
@@ -57,14 +93,11 @@ class AlchemyJourneyService:
         existing = await session.get(AlchemyStageClaim, (account_id, stage_id))
         if existing is None:
             try:
-                validate_stage(stage, claimed=projection['claims'],
-                    verified_discovered=row.verified_discovered,
-                    verified_crafted=row.verified_crafted, recipes=catalog.recipes)
+                validate_stage(stage, claimed=projection['claims'], **collection(row),
+                               recipes=catalog.recipes)
             except ValueError as error:
                 raise MiniAppError(409, str(error), code='stage_ineligible') from None
-            existing = AlchemyStageClaim(account_id=account_id, stage_id=stage_id,
-                campaign_id=stage.campaign_id, catalog_revision=catalog.revision,
-                reward={'points': stage.points, 'seal': stage.seal}, claimed_at=moment)
+            existing = _seal(account_id, stage, catalog, moment)
             session.add(existing)
             await session.flush()
             awarded = stage.points

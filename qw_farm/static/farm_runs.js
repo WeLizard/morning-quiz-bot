@@ -18,11 +18,19 @@ export function seedStats(crop,price,speed=1,limits=DEFAULT_LIMITS){
  return {cls,label:CLASS_LABEL[cls],seconds,profit,perHour:Math.round(profit/hours),xpPerHour:Math.round(crop.xp/hours*10)/10,hint:CLASS_HINT[cls]};
 }
 
+/* Why a bed crop is still closed for a farm of `level` that has come back from `done` expeditions ('' = open):
+   the level first, then (woad, madder: catalog.crop_open) the expeditions. `long` is the sentence for a screen reader. */
+export function cropLock(c,level,done=0){
+ if((c.level||1)>level)return {short:`С ${c.level} ур.`,long:`нужен уровень ${c.level}`};
+ const need=c.expeditions||0;
+ return done<need?{short:`${done}/${need} эксп.`,long:`своя грядка откроется после ${need} экспедиций, пока ${done}`}:null;
+}
+
 /* The seed strip: open seeds first, shortest growth time first (then the cheaper level); locked ones follow by level. */
-export function sortSeeds(crops,level){
+export function sortSeeds(crops,level,done=Infinity){
  const list=[...crops];
- const open=list.filter(c=>c.level<=level).sort((a,b)=>a.seconds-b.seconds||a.level-b.level||a.cost-b.cost||(a.id<b.id?-1:1));
- const shut=list.filter(c=>c.level>level).sort((a,b)=>a.level-b.level||a.seconds-b.seconds||(a.id<b.id?-1:1));
+ const open=list.filter(c=>!cropLock(c,level,done)).sort((a,b)=>a.seconds-b.seconds||a.level-b.level||a.cost-b.cost||(a.id<b.id?-1:1));
+ const shut=list.filter(c=>cropLock(c,level,done)).sort((a,b)=>a.level-b.level||a.seconds-b.seconds||(a.id<b.id?-1:1));
  return open.concat(shut);
 }
 

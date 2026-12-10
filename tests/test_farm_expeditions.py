@@ -283,3 +283,47 @@ def test_trek_sites_ask_for_a_choice_and_apply_it():
     assert tg.forage_score(trade, 'R1') == 0                                  # traded away
     walls = dict(base, budget=1, sites={'1': 'kurgan'})
     assert tg.forage_score(walls, 'R2') == 0 and tg.forage_score(walls, 'R2R') is None
+
+
+# ---- own beds of woad and madder after BED_EXPEDITIONS expeditions (owner's decision 2026-12-10) -----------------------------------
+def bed(f, i=0):
+    f['objects'].append(dict(id=f'dye-bed-{i}', type='plot', x=7 + i, y=6, w=1, h=1, revision=0, crop=None))
+    return f'dye-bed-{i}'
+
+
+def test_dye_beds_open_after_ten_expeditions_not_by_level():
+    assert C.BED_EXPEDITIONS == 10
+    for cid, item in (('woad', 'woad'), ('madder_root', 'madder_root')):
+        c = C.CROPS[cid]
+        assert c['expeditions'] == 10 and c['level'] == 30 and not c['field'] and c['price'] == ITEMS[item]['price']
+        assert ITEMS[item]['kind'] == 'expedition'   # still filed under «Дальние края» on the warehouse
+        assert not C.crop_open(c, 50, 9) and C.crop_open(c, 30, 10) and not C.crop_open(c, 29, 10)
+    assert 'saffron_stigma' not in C.CROPS        # saffron stays a caravan good
+    f = farm(lv=45)
+    b = bed(f)
+    f['expeditions'] = dict(ex.blank(), trips={'flood_meadows': 6, 'steppe_kurgan': 3})
+    with pytest.raises(FarmError) as e:
+        cmd(f, 'plant', {'object': b, 'crop': 'woad', 'revision': 0})
+    assert e.value.code == 'locked' and '10 экспедиций' in e.value.message and 'пока 9' in e.value.message
+    err('locked', cmd, f, 'plant_many', {'crop': 'madder_root', 'area': None})
+    assert 'woad' not in reachable(f)
+    f['expeditions']['trips']['flood_meadows'] = 7
+    cmd(f, 'plant', {'object': b, 'crop': 'woad', 'revision': 0})
+    plot = next(o for o in f['objects'] if o['id'] == b)
+    assert plot['crop']['id'] == 'woad'
+    before = f['inventory'].get('woad', 0)
+    cmd(f, 'harvest', {'object': b, 'revision': plot['revision']}, at=plot['crop']['ready_at'] + 1)
+    assert f['inventory']['woad'] == before + C.CROPS['woad']['yield_qty']
+    validate_state(f)
+
+
+def test_dye_beds_stay_out_of_level_references_and_contracts():
+    from qw_farm import market
+    f = farm(lv=45)
+    f['expeditions'] = dict(ex.blank(), trips={'flood_meadows': 10})
+    assert 'woad' in reachable(f) and 'madder_root' in reachable(f)
+    assert 'woad' not in reachable(farm(lv=45))
+    for day in range(20):
+        g = deepcopy(f)
+        market.make_contracts(g, day)
+        assert not {'woad', 'madder_root'} & {c['item'] for c in g['market']['contracts']['items']}

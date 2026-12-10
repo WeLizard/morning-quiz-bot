@@ -6,6 +6,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --level 46 --coins 500000 --item wood=300 \
         --plantations empty,empty --notes glasshouse
     python scripts/dev_farm_state.py --plantations vineyard@-1d,cotton_field@winter --notes none
+    python scripts/dev_farm_state.py --level 34 --expeditions 10      # woad and madder beds open
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
@@ -23,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import asyncpg  # noqa: E402
 
-from qw_farm import alchemy_notes, catalog, plantations  # noqa: E402
+from qw_farm import alchemy_notes, catalog, expeditions, plantations  # noqa: E402
 from qw_farm.domain import validate_state  # noqa: E402
 
 DSN = 'postgresql://mqb_dev:local-development-only@127.0.0.1:55433/morning_quiz_dev'
@@ -95,6 +96,9 @@ async def main(args):
             farm['plantations'] = hectares(args.plantations, now)
         if args.notes:
             apply_notes(farm, args.notes.split(','), now)
+        if args.expeditions is not None:   # woad and madder beds open after catalog.BED_EXPEDITIONS of them
+            st = farm.setdefault('expeditions', expeditions.blank())
+            st['trips'] = {'flood_meadows': args.expeditions} if args.expeditions else {}
         validate_state(dict(farm, xp=xp, coins=coins))
         await conn.execute('update farm_states set payload=$1::jsonb, xp=$2, coins=$3, revision=revision+1 where id=$4',
                            json.dumps(farm, ensure_ascii=False), xp, coins, row['id'])
@@ -113,4 +117,5 @@ if __name__ == '__main__':
     parser.add_argument('--item', action='append', default=[], metavar='ITEM=QTY')
     parser.add_argument('--plantations', metavar='SPEC,...')
     parser.add_argument('--notes', metavar='KEY,...|all|none')
+    parser.add_argument('--expeditions', type=int, metavar='N', help='expeditions the farm has come back from (0 clears them)')
     asyncio.run(main(parser.parse_args()))

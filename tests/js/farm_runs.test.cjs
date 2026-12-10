@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
 // farm_runs.js is a pure ES module: strip `export` and evaluate it in a plain context.
 const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/farm_runs.js'),'utf8').replace(/export (const|function|class) /g,'$1 ');
-const names='CLASS_LABEL LONG_HINT GRAINS MAX_PLOTS cropClass seedStats sortSeeds planMachine planRepeat planTap remember'.split(' ');
+const names='CLASS_LABEL LONG_HINT GRAINS MAX_PLOTS cropClass cropLock seedStats sortSeeds planMachine planRepeat planTap remember'.split(' ');
 const ctx={Math,Object,Array,Set};vm.createContext(ctx);vm.runInContext(source+`\nglobalThis.api={${names.join(',')}};`,ctx);
 const api=ctx.api,J=x=>JSON.parse(JSON.stringify(x));   // arrays of the vm context are not reference-equal to ours
 const crops={
@@ -71,4 +71,15 @@ test('tap on a machine repeats its own memory, and asks (null) when there is non
  const last=api.remember(api.remember(null,{machine:'tractor',crop:'wheat',replant:false}),{machine:'harvester',crop:'',replant:true});
  const t=api.planTap('tractor',last,me(),catalog,0);assert.equal(t.machine,'tractor');assert.equal(t.crop,'wheat');
  assert.equal(api.planTap('harvester',last,me(),catalog,0).ok,false);   // nothing is ripe: a reason, not a silent no-op
+});
+
+test('woad and madder beds open by the level and then by the expeditions; closed seeds go to the end of the strip',()=>{
+ const woad={id:'woad',name:'Вайда',cost:22,seconds:7200,yield_qty:3,xp:5,level:30,expeditions:10};
+ assert.equal(J(api.cropLock(woad,29,12)).short,'С 30 ур.');
+ assert.deepEqual(J(api.cropLock(woad,40,4)),{short:'4/10 эксп.',long:'своя грядка откроется после 10 экспедиций, пока 4'});
+ assert.equal(api.cropLock(woad,40,10),null);assert.equal(api.cropLock(crops.wheat,1),null);
+ const list=[...Object.values(crops),woad];
+ assert.equal(J(api.sortSeeds(list,40,3).map(c=>c.id)).at(-1),'woad');
+ assert.ok(J(api.sortSeeds(list,40,10).map(c=>c.id)).indexOf('woad')<J(api.sortSeeds(list,40,10).map(c=>c.id)).indexOf('cabbage'));
+ assert.equal(J(api.sortSeeds(list,40).map(c=>c.id)).indexOf('woad'),3,'without a count (old callers) the level alone decides');
 });

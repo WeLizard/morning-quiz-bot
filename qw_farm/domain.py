@@ -10,7 +10,7 @@ import math
 import re
 from .catalog import (tick, CROPS, ITEMS, BUILDINGS, RECIPES, ANIMALS, QUESTS, WORKSHOP_GOALS, LEVELS, NPCS, VERSION, level, is_land_size, land_step,
                       MAX_BUILDING_LEVEL, RECIPE_SPEED, EXOTIC_BY_FRUIT, BARN_SELL_BONUS, upgrade_kind, upgrade_cost, effective_level,
-                      queue_slots, animal_batch, animal_xp, ANIMAL_XP_LEGACY, land_bound, plot_limit, object_limit, WEARABLE_ITEM_IDS)
+                      queue_slots, animal_batch, animal_xp, ANIMAL_XP_LEGACY, land_bound, plot_limit, object_limit, WEARABLE_ITEM_IDS, crop_open)
 from . import progression, economy, projects
 
 
@@ -139,11 +139,25 @@ def daily(farm, key, now, limit):
     counts[key]=counts.get(key,0)+1
 
 
+def expeditions_done(farm):
+    """Expeditions the farm has come back from (expeditions.on_collect counts them per route)."""
+    return sum(((farm.get('expeditions') or {}).get('trips') or {}).values())
+
+
+def need_crop_open(farm, crop, lv, locked_text):
+    """The sowing gate of a bed crop: the level, then (woad, madder) the expeditions the farm has come back from."""
+    need(lv >= crop['level'], 'locked', locked_text)
+    done = expeditions_done(farm)
+    need(crop_open(crop, lv, done), 'locked',
+         f'{crop["name"]} растёт на своей грядке после {crop.get("expeditions", 0)} экспедиций: пока {done}.')
+
+
 def reachable(farm):
     from .textile import recipe_level
     lv=level(farm['xp'])
     from . import catalog, orchard, plantations
-    result={k for k,v in CROPS.items() if v['level']<=lv and not v.get('orchard')}|orchard.fruits_in_reach(farm)   # fruit: only from a bearing tree or an old bed planting
+    done=expeditions_done(farm)
+    result={k for k,v in CROPS.items() if crop_open(v,lv,done) and not v.get('orchard')}|orchard.fruits_in_reach(farm)   # fruit: only from a bearing tree or an old bed planting
     if catalog.PLANTATIONS_WIRED:
         result.update(plantations.products_in_reach(farm))
     from .catalog import ROUTES, route_level
@@ -335,7 +349,7 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
     elif kind=='plant':
         crop=named(CROPS,data['crop'])
         need(obj['type']=='plot' and obj['crop'] is None,'busy_plot','Эта грядка занята.')
-        need(lv>=crop['level'],'locked','Эта культура откроется на следующем уровне.')
+        need_crop_open(me,crop,lv,'Эта культура откроется на следующем уровне.')
         need(not crop.get('orchard'),'orchard_crop','Плодовые деревья теперь растут в саду: посади саженец во вкладке «Сад».')
         expansion.plant(me,obj,crop,now,speed,manual=True)
         text=f'{crop["name"]}: посажено.'

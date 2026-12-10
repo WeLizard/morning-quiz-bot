@@ -10,7 +10,7 @@ from domain.address import g as address_g
 from .catalog import (tick, VERSION, CROPS, ITEMS, RECIPES, ANIMALS, EQUIPMENT, HELPERS, SHIFTS, ROUTES, SECRETS,
                       level, animal_batch, animal_xp, ANIMAL_XP_LEGACY, queue_slots, effective_level, RECIPE_SPEED, land_bound, GROUPS,
                       MAX_SHIFT_ACTIONS, SHIFT_INTERVAL, route_level, trip_kind)
-from .domain import need, named, find, number, duration, inventory, pay, event
+from .domain import need, named, find, number, duration, inventory, pay, event, need_crop_open
 from . import catalog, market, progression, economy, fields, projects, trip_games, swans, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions
 
 GRAINS = frozenset({'wheat', 'corn', 'oat', 'rye', 'rice', 'buckwheat'})
@@ -782,7 +782,7 @@ def _bulk(farm, kind, data, now, speed, command_id):
         return f'Повторены рецепты в мастерских: {done}.'
     # plant_many
     crop = named(CROPS, data['crop'])
-    need(lv >= crop['level'], 'locked', 'Эта культура пока не открыта.')
+    need_crop_open(farm, crop, lv, 'Эта культура пока не открыта.')
     need(not crop.get('orchard'), 'orchard_crop', orchard.BED_MESSAGE)
     empty = sorted((o for o in ordered if o['type'] == 'plot' and not o.get('crop') and in_zone(o, box)),
                    key=lambda o: (o['y'], o['x'], o['id']))
@@ -880,7 +880,7 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         if spec['role'] == 'sow':
             crop = named(CROPS, data['crop'])
             need(not data['replant'], 'invalid_command', 'Трактор засевает только свободные грядки.', 422)
-            need(lv >= crop['level'], 'locked', 'Эта культура пока не открыта.')
+            need_crop_open(farm, crop, lv, 'Эта культура пока не открыта.')
             need(not crop.get('orchard'), 'orchard_crop', orchard.BED_MESSAGE)
             need(all(p['crop'] is None for p in selected), 'busy_plot', 'В плане есть занятая грядка.')
             need(farm['coins'] >= crop['cost'] * len(selected), 'insufficient_coins', 'Не хватает монет на весь посев.')

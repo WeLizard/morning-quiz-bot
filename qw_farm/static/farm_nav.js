@@ -3,6 +3,7 @@
    way to put something on the map ("что поставить"); ⚙ is "как играть". This module holds the pure model: what each
    section lists, the catalogue entries with their locks, the catalogue search and the «Недавнее» list. app.js draws it. */
 import {categoryOf} from './scene_map.js';
+import {cropLock} from './farm_runs.js?v=20261210-dye-beds';
 
 // Menu: sections in a fixed order. `art` items are picture cards (За околицей); `when` hides an item that is not live.
 export const MENU=[
@@ -74,7 +75,8 @@ export function catalogEntries(catalog,me,objects=[],orchardRows=[]){
  const trees={};for(const o of objects)if(o.type==='tree')trees[o.species]=(trees[o.species]||0)+1;
  for(const c of Object.values(catalog.crops||{})){
   if(c.exotic||c.orchard)continue;
-  out.push({key:'crop:'+c.id,kind:'crop',section:'plots',id:c.id,name:c.name,cost:c.cost,level:c.level||1,locked:(c.level||1)>me.level,lock:(c.level||1)>me.level?`С ${c.level} ур.`:''});
+  const lock=cropLock(c,me.level,me.expeditions?.total||0);
+  out.push({key:'crop:'+c.id,kind:'crop',section:'plots',id:c.id,name:c.name,cost:c.cost,level:c.level||1,locked:!!lock,lock:lock?lock.short:''});
  }
  const plot={id:'plot',name:'Новая грядка',cost:35,level:1,w:1,h:1};
  const specs=[plot,...Object.values(catalog.buildings||{})];
@@ -165,7 +167,7 @@ export function entryInfo(e,catalog,me,h={}){
   fact('Семена',c.cost!=null?`${c.cost} мон.`:null);
   fact('Продажа',items[c.id]?.price!=null?`${items[c.id].price} мон. за штуку`:null);
   fact('Опыт',c.xp!=null?`+${c.xp} за сбор`:null);
-  fact('Открывается',`с ${c.level||1} ур.`);
+  fact('Открывается',c.expeditions?`с ${c.level||1} ур., своя грядка — после ${c.expeditions} экспедиций`:`с ${c.level||1} ур.`);
   section('Где используется',usedIn(c.id));section('Нужно в заказах',ordersFor(c.id));
   info.action={label:'Посадить',kind:'crop'};
   return info;

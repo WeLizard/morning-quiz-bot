@@ -63,7 +63,7 @@ KNOWN_GAPS = {
 }
 
 # Player-facing Night City sources searched for «мафия».
-TEXT_SOURCES = ['web/mini_client/night-case-ui.js', 'web/mini_client/night-city-ui.js', 'web/mini_client/night-case.css',
+TEXT_SOURCES = ['web/mini_client/night-case-ui.js', 'web/mini_client/night-city-kit.js', 'web/mini_client/night-city-ui.js', 'web/mini_client/night-case.css',
                 'web/mini_client/index.html', 'web/mini_app.py',
                 'handlers/mafia_handlers.py']
 MAFIA = re.compile('мафи', re.IGNORECASE)

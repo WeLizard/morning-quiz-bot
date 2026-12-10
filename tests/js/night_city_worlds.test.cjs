@@ -8,7 +8,8 @@ const path = require('node:path');
 const {runInNewContext} = require('node:vm');
 
 const root = path.resolve(__dirname, '..', '..');
-const SOURCE = fs.readFileSync(path.join(root, 'web/mini_client/night-city-ui.js'), 'utf8');
+// The kit (night-city-kit.js) and the room app over it (night-city-ui.js), as index.html loads them.
+const SOURCE = ['night-city-kit.js', 'night-city-ui.js'].map(name => fs.readFileSync(path.join(root, 'web/mini_client', name), 'utf8')).join('\n');
 const CSS = fs.readFileSync(path.join(root, 'web/mini_client/night-city.css'), 'utf8');
 const DIR = path.join(root, 'web/mini_client/night');
 // The built packs live outside git (MQB-012: web/mini_client/night/ is in .git/info/exclude),
@@ -250,6 +251,6 @@ test('role card CSS: whole-card target, pan-y for swipes, no flip animation unde
 
 test('no grain texture anywhere in the client; shell text of the lists keeps a gap under the panel header', () => {
     assert.ok(!/grain/.test(CSS), 'night-city.css has no grain');
-    assert.ok(!/grain/.test(SOURCE.replace(/\/\*[\s\S]*?\*\//g, '')), 'night-city-ui.js does not use it');
+    assert.ok(!/grain/.test(SOURCE.replace(/\/\*[\s\S]*?\*\//g, '')), 'the Night City kit and app do not use it');
     assert.match(CSS, /:root\.nc \.nc-card>\*\+\*\{margin-top:var\(--qw-s-3\)\}/);
 });

@@ -98,7 +98,7 @@ python -I .local/night-city-packs/preview/shoot.py               # кадры, �
 
 `pack.json` мира: `music: {day, night, finale}` → `{file, duration}` (слот без дорожки отсутствует; у `neon_city` нет `night`);
 `shell.json`: `music: [{file, duration}]` — темы оболочки, на сессию выбирается случайная. Файлы раздаются как `audio/mp4`
-(`/app/night/...`, с Range), CSP — `media-src 'self'`. Плеер — `kit.music` в `web/mini_client/night-city-ui.js`: по умолчанию выключен,
+(`/app/night/...`, с Range), CSP — `media-src 'self'`. Плеер — `kit.music` в `web/mini_client/night-city-kit.js`: по умолчанию выключен,
 пункты «Музыка» и «Громкость музыки» в ⚙, звук только после касания, лобби/день/голосование → `day`, ночь → `night` (нет — `day`),
 итоги → `finale` один раз, потом тишина; петля — перекрёстное затухание 2,5 с, смена дорожки — 1,5 с. Копия в клиент: как у арта
 (`web/mini_client/night/worlds|shell`, без `pack.js`, `index.js`, `icons.js`).

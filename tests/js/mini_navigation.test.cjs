@@ -151,7 +151,8 @@ async function application(runtime = true, startParam = '', {overrides = {}, man
         AbortController, crypto: {randomUUID: (() => { let id = 0; return () => `00000000-0000-4000-8000-${String(++id).padStart(12, '0')}`; })()},
         setTimeout: schedule, clearTimeout: cancel, queueMicrotask, Intl, console,
     });
-    // index.html loads night-city-ui.js before app.js; both share window.
+    // index.html loads the Night City kit and its room app before app.js; they share window.
+    runInContext(source('night-city-kit.js'), sandbox);
     runInContext(source('night-city-ui.js'), sandbox);
     const nightCaseMounts = [];
     if (nightCaseEnabled) sandbox.window.NightCase = {close() {}, open(options) { nightCaseMounts.push(options); }};
@@ -447,7 +448,7 @@ test('standalone Classic displays the final submitted answer after game completi
 });
 // «Ночной город» (night-city-ui.js): one entry for Telegram and browser, rooms, invitations and links, the short
 // mafia test game as a thin layer over the kit. Room routes carry the channel explicitly (?identity=).
-const ncModule = () => { const scope = {window: {}, document: {}, URL}; runInNewContext(source('night-city-ui.js'), scope); return scope.window.NightCity; };
+const ncModule = () => { const scope = {window: {}, document: {}, URL}; runInNewContext(source('night-city-kit.js') + '\n' + source('night-city-ui.js'), scope); return scope.window.NightCity; };
 const ncRoomId = 'room-test';
 const NCB = `/api/guest/rooms/${ncRoomId}`;
 const ncq = (path, identity = 'guest') => `${path}?identity=${identity}`;

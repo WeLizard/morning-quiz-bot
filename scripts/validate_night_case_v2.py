@@ -44,7 +44,20 @@ def check_seats(case_bytes, case, args, budget):
             if status != "found": slow.append({"variant_id": variant_id, "seats": list(seats), "status": status, "reason": reason})
             done += 1
             if done % 200 == 0: print(f"seats: {done}/{len(jobs)}", file=sys.stderr, flush=True)
+    # The budget counts wall-clock seconds, and parallel workers slow each other down: a class that ran out of time
+    # in the pool is searched again alone, with the same budget, so the verdict does not depend on the machine's load
+    # (2026-12-10: Manor v6 failed one class under load that takes 3-6 s alone).
+    rechecked = [s for s in slow if s["reason"] == "time_budget"]
+    if rechecked:
+        print(f"seats: {len(rechecked)} class(es) out of time in parallel, searched again one at a time", file=sys.stderr, flush=True)
+        _seat_worker_init(case_bytes, args.timezone, args.seed, budget)
+        for item in rechecked:
+            variant_id, seats, status, reason, seconds = _seat_worker((item["variant_id"], tuple(item["seats"])))
+            statuses[(variant_id, seats)] = status
+            item.update(status=status, reason=reason, rechecked_seconds=seconds)
+        slow = [s for s in slow if s["status"] != "found"]
     report = seating_report(case, plan, statuses)
+    report["rechecked_alone"] = len(rechecked)
     report["not_found"] = slow  # with the reason of each search
     report["bound_heroes"] = {k.variant_id: list(k.bound) for k in plan}
     report["longest_search_seconds"] = longest

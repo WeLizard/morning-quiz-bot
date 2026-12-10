@@ -8,7 +8,8 @@ const path = require('node:path');
 const {runInNewContext} = require('node:vm');
 
 const root = path.resolve(__dirname, '..', '..');
-const SOURCE = fs.readFileSync(path.join(root, 'web/mini_client/night-city-ui.js'), 'utf8');
+// The kit (night-city-kit.js) and the room app over it (night-city-ui.js), as index.html loads them.
+const SOURCE = ['night-city-kit.js', 'night-city-ui.js'].map(name => fs.readFileSync(path.join(root, 'web/mini_client', name), 'utf8')).join('\n');
 const DIR = path.join(root, 'web/mini_client/night');
 // The built packs live outside git (MQB-012: web/mini_client/night/ is in .git/info/exclude),
 // so a clean checkout such as CI cannot check them. Tests that read them skip there, by name.

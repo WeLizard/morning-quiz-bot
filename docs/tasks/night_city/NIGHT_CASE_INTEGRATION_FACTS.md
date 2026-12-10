@@ -77,7 +77,7 @@
 
 11. **Night City UI текущего клиента.** `web/mini_client/index.html:13-20,28`
     подключает shell, Night City UI и приложение с навигацией. UI — обычный
-    deferred script, global API `window.NightCity` (`night-city-ui.js:1,1822`);
+    deferred script, global API `window.NightCity` (набор `night-city-kit.js`, приложение комнаты `night-city-ui.js`; с 2026-12-10);
     room entry/list есть в `:988,1101-1232`, Mafia API base в `:1262`.
     `web/mini_client/app.js:714-845` открывает Night City для выбранной room.
     Это текущая Mafia UI-интеграция; отдельного клиента `night_case` этим не

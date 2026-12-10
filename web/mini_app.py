@@ -389,7 +389,7 @@ NIGHT_ASSETS = _night_assets()
 NIGHT_ASSET_PATHS = frozenset('/app/night/' + name for name in NIGHT_ASSETS)
 CLIENT_ASSETS = frozenset({'app.js', 'address.js', 'telegram-ui.js', 'play-ui.js', 'rating-ui.js', 'styles.css',
                            'privacy.css', 'privacy.js',
-                           'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp',
+                           'night-city-kit.js', 'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp',
                            'telegram-login.js'})
 
 
@@ -586,7 +586,7 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         public_page = public_page or (request.method in {'GET', 'HEAD'} and
             (request.url.path == '/app/farm' or request.url.path.startswith('/app/farm/assets/')
              or request.url.path in SHELL_ASSET_PATHS or request.url.path in NIGHT_ASSET_PATHS
-             or request.url.path in {'/app/night-city-ui.js', '/app/night-city.css', '/app/night-case-ui.js', '/app/night-case.css'}))
+             or request.url.path in {'/app/night-city-kit.js', '/app/night-city-ui.js', '/app/night-city.css', '/app/night-case-ui.js', '/app/night-case.css'}))
         # Файлы интерфейса — не API: их качает каждый клиент при каждом открытии, и за общим
         # NAT/VPN они съедали лимит API. Персональный /app/alchemy (с гостевым cookie) ходит в БД,
         # его оставляем под лимитом и без кэша.

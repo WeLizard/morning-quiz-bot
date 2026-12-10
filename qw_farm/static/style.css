@@ -1015,6 +1015,9 @@ body,.topbar,.rail,.side-panel,.card,dialog,.seedbar,.seedcard,.map-chip,.map-co
 .lj-trees li.bad{color:#9a4b2a}:root[data-farm-theme=night] .lj-trees li.bad{color:#ffb7a0}
 .lj-sum{display:flex;align-items:center;gap:12px;justify-content:center;margin:6px 0}.lj-sum svg{width:56px;height:56px;flex:none}
 .lj-big{font-size:26px;font-weight:850}
+/* Work on the far lands (land_games.js): two goods in the result, so the big line is smaller and keeps to two lines. */
+.land-game .lj-big{font-size:19px;line-height:1.25}.land-game .lj-sum{text-align:left}
+.land-game .fg-status{min-height:2.6em}   /* two lines kept free: the stage must not resize under a finger mid-stroke */
 .lj-game .fg-status{min-height:3em}
 .hire-portrait{display:flex;justify-content:center;margin:2px 0 6px}.hire-portrait svg{width:84px;height:84px}
 .plot-art{display:block;width:100%;height:auto;aspect-ratio:160/68;border-radius:12px;margin:2px 0 6px;border:1px solid var(--line)}

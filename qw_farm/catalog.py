@@ -633,7 +633,9 @@ def validate():
     for r in ROUTES.values():
         assert r['seconds'] > 0 and set(r['inputs'])|set(r['outputs']) <= set(ITEMS)
         assert all(type(q) is int and q>0 for q in r['outputs'].values())
-        assert r['kind'] in {'forest', 'fishing', 'expedition'} and r['category'] == r['kind']
+        assert r['kind'] in {'forest', 'fishing', 'expedition', 'land'} and r['category'] == r['kind']
+        assert (r['kind'] == 'land') == bool(r.get('land')) and (r['kind'] != 'land' or (
+            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root'}))
         assert (r['kind'] == 'expedition') == (r.get('game') == 'trek') and (not r.get('joint') or r['kind'] == 'expedition')
         if r['kind'] == 'expedition':
             assert r['level'] >= EXPEDITION_LEVEL and 8 * 3600 <= r['seconds'] <= 24 * 3600 and set(r['inputs']) == {'bread', 'cheese', 'tea'}
@@ -1359,6 +1361,18 @@ ROUTES.update({
     description='Сутки пути с купцами на юг, к шафрановым полям. Одного не берут: идут двое соседей, провиант пополам.',
     inputs={'bread': 6, 'cheese': 4, 'tea': 4}, outputs={'saffron_stigma': 8}, xp=480, specialty='expedition', icon='saffron_stigma',
     game='trek', rare='silk_skein', joint=True),
+})
+# Work on the lands already reached (§4а.2): a short route of kind ``land`` opens after the first expedition to its land comes
+# back (``expeditions.trips[land] >= 1``). Going yourself is the land's minigame (``land_games``, up to x1.6); any guide goes
+# without a game for the base haul.
+ROUTES.update({
+ 'meadow_weaving': dict(id='meadow_weaving', name='Отмели с вайдой', kind='land', category='land', land='flood_meadows', level=30,
+    seconds=2 * 3600, cost=30, inputs={'bread': 1}, outputs={'woad': 4, 'herbs': 2}, xp=30, specialty='land', icon='woad',
+    description='Знакомые отмели Заливных лугов. Вайду носят в плетёных корзинах: сплетёшь крепкую — унесёшь больше.', game='weave'),
+ 'kurgan_madder': dict(id='kurgan_madder', name='Склон кургана', kind='land', category='land', land='steppe_kurgan', level=32,
+    seconds=3 * 3600, cost=45, inputs={'bread': 1, 'tea': 1}, outputs={'madder_root': 4, 'hay': 2}, xp=45, specialty='land',
+    icon='madder_root', description='Марена растёт у старого кургана. Корень тянется глубоко: порвёшь — половина останется в земле.',
+    game='root'),
 })
 
 

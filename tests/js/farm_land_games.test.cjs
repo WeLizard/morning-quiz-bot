@@ -1,0 +1,43 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
+// «Плетёнка» and «Корень марены»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
+// (built by qw_farm/land_games.py in tests/test_farm_land_games.py).
+const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/land_games.js'),'utf8').replace(/^import .*$/mg,'').replace(/export (const|function|class) /g,'$1 ');
+const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality'.split(' ');
+const ctx={Set,Map,Math,Object,String,Array,Number,JSON};
+vm.createContext(ctx);vm.runInContext(source+`\nglobalThis.api={${names.join(',')}};`,ctx);
+const api=ctx.api,data=JSON.parse(fs.readFileSync(path.join(__dirname,'../fixtures/farm_trip_games/land.json'),'utf8'));
+const plain=x=>JSON.parse(JSON.stringify(x));
+
+test('land rules shipped by the server equal the client defaults',()=>{
+ assert.deepEqual(plain(api.LAND),data.rules);
+});
+
+test(`land games: every case matches the server replay (${data.cases.length} cases)`,()=>{
+ assert.ok(data.cases.length>=18);
+ for(const c of data.cases){
+  const r=api.landResult(c.kind,data.plans[c.plan_ref],c.log,data.rules);
+  if(c.result===null){assert.equal(r,null,c.name);continue;}
+  assert.deepEqual(plain(r),c.result,c.name);
+ }
+});
+
+test('fixtures cover a woven basket, an unwoven one, a whole root and a torn one',()=>{
+ const res=data.cases.filter(c=>c.result);
+ assert.ok(res.some(c=>c.kind==='weave'&&c.result.woven&&c.result.score===1000));
+ assert.ok(res.some(c=>c.kind==='weave'&&!c.result.woven&&c.result.score>0));
+ assert.ok(res.some(c=>c.kind==='root'&&c.result.score===1000));
+ assert.ok(res.some(c=>c.kind==='root'&&c.result.torn.length&&c.result.lost>0));
+});
+
+test('live stepping equals the replay: the same strokes give the same root',()=>{
+ for(const c of data.cases.filter(c=>c.kind==='root'&&c.result)){
+  const plan=data.plans[c.plan_ref],st=api.rootStart();
+  for(const s of c.log.strokes){if(!api.rootStarts(plan,st,s[0][1],s[0][2],data.rules))continue;for(let i=0;i<s.length;i++)if(api.rootStep(plan,st,s,i,data.rules))break;}
+  assert.equal(st.got.size-1,c.result.got,c.name);assert.equal(st.lost.size,c.result.lost,c.name);
+ }
+});
+
+test('a quarter turn goes N -> E -> S -> W and the quality is x1.0..x1.6',()=>{
+ assert.equal(api.turn(1),2);assert.equal(api.turn(8),1);assert.equal(api.turn(5),10);assert.equal(api.turn(3,4),3);
+ assert.equal(api.landQuality(0),1000);assert.equal(api.landQuality(1000),1600);assert.equal(api.landQuality(500,{land:data.rules}),1300);
+});

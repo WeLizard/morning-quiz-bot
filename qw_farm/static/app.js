@@ -20,7 +20,7 @@ import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261210-dye-beds';
 import {drawPlotCard} from './lumberjack_art.js';
-import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261209-expeditions';
+import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261210-lands';
 import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
 // The Telegram bridge (SDK, safe-area, fullscreen, BackButton, header colors) is the shared shell: window.QW from /app/shell/qw-shell.js.
@@ -633,7 +633,7 @@ function navFacts(){
   requests:FRIEND_REQUESTS.count(),festival:festivalTab()?festivalStatus(festivalView()):'',farmRewards:farmRewards().length,
   secretsFound:(me.secrets||[]).length,secretsTotal:Object.keys(S.catalog.secrets||{}).length,
   dyeworks:!!me.dyeworks,dyeLearned:me.dyeworks?.recipes?.length||0,
-  expeditionsBusy:tripsOf('expedition').length,expeditionsReady:tripsOf('expedition').some(x=>x.ready_at<=t),
+  expeditionsBusy:tripsOf('expedition').length+tripsOf('land').length,expeditionsReady:[...tripsOf('expedition'),...tripsOf('land')].some(x=>x.ready_at<=t),
   expeditionsLocked:me.level<expeditionLevel()?expeditionLevel():0,caravanInvite:me.expeditions?.caravan?.role==='guest'?1:0};
 }
 const FOREST_CARD_ART='<circle cx="126" cy="14" r="9" fill="#f7d579" opacity=".8"/><path d="M0 42 30 17l30 28 32-32 41 38 27-19v36H0Z" fill="#94b58b"/><path d="m0 53 34-23 34 28 34-30 58 36v18H0Z" fill="#668e67"/><path d="M77 68c-3-13 8-16 6-25-1-5-8-9-5-16 8 5 13 10 13 17 0 8-8 11-5 24Z" fill="#e6d4a0"/><path d="M77 68c-2-10 7-13 8-18 2 5-3 9-2 18" fill="#f6e7bd"/><g fill="#456d54"><path d="m18 54 13-32 13 32Zm9 8 13-34 14 34Zm78-14 14-34 14 34Zm-8 10 12-30 13 30Zm43 1 10-25 11 25Z"/></g><g fill="#7f9e69"><circle cx="11" cy="57" r="9"/><circle cx="152" cy="49" r="11"/><circle cx="61" cy="47" r="8"/></g><g fill="#f5d889"><circle cx="56" cy="60" r="1.7"/><circle cx="66" cy="55" r="1.4"/><circle cx="20" cy="64" r="1.5"/></g>';
@@ -858,7 +858,7 @@ function projectMaterialSource(item){
  const catalog=S.catalog||{},stock=S.me?.objects||[];
  if(catalog.crops?.[item])return {text:`Выращивается на грядке: ${catalog.crops[item].name}.`,go:()=>projectPickCrop(item),label:stock.some(o=>o.type==='plot'&&!o.crop)?'К свободной грядке':stock.some(o=>o.type==='plot')?'К грядке':'Построить грядку'};
  const route=Object.values(catalog.routes||{}).find(r=>r.outputs?.[item]);
- if(route){const k=routeCategory(route);return {text:`${k==='fishing'?'Рыбалка':k==='expedition'?'Экспедиция':'Лесная вылазка'} «${route.name}»: ${route.joint?Math.floor(route.outputs[item]/2):route.outputs[item]} шт. за ${timeText(route.seconds)}${S.me.level<route.level?` · откроется на ${route.level} уровне`:''}.`,go:()=>selectTab(k==='fishing'?'lake':k==='expedition'?'expeditions':'forest'),label:k==='fishing'?'К озеру':k==='expedition'?'К экспедициям':'В лес'};}
+ if(route){const k=routeCategory(route);return {text:`${k==='fishing'?'Рыбалка':k==='expedition'?'Экспедиция':k==='land'?'Работа на земле':'Лесная вылазка'} «${route.name}»: ${route.joint?Math.floor(route.outputs[item]/2):route.outputs[item]} шт. за ${timeText(route.seconds)}${S.me.level<route.level?` · откроется на ${route.level} уровне`:''}.`,go:()=>selectTab(k==='fishing'?'lake':k==='expedition'||k==='land'?'expeditions':'forest'),label:k==='fishing'?'К озеру':k==='expedition'||k==='land'?'К экспедициям':'В лес'};}
  const animal=Object.values(catalog.animals||{}).find(a=>a.outputs?.[item]);
  if(animal){const building=catalog.buildings?.[animal.building],built=stock.some(o=>o.type===animal.building),kept=stock.some(o=>o.type===animal.building&&o.animal===animal.id);return {text:`${animal.name}: ${!built?`сначала построй ${building?.name||animal.building}`:!kept?'посели животное в постройке':'покорми животных и забери продукцию'}.`,go:()=>built?projectPickBuilding(animal.building):openCatalog(NAV.sectionOf(animal.building,catalog)),label:built?'К животным':'К строительству'};}
  const recipe=Object.values(catalog.recipes||{}).filter(r=>r.outputs?.[item]).sort((a,b)=>a.level-b.level)[0];
@@ -1772,10 +1772,11 @@ function confirmDigUp(o){
   [button('Выкопать',safe(async()=>{$('dialog').close();await command('dig_up',{object:o.id,revision:o.revision});}),'primary')]);
 }
 function tripUndoLabel(trip){return undoFull(trip.started_at)?TRIP_WORDS[tripCategory(trip)].cancel:'Вернуться раньше';}
-function routeCategory(route){const k=route?.category||route?.kind;return k==='fishing'||k==='expedition'?k:'forest';}
-function tripCategory(trip){return trip.kind==='fishing'||trip.kind==='expedition'?trip.kind:routeCategory(S.catalog.routes[trip.route]);}
+const TRIP_KINDS=['fishing','expedition','land'];
+function routeCategory(route){const k=route?.category||route?.kind;return TRIP_KINDS.includes(k)?k:'forest';}
+function tripCategory(trip){return TRIP_KINDS.includes(trip.kind)?trip.kind:routeCategory(S.catalog.routes[trip.route]);}
 // Words of the three kinds of trips: the forest walk, fishing, the far expedition.
-const TRIP_WORDS={forest:{name:'Вылазка',cancel:'Отменить вылазку',loot:'находок'},fishing:{name:'Рыбалка',cancel:'Отменить рыбалку',loot:'улова'},expedition:{name:'Экспедиция',cancel:'Отменить экспедицию',loot:'добычи'}};
+const TRIP_WORDS={forest:{name:'Вылазка',cancel:'Отменить вылазку',loot:'находок'},fishing:{name:'Рыбалка',cancel:'Отменить рыбалку',loot:'улова'},expedition:{name:'Экспедиция',cancel:'Отменить экспедицию',loot:'добычи'},land:{name:'Работа',cancel:'Отменить работу',loot:'добычи'}};
 // Expeditions the farm has come back from: woad and madder beds open after catalog.crops[id].expeditions of them.
 function expeditionsDone(){return S.me?.expeditions?.total||0;}
 function expeditionLevel(){const l=Object.values(S.catalog?.routes||{}).filter(r=>r.kind==='expedition').map(r=>r.level);return l.length?Math.min(...l):0;}
@@ -1871,30 +1872,33 @@ function renderSwans(p){
  else if(block)stack.append(el('p',block,'qw-btn-hint'));
  c.append(stack);p.append(c);
 }
+// Work on the far lands (§4а.2): «Плетёнка» and «Корень марены», labels by the game of the route.
+const LAND_PLAY={weave:{play:'Плести самому',game:'«Плетёнка»'},root:{play:'Копать самому',game:'«Корень марены»'}};
+function landWhy(route){const land=S.catalog.routes[route.land];return (S.me.expeditions?.trips?.[route.land]||0)>=1?'':`Откроется после первой экспедиции «${land?.name||''}».`;}
 function renderTrips(p,category){
- const fishing=category==='fishing',far=category==='expedition';
+ const fishing=category==='fishing',far=category==='expedition',onLand=category==='land';
  for(let trip of S.me.trips.filter(t=>tripCategory(t)===category)){
-  let route=S.catalog.routes[trip.route],felling=fellRoute(route),c=card(route.name,trip.guide?S.catalog.helpers[trip.guide].name:trip.partner_name?`Караван вместе с соседом: ${trip.partner_name}`:fishing?'Твоя рыбалка':felling?'Твоя делянка':far?'Твоя экспедиция':'Твоя прогулка',route.icon);
+  let route=S.catalog.routes[trip.route],felling=fellRoute(route),c=card(route.name,trip.guide?S.catalog.helpers[trip.guide].name:trip.partner_name?`Караван вместе с соседом: ${trip.partner_name}`:fishing?'Твоя рыбалка':felling?'Твоя делянка':far?'Твоя экспедиция':onLand?'Твоя работа':'Твоя прогулка',route.icon);
   c.append(timer(trip.ready_at),goods(finalOutputs(trip),false));
   if(trip.game?.state==='done')c.append(el('p',bonusLine(trip,itemName),'note'));
   // UI_RULES §9: one primary action, the hint under its button, the destructive action apart in its own zone.
   const stack=el('div',null,'qw-btn-stack trip-actions'),ready=trip.ready_at<=now(),playable=trip.game?.state!=='done'&&canPlay(trip,now());
-  const play=()=>[button(fishing?'Порыбачить самому':felling?'Валить самому':far?'Пройти переход':'Пройтись самому',()=>launchTripGame(trip),'qw-btn primary wide'),el('p',fishing?'Самому — до +25% улова':felling?'Самому — до ×1,6 древесины':far?'Самому — до +25% добычи и выше шанс редкой находки':'Самому — до +25% находок','qw-btn-hint')];
+  const play=()=>[button(fishing?'Порыбачить самому':felling?'Валить самому':far?'Пройти переход':onLand?LAND_PLAY[route.game]?.play||'Работать самому':'Пройтись самому',()=>launchTripGame(trip),'qw-btn primary wide'),el('p',fishing?'Самому — до +25% улова':felling?'Самому — до ×1,6 древесины':far?'Самому — до +25% добычи и выше шанс редкой находки':onLand?'Самому — до ×1,6 добычи':'Самому — до +25% находок','qw-btn-hint')];
   if(ready){
-   const collect=button(fishing?'Забрать улов':felling?'Забрать брёвна':far?'Разобрать обоз':'Разобрать корзину',()=>command('collect_trip',{trip:trip.id}),'qw-btn primary');
+   const collect=button(fishing?'Забрать улов':felling?'Забрать брёвна':far?'Разобрать обоз':onLand?'Забрать добычу':'Разобрать корзину',()=>command('collect_trip',{trip:trip.id}),'qw-btn primary');
    // Hand play goes first and is the main action (owner 2026-10-30: interactive always matters more); collecting is secondary below it.
    if(playable){const [b,hint]=play();collect.classList.replace('primary','secondary');collect.classList.add('wide');stack.append(b,hint,collect);}else{collect.classList.add('wide');stack.append(collect);}
   }else{
    if(playable)stack.append(...play());
-   const wait=el('p',fishing?'Улов можно будет забрать через ':felling?'Брёвна можно будет забрать через ':far?'Обоз вернётся через ':'Корзину можно будет разобрать через ','note qw-btn-hint');wait.append(timer(trip.ready_at));stack.append(wait);
+   const wait=el('p',fishing?'Улов можно будет забрать через ':felling?'Брёвна можно будет забрать через ':far?'Обоз вернётся через ':onLand?'Добычу можно будет забрать через ':'Корзину можно будет разобрать через ','note qw-btn-hint');wait.append(timer(trip.ready_at));stack.append(wait);
    const zone=el('div',null,'qw-danger-zone');zone.append(button(tripUndoLabel(trip),()=>confirmTripReturn(trip),'qw-btn danger wide'));stack.append(zone);
   }
   c.append(stack);
   p.append(c);
  }
- note(`Лес, рыбалка и экспедиции делят два места: ${S.me.trips.length} / 2 занято. Ты и проводник или два проводника могут заниматься разными делами. ${fishing?'Улов':far?'Добыча':'Собранное'} не портится и ждёт возвращения.`,p);
+ if(!onLand)note(`Лес, рыбалка и экспедиции делят два места: ${S.me.trips.length} / 2 занято. Ты и проводник или два проводника могут заниматься разными делами. ${fishing?'Улов':far?'Добыча':'Собранное'} не портится и ждёт возвращения.`,p);
  const routes=Object.values(S.catalog.routes).filter(r=>routeCategory(r)===category);
- if(!routes.length)note(fishing?'Места для рыбалки пока недоступны.':far?'Дальние края пока недоступны.':'Лесные тропы пока недоступны.',p);
+ if(!routes.length&&!onLand)note(fishing?'Места для рыбалки пока недоступны.':far?'Дальние края пока недоступны.':'Лесные тропы пока недоступны.',p);
  for(let route of routes){
   if(route.helper){renderPlotRoute(route,p);continue;}
   if(route.joint){renderCaravanRoute(route,p);continue;}
@@ -1903,14 +1907,14 @@ function renderTrips(p,category){
   let[w,guide]=field((fishing?'Кто рыбачит: ':'Кто идёт: ')+route.name,'select');let solo=el('option',fishing?gf('Порыбачу сам','Порыбачу сама','Рыбалка без проводника'):gf('Пойду сам','Пойду сама',far?'Экспедиция без проводника':'Вылазка без проводника'));solo.value='';solo.disabled=soloBusy();guide.append(solo);
   for(let [id,owned]of Object.entries(S.me.helpers)){const h=S.catalog.helpers[id];if(h.role!=='guide')continue;let opt=el('option',`${h.name}${h.specialty===route.specialty?fishing?' · бонус улова':' · бонус находок':''}`);opt.value=id;opt.disabled=S.me.trips.some(t=>t.guide===id||t.helper===id);guide.append(opt);}
   let choices=[...guide.options].filter(x=>!x.disabled);guide.value=choices.find(x=>x.value===S.guideChoice?.[route.id])?.value||choices[0]?.value||'';
-  const blocked=S.me.trips.length>=2||route.level>S.me.level||route.cost>S.me.coins||!enough(route.inputs)||!choices.length,startBox=el('div',null,'trip-start');
+  const why=onLand?landWhy(route):'',blocked=!!why||S.me.trips.length>=2||route.level>S.me.level||route.cost>S.me.coins||!enough(route.inputs)||!choices.length,startBox=el('div',null,'trip-start');
   const paintStart=()=>{
    if(guide.value===''){
     const stack=el('div',null,'qw-btn-stack');
-    stack.append(button('С мини-игрой',()=>startTrip(route,'',true),'qw-btn primary wide',blocked),el('p',fishing?'Мини-игра — до +25% улова; время и опыт те же.':far?'Мини-игра «Переход» — до +25% добычи; время и опыт те же.':'Мини-игра — до +25% находок; время и опыт те же.','qw-btn-hint'),
+    stack.append(button('С мини-игрой',()=>startTrip(route,'',true),'qw-btn primary wide',blocked),el('p',why||(fishing?'Мини-игра — до +25% улова; время и опыт те же.':far?'Мини-игра «Переход» — до +25% добычи; время и опыт те же.':onLand?`Мини-игра ${LAND_PLAY[route.game]?.game||''} — до ×1,6 добычи; время и опыт те же.`:'Мини-игра — до +25% находок; время и опыт те же.'),'qw-btn-hint'),
      button('Без игры',()=>startTrip(route,'',false),'qw-btn secondary wide',blocked));
     startBox.replaceChildren(stack);
-   }else startBox.replaceChildren(button(fishing?'Отправить на рыбалку':'Отправить',()=>startTrip(route,guide.value,false),'qw-btn primary wide',blocked));
+   }else{const b=button(fishing?'Отправить на рыбалку':'Отправить',()=>startTrip(route,guide.value,false),'qw-btn primary wide',blocked);startBox.replaceChildren(...(why?[b,el('p',why,'qw-btn-hint')]:[b]));}
   };
   guide.onchange=()=>{(S.guideChoice||={})[route.id]=guide.value;paintStart();};paintStart();
   c.append(w,startBox);p.append(c);
@@ -1926,7 +1930,16 @@ function renderExpeditions(p){
  else note('Обоз уходит на 8–24 часа. В дорогу нужен провиант — хлеб, сыр и чай — и плата за выход. Привозит сырьё для красильни и иногда редкие находки.',p);
  renderCaravanInvite(p);
  renderTrips(p,'expedition');
+ renderLandWork(p);
  renderExpeditionJournal(p);
+}
+// Work on the lands already reached: short routes with the land's minigame (§4а.2), after the expeditions themselves.
+function renderLandWork(p){
+ const routes=Object.values(S.catalog.routes).filter(r=>routeCategory(r)==='land');
+ if(!routes.length||S.me.level<Math.min(...routes.map(r=>r.level)))return;
+ p.append(el('h3','Работа на знакомых землях','subheading'));
+ note('Куда экспедиция уже дошла, можно сходить на короткую работу. Сам — мини-игра земли и до ×1,6 добычи; проводник принесёт обычную добычу. Работа занимает одно из двух мест для поездок.',p);
+ renderTrips(p,'land');
 }
 // «Южный караван»: only with a neighbour, each pays half the provisions and the fee, each gets half the loot.
 function caravanWhy(route){

@@ -946,8 +946,11 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         route = named(ROUTES, data['route'])
         fishing = route.get('kind') == 'fishing'
         far = route.get('kind') == 'expedition'
+        land = route.get('land')
         unlock = route_level(route)
-        need(lv >= unlock, 'locked', f'{"Рыбалка" if fishing else "Экспедиция" if far else "Тропа"} открывается с уровня {unlock}.')
+        need(lv >= unlock, 'locked', f'{"Рыбалка" if fishing else "Экспедиция" if far else "Работа" if land else "Тропа"} открывается с уровня {unlock}.')
+        need(not land or farm.get('expeditions', {}).get('trips', {}).get(land, 0) >= 1, 'land_unknown',
+             f'«{route["name"]}»: сначала дойди до земли «{ROUTES[land]["name"] if land else ""}» с экспедицией.')
         need(not route.get('joint'), 'joint_route', f'В «{route["name"]}» одного не берут: позови соседа на экране экспедиций.')
         need(isinstance(data['guide'], str), 'invalid_command', 'Неверный проводник.', 422)
         need(len(farm['trips']) < 2, 'trip_limit', 'Заняты оба места для поездок: лес, озеро и экспедиции. Сначала забери одну корзину или улов.')
@@ -979,6 +982,7 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         farm['trip_seq'] += 1
         text = (f'Рыбалка «{route["name"]}» началась. Можно закрыть игру; улов не пропадёт.' if fishing else
                 f'Экспедиция «{route["name"]}» выступила в путь. Можно закрыть игру; добыча не пропадёт.' if far else
+                f'Работа «{route["name"]}» началась. Можно закрыть игру; добыча не пропадёт.' if land else
                 f'Вылазка «{route["name"]}» началась. Можно закрыть игру; корзина не пропадёт.')
     elif kind == 'collect_trip':
         trip = find(farm['trips'], data['trip'])
@@ -988,12 +992,13 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         outputs = trip_games.final_outputs(trip)
         inventory(farm, outputs)
         progression.grant_xp(farm, trip['xp'], 'trip', now, True)
-        if tk != 'expedition':
+        if tk in {'forest', 'fishing'}:                 # far expeditions and work on the lands are not forest walks
             farm['stats']['fishing_trips' if fishing else 'forages'] += 1
         if trip.get('secret'):
             discover(farm, trip['secret'], now)
         farm['trips'].remove(trip)
-        text = ('Улов отправлен на склад: ' if fishing else 'Экспедиция вернулась: ' if tk == 'expedition' else 'Лесная корзина разобрана: ') + \
+        text = ('Улов отправлен на склад: ' if fishing else 'Экспедиция вернулась: ' if tk == 'expedition' else
+                'Добыча с земель на складе: ' if tk == 'land' else 'Лесная корзина разобрана: ') + \
             ', '.join(f'{ITEMS[k]["name"]} ×{q}' for k, q in outputs.items()) + '.'
         if tk == 'expedition':
             text += expeditions.on_collect(farm, trip, now)

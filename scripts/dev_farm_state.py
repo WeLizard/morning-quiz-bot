@@ -1,12 +1,14 @@
 """Put the local dev demo farm into a state worth looking at: level, coins, goods, plantation hectares, Alchemy notes.
 
-Only for the loopback dev database of the Docker stack (127.0.0.1:55433/morning_quiz_dev); refuses any other DSN.
+Only for the dev database of the Docker stack: 127.0.0.1:55433/morning_quiz_dev from the host, or postgres:5432/morning_quiz_dev
+inside a dev container (scripts/review_stand.py runs it there); refuses any other DSN.
 The running Mini App reads the farm from the database, so a reload of the page shows the new state.
 
     python scripts/dev_farm_state.py --level 46 --coins 500000 --item wood=300 \
         --plantations empty,empty --notes glasshouse
     python scripts/dev_farm_state.py --plantations vineyard@-1d,cotton_field@winter --notes none
     python scripts/dev_farm_state.py --level 34 --expeditions 10      # woad and madder beds open
+    python scripts/dev_farm_state.py --trips flood_meadows=1,steppe_kurgan=1   # work on both lands open
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
@@ -73,8 +75,8 @@ def apply_notes(farm, keys, now):
 
 async def main(args):
     url = urlsplit(args.dsn)
-    if (url.hostname, url.port, url.path) != ('127.0.0.1', 55433, '/morning_quiz_dev'):
-        raise SystemExit('only the local dev database 127.0.0.1:55433/morning_quiz_dev is allowed')
+    if (url.hostname, url.port, url.path) not in {('127.0.0.1', 55433, '/morning_quiz_dev'), ('postgres', 5432, '/morning_quiz_dev')}:
+        raise SystemExit('only the dev database of the Docker stack (127.0.0.1:55433 or postgres:5432, morning_quiz_dev) is allowed')
     now = int(time.time())
     conn = await asyncpg.connect(args.dsn)
     try:
@@ -99,6 +101,13 @@ async def main(args):
         if args.expeditions is not None:   # woad and madder beds open after catalog.BED_EXPEDITIONS of them
             st = farm.setdefault('expeditions', expeditions.blank())
             st['trips'] = {'flood_meadows': args.expeditions} if args.expeditions else {}
+        if args.trips:                     # expeditions per land: work on a land opens after the first one (§4а.2)
+            st = farm.setdefault('expeditions', expeditions.blank())
+            for pair in args.trips.split(','):
+                route, _, n = pair.partition('=')
+                if catalog.ROUTES.get(route, {}).get('kind') != 'expedition':
+                    raise SystemExit(f'not an expedition: {route}')
+                st['trips'][route] = int(n)
         validate_state(dict(farm, xp=xp, coins=coins))
         await conn.execute('update farm_states set payload=$1::jsonb, xp=$2, coins=$3, revision=revision+1 where id=$4',
                            json.dumps(farm, ensure_ascii=False), xp, coins, row['id'])
@@ -118,4 +127,5 @@ if __name__ == '__main__':
     parser.add_argument('--plantations', metavar='SPEC,...')
     parser.add_argument('--notes', metavar='KEY,...|all|none')
     parser.add_argument('--expeditions', type=int, metavar='N', help='expeditions the farm has come back from (0 clears them)')
+    parser.add_argument('--trips', metavar='ROUTE=N,...', help='expeditions per land, e.g. flood_meadows=1,steppe_kurgan=1')
     asyncio.run(main(parser.parse_args()))

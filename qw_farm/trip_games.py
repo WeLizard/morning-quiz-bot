@@ -60,9 +60,13 @@ The map lies under fog (the client shows only cells next to the walked ones; the
 is ``1`` or ``2`` (TREK_CHOICES), and a move before it is illegal.  ``steps`` adds to the steps used (negative gives some
 back), ``got`` to the finds collected; a choice that takes a find needs one in hand.  Choices that only lift the fog
 (``reveal``) change nothing on the server.
+
+LAND WORK «Плетёнка» (``weave``) and «Корень марены» (``root``): the far lands' short work routes, rules and replay in
+``land_games`` (FARM_DYEWORKS_AND_ENDGAME.md §4а.2); x1.0 .. x1.6 like the felling game.
 """
 from hashlib import sha256
 from .catalog import ITEMS
+from . import land_games
 from .domain import need, find, inventory
 
 SCHEMAS = {'trip_play': {'trip', 'log'}}
@@ -177,7 +181,8 @@ def public_rules():
                 first_aim_ms=FIRST_AIM_MS, bonus=FELL_BONUS)
     return dict(ttl=GAME_TTL, bonus=BONUS, fell=fell, mark_period=MARK_PERIOD, dead_zone=DEAD_ZONE, acc_span=ACC_SPAN, react=REACT,
                 window=WINDOW_BASE, casts=CASTS, first_aim_ms=FIRST_AIM_MS, grid=GRID, trap_cost=TRAP_COST, budget=BUDGET,
-                step_cs=STEP_CS, fish2=fish2, trek=dict(TREK, budget=dict(TREK['budget']), sites=list(TREK['sites']), choices=TREK_CHOICES))
+                step_cs=STEP_CS, fish2=fish2, trek=dict(TREK, budget=dict(TREK['budget']), sites=list(TREK['sites']), choices=TREK_CHOICES),
+                land=land_games.public_rules())
 
 
 def game_kind(route):
@@ -345,7 +350,7 @@ def make_game(farm, trip_id, route, now):
     seed = sha256(f'{farm["id"]}:{trip_id}:{route["id"]}'.encode()).hexdigest()[:24]
     kind = game_kind(route)
     plan = (make_fish_plan(seed, route['id'], now) if kind == 'fish' else make_fell_plan(seed) if kind == 'fell'
-            else make_forage_plan(seed, route, trek=kind == 'trek'))
+            else land_games.make_plan(kind, seed) if kind in land_games.KINDS else make_forage_plan(seed, route, trek=kind == 'trek'))
     return dict(kind=kind, state='open', seed=seed, expires_at=now + GAME_TTL, q=Q_AUTO, score=0, plan=plan)
 
 
@@ -661,8 +666,12 @@ def fell_result(plan, log):
     return dict(score=total // len(out), end=end, trees=out)
 
 
+def bonus(kind):
+    return FELL_BONUS if kind == 'fell' else land_games.BONUS if kind in land_games.KINDS else BONUS
+
+
 def quality(score, kind='forage'):
-    return Q_AUTO + (FELL_BONUS if kind == 'fell' else BONUS) * score // 1000
+    return Q_AUTO + bonus(kind) * score // 1000
 
 
 def scaled_outputs(outputs, q):
@@ -704,6 +713,12 @@ def apply_play(farm, data, now):
         score = res['score']
         game.update(trees=[dict(acc=r['acc'], cut=r['cut'], points=r['points'], result=r['result'], stalled=r['stalled'])
                            for r in res['trees']])
+    elif game['kind'] in land_games.KINDS:
+        res = land_games.result(game['kind'], plan, log)
+        need(res is not None, 'bad_log', 'Недопустимая запись игры. Обнови страницу и сыграй ещё раз.', 422)
+        need(res['end'] <= elapsed_ms + SKEW_MS, 'too_fast', 'Слишком быстро для такой игры.', 422)
+        score = res['score']
+        game.update(land_games.summary(game['kind'], res))
     elif game['kind'] == 'fish':
         score = fish_score_v1(plan, log)
         need(score is not None, 'bad_log', 'Недопустимая запись игры.', 422)
@@ -714,9 +729,12 @@ def apply_play(farm, data, now):
         need(100 * (now - trip['started_at']) >= STEP_CS * len(log), 'too_fast', 'Слишком быстро для такой игры.', 422)
     game.update(state='done', score=score, q=quality(score, game['kind']))
     extra = {k: v - trip['outputs'][k] for k, v in final_outputs(trip).items() if v > trip['outputs'][k]}
-    tail = {'fish': ' Добавка к улову: ', 'fell': ' Добавка к древесине: '}.get(game['kind'], ' Добавка к находкам: ')
+    tail = {'fish': ' Добавка к улову: ', 'fell': ' Добавка к древесине: ', 'weave': ' Добавка к добыче: ',
+            'root': ' Добавка к добыче: '}.get(game['kind'], ' Добавка к находкам: ')
     tail = tail + ', '.join(f'{ITEMS[k]["name"]} +{v}' for k, v in extra.items()) + '.' if extra else ' Сегодня как у автопилота.'
-    return {'fish': 'Рыбалка сыграна.', 'fell': 'Валка сыграна.', 'trek': 'Переход пройден.'}.get(game['kind'], 'Прогулка сыграна.') + caught + tail
+    return {'fish': 'Рыбалка сыграна.', 'fell': 'Валка сыграна.', 'trek': 'Переход пройден.',
+            'weave': 'Корзина сплетена.' if game.get('woven') else 'Плетёнка сыграна.',
+            'root': f'Корень марены: целых бусин {game.get("got", 0)} из {game.get("total", 0)}.'}.get(game['kind'], 'Прогулка сыграна.') + caught + tail
 
 
 def grams_text(g):
@@ -759,6 +777,6 @@ def validate(farm):
         game = trip.get('game')
         if game is None:
             continue
-        ok = (not trip['guide'] and game.get('state') in {'open', 'done'} and game.get('kind') in {'fish', 'forage', 'fell', 'trek'}
-              and type(game.get('q')) is int and Q_AUTO <= game['q'] <= Q_AUTO + (FELL_BONUS if game.get('kind') == 'fell' else BONUS) and isinstance(game.get('plan'), dict))
+        ok = (not trip['guide'] and game.get('state') in {'open', 'done'} and game.get('kind') in {'fish', 'forage', 'fell', 'trek', *land_games.KINDS}
+              and type(game.get('q')) is int and Q_AUTO <= game['q'] <= Q_AUTO + bonus(game.get('kind')) and isinstance(game.get('plan'), dict))
         need(ok, 'invalid_trips', 'Некорректная мини-игра поездки.', 500)

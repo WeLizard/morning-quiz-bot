@@ -12,6 +12,12 @@ ROOT.  A tree of beads (``{x, y, p}``, p = parent index, bead 0 is the stem at t
 of hard soil.  Log ``{v: 1, strokes: [[[ms, x, y], ...], ...]}``.  A stroke that does not start near a collected bead does nothing.
 A point collects every open bead (its nearest ancestor that is not lost is collected) within ``reach``.  Moving faster than
 the soil allows tears the root: ``tear_loss`` beads down from the nearest open bead are lost and the stroke ends.  A finger far from the root ends the stroke without a loss.
+
+PACK «Вьюк на двоих» (§4а.3), the joint work at the «Южный караван».  Not a ``trip_play`` game: two neighbours take turns, one
+move per command (``expeditions`` ``pack_move``), and both farms keep the same copy of the game.  The plan is a pile of 14 bundles
+(6 equal pairs and 2 spares, so a perfect load always exists).  A move ``[bundle, col]`` puts an untaken bundle into the lowest
+free nest of column ``col`` (0 at the camel's side, 1 outer) of the mover's pannier: even moves are the inviter's (left, side 0),
+odd moves the guest's (right, side 1).  Moves left when the work ends are made by the caravan master (``master_move``).
 """
 from hashlib import sha256
 import math
@@ -24,11 +30,16 @@ WEAVE = dict(v=1, w=4, h=4, tap_gap=80, max_taps=200, limit_ms=90000, min_par=8,
 ROOT = dict(v=1, w=1000, h=1400, step=44, reach=44, stray=110, window_ms=100, soft=1500, hard=700, limit_ms=45000,
             sample_gap=15, max_strokes=20, max_points=2500, margin=200, tear_loss=4)
 BONUS = 600                    # permille over the autopilot at score 1000: x1.0 .. x1.6, like the felling game
-KINDS = ('weave', 'root')
+KINDS = ('weave', 'root')       # played alone through ``trip_play``
+# «Вьюк на двоих»: bundle kinds in a fixed order (the plan stores ids), weight and fragility; scoring parts in points
+PACK_KINDS = (('saffron', 1, 0), ('dishes', 2, 1), ('silk', 2, 0), ('carpet', 3, 0), ('spice', 3, 0), ('oil', 4, 1), ('pot', 5, 0))
+PACK = dict(v=1, cols=2, tiers=3, pairs=6, spares=2, tilt_span=12, even=600, low=250, low_pen=25, safe=150, crack_pen=75,
+            kinds=[k for k, _, _ in PACK_KINDS], weight=[w for _, w, _ in PACK_KINDS], fragile=[f for _, _, f in PACK_KINDS])
+PACK_MOVES = 2 * PACK['cols'] * PACK['tiers']                       # 12: six each
 
 
 def public_rules():
-    return dict(weave=dict(WEAVE), root=dict(ROOT), bonus=BONUS)
+    return dict(weave=dict(WEAVE), root=dict(ROOT), pack=dict(PACK), bonus=BONUS)
 
 
 def _stream(seed, label):
@@ -280,6 +291,106 @@ def root_result(plan, log):
     total = len(plan['beads']) - 1
     return dict(score=(len(st['got']) - 1) * 1000 // total, end=prev if strokes else 0, got=len(st['got']) - 1,
                 lost=len(st['lost']), total=total, torn=st['torn'])
+
+
+# ------------------------------------------------------------------------------------------------ PACK «Вьюк на двоих»
+_WEIGHT = {k: w for k, w, _ in PACK_KINDS}
+_FRAGILE = {k for k, _, f in PACK_KINDS if f}
+PACK_NAMES = dict(saffron='Мешочек шафрана', dishes='Короб с посудой', silk='Тюк шёлка', carpet='Скатка ковра',
+                  spice='Ящик пряностей', oil='Кувшин масла', pot='Медный котёл')
+
+
+def make_pack_plan(seed):
+    """Six equal pairs and two spares, shuffled: the pile both neighbours see."""
+    rng, n = _stream(seed, 'pack'), len(PACK_KINDS)
+    pairs = [PACK['kinds'][next(rng) % n] for _ in range(PACK['pairs'])]
+    pile = [k for k in pairs for _ in range(2)] + [PACK['kinds'][next(rng) % n] for _ in range(PACK['spares'])]
+    for i in range(len(pile) - 1, 0, -1):                         # Fisher-Yates on 16-bit draws
+        j = (next(rng) * 256 + next(rng)) % (i + 1)
+        pile[i], pile[j] = pile[j], pile[i]
+    return dict(v=PACK['v'], pile=pile)
+
+
+def pack_state(plan, moves):
+    """Replay the moves: {taken, load[side][col] = kinds bottom up}; None for a bad move or too many moves."""
+    if not isinstance(moves, list) or len(moves) > PACK_MOVES:
+        return None
+    taken, load = set(), [[[] for _ in range(PACK['cols'])] for _ in range(2)]
+    for i, m in enumerate(moves):
+        if not (isinstance(m, list) and len(m) == 2 and all(type(v) is int for v in m)):
+            return None
+        b, col = m
+        if not (0 <= b < len(plan['pile']) and b not in taken and 0 <= col < PACK['cols']):
+            return None
+        stack = load[i % 2][col]
+        if len(stack) >= PACK['tiers']:
+            return None
+        taken.add(b)
+        stack.append(plan['pile'][b])
+    return dict(taken=taken, load=load)
+
+
+def pack_tilt(load):
+    """Left minus right of weight x arm (1 at the camel's side, 2 outer): > 0 leans left."""
+    return sum((1 if side == 0 else -1) * _WEIGHT[k] * (col + 1)
+               for side in range(2) for col in range(PACK['cols']) for k in load[side][col])
+
+
+def pack_score(load):
+    tilt = pack_tilt(load)
+    inv = cracked = 0
+    for side in load:
+        for stack in side:
+            for lower, upper in zip(stack, stack[1:]):
+                inv += _WEIGHT[upper] > _WEIGHT[lower]
+                cracked += lower in _FRAGILE and _WEIGHT[upper] > _WEIGHT[lower]
+    even = PACK['even'] * max(0, PACK['tilt_span'] - abs(tilt)) // PACK['tilt_span']
+    low = max(0, PACK['low'] - PACK['low_pen'] * inv)
+    safe = max(0, PACK['safe'] - PACK['crack_pen'] * cracked)
+    return dict(score=even + low + safe, tilt=tilt, inv=inv, cracked=cracked, even=even, low=low, safe=safe)
+
+
+def master_move(plan, moves):
+    """The caravan master's move for whoever's turn it is: the least tilt after it, then the heaviest bundle, then the lower
+    nest, then the column at the camel's side, then the first bundle in the pile."""
+    st = pack_state(plan, moves)
+    side, best = len(moves) % 2, None
+    for b, kind in enumerate(plan['pile']):
+        if b in st['taken']:
+            continue
+        for col in range(PACK['cols']):
+            height = len(st['load'][side][col])
+            if height >= PACK['tiers']:
+                continue
+            arm = (col + 1) * _WEIGHT[kind] * (1 if side == 0 else -1)
+            key = (abs(pack_tilt(st['load']) + arm), -_WEIGHT[kind], height, col, b)
+            if best is None or key < best[0]:
+                best = (key, [b, col])
+    return best[1]
+
+
+def pack_finish(plan, moves):
+    """All twelve moves (the master's after the players') and the result: the load's points times the share of the
+    players' moves."""
+    full = [list(m) for m in moves]
+    while len(full) < PACK_MOVES:
+        full.append(master_move(plan, full))
+    res = pack_score(pack_state(plan, full)['load'])
+    played = len(moves)                    # the master's moves earn nothing: nobody playing is the autopilot, x1.0
+    res.update(moves=full, master=PACK_MOVES - played, load_score=res['score'], score=res['score'] * played // PACK_MOVES)
+    return res
+
+
+def make_pack_game(seed, expires_at, side, q_auto):
+    return dict(kind='pack', state='open', seed=seed, expires_at=expires_at, q=q_auto, score=0, plan=make_pack_plan(seed),
+                moves=[], side=side)
+
+
+def pack_valid(game):
+    plan = game.get('plan')
+    return (game.get('side') in (0, 1) and isinstance(plan, dict) and isinstance(plan.get('pile'), list)
+            and len(plan['pile']) == 2 * PACK['pairs'] + PACK['spares'] and all(k in _WEIGHT for k in plan['pile'])
+            and pack_state(plan, game.get('moves')) is not None)
 
 
 # ------------------------------------------------------------------------------------------------ hooks for trip_games

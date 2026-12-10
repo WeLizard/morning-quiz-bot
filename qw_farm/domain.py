@@ -304,10 +304,10 @@ SCHEMAS={
  'list':{'item','qty','unit_price'},'buy':{'listing'},'cancel_listing':{'listing'},
  'pay_upkeep':set(),'fund_contribute':{'coins','items'},
 }
-SCHEMAS.update(caravan_invite=set(),caravan_join=set(),caravan_cancel=set())
-OPTIONAL_KEYS={'build':{'gift'},'forget_recipe':{'recipe'},'settings':{'allow_requests','notify_requests'}}
+SCHEMAS.update(caravan_invite=set(),caravan_join=set(),caravan_cancel=set(),pack_move={'trip','bundle','col'})
+OPTIONAL_KEYS={'caravan_invite':{'route','play'},'build':{'gift'},'forget_recipe':{'recipe'},'settings':{'allow_requests','notify_requests'}}
 SOCIAL={'request_neighbor','accept_neighbor','claim_neighbor_reward','remove_neighbor','block','unblock','help','prank','gift','buy',
-        'caravan_invite','caravan_join','caravan_cancel'}  # the last three: the neighbours' «Южный караван» (expeditions.py)
+        'caravan_invite','caravan_join','caravan_cancel','pack_move'}  # the last four: joint caravan work of neighbours (expeditions.py)
 
 
 def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_config=None):
@@ -336,7 +336,7 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         if 'revision' in data:
             need(type(data['revision']) is int and obj['revision']==data['revision'], 'stale_object','Объект изменился. Попробуй ещё раз.')
     lv=level(me['xp']); text='Готово.'
-    if kind in {'caravan_invite','caravan_join','caravan_cancel'}:
+    if kind in {'caravan_invite','caravan_join','caravan_cancel','pack_move'}:
         from . import expeditions
         text=expeditions.apply_social(me,other,kind,data,now,command_id,speed)
     elif kind=='plant' and isinstance(data['crop'],str) and data['crop'] in EXOTIC_BY_FRUIT:

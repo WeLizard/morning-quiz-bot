@@ -9,6 +9,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --plantations vineyard@-1d,cotton_field@winter --notes none
     python scripts/dev_farm_state.py --level 34 --expeditions 10      # woad and madder beds open
     python scripts/dev_farm_state.py --trips flood_meadows=1,steppe_kurgan=1   # work on both lands open
+    python scripts/dev_farm_state.py --farm <farm id> --level 34 --trips south_caravan=1   # a guest neighbour
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
@@ -80,10 +81,13 @@ async def main(args):
     now = int(time.time())
     conn = await asyncpg.connect(args.dsn)
     try:
-        account = await conn.fetchval('select account_id from account_identities where provider_subject=$1', args.user)
-        if account is None:
-            raise SystemExit(f'no account for {args.user}; open the Mini App once to create it')
-        row = await conn.fetchrow('select id, payload, xp, coins from farm_states where account_id=$1', account)
+        if args.farm:                      # any farm of the dev database, e.g. a guest neighbour for a joint check
+            row = await conn.fetchrow('select id, payload, xp, coins from farm_states where id::text=$1', args.farm)
+        else:
+            account = await conn.fetchval('select account_id from account_identities where provider_subject=$1', args.user)
+            if account is None:
+                raise SystemExit(f'no account for {args.user}; open the Mini App once to create it')
+            row = await conn.fetchrow('select id, payload, xp, coins from farm_states where account_id=$1', account)
         if row is None:
             raise SystemExit('the demo player has no farm yet; open the farm once')
         farm = json.loads(row['payload']) if isinstance(row['payload'], str) else dict(row['payload'])
@@ -121,6 +125,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--dsn', default=DSN)
     parser.add_argument('--user', default=DEMO_USER, help='Telegram id of the dev player')
+    parser.add_argument('--farm', help='farm id instead of the dev player (a guest farm, a second player)')
     parser.add_argument('--level', type=int)
     parser.add_argument('--coins', type=int)
     parser.add_argument('--item', action='append', default=[], metavar='ITEM=QTY')

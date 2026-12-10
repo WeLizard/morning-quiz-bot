@@ -20,7 +20,7 @@ import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261210-dye-beds';
 import {drawPlotCard} from './lumberjack_art.js';
-import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261210-lands';
+import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261210-pack';
 import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
 // The Telegram bridge (SDK, safe-area, fullscreen, BackButton, header colors) is the shared shell: window.QW from /app/shell/qw-shell.js.
@@ -634,7 +634,7 @@ function navFacts(){
   secretsFound:(me.secrets||[]).length,secretsTotal:Object.keys(S.catalog.secrets||{}).length,
   dyeworks:!!me.dyeworks,dyeLearned:me.dyeworks?.recipes?.length||0,
   expeditionsBusy:tripsOf('expedition').length+tripsOf('land').length,expeditionsReady:[...tripsOf('expedition'),...tripsOf('land')].some(x=>x.ready_at<=t),
-  expeditionsLocked:me.level<expeditionLevel()?expeditionLevel():0,caravanInvite:me.expeditions?.caravan?.role==='guest'?1:0};
+  expeditionsLocked:me.level<expeditionLevel()?expeditionLevel():0,caravanInvite:me.expeditions?.caravan?.role==='guest'?1:0,packTurn:me.trips.filter(x=>packMyTurn(x,t)).length};
 }
 const FOREST_CARD_ART='<circle cx="126" cy="14" r="9" fill="#f7d579" opacity=".8"/><path d="M0 42 30 17l30 28 32-32 41 38 27-19v36H0Z" fill="#94b58b"/><path d="m0 53 34-23 34 28 34-30 58 36v18H0Z" fill="#668e67"/><path d="M77 68c-3-13 8-16 6-25-1-5-8-9-5-16 8 5 13 10 13 17 0 8-8 11-5 24Z" fill="#e6d4a0"/><path d="M77 68c-2-10 7-13 8-18 2 5-3 9-2 18" fill="#f6e7bd"/><g fill="#456d54"><path d="m18 54 13-32 13 32Zm9 8 13-34 14 34Zm78-14 14-34 14 34Zm-8 10 12-30 13 30Zm43 1 10-25 11 25Z"/></g><g fill="#7f9e69"><circle cx="11" cy="57" r="9"/><circle cx="152" cy="49" r="11"/><circle cx="61" cy="47" r="8"/></g><g fill="#f5d889"><circle cx="56" cy="60" r="1.7"/><circle cx="66" cy="55" r="1.4"/><circle cx="20" cy="64" r="1.5"/></g>';
 // «Экспедиции»: vector from scripts/art/village/expedition_card.js (build_expedition_card.py prints it with the review).
@@ -1873,17 +1873,21 @@ function renderSwans(p){
  c.append(stack);p.append(c);
 }
 // Work on the far lands (§4а.2): «Плетёнка» and «Корень марены», labels by the game of the route.
-const LAND_PLAY={weave:{play:'Плести самому',game:'«Плетёнка»'},root:{play:'Копать самому',game:'«Корень марены»'}};
+const LAND_PLAY={weave:{play:'Плести самому',game:'«Плетёнка»'},root:{play:'Копать самому',game:'«Корень марены»'},pack:{play:'К верблюду',game:'«Вьюк на двоих»'}};
+// «Вьюк на двоих» (§4а.3): the joint load goes in turns; it is the player's turn when the number of moves matches his side.
+function packMyTurn(trip,t=now()){const g=trip.game;return !!g&&g.kind==='pack'&&g.state==='open'&&g.expires_at>t&&g.moves.length%2===g.side;}
 function landWhy(route){const land=S.catalog.routes[route.land];return (S.me.expeditions?.trips?.[route.land]||0)>=1?'':`Откроется после первой экспедиции «${land?.name||''}».`;}
 function renderTrips(p,category){
  const fishing=category==='fishing',far=category==='expedition',onLand=category==='land';
  for(let trip of S.me.trips.filter(t=>tripCategory(t)===category)){
-  let route=S.catalog.routes[trip.route],felling=fellRoute(route),c=card(route.name,trip.guide?S.catalog.helpers[trip.guide].name:trip.partner_name?`Караван вместе с соседом: ${trip.partner_name}`:fishing?'Твоя рыбалка':felling?'Твоя делянка':far?'Твоя экспедиция':onLand?'Твоя работа':'Твоя прогулка',route.icon);
+  let route=S.catalog.routes[trip.route],felling=fellRoute(route),c=card(route.name,trip.guide?S.catalog.helpers[trip.guide].name:trip.partner_name?`${onLand?'Вместе':'Караван вместе'} с соседом: ${trip.partner_name}`:fishing?'Твоя рыбалка':felling?'Твоя делянка':far?'Твоя экспедиция':onLand?'Твоя работа':'Твоя прогулка',route.icon);
   c.append(timer(trip.ready_at),goods(finalOutputs(trip),false));
   if(trip.game?.state==='done')c.append(el('p',bonusLine(trip,itemName),'note'));
   // UI_RULES §9: one primary action, the hint under its button, the destructive action apart in its own zone.
   const stack=el('div',null,'qw-btn-stack trip-actions'),ready=trip.ready_at<=now(),playable=trip.game?.state!=='done'&&canPlay(trip,now());
-  const play=()=>[button(fishing?'Порыбачить самому':felling?'Валить самому':far?'Пройти переход':onLand?LAND_PLAY[route.game]?.play||'Работать самому':'Пройтись самому',()=>launchTripGame(trip),'qw-btn primary wide'),el('p',fishing?'Самому — до +25% улова':felling?'Самому — до ×1,6 древесины':far?'Самому — до +25% добычи и выше шанс редкой находки':onLand?'Самому — до ×1,6 добычи':'Самому — до +25% находок','qw-btn-hint')];
+  const pack=trip.game?.kind==='pack',myTurn=pack&&packMyTurn(trip);
+  const play=()=>pack?[button(myTurn?'Твой ход у верблюда':'Посмотреть погрузку',()=>launchTripGame(trip),`qw-btn ${myTurn?'primary':'secondary'} wide`),
+   el('p',myTurn?'Ходите по очереди — до ×1,6 добычи вам обоим':`Ход соседа (${trip.partner_name}). Придёт событие, когда настанет твой.`,'qw-btn-hint')]:[button(fishing?'Порыбачить самому':felling?'Валить самому':far?'Пройти переход':onLand?LAND_PLAY[route.game]?.play||'Работать самому':'Пройтись самому',()=>launchTripGame(trip),'qw-btn primary wide'),el('p',fishing?'Самому — до +25% улова':felling?'Самому — до ×1,6 древесины':far?'Самому — до +25% добычи и выше шанс редкой находки':onLand?'Самому — до ×1,6 добычи':'Самому — до +25% находок','qw-btn-hint')];
   if(ready){
    const collect=button(fishing?'Забрать улов':felling?'Забрать брёвна':far?'Разобрать обоз':onLand?'Забрать добычу':'Разобрать корзину',()=>command('collect_trip',{trip:trip.id}),'qw-btn primary');
    // Hand play goes first and is the main action (owner 2026-10-30: interactive always matters more); collecting is secondary below it.
@@ -1943,9 +1947,11 @@ function renderLandWork(p){
 }
 // «Южный караван»: only with a neighbour, each pays half the provisions and the fee, each gets half the loot.
 function caravanWhy(route){
- if(S.me.level<route.level)return `Караван уходит с ${route.level} уровня.`;
+ const land=route.kind==='land';
+ if(S.me.level<route.level)return `${land?'Работа открывается':'Караван уходит'} с ${route.level} уровня.`;
+ if(land&&landWhy(route))return `Откроется после первого похода «${S.catalog.routes[route.land]?.name||''}».`;
  if(S.me.expeditions?.caravan)return 'Приглашение уже ждёт ответа.';
- if(S.me.trips.some(t=>t.route===route.id))return 'Ты уже в пути с караваном.';
+ if(S.me.trips.some(t=>t.route===route.id))return land?'Вы уже работаете на стоянке.':'Ты уже в пути с караваном.';
  if(S.me.trips.length>=2)return 'Заняты оба места для поездок. Сначала разбери один обоз или корзину.';
  const h=Math.floor(route.cost/2);if(h>S.me.coins)return `Не хватает монет: твоя половина — ${h}.`;
  const miss=Object.entries(route.inputs).find(([k,q])=>stock(k)<Math.floor(q/2));
@@ -1962,25 +1968,30 @@ function renderCaravanRoute(route,p){
  request(API+'/neighbors').then(r=>{
   if(S.tab!==tab||!box.isConnected)return;
   const mates=(r.neighbors||[]).filter(n=>n.status==='accepted');
-  if(!mates.length){const stack=el('div',null,'qw-btn-stack');stack.append(button('К соседям',()=>selectTab('neighbors'),'qw-btn secondary wide'),el('p','В караван ходят только с соседом. Позови кого-нибудь в соседи — и отправляйтесь вместе.','qw-btn-hint'));box.replaceChildren(stack);return;}
+  if(!mates.length){const stack=el('div',null,'qw-btn-stack');stack.append(button('К соседям',()=>selectTab('neighbors'),'qw-btn secondary wide'),el('p',`${route.kind==='land'?'Здесь работают':'В караван ходят'} только с соседом. Позови кого-нибудь в соседи — и отправляйтесь вместе.`,'qw-btn-hint'));box.replaceChildren(stack);return;}
   const [w,pick]=field('С кем идёшь','select');
   for(const n of mates){const o=el('option',`${n.name}${(n.level||0)<route.level?` · ${n.level||'?'} ур., рано`:''}`);o.value=n.id;o.disabled=(n.level||0)<route.level;pick.append(o);}
   const free=[...pick.options].find(o=>!o.disabled);if(free)pick.value=free.value;
   const stack=el('div',null,'qw-btn-stack');
-  stack.append(button('Позвать в караван',()=>command('caravan_invite',{},pick.value),'qw-btn primary wide',!free),el('p',free?'Твоя половина провианта и платы уходит в обоз сразу. Если сосед не ответит за сутки, всё вернётся.':`Соседу тоже нужен ${route.level} уровень.`,'qw-btn-hint'));
+  const hint=free?'Твоя половина провианта и платы уходит в обоз сразу. Если сосед не ответит за сутки, всё вернётся.':`Соседу тоже нужен ${route.level} уровень.`;
+  if(route.game==='pack')stack.append(button('Грузим сами',()=>command('caravan_invite',{route:route.id,play:true},pick.value),'qw-btn primary wide',!free),
+   el('p',free?`Мини-игра ${LAND_PLAY.pack.game}: по очереди с соседом, до ×1,6 добычи обоим. Соседу тоже нужен пройденный караван.`:hint,'qw-btn-hint'),
+   button('Пусть грузит караванщик',()=>command('caravan_invite',{route:route.id,play:false},pick.value),'qw-btn secondary wide',!free),el('p',hint,'qw-btn-hint'));
+  else stack.append(button('Позвать в караван',()=>command('caravan_invite',{},pick.value),'qw-btn primary wide',!free),el('p',hint,'qw-btn-hint'));
   box.replaceChildren(w,stack);
  }).catch(e=>{if(box.isConnected)box.replaceChildren(el('p',e.message,'qw-btn-hint'));});
 }
 function renderCaravanInvite(p){
  const inv=S.me.expeditions?.caravan;if(!inv)return;
- const route=Object.values(S.catalog.routes).find(r=>r.joint);if(!route)return;
- const guest=inv.role==='guest',c=card(guest?`${inv.partner_name} зовёт в караван`:'Ждём ответа соседа',`${route.name} · ответ до `,route.icon);
+ const route=S.catalog.routes[inv.route||'south_caravan'];if(!route)return;
+ const land=route.kind==='land',guest=inv.role==='guest',c=card(guest?`${inv.partner_name} зовёт ${land?`на «${route.name}»`:'в караван'}`:'Ждём ответа соседа',`${route.name} · ответ до `,route.icon);
  c.querySelector('small')?.append(timer(inv.expires_at));
  const stack=el('div',null,'qw-btn-stack');
  if(guest){
   c.append(el('p','Твоя половина в дорогу','note'),goods(halfOf(route.inputs)),el('p',`и ${Math.floor(route.cost/2)} монет. Добыча — пополам.`,'note'));
-  const why=S.me.level<route.level?`Караван уходит с ${route.level} уровня.`:S.me.trips.length>=2?'Заняты оба места для поездок.':Math.floor(route.cost/2)>S.me.coins?'Не хватает монет.':!enough(halfOf(route.inputs))?'Не хватает провианта.':'';
-  stack.append(button('Идти вместе',()=>command('caravan_join',{},inv.partner),'qw-btn primary wide',!!why),el('p',why||'Обоз выступит сразу у вас обоих.','qw-btn-hint'));
+  if(land)c.append(el('p',inv.play===false?'Верблюда грузит караванщик: без игры, работа на 20% короче.':`Грузите сами: мини-игра ${LAND_PLAY.pack.game} по очереди, до ×1,6 добычи обоим. Твой вьюк — правый.`,'note'));
+  const why=S.me.level<route.level?`${land?'Работа открывается':'Караван уходит'} с ${route.level} уровня.`:land&&landWhy(route)?`Сначала сходи в «${S.catalog.routes[route.land]?.name||''}».`:S.me.trips.length>=2?'Заняты оба места для поездок.':Math.floor(route.cost/2)>S.me.coins?'Не хватает монет.':!enough(halfOf(route.inputs))?'Не хватает провианта.':'';
+  stack.append(button(land?'Идём вместе':'Идти вместе',()=>command('caravan_join',{},inv.partner),'qw-btn primary wide',!!why),el('p',why||(land?'Работа начнётся сразу у вас обоих.':'Обоз выступит сразу у вас обоих.'),'qw-btn-hint'));
   const zone=el('div',null,'qw-danger-zone');zone.append(button('Отказаться',()=>command('caravan_cancel',{},inv.partner),'qw-btn danger wide'));stack.append(zone);
  }else{
   c.append(el('p',`Приглашение у соседа: ${inv.partner_name}. Твоя половина провианта и платы уже в обозе.`,'note'));
@@ -3515,6 +3526,7 @@ function launchTripGame(trip){
  try{S.fieldGame=openTripGame({trip,route:S.catalog.routes[trip.route],rules:S.catalog.trip_games,serverNow:now,itemName,timeText,
   inventory:{...(S.me.inventory||{})},journal:{...(S.me.fish_journal||{})},
   onFinish:log=>command('trip_play',{trip:id,log}),icon:id=>icon(id),
+  onMove:(bundle,col)=>command('pack_move',{trip:id,bundle,col},trip.partner),refresh:()=>refresh({render:false}),
   tripNow:()=>(S.me.trips||[]).find(t=>t.id===id)||null,
   look:S.form==='f'?'f':'m',
   onClose:()=>{S.fieldGame=null;syncScenePause();navPop('minigame');if(['forest','lake','expeditions'].includes(S.tab))renderPanel();}});

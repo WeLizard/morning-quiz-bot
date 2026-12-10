@@ -1,8 +1,8 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
-// «Плетёнка» and «Корень марены»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
+// «Плетёнка», «Корень марены» and «Вьюк на двоих»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
 // (built by qw_farm/land_games.py in tests/test_farm_land_games.py).
 const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/land_games.js'),'utf8').replace(/^import .*$/mg,'').replace(/export (const|function|class) /g,'$1 ');
-const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality'.split(' ');
+const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality packState packScore packFinish masterMove packTilt'.split(' ');
 const ctx={Set,Map,Math,Object,String,Array,Number,JSON};
 vm.createContext(ctx);vm.runInContext(source+`\nglobalThis.api={${names.join(',')}};`,ctx);
 const api=ctx.api,data=JSON.parse(fs.readFileSync(path.join(__dirname,'../fixtures/farm_trip_games/land.json'),'utf8'));
@@ -34,6 +34,17 @@ test('live stepping equals the replay: the same strokes give the same root',()=>
   const plan=data.plans[c.plan_ref],st=api.rootStart();
   for(const s of c.log.strokes){if(!api.rootStarts(plan,st,s[0][1],s[0][2],data.rules))continue;for(let i=0;i<s.length;i++)if(api.rootStep(plan,st,s,i,data.rules))break;}
   assert.equal(st.got.size-1,c.result.got,c.name);assert.equal(st.lost.size,c.result.lost,c.name);
+ }
+});
+
+test('pack: a perfect load, a half one finished by the master, a bad move refused',()=>{
+ const pack=data.cases.filter(c=>c.kind==='pack');
+ assert.ok(pack.some(c=>c.result&&c.result.score===1000&&c.result.master===0));
+ assert.ok(pack.some(c=>c.result&&c.result.master===6&&c.result.score===Math.floor(c.result.load_score*6/12)));
+ assert.ok(pack.some(c=>c.result===null));
+ for(const c of pack.filter(c=>c.result)){
+  const plan=data.plans[c.plan_ref],st=api.packState(plan,c.result.moves,data.rules);
+  assert.equal(api.packTilt(st.load,data.rules),c.result.tilt,c.name);
  }
 });
 

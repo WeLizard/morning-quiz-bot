@@ -7,7 +7,7 @@
  */
 import {smallAnimal} from './scene_expansion.js';
 import {drawFellScene,fellVerdict,FELL_ANIM} from './lumberjack_art.js';
-import {openLandGame,LAND_KINDS} from './land_games.js?v=20261210-lands';
+import {openLandGame,LAND_KINDS} from './land_games.js?v=20261210-pack';
 export const FISH2={v:2,tick:50,fly:600,land_pause:1000,scare_pause:600,toggle_gap:40,max_toggles:200,rare_acc:800,
  fight:{d0:600,d_max:1000,t0:450,hold_base:200,hold_k:15,rel_k:5,up:5,down:6,reel:9,drag:8,run:4,tire_hold:4,tire_rel:1,floor:500,snap:1000,slack:60,slack_ticks:24,ticks:400},
  species:{crucian:{name:'Карась',rare:false,par:90},perch:{name:'Окунь',rare:false,par:150},pike:{name:'Щука',rare:false,par:200},

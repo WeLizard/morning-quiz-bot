@@ -1,5 +1,6 @@
-/* Games of the far lands' work routes: «Плетёнка» (weave, «Отмели с вайдой») and «Корень марены» (root, «Склон кургана»).
- * Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2; server: qw_farm/land_games.py.
+/* Games of the far lands' work routes: «Плетёнка» (weave, «Отмели с вайдой»), «Корень марены» (root, «Склон кургана») and the
+ * joint «Вьюк на двоих» (pack, «Шафрановая стоянка»: two neighbours take turns, see openPackGame).
+ * Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2, §4а.3; server: qw_farm/land_games.py.
  *
  * The first half is a 1:1 port of the pure rules (integers only; the server ships the plan in trip.game.plan). The client runs the
  * same steps live, so what the player sees is what the server will count. tests/js/farm_land_games.test.cjs runs the pure part in a
@@ -8,8 +9,10 @@
 export const WEAVE={v:1,w:4,h:4,tap_gap:80,max_taps:200,limit_ms:90000,min_par:8,extra_pen:20,solved_floor:500,partial_max:400};
 export const ROOT={v:1,w:1000,h:1400,step:44,reach:44,stray:110,window_ms:100,soft:1500,hard:700,limit_ms:45000,sample_gap:15,
  max_strokes:20,max_points:2500,margin:200,tear_loss:4};
-export const LAND={weave:WEAVE,root:ROOT,bonus:600};
-export const LAND_KINDS=['weave','root'];
+export const PACK={v:1,cols:2,tiers:3,pairs:6,spares:2,tilt_span:12,even:600,low:250,low_pen:25,safe:150,crack_pen:75,
+ kinds:['saffron','dishes','silk','carpet','spice','oil','pot'],weight:[1,2,2,3,3,4,5],fragile:[0,1,0,0,0,1,0]};
+export const LAND={weave:WEAVE,root:ROOT,pack:PACK,bonus:600};
+export const LAND_KINDS=['weave','root','pack'];
 const DIRS=[[1,0,-1,4],[2,1,0,8],[4,0,1,1],[8,-1,0,2]];          // bit, dx, dy, opposite bit (N, E, S, W)
 const idiv=(a,b)=>(a-a%b)/b;
 const isInt=v=>Number.isInteger(v);
@@ -96,7 +99,42 @@ export function rootResult(plan,log,rules=LAND){
  const total=plan.beads.length-1;
  return {score:idiv((st.got.size-1)*1000,total),end:strokes.length?prev:0,got:st.got.size-1,lost:st.lost.size,total,torn:st.torn};
 }
-export const landResult=(kind,plan,log,rules=LAND)=>kind==='weave'?weaveResult(plan,log,rules):rootResult(plan,log,rules);
+/* ---- «Вьюк на двоих» (pack): the joint load; moves [bundle, col], even moves the inviter's (left, side 0) */
+const PR=rules=>LR(rules).pack||PACK;
+const packW=(P,k)=>P.weight[P.kinds.indexOf(k)],packFragile=(P,k)=>!!P.fragile[P.kinds.indexOf(k)];
+export const packMoves=(rules=LAND)=>2*PR(rules).cols*PR(rules).tiers;
+export function packState(plan,moves,rules=LAND){
+ const P=PR(rules);
+ if(!Array.isArray(moves)||moves.length>packMoves(rules))return null;
+ const taken=new Set(),load=[0,1].map(()=>Array.from({length:P.cols},()=>[]));
+ for(let i=0;i<moves.length;i++){
+  const m=moves[i];if(!Array.isArray(m)||m.length!==2||!m.every(isInt))return null;
+  const [b,col]=m;if(!(b>=0&&b<plan.pile.length&&!taken.has(b)&&col>=0&&col<P.cols))return null;
+  const stack=load[i%2][col];if(stack.length>=P.tiers)return null;
+  taken.add(b);stack.push(plan.pile[b]);
+ }
+ return {taken,load};
+}
+export function packTilt(load,rules=LAND){const P=PR(rules);let t=0;for(let side=0;side<2;side++)for(let col=0;col<P.cols;col++)for(const k of load[side][col])t+=(side?-1:1)*packW(P,k)*(col+1);return t;}
+export function packScore(load,rules=LAND){
+ const P=PR(rules),tilt=packTilt(load,rules);let inv=0,cracked=0;
+ for(const side of load)for(const stack of side)for(let i=1;i<stack.length;i++){const lo=stack[i-1],up=stack[i];if(packW(P,up)>packW(P,lo)){inv++;if(packFragile(P,lo))cracked++;}}
+ const even=idiv(P.even*Math.max(0,P.tilt_span-Math.abs(tilt)),P.tilt_span),low=Math.max(0,P.low-P.low_pen*inv),safe=Math.max(0,P.safe-P.crack_pen*cracked);
+ return {score:even+low+safe,tilt,inv,cracked,even,low,safe};
+}
+export function masterMove(plan,moves,rules=LAND){
+ const P=PR(rules),st=packState(plan,moves,rules),side=moves.length%2,t0=packTilt(st.load,rules);let best=null,key=null;
+ const less=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]<b[i];return false;};
+ plan.pile.forEach((kind,b)=>{if(st.taken.has(b))return;for(let col=0;col<P.cols;col++){const height=st.load[side][col].length;if(height>=P.tiers)continue;
+  const k=[Math.abs(t0+(col+1)*packW(P,kind)*(side?-1:1)),-packW(P,kind),height,col,b];if(!key||less(k,key)){key=k;best=[b,col];}}});
+ return best;
+}
+export function packFinish(plan,moves,rules=LAND){
+ const full=moves.map(m=>m.slice()),all=packMoves(rules);while(full.length<all)full.push(masterMove(plan,full,rules));
+ const r=packScore(packState(plan,full,rules).load,rules),played=moves.length;
+ return {...r,moves:full,master:all-played,load_score:r.score,score:idiv(r.score*played,all)};
+}
+export const landResult=(kind,plan,log,rules=LAND)=>kind==='weave'?weaveResult(plan,log,rules):kind==='pack'?(packState(plan,log,rules)?packFinish(plan,log,rules):null):rootResult(plan,log,rules);
 export const landQuality=(score,rules=LAND)=>1000+idiv(LR(rules).bonus*score,1000);
 const scaled=(outputs,q)=>{const r={};for(const [k,v] of Object.entries(outputs))r[k]=Math.max(v,idiv(v*q+500,1000));return r;};
 
@@ -118,6 +156,7 @@ const ROOT_HELP='Веди пальцем по корню от ботвы вни�
  *        onFinish(log) -> Promise<boolean>, tripNow() -> trip|null, onClose()}. Returns {close(), requestClose()}.
  */
 export function openLandGame(opts){
+ if(opts.trip.game.kind==='pack')return openPackGame(opts);
  const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave';
  const R=weave?lr.weave:lr.root;
  if(plan.v!==R.v)throw new Error('old land plan');
@@ -452,4 +491,399 @@ export function drawRootScene(g,w,h,s){
   g.strokeStyle='#00000040';g.lineWidth=6;g.beginPath();g.arc(x,y,16,0,TAU);g.stroke();
   g.strokeStyle=k>.85?L.bad:k>.6?L.warn:L.ring;g.lineWidth=4;g.beginPath();g.arc(x,y,16,-Math.PI/2,-Math.PI/2+TAU*Math.max(.04,k));g.stroke();
  }
+}
+
+/* ================================================================ «Вьюк на двоих»: the scene
+ * The camel from behind with two panniers of 2x3 nests, the pile on a carpet, a tilt needle over the hump. */
+const PACK_LOOK = {
+ day: {sky: ['#f1d9aa', '#f8ecd2'], dune: '#e6c48a', duneFar: '#edd3a1', duneDark: '#d3ab6d', sand: '#ecd5a4', sandLine: '#d9bb83',
+  tent: '#c6563c', tentStripe: '#f2e2b8', pole: '#7a5a3a', palm: '#6f8f4f', trunk: '#8a6a44',
+  camel: '#c99a5e', camelDark: '#a87a44', camelLight: '#ddb57c', hoof: '#6e5236', saddle: '#7d4f2e', saddleLight: '#a9713f', rope: '#b9955a',
+  basket: '#b8864c', basketDark: '#8c6236', basketLight: '#d6a868', slot: '#7c5a36', slotRing: '#fff3c4',
+  carpet: '#a8382c', carpetBorder: '#e0b24a', carpetDark: '#7f2a22', roll: '#3f6d93', rollDark: '#28496a',
+  tag: '#ffffff', tagText: '#2b2118', ok: '#3f8f4e', warn: '#e7a72c', bad: '#d8452f', text: '#3b2a1a'},
+ night: {sky: ['#1d2c44', '#33475e'], dune: '#5a4c3a', duneFar: '#4b4335', duneDark: '#463a2c', sand: '#5c4f3c', sandLine: '#4a3f30',
+  tent: '#7d3a2c', tentStripe: '#9c8c6a', pole: '#4a3826', palm: '#34503a', trunk: '#4d3d2a',
+  camel: '#8a6b47', camelDark: '#6a5034', camelLight: '#a5835a', hoof: '#3d2e1f', saddle: '#5a3a22', saddleLight: '#7a5232', rope: '#9c8458',
+  basket: '#7d5e3a', basketDark: '#5c432a', basketLight: '#9a774b', slot: '#3e2e1e', slotRing: '#fff3c4',
+  carpet: '#6e2a22', carpetBorder: '#a8873c', carpetDark: '#521e18', roll: '#4f7ea6', rollDark: '#2f5274',
+  tag: '#f6f0dc', tagText: '#1f1810', ok: '#7fd18e', warn: '#ffcf3d', bad: '#ff7d5c', text: '#f3ead2'}
+};
+// kinds of bundles: weight, fragile, name
+const PACK_INFO = {
+ saffron: {w: 1, fragile: false, name: 'Мешочек шафрана'},
+ dishes: {w: 2, fragile: true, name: 'Короб с посудой'},
+ silk: {w: 2, fragile: false, name: 'Тюк шёлка'},
+ carpet: {w: 3, fragile: false, name: 'Скатка ковра'},
+ spice: {w: 3, fragile: false, name: 'Ящик пряностей'},
+ oil: {w: 4, fragile: true, name: 'Кувшин масла'},
+ pot: {w: 5, fragile: false, name: 'Медный котёл'}
+};
+
+/* ---------------------------------------------------------------- bundles: drawn centred on (0, 0), size s */
+function packShade(g, L, s) { g.fillStyle = '#00000022'; g.beginPath(); g.ellipse(0, s * .4, s * .38, s * .08, 0, 0, TAU); g.fill(); }
+const PACK_BUNDLE = {
+ saffron(g, s, L, night) {                       // a small burlap sack tied at the top, red-orange stigmas peeking out
+  g.fillStyle = night ? '#9c8458' : '#d9b77a'; g.strokeStyle = night ? '#6e5a38' : '#a88a52'; g.lineWidth = 1.4;
+  g.beginPath(); g.moveTo(-s * .16, -s * .18); g.quadraticCurveTo(-s * .34, s * .05, -s * .26, s * .34); g.lineTo(s * .26, s * .34);
+  g.quadraticCurveTo(s * .34, s * .05, s * .16, -s * .18); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = night ? '#a8432e' : '#d8552f'; for (let k = -2; k <= 2; k++) { g.beginPath(); g.ellipse(k * s * .045, -s * .24 - Math.abs(k) * -s * .01, s * .025, s * .07, k * .3, 0, TAU); g.fill(); }
+  g.strokeStyle = night ? '#4a3826' : '#7a5a3a'; g.lineWidth = 2; g.beginPath(); g.moveTo(-s * .17, -s * .17); g.lineTo(s * .17, -s * .17); g.stroke();
+  g.fillStyle = night ? '#a8432e' : '#d8552f'; g.beginPath(); g.arc(0, s * .1, s * .08, 0, TAU); g.fill();   // the crocus stamp
+ },
+ dishes(g, s, L, night) {                        // a crate with plate rims over the edge
+  g.fillStyle = night ? '#e8e2d0' : '#ffffff'; g.strokeStyle = night ? '#9a9482' : '#b8b2a0'; g.lineWidth = 1.2;
+  for (let k = -1; k <= 1; k++) { g.beginPath(); g.ellipse(k * s * .12, -s * .14, s * .1, s * .14, 0, Math.PI, TAU); g.fill(); g.stroke(); }
+  g.fillStyle = L.basketLight; rr(g, -s * .32, -s * .14, s * .64, s * .46, 3); g.fill();
+  g.strokeStyle = L.basketDark; g.lineWidth = 1.4; g.stroke();
+  g.beginPath(); for (const y of [-.0, .16]) { g.moveTo(-s * .32, y * s); g.lineTo(s * .32, y * s); } g.stroke();
+ },
+ silk(g, s, L, night) {                          // a bale lying on its side, twine bands
+  g.fillStyle = night ? '#bdb398' : '#efe3c2'; g.strokeStyle = night ? '#857c64' : '#c2b48c'; g.lineWidth = 1.4;
+  rr(g, -s * .34, -s * .18, s * .68, s * .46, s * .2); g.fill(); g.stroke();
+  g.fillStyle = night ? '#d6cfb6' : '#fbf5e2'; rr(g, -s * .28, -s * .14, s * .3, s * .12, s * .06); g.fill();
+  g.strokeStyle = L.rope; g.lineWidth = 2.2; for (const x of [-.14, .14]) { g.beginPath(); g.moveTo(x * s, -s * .18); g.lineTo(x * s, s * .28); g.stroke(); }
+ },
+ carpet(g, s, L, night) {                        // a rolled indigo carpet (not the red of the rug under the pile), a spiral at the near end
+  g.fillStyle = L.roll; rr(g, -s * .36, -s * .12, s * .62, s * .38, s * .19); g.fill();
+  g.strokeStyle = L.carpetBorder; g.lineWidth = 1.6; for (const x of [-.22, -.02, .14]) { g.beginPath(); g.moveTo(x * s, -s * .12); g.lineTo(x * s, s * .26); g.stroke(); }
+  g.fillStyle = L.rollDark; g.beginPath(); g.ellipse(s * .26, s * .07, s * .12, s * .19, 0, 0, TAU); g.fill();
+  g.strokeStyle = L.carpetBorder; g.lineWidth = 1.3; g.beginPath(); for (let a = 0; a < TAU * 2.2; a += .3) { const r = s * .015 + a * s * .0075; g.lineTo(s * .26 + Math.cos(a) * r * .65, s * .07 + Math.sin(a) * r); } g.stroke();
+ },
+ spice(g, s, L, night) {                         // an open crate with three heaps of spice
+  const heaps = night ? ['#a8432e', '#b89a3a', '#6e4a2e'] : ['#d8552f', '#e7c24a', '#8a5a34'];
+  heaps.forEach((c, k) => { g.fillStyle = c; g.beginPath(); g.ellipse((k - 1) * s * .19, -s * .1, s * .1, s * .09, 0, Math.PI, TAU); g.fill(); });
+  g.fillStyle = L.basket; rr(g, -s * .32, -s * .1, s * .64, s * .42, 3); g.fill(); g.strokeStyle = L.basketDark; g.lineWidth = 1.4; g.stroke();
+  g.beginPath(); g.moveTo(-s * .32, s * .1); g.lineTo(s * .32, s * .1); g.moveTo(-s * .1, -s * .1); g.lineTo(-s * .1, s * .32); g.moveTo(s * .1, -s * .1); g.lineTo(s * .1, s * .32); g.stroke();
+ },
+ oil(g, s, L, night) {                           // a clay jug with two handles and a stopper
+  g.fillStyle = night ? '#b0663e' : '#c46a3e'; g.strokeStyle = night ? '#2e1810' : '#8e4526'; g.lineWidth = 1.4;
+  g.beginPath(); g.moveTo(-s * .08, -s * .3); g.quadraticCurveTo(-s * .1, -s * .18, -s * .26, -s * .02); g.quadraticCurveTo(-s * .34, s * .24, -s * .12, s * .34);
+  g.lineTo(s * .12, s * .34); g.quadraticCurveTo(s * .34, s * .24, s * .26, -s * .02); g.quadraticCurveTo(s * .1, -s * .18, s * .08, -s * .3); g.closePath(); g.fill(); g.stroke();
+  g.lineWidth = 2; for (const sg of [-1, 1]) { g.beginPath(); g.moveTo(sg * s * .08, -s * .24); g.quadraticCurveTo(sg * s * .3, -s * .26, sg * s * .24, -s * .06); g.stroke(); }
+  g.fillStyle = night ? '#6a5034' : '#a87a44'; rr(g, -s * .07, -s * .38, s * .14, s * .09, 2); g.fill();
+  g.strokeStyle = night ? '#c48a5a' : '#e69a6a'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-s * .18, s * .04); g.quadraticCurveTo(-s * .2, s * .16, -s * .12, s * .26); g.stroke();
+ },
+ pot(g, s, L, night) {                           // a copper cauldron with a lid and a bail handle
+  g.strokeStyle = night ? '#5a3a22' : '#7a4a26'; g.lineWidth = 2; g.beginPath(); g.arc(0, -s * .08, s * .3, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
+  g.fillStyle = night ? '#9a5a30' : '#c8743a'; g.beginPath(); g.moveTo(-s * .34, -s * .06); g.quadraticCurveTo(-s * .36, s * .34, 0, s * .34); g.quadraticCurveTo(s * .36, s * .34, s * .34, -s * .06); g.closePath(); g.fill();
+  g.strokeStyle = night ? '#6a3a1c' : '#8e4a22'; g.lineWidth = 1.4; g.stroke();
+  g.fillStyle = night ? '#b87444' : '#e0965a'; g.beginPath(); g.ellipse(0, -s * .06, s * .34, s * .08, 0, 0, TAU); g.fill(); g.stroke();
+  g.fillStyle = night ? '#6a3a1c' : '#8e4a22'; g.beginPath(); g.arc(0, -s * .12, s * .045, 0, TAU); g.fill();
+  g.strokeStyle = night ? '#d8a070' : '#f2b884'; g.lineWidth = 2; g.beginPath(); g.moveTo(-s * .24, s * .04); g.quadraticCurveTo(-s * .25, s * .18, -s * .16, s * .26); g.stroke();
+ }
+};
+function packGlass(g, x, y, r, col) {                // «хрупкое»: the wine-glass sign of shipping labels, the bowl filled
+ g.fillStyle = col; g.beginPath(); g.moveTo(x - r * .55, y - r); g.quadraticCurveTo(x - r * .55, y, x, y + r * .1); g.quadraticCurveTo(x + r * .55, y, x + r * .55, y - r); g.closePath(); g.fill();
+ g.strokeStyle = col; g.lineWidth = Math.max(1.6, r * .28); g.beginPath(); g.moveTo(x - r * .55, y - r); g.quadraticCurveTo(x - r * .55, y, x, y + r * .1);
+ g.quadraticCurveTo(x + r * .55, y, x + r * .55, y - r); g.moveTo(x, y + r * .1); g.lineTo(x, y + r * .8); g.moveTo(x - r * .4, y + r * .8); g.lineTo(x + r * .4, y + r * .8); g.stroke();
+}
+function drawPackBundle(g, kind, x, y, s, L, opt = {}) {
+ g.save(); g.translate(x, y);
+ if (opt.lift) { g.translate(0, -s * .1); }
+ packShade(g, L, s);
+ PACK_BUNDLE[kind](g, s, L, opt.night);
+ const K = PACK_INFO[kind], r = Math.max(8, s * .17);
+ // the weight tag: a big digit on a white disc, top right; legible at a glance
+ g.fillStyle = L.tag; g.strokeStyle = L.tagText; g.lineWidth = opt.contrast ? 2 : 1.2;
+ g.beginPath(); g.arc(s * .3, -s * .3, r, 0, TAU); g.fill(); g.stroke();
+ g.fillStyle = L.tagText; g.font = `800 ${Math.round(r * 1.45)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+ g.fillText(String(K.w), s * .3, -s * .3 + 1);
+ if (K.fragile) { g.fillStyle = L.tag; g.beginPath(); g.arc(-s * .3, -s * .3, r, 0, TAU); g.fill(); g.strokeStyle = L.bad; g.lineWidth = opt.contrast ? 2.6 : 2; g.stroke(); packGlass(g, -s * .3, -s * .33, r * .62, L.bad); }
+ if (opt.cracked) { g.strokeStyle = L.bad; g.lineWidth = 2.2; g.beginPath(); g.moveTo(-s * .2, -s * .1); g.lineTo(-s * .05, s * .05); g.lineTo(-s * .12, s * .14); g.lineTo(s * .06, s * .3); g.stroke(); }
+ g.restore();
+}
+
+/* ---------------------------------------------------------------- the scene */
+function packBackdrop(g, w, h, band, ground, L, night) {
+ const sky = g.createLinearGradient(0, 0, 0, band); sky.addColorStop(0, L.sky[0]); sky.addColorStop(1, L.sky[1]); g.fillStyle = sky; g.fillRect(0, 0, w, band + 4);
+ if (night) {
+  g.fillStyle = '#f3edc8'; g.beginPath(); g.arc(w * .14, band * .3, 10, 0, TAU); g.fill(); g.fillStyle = L.sky[0]; g.beginPath(); g.arc(w * .14 + 5, band * .27, 9, 0, TAU); g.fill();
+  g.fillStyle = '#f3edc8'; for (let i = 0; i < 18; i++) { g.globalAlpha = .4 + hash(i, 4) * .5; g.fillRect(hash(i, 1) * w, hash(i, 2) * band * .7, 1.6, 1.6); } g.globalAlpha = 1;
+ } else { g.fillStyle = '#fff4cf'; g.beginPath(); g.arc(w * .14, band * .32, 13, 0, TAU); g.fill(); }
+ // far dunes, the caravan camp (striped tents, a palm), near dunes
+ g.fillStyle = L.duneFar; g.beginPath(); g.moveTo(0, band * .78); const far = x => band * .74 - Math.sin(x * .012 + 1) * band * .1; for (let x = 0; x < w; x += 20) g.lineTo(x, far(x)); g.lineTo(w, far(w)); g.lineTo(w, band + 4); g.lineTo(0, band + 4); g.fill();
+ const tent = (x, y, s) => {
+  g.fillStyle = L.tent; g.beginPath(); g.moveTo(x - s, y); g.lineTo(x, y - s * .9); g.lineTo(x + s, y); g.closePath(); g.fill();
+  g.strokeStyle = L.tentStripe; g.lineWidth = Math.max(1.2, s * .12); for (const k of [-.45, .45]) { g.beginPath(); g.moveTo(x + k * s * .2, y - s * .82); g.lineTo(x + k * s, y); g.stroke(); }
+  g.fillStyle = night ? '#ffcf6a' : '#5a2e1c'; g.beginPath(); g.moveTo(x - s * .18, y); g.lineTo(x, y - s * .4); g.lineTo(x + s * .18, y); g.fill();
+  if (night) { g.globalAlpha = .35; g.fillStyle = '#ffcf6a'; g.beginPath(); g.arc(x, y - s * .15, s * .55, 0, TAU); g.fill(); g.globalAlpha = 1; }
+ };
+ tent(w * .7, band * .8, 15); tent(w * .82, band * .83, 11); tent(w * .58, band * .84, 9);
+ const px = w * .92, py = band * .86;
+ g.strokeStyle = L.trunk; g.lineWidth = 3; g.beginPath(); g.moveTo(px, py); g.quadraticCurveTo(px - 3, py - 18, px + 2, py - 32); g.stroke();
+ g.fillStyle = L.palm; for (const a of [-2.6, -2.1, -1.5, -.9, -.4]) { g.beginPath(); g.ellipse(px + 2 + Math.cos(a) * 9, py - 32 + Math.sin(a) * 5 + 3, 11, 3, a + Math.PI / 2 + (a < -1.5 ? .5 : -.5), 0, TAU); g.fill(); }
+ g.fillStyle = L.dune; g.beginPath(); g.moveTo(0, band); const dune = x => band - Math.sin(x * .018 + 2.2) * 7 - 4; for (let x = 0; x < w; x += 16) g.lineTo(x, dune(x)); g.lineTo(w, dune(w)); g.lineTo(w, ground); g.lineTo(0, ground); g.fill();
+ const sand = g.createLinearGradient(0, band, 0, h); sand.addColorStop(0, L.dune); sand.addColorStop(1, L.sand); g.fillStyle = sand; g.fillRect(0, band + 2, w, h - band);
+ g.strokeStyle = L.sandLine; g.lineWidth = 1.2; for (let i = 0; i < 14; i++) { const x = hash(i, 5) * w, y = band + 14 + hash(i, 6) * (h - band - 20); g.beginPath(); g.moveTo(x - 12, y); g.quadraticCurveTo(x, y - 3, x + 12, y); g.stroke(); }
+}
+
+function packLayout(w, h) {
+ // sky band, then the camel (4.5 nests high from the panniers' top to the hooves), then the carpet of two rows; it fits the
+ // width and the height of the stage, the spare height goes above and below the camel
+ const band = Math.round(Math.min(120, h * .17)), pile = Math.floor(Math.min(52, (w - 28) / 7.3, h * .1));
+ const c = Math.max(24, Math.floor(Math.min(60, (w - 28) / 5.6, (h - band - pile * 2.3 - 64) / 4.5))), body = Math.round(c * 1.6), cx = w / 2;
+ const spare = Math.max(0, h - band - (c * 4.5 + 18 + 26 + pile * 2.3 + 10));
+ const ground = Math.round(band + spare * .5 + c * 4.5 + 18), top = ground - c * 4.25, py = ground + 26;   // top: the panniers' top
+ return {band, c, body, ground, cx, top, pile, px: (w - pile * 7) / 2, py};
+}
+function packSlot(lay, side, col, tier) {           // side 0 left, 1 right; col 0 at the camel's side, 1 outer; tier 0 bottom
+ const {c, body, cx, top} = lay, dx = body / 2 + c * col + c / 2;
+ return {x: cx + (side ? dx : -dx), y: top + c * (2 - tier) + c / 2};
+}
+function packPileAt(lay, i) { return {x: lay.px + (i % 7 + .5) * lay.pile, y: lay.py + (Math.floor(i / 7) + .5) * lay.pile * 1.1}; }
+
+function packCamel(g, lay, L) {
+ // the camel from behind: legs, body, the hump with the saddle frame, the neck and head over the hump, the tail
+ const {c, body, cx, ground, top} = lay, by = top + c * 1.4, legTop = top + c * 2.6;
+ for (const sg of [-1, 1]) {
+  const x = cx + sg * body * .24;
+  g.fillStyle = L.camelDark; g.beginPath(); g.moveTo(x - c * .16, legTop); g.lineTo(x - c * .11, ground - c * .1); g.lineTo(x + c * .11, ground - c * .1); g.lineTo(x + c * .16, legTop); g.closePath(); g.fill();
+  g.fillStyle = L.camel; g.beginPath(); g.ellipse(x, legTop + (ground - legTop) * .48, c * .15, c * .12, 0, 0, TAU); g.fill();        // knee
+  g.fillStyle = L.hoof; g.beginPath(); g.ellipse(x, ground - c * .06, c * .2, c * .09, 0, 0, TAU); g.fill();
+ }
+ g.fillStyle = L.camel; g.beginPath(); g.ellipse(cx, by + c * .55, body * .52, c * 1.25, 0, 0, TAU); g.fill();
+ g.fillStyle = L.camelLight; g.beginPath(); g.ellipse(cx - body * .16, by + c * .1, body * .18, c * .55, -.2, 0, TAU); g.fill();
+ g.fillStyle = L.camel; g.beginPath(); g.ellipse(cx, by - c * .6, body * .36, c * .62, 0, Math.PI, TAU); g.fill();                     // hump
+ g.strokeStyle = L.camelDark; g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(cx, by + c * 1.3); g.quadraticCurveTo(cx + c * .08, by + c * 1.7, cx - c * .02, by + c * 1.95); g.stroke();
+ g.fillStyle = L.camelDark; g.beginPath(); g.ellipse(cx - c * .02, by + c * 2.02, c * .07, c * .12, 0, 0, TAU); g.fill();           // tail tuft
+ // neck and head peeking over the hump, ears out
+ g.fillStyle = L.camelDark; g.beginPath(); g.ellipse(cx, by - c * 1.28, c * .22, c * .3, 0, 0, TAU); g.fill();
+ for (const sg of [-1, 1]) { g.beginPath(); g.ellipse(cx + sg * c * .26, by - c * 1.44, c * .1, c * .05, sg * .5, 0, TAU); g.fill(); }
+ // saddle: two crossed bars over the hump and a blanket
+ g.fillStyle = L.carpet; rr(g, cx - body * .42, by - c * .42, body * .84, c * .5, 6); g.fill();
+ g.strokeStyle = L.carpetBorder; g.lineWidth = 1.6; g.beginPath(); g.moveTo(cx - body * .38, by - c * .02); g.lineTo(cx + body * .38, by - c * .02); g.stroke();
+ g.strokeStyle = L.saddle; g.lineWidth = 4.5; for (const sg of [-1, 1]) { g.beginPath(); g.moveTo(cx - sg * body * .3, by - c * .95); g.lineTo(cx + sg * body * .5, by - c * .2); g.stroke(); }
+ g.strokeStyle = L.saddleLight; g.lineWidth = 1.5; for (const sg of [-1, 1]) { g.beginPath(); g.moveTo(cx - sg * body * .3, by - c * .98); g.lineTo(cx + sg * body * .5, by - c * .23); g.stroke(); }
+}
+function packPannier(g, lay, side, L, s) {
+ // a woven basket of 2×3 nests hanging from the saddle bar by ropes; empty nests are dark, the next free nest of the
+ // player's own side has a dashed ring
+ const {c, body, cx, top} = lay, x0 = side ? cx + body / 2 : cx - body / 2 - 2 * c;
+ g.strokeStyle = L.rope; g.lineWidth = 2.2; for (const k of [.15, .85]) { g.beginPath(); g.moveTo(cx + (side ? 1 : -1) * body * .44, top - c * .5); g.lineTo(x0 + 2 * c * k, top); g.stroke(); }
+ g.fillStyle = '#00000020'; rr(g, x0 - 3, top + 3, 2 * c + 6, 3 * c + 6, 10); g.fill();
+ g.fillStyle = L.basket; rr(g, x0 - 4, top - 4, 2 * c + 8, 3 * c + 8, 10); g.fill(); g.strokeStyle = L.basketDark; g.lineWidth = s.contrast ? 3 : 2; g.stroke();
+ g.strokeStyle = L.basketLight; g.lineWidth = 1; g.globalAlpha = .7;                                           // weave hatch
+ for (let y = top + 4; y < top + 3 * c; y += 7) { g.beginPath(); g.moveTo(x0, y); for (let x = x0; x <= x0 + 2 * c; x += 8) g.lineTo(x, y + ((x - x0) / 8 % 2 ? 2 : 0)); g.stroke(); }
+ g.globalAlpha = 1;
+ for (let col = 0; col < 2; col++) for (let tier = 0; tier < 3; tier++) {
+  const r = packSlot(lay, side, col, tier), bundle = s.loaded[side][col][tier];
+  g.fillStyle = L.slot; g.globalAlpha = bundle ? .35 : .55; rr(g, r.x - c / 2 + 4, r.y - c / 2 + 4, c - 8, c - 8, 8); g.fill(); g.globalAlpha = 1;
+  const at = (o) => o && o.side === side && o.col === col && o.tier === tier;
+  if (bundle) {
+   const up = s.loaded[side][col][tier + 1], cracked = !!up && PACK_INFO[bundle].fragile && PACK_INFO[up].w > PACK_INFO[bundle].w;
+   const d = at(s.drop) ? s.drop.p : 1, y = r.y + 2 - (1 - d) * (1 - d) * c * 1.6;           // a bundle just put in drops into its nest
+   drawPackBundle(g, bundle, r.x, y, c * .92, L, {night: s.night, contrast: s.contrast, cracked});
+   if (at(s.last)) { g.strokeStyle = L.slotRing; g.lineWidth = 2.4; rr(g, r.x - c / 2 + 3, r.y - c / 2 + 3, c - 6, c - 6, 9); g.stroke(); }   // the neighbour's last bundle
+  } else if (side === s.mySide && s.myTurn && (tier === 0 || s.loaded[side][col][tier - 1])) {
+   const aim = s.picked != null || s.focusCol === col;
+   if (aim) { g.fillStyle = L.slotRing; g.globalAlpha = s.focusCol === col ? .45 : .25; rr(g, r.x - c / 2 + 4, r.y - c / 2 + 4, c - 8, c - 8, 8); g.fill(); g.globalAlpha = 1; }
+   g.strokeStyle = L.slotRing; g.lineWidth = s.focusCol === col ? 3.4 : 2.4; g.setLineDash([6, 4]); rr(g, r.x - c / 2 + 5, r.y - c / 2 + 5, c - 10, c - 10, 8); g.stroke(); g.setLineDash([]);
+  }
+ }
+}
+function packGauge(g, lay, w, tilt, L, s) {
+ // a little balance needle over the camel: green in the middle, amber, red at the ends; reads the current tilt
+ const x = lay.cx, y = lay.band * .62, r = Math.min(46, lay.band * .5), a0 = Math.PI * 1.22, a1 = Math.PI * 1.78, k = Math.max(-1, Math.min(1, tilt / 12));
+ g.fillStyle = s.night ? '#00000055' : '#ffffffaa'; g.beginPath(); g.arc(x, y, r + 8, Math.PI, TAU); g.closePath(); g.fill();
+ const arc = (from, to, col) => { g.strokeStyle = col; g.lineWidth = 7; g.beginPath(); g.arc(x, y, r, from, to); g.stroke(); };
+ const mid = (a0 + a1) / 2, span = (a1 - a0) / 2;
+ arc(a0, mid - span * .55, L.bad); arc(mid - span * .55, mid - span * .2, L.warn); arc(mid - span * .2, mid + span * .2, L.ok); arc(mid + span * .2, mid + span * .55, L.warn); arc(mid + span * .55, a1, L.bad);
+ const a = mid - k * span;                                 // left heavier → needle to the left
+ g.strokeStyle = L.text; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * (r - 4), y + Math.sin(a) * (r - 4)); g.stroke();
+ g.fillStyle = L.text; g.beginPath(); g.arc(x, y, 4, 0, TAU); g.fill();
+ g.font = '700 12px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+ g.fillText(tilt === 0 ? 'ровно' : `крен ${Math.abs(tilt)} ${tilt > 0 ? '◀' : '▶'}`, x, y + 16);
+}
+function drawPackScene(g, w, h, s) {
+ const L = PACK_LOOK[s.night ? 'night' : 'day'], lay = packLayout(w, h), tilt = packTilt(s.loaded);
+ packBackdrop(g, w, h, lay.band, lay.ground, L, s.night);
+ // names of the two sides over the panniers
+ g.font = '700 13px system-ui,sans-serif'; g.textBaseline = 'alphabetic';
+ for (const side of [0, 1]) {
+  const x = side ? lay.cx + lay.body / 2 + lay.c : lay.cx - lay.body / 2 - lay.c;
+  const tw = g.measureText(s.names[side]).width + 18, y = lay.top - lay.c * .78;
+  g.fillStyle = side === s.mySide ? L.tag : L.basketLight; rr(g, x - tw / 2, y - 14, tw, 20, 10); g.fill();
+  g.strokeStyle = L.basketDark; g.lineWidth = 1.2; g.stroke();
+  g.fillStyle = L.tagText; g.textAlign = 'center'; g.fillText(s.names[side], x, y + 1);
+ }
+ // the camel and its panniers lean with the tilt, around the point between the hooves
+ const ang = -Math.max(-12, Math.min(12, tilt)) * .011;
+ g.save(); g.translate(lay.cx, lay.ground); g.rotate(ang); g.translate(-lay.cx, -lay.ground);
+ g.fillStyle = '#00000024'; g.beginPath(); g.ellipse(lay.cx, lay.ground - 2, lay.body * .9, 8, 0, 0, TAU); g.fill();
+ packCamel(g, lay, L); packPannier(g, lay, 0, L, s); packPannier(g, lay, 1, L, s);
+ g.restore();
+ packGauge(g, lay, w, tilt, L, s);
+ // the carpet with the pile; taken bundles leave a faint print
+ const {px, py, pile} = lay;
+ g.fillStyle = '#00000022'; rr(g, px - 10, py - 6, pile * 7 + 20, pile * 2.2 + 16, 10); g.fill();
+ g.fillStyle = L.carpet; rr(g, px - 10, py - 10, pile * 7 + 20, pile * 2.2 + 16, 10); g.fill();
+ g.strokeStyle = L.carpetBorder; g.lineWidth = 2; rr(g, px - 5, py - 5, pile * 7 + 10, pile * 2.2 + 6, 7); g.stroke();
+ g.fillStyle = L.carpetBorder; for (let i = 0; i < 16; i++) { const x = px - 5 + (pile * 7 + 10) * (i + .5) / 16; for (const y of [py - 10, py + pile * 2.2 + 6]) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + 3, y + 2); g.lineTo(x, y + 4); g.lineTo(x - 3, y + 2); g.fill(); } }
+ s.pile.forEach((kind, i) => {
+  const r = packPileAt(lay, i);
+  if (s.taken.has(i)) { g.fillStyle = L.carpetDark; g.globalAlpha = .55; g.beginPath(); g.ellipse(r.x, r.y + pile * .2, pile * .3, pile * .1, 0, 0, TAU); g.fill(); g.globalAlpha = 1; return; }
+  if (s.picked === i) { g.strokeStyle = L.slotRing; g.lineWidth = 3; rr(g, r.x - pile / 2 + 2, r.y - pile / 2 - 3, pile - 4, pile - 2, 9); g.stroke(); }
+  drawPackBundle(g, kind, r.x, r.y, pile * .9, L, {night: s.night, contrast: s.contrast, lift: s.picked === i});
+ });
+}
+
+/* ================================================================ «Вьюк на двоих»: the overlay
+ * Not a timed game: two neighbours take turns over the hours of the work. A move is a bundle on the carpet, then a column of the
+ * player's own pannier; it goes to the server at once (opts.onMove(bundle, col) -> Promise<boolean>) and the neighbour gets an
+ * event. While it is the neighbour's turn the window asks the server every few seconds (opts.refresh) and shows the move when
+ * it comes. opts.tripNow() is the live trip after every refresh. */
+const PACK_HELP='Ходите по очереди. Коснись тюка на ковре, потом столбца своего вьюка — тюк ляжет на нижнее свободное место. Верблюд должен стоять ровно, тяжёлое — внизу, а на хрупкое (красный бокал) не клади тяжелее.';
+const hm=sec=>{sec=Math.max(0,Math.floor(sec));const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60);return h?`${h} ч ${m} мин`:`${Math.max(1,m)} мин`;};
+const bundleWord=n=>n%10===1&&n%100!==11?'тюк':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'тюка':'тюков';
+export function openPackGame(opts){
+ const trip0=opts.trip,rules={land:LAND,...(opts.rules||{})},P=PR(rules),plan=trip0.game.plan,side=trip0.game.side,all=packMoves(rules);
+ if(plan.v!==P.v)throw new Error('old pack plan');
+ const name=opts.itemName||(id=>id),prev=document.activeElement,inerted=[],mate=trip0.partner_name||'Сосед';
+ let closed=false,sending=false,raf=0,srTimer=0,layoutTimer=0,pollTimer=0,statusKey='',picked=null,focusCol=-1,shownDone=false,introOpen=false;
+ let seen=trip0.game.moves.length,drop=null;
+ const title=`Вьюк на двоих: ${opts.route?.name||''}`;
+ const root=node('div','fg-overlay tg-overlay land-game land-pack');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label',title);
+ const top=node('div','fg-top'),head=node('strong','',title),timer=node('span','fg-timer'),close=btn('×','fg-close',()=>finishClose());
+ close.setAttribute('aria-label','Закрыть');timer.title='Сколько ещё идёт работа';top.append(head,timer,close);
+ const stage=node('div','fg-stage'),canvas=node('canvas','fg-canvas');canvas.tabIndex=0;stage.append(canvas);
+ canvas.setAttribute('aria-label','Верблюд с двумя вьюками и куча тюков на ковре: стрелки влево и вправо выбирают тюк, вверх и вниз — столбец, Enter кладёт');
+ const hud=node('div','fg-hud'),forecast=node('div','fg-forecast'),stat=node('div','fg-stat'),help=node('p','fg-help',PACK_HELP),status=node('div','fg-status');
+ status.setAttribute('role','status');hud.append(forecast,stat,help,status);
+ const sr=node('div','fg-sr');sr.setAttribute('role','status');sr.setAttribute('aria-live','polite');
+ const controls=node('div','fg-controls tg-controls'),act=btn('Вернусь позже','fg-act secondary tg-big',()=>finishClose());
+ act.title='Закрыть окно: ход соседа придёт событием, погрузка подождёт';
+ controls.append(act);root.append(top,stage,hud,controls,sr);document.body.append(root);document.body.classList.add('fg-open');
+ for(const el of [...document.body.children])if(el!==root&&!el.inert){el.inert=true;inerted.push(el);}
+ let size={w:300,h:300,dpr:1};
+ const say=(text,bad=false)=>{const key=text+'|'+bad;if(key===statusKey)return;statusKey=key;status.textContent=text;status.classList.toggle('bad',bad);};
+ const announce=text=>{clearTimeout(srTimer);srTimer=setTimeout(()=>{srTimer=0;if(!closed)sr.textContent=text;},400);};
+ const buzz=n=>{try{if(!reducedMotion())navigator.vibrate?.(n);}catch{}};
+ const setText=(el,x)=>{if(el.textContent!==x)el.textContent=x;};
+ const kindName=k=>PACK_INFO[k]?.name||k;
+ const live=()=>{const t=opts.tripNow?.();return t&&t.game&&t.game.kind==='pack'?t:null;};
+ function view(){
+  const t=live(),g=(t||trip0).game,st=packState(plan,g.moves,rules)||packState(plan,[],rules),left=g.expires_at-(opts.serverNow?.()??0);
+  const open=!!t&&g.state==='open'&&left>0;
+  return {t,g,st,left,open,myTurn:open&&g.moves.length%2===side};
+ }
+ const slotOf=(moves,i)=>{const s=i%2,col=moves[i][1];let tier=0;for(let j=s;j<i;j+=2)if(moves[j][1]===col)tier++;return {side:s,col,tier};};
+ function paint(){
+  const v=view(),sc=packScore(v.st.load,rules),mine=v.g.moves.filter((m,i)=>i%2===side).length;
+  setText(stat,`Ходов ${v.g.moves.length} из ${all} · твоих ${mine} из ${all/2} · ${sc.tilt===0?'верблюд стоит ровно':`клонит ${sc.tilt>0?'влево':'вправо'} на ${Math.abs(sc.tilt)}`}`);
+  setText(forecast,v.g.state==='done'?`Итог: ${times(v.g.q)} добычи — вам обоим`:!v.g.moves.length?`Бонус до ${times(landQuality(1000,rules))} к добыче — вам обоим`:`Сейчас: ровность ${sc.even}/${P.even} · тяжёлое вниз ${sc.low}/${P.low} · хрупкое ${sc.safe}/${P.safe}`);
+  setText(timer,v.open?`Ещё ${hm(v.left)}`:'');
+  if(v.g.state==='done')say('Верблюд нагружен.');
+  else if(!v.t)say('Эта работа уже собрана.',true);
+  else if(!v.open)say('Работа кончилась: остальное догрузит караванщик, когда заберёте добычу.');
+  else if(sending)say('Кладём тюк…');
+  else if(v.myTurn)say(picked==null?`Твой ход: выбери тюк на ковре. Твой вьюк — ${side?'правый':'левый'}.`:`${kindName(plan.pile[picked])}, вес ${packW(P,plan.pile[picked])}: коснись столбца своего вьюка.`);
+  else say(`Ход соседа (${mate}). Можно закрыть окно: придёт событие «Твой ход у верблюда».`);
+ }
+
+ /* ---- moves */
+ async function place(col){
+  const v=view();if(!v.myTurn||picked==null||sending)return;
+  if(v.st.load[side][col].length>=P.tiers){say('Этот столбец уже полон — выбери другой.',true);return;}
+  if(!packState(plan,[...v.g.moves,[picked,col]],rules))return;
+  sending=true;const b=picked;paint();
+  let ok=false;try{ok=await opts.onMove(b,col);}catch{ok=false;}
+  sending=false;if(closed)return;
+  if(!ok){statusKey='';say('Не получилось положить тюк. Попробуй ещё раз.',true);return;}
+  picked=null;focusCol=-1;buzz(8);paint();
+ }
+ function pick(i){
+  picked=picked===i?null:i;buzz(5);
+  if(picked!=null){const k=plan.pile[i];announce(`${kindName(k)}, вес ${packW(P,k)}${packFragile(P,k)?', хрупкое':''}`);if(focusCol<0)focusCol=view().st.load[side][0].length<P.tiers?0:1;}
+  paint();
+ }
+ const pos=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
+ canvas.addEventListener('pointerdown',e=>{
+  if(e.button>0)return;e.preventDefault();canvas.focus({preventScroll:true});
+  const v=view();if(!v.myTurn||sending||introOpen)return;
+  const [x,y]=pos(e),lay=packLayout(size.w,size.h);
+  for(let i=0;i<plan.pile.length;i++){if(v.st.taken.has(i))continue;const r=packPileAt(lay,i);if(Math.abs(x-r.x)<=lay.pile/2&&Math.abs(y-r.y)<=lay.pile*.55){pick(i);return;}}
+  if(picked==null)return;
+  for(let col=0;col<P.cols;col++){const r=packSlot(lay,side,col,1);if(Math.abs(x-r.x)<=lay.c/2&&y>=lay.top-lay.c*.6&&y<=lay.top+lay.c*3.6){place(col);return;}}
+ });
+ canvas.addEventListener('contextmenu',e=>e.preventDefault());
+ function onKey(e){
+  if(closed||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.code==='Escape'){e.preventDefault();e.stopPropagation();finishClose();return;}
+  if(e.code==='Tab'){const scope=root.querySelector('.fg-result')||root,items=[...scope.querySelectorAll('button:not(:disabled),canvas')];
+   if(items.length){const i=items.indexOf(document.activeElement),n=e.shiftKey?(i<=0?items.length-1:i-1):(i<0||i>=items.length-1?0:i+1);e.preventDefault();e.stopPropagation();items[n].focus();}return;}
+  const v=view();if(introOpen||document.activeElement!==canvas||!v.myTurn||sending)return;
+  const free=plan.pile.map((k,i)=>i).filter(i=>!v.st.taken.has(i));
+  if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();const at=free.indexOf(picked),n=at<0?0:(at+(e.code==='ArrowRight'?1:free.length-1))%free.length;picked=null;pick(free[n]);return;}
+  if((e.code==='ArrowUp'||e.code==='ArrowDown')&&picked!=null){e.preventDefault();focusCol=focusCol===0?1:0;announce(focusCol?'Наружный столбец':'Столбец у бока');paint();return;}
+  if(e.code==='Enter'||e.code==='Space'){e.preventDefault();if(e.repeat)return;if(picked==null)pick(free[0]);else place(focusCol<0?0:focusCol);}
+ }
+ window.addEventListener('keydown',onKey,true);
+
+ /* ---- intro, result, closing */
+ function showIntro(){
+  introOpen=true;
+  const v=view(),box=node('div','fg-result tg-intro');box.setAttribute('role','dialog');box.setAttribute('aria-label','Правила');
+  const base=goodsText(trip0.outputs,name),best=goodsText(scaled(trip0.outputs,landQuality(1000,rules)),name);
+  const go=btn('Понятно','primary wide',()=>{box.remove();introOpen=false;paint();canvas.focus({preventScroll:true});});
+  box.append(node('h2','','Грузим вдвоём'),
+   node('p','',`Твой вьюк — ${side?'правый':'левый'}, ${side?'левый':'правый'} грузит ${mate}. Ходите по очереди: тюк с ковра в свой вьюк. Поговорить нельзя — договаривайтесь ходами. Верблюд должен стоять ровно, тяжёлое — внизу, на хрупкое не класть тяжелее. В куче шесть пар одинаковых тюков и два лишних.`),
+   node('p','fg-compare',`Без игры: ${base}. Идеально: ${best} — каждому. Часов на ход нет: работа идёт ещё ${hm(v.left)}. Ходы, которые никто не сделал, доложит караванщик, но без бонуса.`));
+  const stack=node('div','qw-btn-stack');stack.append(go,btn('Вернусь позже','secondary wide',()=>finishClose()));box.append(stack);root.append(box);go.focus();
+ }
+ function showResult(g){
+  shownDone=true;root.querySelector('.fg-result')?.remove();introOpen=false;
+  const final=scaled(trip0.outputs,g.q),box=node('div','fg-result');box.setAttribute('role','dialog');box.setAttribute('aria-label','Итог погрузки');
+  const sum=node('div','lj-sum');if(opts.icon){const first=Object.keys(final)[0];if(first)sum.append(opts.icon(first));}
+  const txt=node('div');txt.append(node('div','lj-big',goodsText(final,name)),node('div','fg-compare',`база ${goodsText(trip0.outputs,name)} · ${times(g.q)} — вам обоим`));sum.append(txt);
+  const lines=[`Погрузка: ${g.load_score??g.score} очков из 1000. ${g.tilt?`Крен ${Math.abs(g.tilt)} ${g.tilt>0?'влево':'вправо'}`:'Верблюд стоит ровно'}${g.inv?`, тяжёлое сверху: ${g.inv}`:''}${g.cracked?`, треснуло хрупкого: ${g.cracked}`:''}.`];
+  if(g.master)lines.push(`Караванщик доложил ${g.master} ${bundleWord(g.master)} — за них бонуса нет.`);
+  const better=g.q>1000;
+  box.append(node('h2','','Верблюд нагружен'),sum,...lines.map(x=>node('p','',x)),node('p',better?'fg-proud':'fg-compare',better?'Погрузили на славу — добычи больше!':'Как у караванщика. В следующий раз получится лучше!'),
+   node('p','fg-compare','Время работы не изменилось. Вернись за добычей, когда таймер дойдёт до нуля.'),btn('Готово','primary wide',()=>finishClose()));
+  root.append(box);box.querySelector('button.primary').focus();
+ }
+ function finishClose(){
+  if(closed)return;closed=true;cancelAnimationFrame(raf);raf=0;clearTimeout(srTimer);clearTimeout(layoutTimer);clearInterval(pollTimer);
+  for(const el of inerted)el.inert=false;inerted.length=0;
+  window.removeEventListener('keydown',onKey,true);window.removeEventListener('resize',layout);resizeObs?.disconnect();
+  canvas.width=0;canvas.height=0;root.remove();document.body.classList.remove('fg-open');
+  try{prev?.focus?.();}catch{}
+  opts.onClose?.();
+ }
+
+ /* ---- layout and the loop */
+ function layout(){
+  if(closed)return;
+  const r=stage.getBoundingClientRect(),w=Math.max(120,Math.floor(r.width)),h=Math.max(120,Math.floor(r.height));
+  const dpr=Math.min(2,window.devicePixelRatio||1,Math.sqrt(4e6/(w*h)));
+  const pw=Math.floor(w*dpr),ph=Math.floor(h*dpr);if(canvas.width!==pw)canvas.width=pw;if(canvas.height!==ph)canvas.height=ph;
+  size={w,h,dpr};
+ }
+ function draw(){
+  if(closed)return;
+  const now=performance.now(),v=view(),moves=v.g.moves,calm=reducedMotion();
+  if(moves.length>seen){                                  // a new move (ours or the neighbour's): drop it into its nest
+   const i=moves.length-1;drop={...slotOf(moves,i),at:now};seen=moves.length;
+   if(i%2!==side&&v.g.state==='open'){const k=plan.pile[moves[i][0]];announce(`${mate} кладёт: ${kindName(k)}. Твой ход.`);buzz([10,40,10]);}
+   statusKey='';paint();
+  }
+  if(v.g.state==='done'&&!shownDone){paint();showResult(v.g);}
+  const g=canvas.getContext('2d'),{w,h,dpr}=size;
+  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const lastI=moves.length-1,last=lastI>=0&&lastI%2!==side?slotOf(moves,lastI):null;
+  drawPackScene(g,w,h,{night:isNight(),contrast:isContrast(),loaded:v.st.load,pile:plan.pile,taken:v.st.taken,picked:v.myTurn?picked:null,mySide:side,myTurn:v.myTurn&&!sending,
+   names:side?[mate,'Ты']:['Ты',mate],focusCol:v.myTurn&&picked!=null?focusCol:-1,last,drop:drop&&{...drop,p:calm?1:Math.min(1,(now-drop.at)/350)}});
+  raf=requestAnimationFrame(draw);
+ }
+ layout();paint();
+ window.addEventListener('resize',layout);
+ const resizeObs=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(!closed)layout();}):null;resizeObs?.observe(stage);
+ raf=requestAnimationFrame(draw);
+ layoutTimer=setTimeout(()=>{layoutTimer=0;if(!closed)layout();},60);
+ pollTimer=setInterval(()=>{const v=view();if(!closed&&!sending&&v.open&&!v.myTurn)Promise.resolve(opts.refresh?.()).then(()=>{if(!closed)paint();}).catch(()=>{});},5000);
+ const v0=view();
+ if(v0.g.state==='done')showResult(v0.g);
+ else if(v0.open&&!v0.g.moves.some((m,i)=>i%2===side))showIntro();
+ return {close:finishClose,requestClose:()=>{finishClose();return true;}};
 }

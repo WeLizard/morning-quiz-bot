@@ -20,16 +20,21 @@ invitation to both farms; ``caravan_join {}`` (target: the inviter's farm) takes
 in one transaction; ``caravan_cancel {}`` (target: the partner's farm) withdraws or declines and returns the inviter's half. An
 invitation that nobody answers in ``INVITE_SECONDS`` lapses on the next settle of each farm on its own (the inviter gets his
 half back). A caravan trip is led by the caravan master: it never takes the player's own place, only one of the two trip places.
+
+The joint work «Шафрановая стоянка» (route ``caravan_camp``, kind ``land``, after both have been on the caravan) uses the same
+invitation with ``{route, play}``. With ``play`` both halves get one shared «Вьюк на двоих» game (``land_games`` PACK); a move is
+``pack_move {trip, bundle, col}`` (target: the partner's farm), checked for the turn and written to both copies at once.
 """
 from copy import deepcopy
 from hashlib import sha256
 
 from .catalog import ITEMS, ROUTES, level
+from . import land_games
 from .domain import need, inventory, pay, event
 
 KEY = 'expeditions'
 CARAVAN = 'caravan_invite'
-SOCIAL_SCHEMAS = {'caravan_invite': set(), 'caravan_join': set(), 'caravan_cancel': set()}
+SOCIAL_SCHEMAS = {'caravan_invite': set(), 'caravan_join': set(), 'caravan_cancel': set(), 'pack_move': {'trip', 'bundle', 'col'}}
 NOTE_STEP = 250                  # permille per expedition since the last note: the 4th dry expedition always brings one
 NOTE_PITY = 1000 // NOTE_STEP
 RARE_BASE, RARE_PLAY = 120, 80   # permille
@@ -134,13 +139,25 @@ def validate(farm):
     if invite is not None:
         need(isinstance(invite, dict) and invite.get('role') in {'lead', 'guest'} and isinstance(invite.get('partner'), str)
              and isinstance(invite.get('id'), str) and type(invite.get('expires_at')) is int
-             and (invite['role'] == 'guest' or isinstance(invite.get('taken'), dict)),
+             and (invite['role'] == 'guest' or isinstance(invite.get('taken'), dict))
+             and ROUTES.get(invite.get('route', 'south_caravan'), {}).get('joint') and type(invite.get('play', True)) is bool,
              'invalid_state', 'Повреждено приглашение в караван.', 500)
 
 
 # ---------------------------------------------------------------------------------------------------- «Южный караван»
 def caravan_route():
-    return next(r for r in ROUTES.values() if r.get('joint'))
+    return ROUTES['south_caravan']
+
+
+def joint_route(rid):
+    route = ROUTES.get(rid) if isinstance(rid, str) else None
+    need(route is not None and route.get('joint'), 'invalid_command', 'Такого совместного похода нет.', 422)
+    return route
+
+
+def invite_route(invite):
+    """The route of an invitation (invitations written before the joint work have none: the caravan)."""
+    return ROUTES[invite.get('route', 'south_caravan')]
 
 
 def half(route):
@@ -163,8 +180,8 @@ def settle(farm, now):
         farm.pop(CARAVAN)
         if invite['role'] == 'lead':
             _refund(farm, invite)
-            event(farm, now, f'«Южный караван»: приглашение для соседа ({invite["partner_name"]}) истекло без ответа. Провиант и плата вернулись на склад.',
-                  'caravan_cancel')
+            event(farm, now, f'«{invite_route(invite)["name"]}»: приглашение для соседа ({invite["partner_name"]}) истекло без ответа. '
+                  'Провиант и плата вернулись на склад.', 'caravan_cancel')
 
 
 def _neighbours(me, other):
@@ -184,28 +201,57 @@ def _invite_of(farm, role, partner, cid=None):
     return invite if (invite and invite['role'] == role and invite['partner'] == partner and (cid is None or invite['id'] == cid)) else None
 
 
+def _land_known(farm, route, who):
+    land = route.get('land')
+    need(not land or farm.get(KEY, {}).get('trips', {}).get(land, 0) >= 1, 'land_unknown',
+         f'{who}: «{route["name"]}» откроется после первого похода «{ROUTES[land]["name"] if land else ""}».')
+
+
+def _pack_game(lead_trip, guest_trip, route, command_id, speed, play, farms):
+    """The joint work's «Вьюк на двоих»: one plan from the shared trip id for both halves, moves until the earlier end; without
+    the game the caravan master loads and the work is 20 % shorter, like a guide's."""
+    from .expansion import duration
+    from .trip_games import Q_AUTO
+    if not play:
+        for trip, farm in zip((lead_trip, guest_trip), farms):
+            trip['ready_at'] = trip['started_at'] + duration(route['seconds'] * .8, speed, farm)
+        return
+    seed = sha256(f'{command_id}:{route["id"]}:pack'.encode()).hexdigest()[:24]
+    until = min(lead_trip['ready_at'], guest_trip['ready_at'])
+    for side, trip in enumerate((lead_trip, guest_trip)):
+        trip['game'] = land_games.make_pack_game(seed, until, side, Q_AUTO)
+
+
 def apply_social(me, other, kind, data, now, command_id, speed=1):
+    if kind == 'pack_move':
+        return pack_move(me, other, data, now)
     from .expansion import new_trip
-    route = caravan_route()
     _neighbours(me, other)
-    part = half(route)
     if kind == 'caravan_invite':
+        route = joint_route(data.get('route', 'south_caravan'))
+        play = data.get('play', True)
+        need(type(play) is bool and (play or route.get('game') == 'pack'), 'invalid_command', 'Некорректные параметры действия.', 422)
+        part = half(route)
         for farm, who in ((me, 'Тебе'), (other, 'Соседу')):
             need(level(farm['xp']) >= route['level'], 'locked', f'{who} нужен {route["level"]} уровень для «{route["name"]}».')
-        need(not me.get(CARAVAN), 'caravan_pending', 'Ты уже ждёшь ответа по каравану. Сначала отмени прежнее приглашение.')
-        need(not other.get(CARAVAN), 'caravan_busy', f'{other["name"]} уже собирается в караван с кем-то другим.')
-        need(not any(t['route'] == route['id'] for t in me['trips']), 'caravan_active', 'Ты уже в пути с караваном.')
+        _land_known(me, route, 'У тебя')
+        _land_known(other, route, f'У соседа ({other["name"]})')
+        need(not me.get(CARAVAN), 'caravan_pending', 'Ты уже ждёшь ответа соседа. Сначала отмени прежнее приглашение.')
+        need(not other.get(CARAVAN), 'caravan_busy', f'{other["name"]} уже собирается в путь с кем-то другим.')
+        need(not any(t['route'] == route['id'] for t in me['trips']), 'caravan_active', f'Ты уже в «{route["name"]}».')
         inventory(me, part['items'], -1)
         gift = pay(me, part['coins'])
         until = now + INVITE_SECONDS
         me[CARAVAN] = dict(id=command_id, role='lead', partner=other['id'], partner_name=other['name'], created_at=now,
-                           expires_at=until, taken=dict(coins=part['coins'], gift=gift, items=part['items']))
-        other[CARAVAN] = dict(id=command_id, role='guest', partner=me['id'], partner_name=me['name'], created_at=now, expires_at=until)
+                           expires_at=until, route=route['id'], play=play, taken=dict(coins=part['coins'], gift=gift, items=part['items']))
+        other[CARAVAN] = dict(id=command_id, role='guest', partner=me['id'], partner_name=me['name'], created_at=now, expires_at=until,
+                              route=route['id'], play=play)
         event(other, now, f'{me["name"]} зовёт тебя в «{route["name"]}»: провиант пополам. Ответь на экране экспедиций.', 'caravan_invite')
         return f'Приглашение отправлено: {other["name"]}. Твоя половина провианта и платы уже в обозе; ответ ждём сутки.'
     if kind == 'caravan_cancel':
         mine = me.get(CARAVAN)
-        need(mine and mine['partner'] == other['id'], 'no_caravan', 'Приглашения в караван нет.')
+        need(mine and mine['partner'] == other['id'], 'no_caravan', 'Приглашения нет.')
+        route = invite_route(mine)
         theirs = _invite_of(other, 'guest' if mine['role'] == 'lead' else 'lead', me['id'], mine['id'])
         me.pop(CARAVAN)
         if theirs:
@@ -216,28 +262,71 @@ def apply_social(me, other, kind, data, now, command_id, speed=1):
         if mine['role'] == 'lead':
             if theirs:
                 event(other, now, f'«{route["name"]}»: {me["name"]} отменяет поход.', 'caravan_cancel')
-            return 'Приглашение в караван отменено. Провиант и плата вернулись на склад.'
+            return 'Приглашение отменено. Провиант и плата вернулись на склад.'
         if theirs:
             event(other, now, f'«{route["name"]}»: {me["name"]} не сможет пойти. Провиант и плата вернулись на склад.', 'caravan_cancel')
-        return 'Караван отменён: в этот раз без тебя.'
+        return f'«{route["name"]}»: в этот раз без тебя.'
     assert kind == 'caravan_join'
     mine = _invite_of(me, 'guest', other['id'])
-    need(mine is not None and mine['expires_at'] > now, 'no_caravan', 'Приглашения в караван нет или оно уже истекло.')
+    need(mine is not None and mine['expires_at'] > now, 'no_caravan', 'Приглашения нет или оно уже истекло.')
     lead = _invite_of(other, 'lead', me['id'], mine['id'])
     need(lead is not None and lead['expires_at'] > now, 'no_caravan', 'Сосед уже отменил приглашение.')
+    route = invite_route(mine)
+    part = half(route)
     need(level(me['xp']) >= route['level'], 'locked', f'«{route["name"]}» открывается с {route["level"]} уровня.')
+    _land_known(me, route, 'У тебя')
     _free_place(me, 'У тебя')
     _free_place(other, f'У соседа ({other["name"]})')
     inventory(me, part['items'], -1)
     gift = pay(me, part['coins'])
     me.pop(CARAVAN)
     other.pop(CARAVAN)
-    for farm, mate, taken in ((me, other, dict(coins=part['coins'], gift=gift, items=part['items'])),
-                              (other, me, deepcopy(lead['taken']))):
+    made = []
+    for farm, mate, taken in ((other, me, deepcopy(lead['taken'])), (me, other, dict(coins=part['coins'], gift=gift, items=part['items']))):
         trip = new_trip(farm, route, '', command_id, now, speed, part['outputs'], taken)
         trip.update(partner=mate['id'], partner_name=mate['name'])
+        made.append(trip)
+    if route.get('game') == 'pack':
+        _pack_game(made[0], made[1], route, command_id, speed, lead.get('play', True), (other, me))
+    for farm, trip in zip((other, me), made):
         farm['trips'].append(trip)
         farm['trip_seq'] += 1
+    if route['kind'] == 'land':
+        game = bool(made[0].get('game'))
+        event(other, now, f'«{route["name"]}»: {me["name"]} на стоянке. ' +
+              ('Твой ход у верблюда: левый вьюк твой.' if game else 'Верблюда грузит караванщик.'), 'caravan_join')
+        return (f'Работа «{route["name"]}» началась вместе с соседом ({other["name"]}). ' +
+                ('Первым грузит пригласивший, твой вьюк — правый.' if game else 'Верблюда грузит караванщик.'))
     event(other, now, f'«{route["name"]}» выступил в путь: {me["name"]} идёт с тобой. Половина добычи — твоя.', 'caravan_join')
     return f'«{route["name"]}» выступил в путь вместе с соседом ({other["name"]}). Можно закрыть игру: добыча не пропадёт.'
 
+
+# ---------------------------------------------------------------------------------------------------- «Вьюк на двоих»
+def pack_move(me, other, data, now):
+    """One move of the joint load (§4а.3): checked against the shared plan, written to both copies in one transaction."""
+    from .trip_games import finish_pack
+    tid = data['trip']
+    mine = next((t for t in me['trips'] if t['id'] == tid), None) if isinstance(tid, str) else None
+    game = mine and mine.get('game')
+    need(game is not None and game['kind'] == 'pack' and mine.get('partner') == other['id'], 'no_game', 'Такой погрузки нет.')
+    need(game['state'] == 'open' and now < game['expires_at'], 'game_expired', 'Работа кончилась: остальное догрузил караванщик.')
+    theirs = next((t for t in other['trips'] if t['id'] == tid and t.get('partner') == me['id']), None)
+    need(theirs is not None and (theirs.get('game') or {}).get('kind') == 'pack' and theirs['game']['state'] == 'open',
+         'partner_left', 'Сосед уже ушёл со стоянки: остальное догрузит караванщик.')
+    moves = game['moves']
+    need(len(moves) % 2 == game['side'], 'not_your_turn', 'Сейчас ход соседа.')
+    move = [data['bundle'], data['col']]
+    need(land_games.pack_state(game['plan'], [*moves, move]) is not None, 'bad_move', 'Сюда этот тюк не положить.', 422)
+    route = ROUTES[mine['route']]
+    kind = game['plan']['pile'][move[0]]
+    for g in (game, theirs['game']):
+        g['moves'].append(list(move))
+    if len(moves) == land_games.PACK_MOVES:
+        res = land_games.pack_finish(game['plan'], moves)
+        for g in (game, theirs['game']):
+            finish_pack(g, res)
+        tail = f'Верблюд нагружен: {res["score"]} очков из 1000, множитель ×{game["q"] / 1000:.2f}'.replace('.', ',', 1) + '.'
+        event(other, now, f'«{route["name"]}»: {me["name"]} кладёт последний тюк. {tail}', 'pack_move')
+        return tail
+    event(other, now, f'«{route["name"]}»: {me["name"]} кладёт тюк ({land_games.PACK_NAMES[kind].lower()}). Твой ход у верблюда.', 'pack_move')
+    return 'Тюк во вьюке. Теперь ход соседа.'

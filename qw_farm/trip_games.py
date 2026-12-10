@@ -62,7 +62,8 @@ back), ``got`` to the finds collected; a choice that takes a find needs one in h
 (``reveal``) change nothing on the server.
 
 LAND WORK «Плетёнка» (``weave``) and «Корень марены» (``root``): the far lands' short work routes, rules and replay in
-``land_games`` (FARM_DYEWORKS_AND_ENDGAME.md §4а.2); x1.0 .. x1.6 like the felling game.
+``land_games`` (FARM_DYEWORKS_AND_ENDGAME.md §4а.2); x1.0 .. x1.6 like the felling game.  «Вьюк на двоих» (``pack``) is the joint
+work of two neighbours: no ``trip_play``, the moves come one by one (``expeditions`` ``pack_move``), ``settle_pack`` ends it.
 """
 from hashlib import sha256
 from .catalog import ITEMS
@@ -667,7 +668,7 @@ def fell_result(plan, log):
 
 
 def bonus(kind):
-    return FELL_BONUS if kind == 'fell' else land_games.BONUS if kind in land_games.KINDS else BONUS
+    return FELL_BONUS if kind == 'fell' else land_games.BONUS if kind in (*land_games.KINDS, 'pack') else BONUS
 
 
 def quality(score, kind='forage'):
@@ -677,6 +678,19 @@ def quality(score, kind='forage'):
 def scaled_outputs(outputs, q):
     """Every item multiplied by q / 1000, half up (never below the base amount)."""
     return {k: max(v, (v * q + 500) // 1000) for k, v in outputs.items()}
+
+
+def settle_pack(trip):
+    """«Вьюк на двоих» at the end of the work: the caravan master makes the moves left (the same on both farms: the moves are
+    written to both copies together), then the game counts like any other."""
+    game = trip.get('game')
+    if game and game['kind'] == 'pack' and game['state'] == 'open':
+        finish_pack(game, land_games.pack_finish(game['plan'], game['moves']))
+
+
+def finish_pack(game, res):
+    game.update(state='done', moves=res['moves'], master=res['master'], tilt=res['tilt'], inv=res['inv'], cracked=res['cracked'],
+                load_score=res['load_score'], score=res['score'], q=quality(res['score'], 'pack'))
 
 
 def final_outputs(trip):
@@ -690,7 +704,7 @@ def final_outputs(trip):
 def apply_play(farm, data, now):
     trip = find(farm['trips'], data['trip'])
     game = trip.get('game')
-    need(game is not None, 'no_game', 'В этой поездке нет мини-игры.')
+    need(game is not None and game['kind'] != 'pack', 'no_game', 'В этой поездке нет мини-игры.')   # «Вьюк»: pack_move
     need(game['state'] == 'open', 'already_played', 'Эта игра уже сыграна.')
     need(now <= game['expires_at'], 'game_expired', 'Время мини-игры прошло: поездка идёт как обычно.')
     plan, log = game['plan'], data['log']
@@ -777,6 +791,8 @@ def validate(farm):
         game = trip.get('game')
         if game is None:
             continue
-        ok = (not trip['guide'] and game.get('state') in {'open', 'done'} and game.get('kind') in {'fish', 'forage', 'fell', 'trek', *land_games.KINDS}
+        ok = (not trip['guide'] and game.get('state') in {'open', 'done'} and game.get('kind') in {'fish', 'forage', 'fell', 'trek', 'pack', *land_games.KINDS}
               and type(game.get('q')) is int and Q_AUTO <= game['q'] <= Q_AUTO + bonus(game.get('kind')) and isinstance(game.get('plan'), dict))
         need(ok, 'invalid_trips', 'Некорректная мини-игра поездки.', 500)
+        need(game['kind'] != 'pack' or (trip.get('partner') and land_games.pack_valid(game)), 'invalid_trips',
+             'Некорректная погрузка каравана.', 500)

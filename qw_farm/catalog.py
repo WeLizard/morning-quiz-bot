@@ -635,12 +635,13 @@ def validate():
         assert all(type(q) is int and q>0 for q in r['outputs'].values())
         assert r['kind'] in {'forest', 'fishing', 'expedition', 'land'} and r['category'] == r['kind']
         assert (r['kind'] == 'land') == bool(r.get('land')) and (r['kind'] != 'land' or (
-            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root'}))
-        assert (r['kind'] == 'expedition') == (r.get('game') == 'trek') and (not r.get('joint') or r['kind'] == 'expedition')
+            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack'}))
+        assert (r['kind'] == 'expedition') == (r.get('game') == 'trek') and bool(r.get('joint')) >= (r.get('game') == 'pack')
+        assert not r.get('joint') or (r['kind'] == 'expedition' or r.get('game') == 'pack') and all(
+            q % 2 == 0 for q in [*r['inputs'].values(), *r['outputs'].values(), r['cost']])           # halves
         if r['kind'] == 'expedition':
             assert r['level'] >= EXPEDITION_LEVEL and 8 * 3600 <= r['seconds'] <= 24 * 3600 and set(r['inputs']) == {'bread', 'cheese', 'tea'}
             assert ITEMS[r['rare']]['kind'] == 'find'
-            assert not r.get('joint') or all(q % 2 == 0 for q in [*r['inputs'].values(), *r['outputs'].values(), r['cost']])  # halves
         assert not r.get('helper') or (r['helper'] in HELPERS and HELPERS[r['helper']]['role'] == 'guide' and r['kind'] == 'forest')
         if r['kind'] == 'fishing':
             assert r['level'] >= FISHING_LEVEL and not r.get('secret')
@@ -1373,6 +1374,10 @@ ROUTES.update({
     seconds=3 * 3600, cost=45, inputs={'bread': 1, 'tea': 1}, outputs={'madder_root': 4, 'hay': 2}, xp=45, specialty='land',
     icon='madder_root', description='Марена растёт у старого кургана. Корень тянется глубоко: порвёшь — половина останется в земле.',
     game='root'),
+ 'caravan_camp': dict(id='caravan_camp', name='Шафрановая стоянка', kind='land', category='land', land='south_caravan', level=34,
+    seconds=4 * 3600, cost=60, inputs={'bread': 2, 'tea': 2}, outputs={'saffron_stigma': 4}, xp=60, specialty='land',
+    icon='saffron_stigma', description='Стоянка купцов у шафрановых полей. Верблюда грузят вдвоём: один бок твой, другой соседа.',
+    game='pack', joint=True),
 })
 
 

@@ -989,6 +989,7 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         tk = trip_kind(trip)
         fishing = tk == 'fishing'
         need(trip['ready_at'] <= now, 'not_ready', 'Рыбалка ещё не завершена.' if fishing else 'Поход ещё не завершён.')
+        trip_games.settle_pack(trip)                       # «Вьюк на двоих»: the caravan master makes the moves left
         outputs = trip_games.final_outputs(trip)
         inventory(farm, outputs)
         progression.grant_xp(farm, trip['xp'], 'trip', now, True)
@@ -1025,11 +1026,12 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
 
 
 def new_trip(farm, route, guide, command_id, now, speed, outputs, taken):
-    """A trip record (start_trip, and both halves of a neighbours' caravan). A trip without a guide gets the minigame."""
+    """A trip record (start_trip, and both halves of a neighbours' caravan). A trip without a guide gets the minigame; the
+    shared «Вьюк на двоих» of a joint work is added by ``expeditions`` for both halves at once."""
     trip = dict(id=command_id, route=route['id'], kind=route.get('kind', 'forest'), guide=guide, started_at=now,
                 ready_at=now + duration(route['seconds'] * (.8 if guide else 1), speed, farm), outputs=outputs, xp=route['xp'],
                 secret=route.get('secret'), version=VERSION, taken=taken)
-    if not guide:                                          # the player goes himself: an optional minigame for a bonus on top
+    if not guide and route.get('game') != 'pack':          # the player goes himself: an optional minigame for a bonus on top
         trip['game'] = trip_games.make_game(farm, command_id, route, now)
     return trip
 

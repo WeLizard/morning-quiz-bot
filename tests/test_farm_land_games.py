@@ -229,6 +229,14 @@ def fixture_data():
         for kind, name, log in logs:
             res = lg.result(kind, plans[f'{kind}/{seed}'], log)
             cases.append(dict(name=f'{seed}/{kind}/{name}', kind=kind, plan_ref=f'{kind}/{seed}', log=log, result=res))
+        # «Вьюк на двоих»: the log is the list of moves so far; the result is the master's finish (None for a bad move)
+        from tests.test_farm_pack_game import perfect_moves
+        pp = plans['pack/' + seed] = lg.make_pack_plan(seed)
+        best = perfect_moves(pp)
+        for name, moves in (('perfect', best), ('half', best[:6]), ('none', []), ('wrong', best[:1] + [[best[0][0], 1]]),
+                            ('swapped', [[b, 1 - c] for b, c in best[:7]])):
+            res = lg.pack_finish(pp, moves) if lg.pack_state(pp, moves) is not None else None
+            cases.append(dict(name=f'{seed}/pack/{name}', kind='pack', plan_ref=f'pack/{seed}', log=moves, result=res))
     return dict(rules=lg.public_rules(), plans=plans, cases=cases)
 
 

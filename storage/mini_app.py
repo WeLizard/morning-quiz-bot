@@ -512,6 +512,15 @@ class MiniAppStore:
             return await AlchemyJourneyService(self.database, session).claim_stage(
                 account_id=row.account_id, user_id=user.id, **command)
 
+    async def alchemy_riddle_key(self, token, *, expected_user_id=None, **command):
+        from .alchemy import AlchemyService
+        from application.alchemy_journey import AlchemyJourneyService
+        async with self.authorized(token, write=True) as (session, user):
+            self.require_alchemy_actor(user, expected_user_id)
+            row = await AlchemyService(self.database)._locked_progress(session, user.id)
+            return await AlchemyJourneyService(self.database, session).use_riddle_key(
+                account_id=row.account_id, user_id=user.id, **command)
+
     async def alchemy_progress(self, token, *, expected_user_id=None):
         from .alchemy import AlchemyService
         async with self.authorized(token) as (session, user):

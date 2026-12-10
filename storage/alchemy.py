@@ -595,6 +595,15 @@ class AlchemyService:
             return await AlchemyJourneyService(self.database, session).claim_stage(
                 account_id=account.id, **command)
 
+    async def guest_riddle_key(self, credential, *, expected_account_id, **command):
+        from application.alchemy_journey import AlchemyJourneyService
+        auth = GuestAccounts(self.database)
+        async with auth.authorized(credential, lock=True) as (session, account, _):
+            if str(account.id) != expected_account_id:
+                raise MiniAppError(409, 'Гостевой профиль изменился. Открой игру заново.', code='profile_changed')
+            return await AlchemyJourneyService(self.database, session).use_riddle_key(
+                account_id=account.id, **command)
+
     @staticmethod
     async def _grant(session: AsyncSession, user_id: int, achievement_ids: Iterable[str]) -> int:
         """Выдать награды ровно один раз: уникальность (user_id, chat_id, code)."""

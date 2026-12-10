@@ -2004,6 +2004,20 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
             expected_account_id=alchemy_guest_account(request),
             **await alchemy_claim_body(request))
 
+    # A riddle key takes the same three fields as a stage claim.
+    @app.post('/api/mini/alchemy/riddle-key')
+    async def alchemy_riddle_key(request: Request):
+        return await store.alchemy_riddle_key(credential(request),
+            expected_user_id=alchemy_mini_user(request),
+            **await alchemy_claim_body(request))
+
+    @app.post('/api/guest/alchemy/riddle-key')
+    async def guest_alchemy_riddle_key(request: Request):
+        guest_access()
+        return await guest_alchemy.guest_riddle_key(request.cookies.get(guest_cookie),
+            expected_account_id=alchemy_guest_account(request),
+            **await alchemy_claim_body(request))
+
     @app.get('/api/mini/history')
     async def history(request: Request, limit: int = Query(20, ge=1, le=50)):
         # Личная история: последние игры, ответы и агрегаты по чатам.

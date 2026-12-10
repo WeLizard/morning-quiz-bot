@@ -353,10 +353,23 @@ function mix(id1,id2,snapshot=true){
   let message=`${name(t1.id)} + ${name(t2.id)} · ${found.size} / ${E.size}`;
   if(awards.length)message+=` · ${awards[0].name}`;
   if(oldChapter!==currentChapter()||DATA.chapters.every(chapterComplete)&&oldChapter===DATA.chapters.at(-1)&&isNew)message+=` · Глава завершена!`;
+  if(countDry(isNew)){nudgeHint();return true;}
   showToast(isNew?name(r.result):`Уже знакомо: ${name(r.result)}`,message,r.result,isNew?'new':'normal',isNew?3300:2000);
   return true;
  }
- playSound('failure');showToast(alreadyTried?'Это сочетание уже проверено':'Пока без превращения',`${name(t1.id)} + ${name(t2.id)}. Элементы остаются на столе.`,null,'failure',2300);return false;
+ playSound('failure');
+ if(countDry(false)){nudgeHint();return false;}
+ showToast(alreadyTried?'Это сочетание уже проверено':'Пока без превращения',`${name(t1.id)} + ${name(t2.id)}. Элементы остаются на столе.`,null,'failure',2300);return false;
+}
+// After this many experiments in a row without a new element the game offers a nearby hint once.
+const DRY_NUDGE=30;let dryStreak=0;
+function countDry(isNew){
+ if(isNew){dryStreak=0;return false;}
+ return ++dryStreak===DRY_NUDGE;
+}
+function nudgeHint(){
+ showToast('Похоже, тупик','Нажми — подскажу, что можно открыть рядом.',null,'normal',8000);
+ const node=$('toastStack').lastElementChild;if(node){node.dataset.action='nudge-hint';node.setAttribute('aria-label','Похоже, тупик. Открыть подсказку');}
 }
 function arrangeBench(snapshot=true){
  if(!state.bench.length)return;
@@ -574,6 +587,7 @@ function findHint(target=null,opened=found,recipes=knownRecipes){
  return alternative?{recipe:alternative,target:alternative.result,alternative:true}:null;
 }
 function showHint(reset=false){
+ if(hint?.key&&!reset&&!found.has(hint.recipe.result)){showKeyHint();return;}
  if(reset||!hint||!found.has(hint.recipe.a)||!found.has(hint.recipe.b)||found.has(hint.recipe.result)&&!hint.alternative||hint.target!==state.pinned&&state.pinned){const info=findHint(state.pinned);hint=info?{...info,stage:1}:null;}
  if(!hint){openModal('Все тайны раскрыты','Великое делание завершено',emptyState('philosopher','Атлас заполнен до последней строчки','Ты открыл все элементы и все способы их получения. Можно любоваться коллекцией, продолжать эксперименты или сохранить этот мир отдельным файлом.')+`<div class="button-row" style="justify-content:center"><button class="primary" data-action="export">${icon('download')} Сохранить этот мир</button><button class="secondary" data-action="atlas">Открыть атлас</button></div>`,'hint');return;}
  const r=hint.recipe,e=E.get(r.result),stage=hint.stage;
@@ -582,6 +596,14 @@ function showHint(reset=false){
  const description=stage===1?`Возьми «${name(r.a)}». Второй ингредиент ${r.a===r.b?'— ещё один такой же элемент':`найдётся в категории «${C.get(E.get(r.b).category).name}»`}. Оба уже есть в твоей коллекции.`:stage===2?`Соедини «${name(r.a)}» и «${name(r.b)}». Ответ пока останется маленьким сюрпризом.`:e.description;
  const content=`<div class="hint-card">${art(stage===3?r.result:'potion')}<div class="eyebrow">Подсказка ${stage} из 3 · без ограничений</div><h3 style="margin-top:10px">${title}</h3><p>${description}</p><div class="hint-formula"><div class="hint-ingredient">${art(r.a)}<span>${name(r.a)}</span></div><span>+</span><div class="hint-ingredient">${stage>=2?art(r.b):'<div class="mystery">?</div>'}<span>${stage>=2?name(r.b):'Второй ингредиент'}</span></div>${stage===3?`<span>=</span><div class="hint-ingredient">${art(r.result)}<span>${name(r.result)}</span></div>`:''}</div><p style="font-size:var(--a-fs-min,12px);margin-bottom:13px">${goal}</p><div class="button-row" style="justify-content:center">${stage<3?`<button class="primary" data-action="hint-next">${stage===1?'Открыть второй ингредиент':'Показать результат'} ${icon('arrow')}</button>`:''}${stage>=2?`<button class="${stage===3?'primary':'secondary'}" data-load-recipe="${r.key}">${icon('lab')} На рабочий стол</button>`:''}<button class="text-btn" data-action="hint-other">Другая искра</button></div><div class="hint-stages">${[1,2,3].map(i=>`<span class="${i<=stage?'active':''}"></span>`).join('')}</div></div>`;
  openModal('Нужна искра?','Иногда хватает маленького толчка',content,'hint');
+}
+// A riddle key shows both ingredients of one step; the step that makes the answer keeps its result hidden.
+function showKeyHint(){
+ const r=hint.recipe,stage=hint.stage,keys=serverJourney.keys,last=hint.final;
+ const left=keys?`осталось ${keys.left} из ${keys.limit} на неделе`:'';
+ const result=stage===3&&!last;
+ const content=`<div class="hint-card">${art(result?r.result:'potion')}<div class="eyebrow">Ключ к записке${left?' · '+left:''}</div><h3 style="margin-top:10px">${last?'Последний шаг к разгадке':'Шаг к разгадке'}</h3><p>Соедини «${name(r.a)}» и «${name(r.b)}». ${last?'Что получится — и есть ответ записки.':'Это приблизит тебя к ответу записки.'}</p><div class="hint-formula"><div class="hint-ingredient">${art(r.a)}<span>${name(r.a)}</span></div><span>+</span><div class="hint-ingredient">${art(r.b)}<span>${name(r.b)}</span></div>${result?`<span>=</span><div class="hint-ingredient">${art(r.result)}<span>${name(r.result)}</span></div>`:''}</div><div class="button-row">${!last&&stage<3?`<button class="secondary" data-action="hint-next">Показать результат ${icon('arrow')}</button>`:''}<button class="primary" data-load-recipe="${r.key}">${icon('lab')} На рабочий стол</button></div></div>`;
+ openModal('Ключ к записке','Один опыт ближе к ответу',content,'hint');
 }
 function loadPair(key){
  if(!validPair(key))return;
@@ -592,9 +614,9 @@ function loadPair(key){
  selected=t1.uid;renderBoard();persist();announce('Ингредиенты на столе. Нажми на второй, чтобы смешать.');
 }
 function pinGoal(id){if(found.has(id)){showDetail(id);return;}state.pinned=id;hint=null;persist();renderProgress();showHint();}
-function requestConfirm(title,body,label,fn,back='settings'){
+function requestConfirm(title,body,label,fn,back='settings',eyebrow='Это действие изменит текущую игру'){
  confirmAction=fn;
- openModal(title,'Это действие изменит текущую игру',`<p class="confirm-copy">${body}</p><div class="button-row"><button class="primary" data-action="confirm">${label}</button><button class="secondary" data-action="confirm-cancel">Отмена</button></div>`,'confirm',null,back);
+ openModal(title,eyebrow,`<p class="confirm-copy">${body}</p><div class="button-row"><button class="primary" data-action="confirm">${label}</button><button class="secondary" data-action="confirm-cancel">Отмена</button></div>`,'confirm',null,back);
 }
 function resetGame(){
  requestConfirm('Начать с чистого листа?','Все открытия, записи, достижения и избранное в этой игре будут удалены. Перед сбросом можно отменить действие и выгрузить сохранение в настройках.','Да, начать заново',()=>{
@@ -639,9 +661,10 @@ function action(name){
   case'arrange':arrangeBench();break;
   case'undo':undo();break;
   case'hint':showHint();break;
-  case'hint-next':if(hint){hint.stage=Math.min(3,hint.stage+1);showHint();}break;
+  case'nudge-hint':dismissToast();hint=null;showHint();break;
+  case'hint-next':if(hint){hint.stage=Math.min(hint.key&&hint.final?2:3,hint.stage+1);showHint();}break;
   case'hint-other':{
-   const previous=hint?.recipe.key;const frontier=DATA.recipes.filter(r=>found.has(r.a)&&found.has(r.b)&&!found.has(r.result)&&r.key!==previous);
+   const previous=hint?.recipe.key;const frontier=DATA.recipes.filter(r=>found.has(r.a)&&found.has(r.b)&&!found.has(r.result)&&!riddleStage(r.result)&&r.key!==previous);
    if(frontier.length){const recipe=frontier[Math.floor(Math.random()*frontier.length)];state.pinned=null;hint={recipe,target:recipe.result,stage:1};persist();showHint();}else showHint(true);break;
   }
   case'unpin':state.pinned=null;hint=null;persist();showChapters();break;
@@ -818,7 +841,8 @@ function applyRemoteState(remote){
   for(const receipt of Array.isArray(remote.claim_receipts)?remote.claim_receipts:[])if(receipt&&stageIds.has(receipt.stage_id))receipts.set(receipt.stage_id,receipt);
   serverJourney={status:remote.catalog_revision===CATALOG_REVISION?'ready':'catalog-mismatch',claims,
    verifiedDiscovered:[...new Set([...serverJourney.verifiedDiscovered,...(Array.isArray(remote.verified_discovered)?remote.verified_discovered.filter(id=>E.has(id)):[])])],
-   verifiedCrafted:[...new Set([...serverJourney.verifiedCrafted,...(Array.isArray(remote.verified_crafted)?remote.verified_crafted.filter(key=>R.has(key)):[])])],points,receipts:[...receipts.values()]};
+   verifiedCrafted:[...new Set([...serverJourney.verifiedCrafted,...(Array.isArray(remote.verified_crafted)?remote.verified_crafted.filter(key=>R.has(key)):[])])],points,receipts:[...receipts.values()],
+   keys:riddleKeys(remote.riddle_keys)||serverJourney.keys||null};
   state.serverClaims=claims;state.expeditionPoints=points;state.catalogRevision=remote.catalog_revision;
   state.claimReceipts=serverJourney.receipts.slice(0,200);
  }
@@ -829,6 +853,9 @@ function applyRemoteState(remote){
  if(modalPage==='campaign-detail')showCampaign(modalContext);
  persist();
  return {added,recipesAdded,claimsChanged,attemptsAdded:state.attempts>previousAttempts,accepted:true};
+}
+function riddleKeys(value){
+ return value&&Number.isInteger(value.left)&&Number.isInteger(value.limit)&&typeof value.renews_at==='string'?{left:Math.max(0,value.left),limit:value.limit,renewsAt:value.renews_at}:null;
 }
 function setServerStatus(status){
  if(status==='profile-changed')serverJourney={status,claims:[],verifiedDiscovered:[],verifiedCrafted:[],points:0,receipts:[]};

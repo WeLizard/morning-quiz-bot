@@ -200,14 +200,65 @@ test('записки красильщика: неразгаданный отве
     assert.ok(rendered.at(-1)[2].includes('data-goal="mordant"'), 'разгаданный ответ показывается как обычная цель');
 });
 
-test('записки красильщика: подсказка не раскрывает ответ загадки', () => {
-    const {env, notices} = engine();
-    env.serverJourney.status = 'ready';
-    env.serverJourney.verifiedDiscovered = [...env.BASE];
-    env.found = new Set([...env.BASE, 'fabric', 'acid', 'clay']);
+function riddleEngine(left) {
+    const made = engine(), confirms = [];
+    made.env.requestConfirm = (...args) => confirms.push(args);
+    runInNewContext(game.slice(game.indexOf('function showKeyHint('), game.indexOf('function loadPair(')), made.env);
+    made.env.serverJourney.status = 'ready';
+    made.env.serverJourney.verifiedDiscovered = [...made.env.BASE];
+    made.env.serverJourney.keys = {left, limit: 3, renewsAt: '2026-12-14T00:00:00+03:00'};
+    made.env.found = new Set([...made.env.BASE, 'fabric', 'acid', 'clay']);
+    return {...made, confirms};
+}
+
+test('записки красильщика: бесплатная подсказка не раскрывает ответ, без ключей — только срок обновления', () => {
+    const {env, notices, confirms} = riddleEngine(0);
     env.investigateCampaign(dyers.id);
     assert.equal(env.hint, null, 'рецепт ответа не подсказан');
-    assert.equal(notices.at(-1)[0], 'Подсказок у записки нет');
+    assert.equal(confirms.length, 0);
+    assert.equal(notices.at(-1)[0], 'Ключи этой недели кончились');
+    assert.match(notices.at(-1)[1], /не копятся/);
+});
+
+test('ключ к записке: спрашивает подтверждение, а подсказка не показывает ответ последнего шага', async () => {
+    const {env, rendered, confirms} = riddleEngine(2);
+    env.investigateCampaign(dyers.id);
+    assert.equal(confirms.length, 1, 'ключ тратится только после подтверждения');
+    assert.match(confirms[0][1], /осталось 2 из 3/);
+    assert.ok(!confirms[0][1].includes('Протрава'));
+    const last = DATA.recipes.find(r => r.result === 'mordant');
+    env.window.MQBAlchemySync = {riddleKey: async id => ({ok: true, data: {stage_id: id, final: true,
+        recipe: {key: last.key, a: last.a, b: last.b}}})};
+    rendered.length = 0;
+    await confirms[0][3]();
+    assert.equal(env.hint.key, true);
+    env.showKeyHint();
+    const html = rendered.at(-1)[2];
+    assert.ok(html.includes(last.a) && html.includes(last.b), 'оба ингредиента видны');
+    assert.ok(!html.includes('mordant'), 'ответ записки не назван');
+    assert.ok(!html.includes('hint-next'), 'последний шаг нельзя раскрыть до результата');
+    env.window.MQBAlchemySync = {riddleKey: async () => ({ok: false, message: 'Ключи этой недели кончились'})};
+    env.hint = null;
+    await env.useRiddleKey(dyers.stages[0]);
+    assert.equal(env.hint, null);
+});
+
+test('ключ открывает только текущую записку и только онлайн', () => {
+    const {env, notices, confirms} = riddleEngine(3);
+    env.offerRiddleKey(dyers.stages[2]);
+    assert.equal(notices.at(-1)[0], 'Сначала прошлые записки');
+    env.serverJourney.status = 'offline';
+    env.offerRiddleKey(dyers.stages[0]);
+    assert.equal(notices.at(-1)[0], 'Ключи работают онлайн');
+    assert.equal(confirms.length, 0);
+});
+
+test('серверный счётчик ключей приходит в живое состояние', () => {
+    const {env} = engine();
+    env.applyRemoteState({claims: [], expedition_points: 0, catalog_revision: revision,
+        verified_discovered: [], verified_crafted: [],
+        riddle_keys: {left: 1, limit: 3, renews_at: '2026-12-14T00:00:00+03:00'}});
+    assert.deepEqual(json(env.serverJourney.keys), {left: 1, limit: 3, renewsAt: '2026-12-14T00:00:00+03:00'});
 });
 
 test('случайная подсказка лаборатории не выдаёт ответы загадок', () => {

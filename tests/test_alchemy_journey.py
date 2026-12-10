@@ -413,3 +413,96 @@ def test_existing_mini_login_and_craft_contract_in_private_schemas(pg_env, monke
     monkeypatch.setattr(existing, 'scenario', private_scenario)
     existing.test_login_uses_http_only_cookie_and_cookie_writes_require_csrf(pg_env)
     existing.test_alchemy_sync_imports_without_reward_and_craft_is_server_authoritative(pg_env)
+
+
+def test_riddle_step_walks_a_shortest_path_from_the_collection():
+    from domain.alchemy_journey import riddle_step
+    opened = set(BASE_ELEMENTS)
+    for _ in range(40):
+        key = riddle_step('mordant', opened, CATALOG.recipes)
+        if key is None:
+            break
+        a, b, result = CATALOG.recipes[key]
+        assert {a, b} <= opened and result not in opened
+        opened.add(result)
+    assert 'mordant' in opened, 'keys lead to the answer step by step'
+    assert riddle_step('mordant', opened, CATALOG.recipes) is None, 'nothing to show once solved'
+
+
+def test_riddle_keys_three_a_week_not_saved_up(pg_env):
+    from datetime import timedelta
+    from application.alchemy_journey import AlchemyJourneyService
+    monday = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+    dyers = [s for s in CATALOG.stages.values() if s.campaign_id == 'paths_camp_dyers']
+    async def run():
+        async with isolated_database(pg_env) as (db, _):
+            service, raw, account_id = await guest(db)
+            # Everything before the dyers' notes is opened; their answers are not.
+            answers = {item for stage in dyers for item in stage.riddle}
+            await service.guest_sync(raw, expected_account_id=account_id,
+                discovered=sorted(CATALOG.element_ids - answers), crafted=[])
+            async def key(command_id, stage_id='dyers_1', when=monday):
+                async with db.transaction() as session:
+                    return await AlchemyJourneyService(db, session).use_riddle_key(
+                        account_id=UUID(account_id), command_id=command_id, stage_id=stage_id,
+                        catalog_revision=REVISION, now=when)
+            with pytest.raises(MiniAppError) as later:
+                await key('key-not-current', 'dyers_2')
+            assert later.value.code == 'stage_not_current'
+            first = await key('key-week1-0001')
+            a, b, result = CATALOG.recipes[first['recipe']['key']]
+            assert first['recipe'] == {'key': first['recipe']['key'], 'a': a, 'b': b}
+            assert 'result' not in first['recipe'] and first['final'] is (result == 'mordant')
+            assert first['riddle_keys']['left'] == 2
+            assert await key('key-week1-0001') == first, 'a repeated command spends nothing'
+            await key('key-week1-0002', when=monday + timedelta(days=2))
+            third = await key('key-week1-0003', when=monday + timedelta(days=5))
+            assert third['riddle_keys']['left'] == 0
+            with pytest.raises(MiniAppError) as empty:
+                await key('key-week1-0004', when=monday + timedelta(days=6))
+            assert empty.value.code == 'no_keys'
+            # Moscow Monday renews to three, never more: the unused week is not carried over.
+            next_week = datetime(2026, 12, 13, 21, 0, 1, tzinfo=timezone.utc)
+            async with db.transaction() as session:
+                from application.alchemy_journey import riddle_keys
+                assert (await riddle_keys(session, UUID(account_id), next_week))['left'] == 3
+                assert (await riddle_keys(session, UUID(account_id), next_week + timedelta(days=21)))['left'] == 3
+            renewed = await key('key-week2-0001', when=next_week)
+            assert renewed['riddle_keys']['left'] == 2
+            async with db.transaction() as session:
+                assert await session.scalar(select(func.count()).select_from(AlchemyStageClaim)) == 0
+            # Once the answer is opened the note is solved: no key is spent on it.
+            await service.guest_sync(raw, expected_account_id=account_id, discovered=['mordant'],
+                crafted=[k for k, r in CATALOG.recipes.items() if r[2] == 'mordant'][:1])
+            assert 'dyers_1' in (await service.guest_progress(raw))['claims']
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('identity', ['guest', 'mini'])
+def test_http_riddle_key(pg_env, identity):
+    async def run():
+        now = int(time.time())
+        async with isolated_database(pg_env) as (db, _):
+            app = create_app(database=db, settings=MiniAppSettings(TOKEN, ORIGIN, offline=True), clock=lambda: now)
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN) as client:
+                prefix = '/api/' + identity + '/alchemy'
+                headers = {'Origin': ORIGIN, 'X-Guest-CSRF' if identity == 'guest' else 'X-Mini-CSRF': '1'}
+                if identity == 'guest':
+                    profile = await client.post('/api/guest/start', headers=headers)
+                    headers['X-Guest-Account'] = profile.json()['account_id']
+                else:
+                    response = await client.post('/api/mini/session', json={'init_data': signed(981020000031, date=now, query_id='alchemy-key-test')})
+                    assert response.status_code == 200, response.text
+                    headers['X-Mini-User'] = '981020000031'
+                synced = await client.post(prefix + '/sync', headers=headers, json={'discovered': ['acid', 'clay', 'fabric']})
+                assert synced.json()['riddle_keys']['left'] == 3
+                body = {'command_id': 'http-key-00001', 'stage_id': 'dyers_1', 'catalog_revision': REVISION}
+                assert (await client.post(prefix + '/riddle-key', json=body)).status_code == 403
+                assert (await client.post(prefix + '/riddle-key', headers=headers, json={**body, 'extra': 1})).status_code == 400
+                used = await client.post(prefix + '/riddle-key', headers=headers, json=body)
+                assert used.status_code == 200, used.text
+                assert used.json()['recipe']['key'] in CATALOG.recipes and used.json()['riddle_keys']['left'] == 2
+                assert set((used.json()['recipe']['a'], used.json()['recipe']['b'])) <= {'acid', 'clay', 'fabric', *BASE_ELEMENTS}
+                wrong = await client.post(prefix + '/riddle-key', headers=headers, json={**body, 'command_id': 'http-key-00002', 'stage_id': 'garden1'})
+                assert wrong.status_code == 422
+    asyncio.run(run())

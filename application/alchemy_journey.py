@@ -1,17 +1,44 @@
 """Account-owned expedition commands in the caller's authenticated transaction."""
+from datetime import datetime, time as clock, timedelta
 from hashlib import sha256
 import re
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from domain.alchemy_journey import validate_stage
-from storage.alchemy import AlchemyService, load_catalog, _resolve_now
+from domain.alchemy_journey import riddle_step, validate_stage
+from storage.alchemy import MOSCOW, AlchemyService, load_catalog, _moscow_day, _resolve_now
 from storage.mini_app import MiniAppError
 from storage.models import AlchemyClaimCommand, AlchemyStageClaim
 
 
-async def journey_projection(session, account_id):
+# Keys to riddle notes: three a week, renewed on Moscow Monday, never saved up.
+RIDDLE_KEYS_PER_WEEK = 3
+KEY_PREFIX = 'key:'
+
+
+def _week(moment):
+    day = _moscow_day(moment)
+    start = datetime.combine(day - timedelta(days=day.weekday()), clock(0), tzinfo=MOSCOW)
+    return start, start + timedelta(days=7)
+
+
+async def _keys_used(session, account_id, moment):
+    start, _ = _week(moment)
+    return await session.scalar(select(func.count()).select_from(AlchemyClaimCommand).where(
+        AlchemyClaimCommand.account_id == account_id,
+        AlchemyClaimCommand.fingerprint.startswith(KEY_PREFIX),
+        AlchemyClaimCommand.created_at >= start))
+
+
+async def riddle_keys(session, account_id, now=None):
+    moment = _resolve_now(now)
+    used, (_, end) = await _keys_used(session, account_id, moment), _week(moment)
+    return {'left': max(RIDDLE_KEYS_PER_WEEK - used, 0), 'limit': RIDDLE_KEYS_PER_WEEK,
+            'renews_at': end.isoformat()}
+
+
+async def journey_projection(session, account_id, now=None):
     rows = (await session.scalars(select(AlchemyStageClaim).where(
         AlchemyStageClaim.account_id == account_id).order_by(
         AlchemyStageClaim.claimed_at, AlchemyStageClaim.stage_id))).all()
@@ -20,7 +47,8 @@ async def journey_projection(session, account_id):
             'expedition_points': sum(row.reward['points'] for row in rows),
             'claim_receipts': [{'stage_id': row.stage_id, 'campaign_id': row.campaign_id,
                 'catalog_revision': row.catalog_revision, 'reward': dict(row.reward),
-                'claimed_at': row.claimed_at.isoformat()} for row in rows]}
+                'claimed_at': row.claimed_at.isoformat()} for row in rows],
+            'riddle_keys': await riddle_keys(session, account_id, now)}
 
 
 def collection(row):
@@ -62,6 +90,51 @@ async def claim_ready(session, account_id, row, moment):
 class AlchemyJourneyService:
     def __init__(self, database, session):
         self.database, self.session = database, session
+
+    async def use_riddle_key(self, *, account_id, user_id=None, command_id, stage_id,
+                             catalog_revision, now=None):
+        """Spend one weekly key: one experiment toward the current riddle, never its answer."""
+        if (not isinstance(command_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{8,64}', command_id)
+                or not isinstance(stage_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', stage_id)
+                or not isinstance(catalog_revision, str) or not re.fullmatch(r'[a-f0-9]{64}', catalog_revision)):
+            raise MiniAppError(422, 'Некорректная команда ключа')
+        session, catalog = self.session, load_catalog()
+        fingerprint = KEY_PREFIX + sha256((stage_id + ':' + catalog_revision).encode('ascii')).hexdigest()[:60]
+        row = await AlchemyService(self.database)._locked_account_progress(
+            session, account_id, user_id=user_id)
+        moment = _resolve_now(now)
+        inserted = await session.scalar(insert(AlchemyClaimCommand).values(
+            id=command_id, account_id=account_id, fingerprint=fingerprint, result={},
+            created_at=moment).on_conflict_do_nothing().returning(AlchemyClaimCommand.id))
+        if not inserted:
+            receipt = await session.get(AlchemyClaimCommand, command_id)
+            if receipt.account_id != account_id or receipt.fingerprint != fingerprint:
+                raise MiniAppError(409, 'Идентификатор уже использован для другой команды', code='command_reused')
+            return dict(receipt.result)
+        # Every refusal below raises, so the transaction drops the receipt and no key is spent.
+        if catalog_revision != catalog.revision:
+            raise MiniAppError(409, 'Каталог изменился. Обнови игру и повтори.', code='catalog_changed')
+        stage = catalog.stages.get(stage_id)
+        if stage is None or not stage.riddle:
+            raise MiniAppError(422, 'У этого этапа нет загадки')
+        claimed = set((await journey_projection(session, account_id, moment))['claims'])
+        if stage_id in claimed or not set(stage.previous) <= claimed:
+            raise MiniAppError(409, 'Ключ открывает только текущую записку', code='stage_not_current')
+        opened = collection(row)['discovered']
+        answer = next((item for item in stage.riddle if item not in opened), None)
+        if answer is None:
+            raise MiniAppError(409, 'Загадка уже разгадана', code='riddle_solved')
+        if await _keys_used(session, account_id, moment) > RIDDLE_KEYS_PER_WEEK:  # counts this one
+            raise MiniAppError(409, 'Ключи этой недели кончились', code='no_keys')
+        step = riddle_step(answer, opened, catalog.recipes)
+        if step is None:
+            raise MiniAppError(409, 'Из открытого к разгадке пока не дойти', code='riddle_unreachable')
+        a, b, result_element = catalog.recipes[step]
+        result = {**await journey_projection(session, account_id, moment), 'command_id': command_id,
+                  'stage_id': stage_id, 'recipe': {'key': step, 'a': a, 'b': b},
+                  'final': result_element == answer}
+        (await session.get(AlchemyClaimCommand, command_id)).result = result
+        return result
 
     async def claim_stage(self, *, account_id, user_id=None, command_id, stage_id,
                           catalog_revision, now=None):

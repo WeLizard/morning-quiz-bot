@@ -259,7 +259,7 @@
                     banner(`Подтверждено сервером: +${result.awarded} очков · всего ${result.points_total}`);
                 } else if (!result.verified && !unverifiedNoticeShown) {
                     unverifiedNoticeShown = true;
-                    banner('Старые открытия сохранены. Для подтверждения награды получи элементы заново из базовых стихий.');
+                    banner('Открытие засчитано для экспедиций. Очки рейтинга дают только опыты, начатые с четырёх стихий.');
                 }
             } catch { if (generation === sessionGeneration) status('offline'); }
         });
@@ -319,7 +319,36 @@
         attempt.finally(() => claimsInFlight.delete(stageId));
         return attempt;
     }
-    window.MQBAlchemySync = Object.freeze({verifyCraft, claimStage, hasPendingClaim});
+    // One key = one command id; a lost answer repeats the same id, so a key is never spent twice.
+    const keyCommands = new Map();
+    async function riddleKey(stageId) {
+        await craftQueue;
+        if (!(await establishSession())) return {ok: false, message: 'Нет активной сессии. Ключ не потрачен.'};
+        if (!/^[0-9a-f]{64}$/.test(revision() || '')) return {ok: false, message: 'Не удалось проверить версию каталога. Открой игру заново.'};
+        if (!keyCommands.has(stageId)) keyCommands.set(stageId, {command_id: commandId(), stage_id: stageId, catalog_revision: revision()});
+        const command = keyCommands.get(stageId), generation = sessionGeneration;
+        try {
+            const response = await fetch(API + 'riddle-key', {method: 'POST', credentials: 'same-origin',
+                headers: headers(), body: JSON.stringify(command)});
+            if (generation !== sessionGeneration) return {ok: false, message: 'Сессия изменилась. Открой игру заново из приложения.'};
+            if (!response.ok) {
+                const error = await errorBody(response);
+                if (authFailure(response, error)) return {ok: false, message: 'Доступ к профилю потерян. Ключ не потрачен.'};
+                if (response.status >= 400 && response.status < 500 && response.status !== 429) keyCommands.delete(stageId);
+                if (response.status === 409) await sync();
+                return {ok: false, message: typeof error.detail === 'string' ? error.detail : 'Сервер не ответил. Повтори — ключ не потратится дважды.'};
+            }
+            const data = await response.json();
+            if (data.command_id !== command.command_id || !data.recipe || typeof data.recipe.key !== 'string')
+                return {ok: false, message: 'Ответ не дошёл целиком. Повтори — ключ не потратится дважды.'};
+            keyCommands.delete(stageId);
+            restore(data);
+            return {ok: true, data};
+        } catch {
+            return {ok: false, message: 'Нет связи. Повтори — ключ не потратится дважды.'};
+        }
+    }
+    window.MQBAlchemySync = Object.freeze({verifyCraft, claimStage, hasPendingClaim, riddleKey});
     status('connecting');
     addEventListener('load', async () => {
         if (await establishSession()) await sync();

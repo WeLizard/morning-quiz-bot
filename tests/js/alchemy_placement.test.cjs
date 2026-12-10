@@ -114,3 +114,16 @@ test('detail «На стол» preserves the entire capped undo history on a ful
 test('successful detail «На стол» makes one undo entry containing the previous board',()=>{
  const e=engine();e.addToken('a');const before=snapshot(e);detailAdd(e,'b');assert.equal(e.state.bench.length,2);assert.equal(e.undoStack.length,1);assert.equal(JSON.stringify(e.undoStack[0]),before);assert.equal(e.selected,e.state.bench[1].uid);separated(e);
 });
+
+test('после 30 опытов подряд без нового открытия игра один раз предлагает подсказку', () => {
+    const e = {};
+    runInNewContext(game.slice(game.indexOf('const DRY_NUDGE='), game.indexOf('function nudgeHint(')), e);
+    const offers = [];
+    for (let i = 0; i < 29; i++) offers.push(e.countDry(false));
+    assert.ok(offers.every(x => !x));
+    assert.equal(e.countDry(false), true, '30-й пустой опыт');
+    assert.equal(e.countDry(false), false, 'предложение не повторяется подряд');
+    e.countDry(true);
+    for (let i = 0; i < 29; i++) e.countDry(false);
+    assert.equal(e.countDry(false), true, 'после нового открытия счёт заново');
+});

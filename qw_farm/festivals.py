@@ -624,6 +624,9 @@ def past_price(g):
     return -(-price(g) * PAST_MARKUP_PCT // 100)
 
 
+DEV_TEXT = re.compile(r'TODO|FIXME|[a-z]+_[a-z_*]+')
+
+
 def validate_content():
     """Import-time/test-time contract of the data (raises AssertionError)."""
     for fid, f in FESTIVALS.items():
@@ -638,6 +641,8 @@ def validate_content():
             assert g['source'] in ('fair', 'keepsake', 'tower', 'vintage') or g['source'].startswith(('task:', 'battle:'))
             assert g['source'] == 'keepsake' or g['k'] > 0
             assert not g['ref'] or (g['orchard'] and g['ref'] in ITEMS)
+            # Names and notes are shown to players: no developer notes or item ids («dye_* — TODO» once leaked into the shop).
+            assert not DEV_TEXT.search(g['name'] + ' ' + g['note']), g['id']
         tids = [t['id'] for t in c['tasks']]
         assert len(tids) == len(set(tids)) and len(tids) <= 5
         for t in c['tasks']:

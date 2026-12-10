@@ -209,8 +209,9 @@ const objName=o=>o.type==='tree'?ORCH.treeName(S.catalog,o):o.type==='plot'?'Г�
 const objIcon=o=>o.type==='tree'?(ORCH.species(S.catalog,o)?.fruit||'apple'):o.type==='plot'?(o.crop?.id||'wheat'):o.type==='house'?'home':o.type==='barn'?'shop':S.catalog.animals[o.animal]?.outputs?Object.keys(S.catalog.animals[o.animal].outputs)[0]:'workshop';
 const stock=(id)=>S.me?.inventory[id]||0;
 const enough=needs=>Object.entries(needs).every(([k,q])=>stock(k)>=q);
-const timeText=seconds=>{seconds=Math.max(0,Math.ceil(seconds));if(seconds<60)return `${seconds} с`;const m=Math.ceil(seconds/60);if(m<60)return `${m} мин`;return m%60?`${Math.floor(m/60)} ч ${m%60} мин`:`${m/60} ч`;};
-const seedTimeText=seconds=>timeText(seconds).replaceAll(' мин','м').replaceAll(' ч','ч').replaceAll(' с','с');
+// Two days and longer read in days and hours: a winter-paused plantation waits about 90 days, not «2207 ч 59 мин».
+const timeText=seconds=>{seconds=Math.max(0,Math.ceil(seconds));if(seconds<60)return `${seconds} с`;const m=Math.ceil(seconds/60);if(m<60)return `${m} мин`;if(m<2880)return m%60?`${Math.floor(m/60)} ч ${m%60} мин`:`${m/60} ч`;const h=Math.ceil(m/60),d=Math.floor(h/24);return h%24?`${d} д ${h%24} ч`:`${d} д`;};
+const seedTimeText=seconds=>timeText(seconds).replaceAll(' мин','м').replaceAll(' ч','ч').replaceAll(' с','с').replaceAll(' д','д');
 const duration=n=>timeText(Math.max(1,Math.ceil(n/S.speed)));
 function timer(t){let n=el('span');n.dataset.until=t;updateTime(n);return n;}
 function updateTime(n){const text=Number(n.dataset.until)<=now()?(n.dataset.untilDone??'Готово'):(n.dataset.untilPrefix||'')+timeText(Number(n.dataset.until)-now());if(n.textContent!==text)n.textContent=text;}
@@ -3242,6 +3243,10 @@ function plantationCard(h,P){
    const line=el('p',null,'note');
    line.append('До сбора · ',countdown);
    c.append(line);
+   if(sleepsBeforeHarvest(h,spec)){
+    const ready=displayDate(new Date(h.ready_at*1000),{dateStyle:'long',timeStyle:'short'});
+    note(`С 1 декабря до весны рост остановится. Урожай ожидается ${ready}.`,c);
+   }
   }
   if(h.state!=='ready'&&!h.humate)humateOffer(h,P,actions);
   if(spec.winter_pause)domeOffer(h,P,c,actions);
@@ -3259,6 +3264,13 @@ function plantationCard(h,P){
  }
  c.append(actions);
  return c;
+}
+
+// A growing hectare whose harvest falls after the coming winter start sleeps through it (outside a dome): the long countdown
+// says why. The server's ready_at already counts the pause; this only names it.
+function sleepsBeforeHarvest(h,spec){
+ const winter=S.me?.plantation_winter;
+ return !!(spec?.winter_pause&&!h.dome&&winter&&now()<winter[0]&&h.ready_at>winter[0]);
 }
 
 // A culture that sleeps in winter is planted only after a warning when its first harvest would not ripen before December:

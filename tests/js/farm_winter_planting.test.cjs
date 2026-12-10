@@ -14,7 +14,7 @@ function setup(at){
  const ctx={S:{speed:1,me:{plantation_winter:[WINTER,SPRING]}},now:()=>at,fmt:n=>String(n),
   command:(...a)=>calls.push(a),$:()=>({close(){}}),
   button:(text,f,cls)=>({text,onclick:f,cls,dataset:{}}),modal:(title,text,actions)=>modals.push({title,text,actions})};
- vm.createContext(ctx);vm.runInContext(fn('winterPlantingWarning')+fn('plantCulture'),ctx);
+ vm.createContext(ctx);vm.runInContext(fn('winterPlantingWarning')+fn('plantCulture')+fn('sleepsBeforeHarvest'),ctx);
  const plant=(crop,h={id:2,revision:0})=>ctx.plantCulture(h,crop,P.cultures[crop],P);
  return {plant,calls,modals,ctx};
 }
@@ -54,4 +54,14 @@ test('tea, a dome or spring itself need no warning',()=>{
  spring.ctx.S.me.plantation_winter=[SPRING+275*DAY,SPRING+365*DAY];
  spring.plant('vineyard');
  assert.equal(spring.modals.length,0);
+});
+
+test('a growing hectare that will sleep through the coming winter says so; a dome, tea or a harvest before December do not',()=>{
+ const h=setup(WINTER-3*DAY),sleeps=(crop,hectare)=>h.ctx.sleepsBeforeHarvest(hectare,P.cultures[crop]);
+ assert.equal(sleeps('cotton_field',{ready_at:SPRING+2*DAY}),true);
+ assert.equal(sleeps('cotton_field',{ready_at:WINTER-DAY}),false);
+ assert.equal(sleeps('cotton_field',{ready_at:SPRING+2*DAY,dome:true}),false);
+ assert.equal(sleeps('tea_garden',{ready_at:SPRING+2*DAY}),false);
+ const inWinter=setup(WINTER+DAY);
+ assert.equal(inWinter.ctx.sleepsBeforeHarvest({ready_at:SPRING+2*DAY},P.cultures.vineyard),false,'зимой карточка уже пишет дату урожая');
 });

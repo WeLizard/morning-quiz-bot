@@ -10,7 +10,8 @@
   [макеты экранов](../design/mockups/night-case/README.md), [UI_RULES](../design/UI_RULES.md),
   [недельный дизайн](NIGHT_CITY_WEEKLY_DESIGN.md)
 - **Среда:** живой стенд `tests/ui/night_case_live/` (с 2026-12-09; как запускать — в `stand.py`), его данные и снимки —
-  `.local/night-case-live/`. Прежний `.local/night-case-ghost-stand/` больше не нужен.
+  `.local/night-case-live/`. Прежний `.local/night-case-ghost-stand/` удалён 2026-12-10;
+  ссылки на его снимки в журнале ниже — история.
   Песочница и прод — только по разрешению владельца.
 
 ## Цель

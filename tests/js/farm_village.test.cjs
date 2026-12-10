@@ -359,6 +359,8 @@ test('countdown text never shows 60 minutes and drops zero minutes',()=>{
  const expected={0:'0 с',59:'59 с',60:'1 мин',61:'2 мин',3599:'1 ч',3600:'1 ч',3601:'1 ч 1 мин',7140:'1 ч 59 мин',7199:'2 ч',7200:'2 ч',7201:'2 ч 1 мин'};
  for(const [sec,text] of Object.entries(expected))assert.equal(c.t(Number(sec)),text,String(sec));
  assert.equal(c.s(3601),'1ч 1м');assert.equal(c.s(7200),'2ч');assert.equal(c.s(59),'59с');
+ // Two days and more read in days: a winter-paused cotton hectare is «92 д», not «2207 ч 59 мин».
+ assert.equal(c.t(47*3600+59*60),'47 ч 59 мин');assert.equal(c.t(48*3600),'2 д');assert.equal(c.t(2207*3600+59*60),'92 д');assert.equal(c.t(50*3600+1),'2 д 3 ч');assert.equal(c.s(50*3600),'2д 2ч');
  for(let sec=0;sec<20000;sec+=7)assert.doesNotMatch(c.t(sec),/(^|\D)60 мин/,String(sec));
 });
 test('a failed talk request releases the talk lock so presence pings resume; success keeps it',async()=>{

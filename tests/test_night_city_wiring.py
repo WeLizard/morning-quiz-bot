@@ -56,11 +56,11 @@ KNOWN_GAPS = {
     'pack:0e56e5e8:unbound': 'MQB-012 §1.3.8, question B3',
     'pack:0e6305c9:unbound': 'MQB-012 §1.3.8, question B3',
     'pack:a640e3af:unbound': 'MQB-012 §1.3.8, question B3',
-    # «Быстрая партия» (the short game, kept beside the case by the owner's answer В14) and the group game still say
-    # «мафия»: renaming its roles is the owner's call, the case screens never say it.
-    'text:мафия:web/mini_client/night-city-ui.js': 'quick game keeps the classic role name until the owner decides (В14, §1.4)',
-    'text:мафия:handlers/mafia_handlers.py': 'owner decision: remove the word from the game (§1.4)',
-    'text:мафия:web/mini_app.py': 'owner decision: remove the word from the game (§1.4)',
+    # Not gaps: «Быстрая партия» (the short game) and its Telegram /mafia keep the classic «мафия» by the owner's
+    # answer to В14 (2026-12-10). The week-long case never says it; any other source that starts to fails here.
+    'text:мафия:web/mini_client/night-city-ui.js': 'quick game keeps «мафия», owner\'s answer В14 (2026-12-10)',
+    'text:мафия:handlers/mafia_handlers.py': 'quick game in Telegram (/mafia) keeps «мафия», owner\'s answer В14',
+    'text:мафия:web/mini_app.py': 'quick game API texts keep «мафия», owner\'s answer В14',
 }
 
 # Player-facing Night City sources searched for «мафия».

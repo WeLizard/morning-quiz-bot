@@ -29,6 +29,7 @@ API = '/api/farm/v1'
 OUT = Path('.')
 BASE = ''
 ROOT = Path(__file__).resolve().parents[2]
+INSET = {'top': 0}
 
 
 def shot(page, name, tag):
@@ -60,14 +61,35 @@ def farm_state(page):
 def open_farm(page, base, w, h, theme, tg):
     page.set_viewport_size({'width': w, 'height': h})
     page.evaluate("m => localStorage.setItem('qw-farm.lighting', m)", theme)
+    INSET['top'] = 48 if tg else 0
     page.goto(base + '/app/farm?identity=telegram', wait_until='load')
-    page.wait_for_timeout(2200)
-    if tg:
-        page.evaluate("document.documentElement.style.setProperty('--qw-safe-top', '48px')")
+    _settle(page, 2200)
+
+
+def reload(page):
+    """Reload the farm keeping the Telegram top inset of this size (an inline style that a reload drops)."""
+    page.reload(wait_until='load')
+    _settle(page, 2000)
+
+
+def _settle(page, wait):
+    page.wait_for_timeout(wait)
+    close_reward(page)
+    if INSET['top']:
+        page.evaluate("v => document.documentElement.style.setProperty('--qw-safe-top', v + 'px')", INSET['top'])
         page.wait_for_timeout(200)
 
 
+def close_reward(page):
+    """The one-time reward for a new neighbour (the pack scenario makes one) opens over the farm: close it."""
+    reward = page.locator('dialog.neighbor-reward-dialog[open]').get_by_role('button', name='Здорово!')
+    if reward.count():
+        reward.first.click()
+        page.wait_for_timeout(500)
+
+
 def open_tab(page, tab):
+    close_reward(page)
     menu = page.locator('button[aria-label^="Меню фермы"]:visible')
     if menu.count():
         menu.first.click()
@@ -147,8 +169,7 @@ def _leave(page):
 
 def scenario_lands(page, tag, full):
     _clear_trips(page)
-    page.reload(wait_until='load')
-    page.wait_for_timeout(2000)
+    reload(page)
     open_tab(page, 'expeditions')
     page.locator('h3', has_text='Работа на знакомых землях').scroll_into_view_if_needed()
     shot(page, 'lands-list', tag)
@@ -182,8 +203,7 @@ def scenario_lands(page, tag, full):
         _leave(page)
     page.wait_for_timeout(800)
     _clear_trips(page)                       # the player's own place is taken by the first work
-    page.reload(wait_until='load')
-    page.wait_for_timeout(2000)
+    reload(page)
     open_tab(page, 'expeditions')
     # «Корень марены»
     _start(page, 'Склон кургана')
@@ -247,17 +267,21 @@ def _stand_state(*args):
 
 
 def _guest(page):
-    """The guest neighbour: a second browser context, neighbours with the dev player, both at level 34 after one caravan."""
+    """The guest neighbour: a second browser context, neighbours with the dev player, both at level 34 after the three expeditions (``lands`` needs the first two)."""
     if GUEST:
         return GUEST['page']
     g = page.context.browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
+    g.goto(BASE + '/app', wait_until='load')
+    status = g.evaluate("async () => (await fetch('/api/guest/start', {method: 'POST', credentials: 'same-origin',"
+                        " headers: {'X-Guest-CSRF': '1'}})).status")
+    assert status == 200, f'guest start: {status} (is the stand up with MQB_DEV_GUEST_ENABLED=1?)'
     g.goto(BASE + '/app/farm?identity=guest', wait_until='load')
     g.wait_for_timeout(2500)
     me, mate = farm_state(page), farm_state(g)
     command(page, 'request_neighbor', {}, mate['id'])
     command(g, 'accept_neighbor', {}, me['id'])
     for farm in (None, mate['id']):
-        _stand_state(*(['--farm', farm] if farm else []), '--level', '34', '--trips', 'south_caravan=1',
+        _stand_state(*(['--farm', farm] if farm else []), '--level', '34', '--trips', 'flood_meadows=1,steppe_kurgan=1,south_caravan=1',
                      '--item', 'bread=20', '--item', 'tea=20', '--coins', '50000')
     GUEST.update(page=g, id=mate['id'])
     return g
@@ -300,25 +324,27 @@ def _pack_click(page, lay, left, top, bundle, col):
 def scenario_pack(page, tag, full):
     g = _guest(page)
     me = farm_state(page)
-    for who, other in ((page, g), (g, page)):
+    for who in (page, g):
         _clear_trips(who)
-        command(who, 'caravan_cancel', {}, GUEST['id'] if who is page else me['id'])
-    page.reload(wait_until='load')
-    page.wait_for_timeout(2000)
+        invite = (farm_state(who).get('expeditions') or {}).get('caravan')
+        if invite:                                               # an invitation left by an earlier run, maybe to an older guest
+            command(who, 'caravan_cancel', {}, invite['partner'])
+    reload(page)
     open_tab(page, 'expeditions')
     card = page.locator('.card', has_text='Шафрановая стоянка').first
     card.scroll_into_view_if_needed()
     page.wait_for_timeout(1200)                                  # the neighbours list loads into the card
+    card.locator('select').select_option(GUEST['id'])           # guests of earlier runs are neighbours too
     shot(page, 'pack-route', tag)
     card.get_by_role('button', name='Грузим сами').click()
     page.wait_for_timeout(1200)
-    assert command(g, 'caravan_join', {}, me['id'])[0] == 200
-    page.reload(wait_until='load')
-    page.wait_for_timeout(2000)
+    joined = command(g, 'caravan_join', {}, me['id'])
+    assert joined[0] == 200, joined
+    reload(page)
     open_tab(page, 'expeditions')
     page.locator('.card', has_text='Вместе с соседом').first.scroll_into_view_if_needed()
     shot(page, 'pack-card', tag)
-    page.get_by_role('button', name='Твой ход у верблюда').click()
+    page.get_by_role('button', name='Твой ход у верблюда', exact=True).click()
     page.wait_for_timeout(800)
     shot(page, 'pack-intro', tag)
     page.get_by_role('button', name='Понятно').click()

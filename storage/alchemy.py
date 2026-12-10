@@ -258,6 +258,7 @@ class AlchemyService:
             row.chapters = sorted(merged_chapters)
             row.achievements = sorted(merged_achievements)
             row.updated_at = moment
+            await self._claim_ready(session, row, moment)
             points_today = row.points_today if row.points_day == day else Decimal('0')
 
             result = {
@@ -381,6 +382,7 @@ class AlchemyService:
                         session, account_id=row.account_id, source='alchemy', amount=awarded,
                         key=f'craft:{command_id}')
 
+            await self._claim_ready(session, row, moment)
             points_today = row.points_today if row.points_day == day else Decimal('0')
             response = {
                 **await self._journey_projection(session, row.account_id),
@@ -526,7 +528,8 @@ class AlchemyService:
 
     @staticmethod
     async def _guest_projection(session, account_id, row):
-        # Imported offline discoveries are saved, never evidence for rated rewards.
+        # Imported offline discoveries are saved and count for expedition stages,
+        # but never for rated rewards.
         return {**await AlchemyService._journey_projection(session, account_id),
                 'verified_discovered': list(row.verified_discovered) if row else sorted(BASE_ELEMENTS),
                 'verified_crafted': list(row.verified_crafted) if row else [],
@@ -560,7 +563,13 @@ class AlchemyService:
             row.achievements = sorted(_stored(row.achievements) |
                 catalog.earned_achievements(opened, recipes, row.attempts))
             row.updated_at = moment
+            await self._claim_ready(session, row, moment)
             return await self._guest_projection(session, account.id, row)
+
+    @staticmethod
+    async def _claim_ready(session, row, moment):
+        from application.alchemy_journey import claim_ready
+        return await claim_ready(session, row.account_id, row, moment)
 
     @staticmethod
     async def _journey_projection(session, account_id):

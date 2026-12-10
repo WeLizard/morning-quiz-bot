@@ -1,4 +1,4 @@
-"""Pure expedition rules. Offline collection is never proof of a claim."""
+"""Pure expedition rules. A stage counts by everything the player has opened."""
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -39,11 +39,12 @@ def expedition_stages(raw):
     return result
 
 
-def validate_stage(stage, *, claimed, verified_discovered, verified_crafted, recipes):
+def validate_stage(stage, *, claimed, discovered, crafted, recipes):
+    """A stage counts by the player's whole collection: an opened element stays opened."""
     if not set(stage.previous) <= set(claimed):
         raise ValueError('Сначала заверши предыдущие этапы экспедиции')
-    if not stage.goals <= set(verified_discovered):
-        raise ValueError('Открытия этапа ещё не подтверждены сервером')
-    results = {recipes[key][2] for key in verified_crafted if key in recipes}
+    if not stage.goals <= set(discovered):
+        raise ValueError('Открытия этапа ещё не сделаны')
+    results = {recipes[key][2] for key in crafted if key in recipes}
     if not stage.craft <= results:
-        raise ValueError('Эксперимент этапа ещё не подтверждён сервером')
+        raise ValueError('Опыт этапа ещё не сделан')

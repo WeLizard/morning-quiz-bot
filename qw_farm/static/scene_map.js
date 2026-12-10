@@ -135,12 +135,13 @@ const uniq=a=>[...new Set(a)];
 const short=(a,max)=>a.slice(0,max).join(', ')+(a.length>max?' и др.':'');
 // End a sentence once: a list cut by short() already ends with «и др.», so it takes no second period.
 const dot=s=>s.endsWith('.')?s:s+'.';
-/** Two short lines: what the building makes, from what, and who or what needs it (a third from PURPOSE_NOTE). [] for decor and plain houses. */
-export function buildingPurpose(type,catalog){
+/** Two short lines: what the building makes, from what, and who or what needs it (a third from PURPOSE_NOTE). [] for decor and plain houses.
+    `hidden(recipe)` drops recipes the farm cannot see yet (the Красильня's unlearned notes): the text never names them. */
+export function buildingPurpose(type,catalog,hidden=null){
  if(type==='road')return ['Грунтовая дорога занимает одну свободную клетку. Продолжай существующую дорогу или прокладывай новые повороты и перекрёстки.'];
  if(!catalog)return [];
  const items=catalog.items||{},nm=id=>String(items[id]?.name||id).toLowerCase();
- const recipes=Object.values(catalog.recipes||{}).filter(r=>r.building===type);
+ const recipes=Object.values(catalog.recipes||{}).filter(r=>r.building===type&&!hidden?.(r));
  const animals=Object.values(catalog.animals||{}).filter(a=>a.building===type);
  if(animals.length){
   const a=animals[0],out=uniq(Object.keys(a.outputs||{}).map(nm)),feed=uniq(Object.keys(a.inputs||{}).map(nm));

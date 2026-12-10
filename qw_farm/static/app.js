@@ -1083,7 +1083,7 @@ function placeEntry(e){
 function entryInfoNode(e){
  // duration() already applies the server speed, so raw catalogue seconds go in.
  const o=NAV.entryInfo(e,S.catalog,S.me,{duration,
-  purpose:type=>buildingPurpose(type,S.catalog),rent:e.kind==='tree'?ORCH.rentSummary(ORCH.view(S.me)):null,levelEffect:(k,lv,t)=>levelEffect(k,lv,t)});
+  purpose:type=>buildingPurpose(type,S.catalog,dyeLocked),rent:e.kind==='tree'?ORCH.rentSummary(ORCH.view(S.me)):null,levelEffect:(k,lv,t)=>levelEffect(k,lv,t)});
  if(!o)return null;
  const box=el('div',null,'entry-info'),head=el('div',null,'entry-info-head'),pic=el('span',null,'entry-info-pic');pic.append(entryPicture(e,'entry-info-thumb',120,90));
  const t=el('div');t.append(el('p',o.lead,'entry-info-lead'));if(e.locked&&e.lock)t.append(el('p',e.lock,'entry-info-lock'));head.append(pic,t);box.append(head);
@@ -1290,7 +1290,7 @@ function renderPlacement(){let n=$('placement'),p=S.placing;if(!p){n.hidden=true
  const sub=p.obj?'Перемещение бесплатно':tree?`Дерево · ${p.spec.cost?`${fmt(p.spec.cost)} мон.`:'саженец'} · 1×1`:`${p.spec.w||1}×${p.spec.h||1} · ${payment}`;
  copy.append(el('strong',p.obj?`Переместить: ${objName(p.obj)}`:tree?tree.name:p.spec.name),el('small',sub));head.append(copy);
  n.replaceChildren(head);
- const purpose=!p.obj&&!tree&&p.spec.id?buildingPurpose(p.spec.id,S.catalog):[];if(purpose.length)n.append(el('p',purpose.join(' '),'note placement-purpose'));
+ const purpose=!p.obj&&!tree&&p.spec.id?buildingPurpose(p.spec.id,S.catalog,dyeLocked):[];if(purpose.length)n.append(el('p',purpose.join(' '),'note placement-purpose'));
  if(tree&&!p.obj&&tree.options.length>1){const g=el('div',null,'qw-btn-group placement-options');g.setAttribute('role','group');g.setAttribute('aria-label','Чем оплатить саженец');
   for(const opt of tree.options){const label=opt.voucher==='free'?`Саженец ×${opt.qty}`:opt.voucher?`Талон · ${fmt(opt.price)} мон.`:`${fmt(opt.price)} мон.`,b=button(label,()=>{if(p.committing)return;p.spec=ORCH.plantSpec(tree,opt,S.catalog);if(scene.placement)scene.placement.spec=p.spec;renderPlacement();},'',p.committing||opt.price>S.me.coins);b.setAttribute('aria-pressed',String((p.spec.tree.voucher||null)===(opt.voucher||null)));b.title=opt.label;g.append(b);}
   n.append(g);}
@@ -1414,7 +1414,7 @@ function renderObject(p){let o=S.farm.objects.find(o=>o.id===S.selected);if(!o){
  else if(!own()){note('Владелец занимается производством сам. Найди растущую грядку, чтобы помочь.',p);renderVisitActions(p);return;}
  else if(o.type==='barn'){note('Здесь сохраняется весь урожай. Ограничения вместимости нет: улучшенный склад приносит больше монет при продаже.',p);renderMinigame('barn',p);renderProjectBarnShelf(p);p.append(button('Открыть склад',()=>selectTab('inventory'),'primary wide'));upgradeCard(o,p);}
  else {
-  const purpose=buildingPurpose(o.type,S.catalog);if(purpose.length)note(purpose.join(' '),p);
+  const purpose=buildingPurpose(o.type,S.catalog,dyeLocked);if(purpose.length)note(purpose.join(' '),p);
   if(o.type==='cellar')renderWineAging(o,p);
   let animal=Object.values(S.catalog.animals).find(a=>a.building===o.type);
   if(animal){let c=card(animal.name,'Помощник может повторять кормление на активной смене.',Object.keys(animal.outputs)[0]);if(!o.animal)c.append(button(`Поселить за ${animal.cost} монет`,()=>command('buy_animal',{object:o.id,animal:animal.id}),'primary wide',S.me.coins<animal.cost));else{const repeatOn=o.animal_repeat??true,repeat=repeatToggle(`кормления ${animal.name.toLowerCase()}`,repeatOn,()=>command('set_animal_repeat',{object:o.id,enabled:!repeatOn})),usesGrass=!!animal.inputs?.feed;if(usesGrass){const [wrap,toggle]=checkbox('Кормить травой',o.grass_feed!==false);wrap.classList.add('grass-feed-toggle');toggle.onchange=()=>command('grass_feed',{object:o.id,enabled:toggle.checked});c.append(wrap);}if(o.animal_job){c.append(el('p','Продукция будет готова через:','note'),timer(o.animal_job.ready_at),goods(o.animal_job.outputs,false));const actions=el('div',null,'qw-btn-row animal-production-actions');actions.append(repeat,button('Забрать продукцию',()=>command('collect_animal',{object:o.id}),'primary',o.animal_job.ready_at>now()));c.append(actions);}else{let bt=batchOf(animal,o),feed=bt.inputs.feed||0,grassUsed=usesGrass&&o.grass_feed!==false?Math.min(feed,Math.floor(stock('grass')/2)):0,needs={...bt.inputs};if(grassUsed)needs.feed=feed-grassUsed;c.append(goods(bt.inputs));if(grassUsed)c.append(el('p',`Луговая трава ×${grassUsed*2} заменит зерносмесь ×${grassUsed}.`,'note'));c.append(el('p',`Одна порция: ${duration(bt.seconds)} → ${Object.entries(bt.outputs).map(([id,q])=>`${itemName(id)} ×${q}`).join(', ')}`,'note'));const actions=el('div',null,'qw-btn-row animal-production-actions');actions.append(repeat,button('Накормить',()=>command('feed',{object:o.id}),'primary',!enough(needs)));c.append(actions);}note('Повтор выполняет помощник-животновод на активной смене; без него настройка ждёт.',c);}p.append(c);upgradeCard(o,p);}

@@ -52,18 +52,22 @@ async def craft_goals(service, raw, account_id, goals):
         assert response['verified'] is True and response['awarded'] == 0
 
 
-def test_domain_requires_verified_result_and_previous_stages():
+async def no_auto_claim(*_args):
+    return []
+
+
+def test_domain_requires_opened_result_and_previous_stages():
     stage = CATALOG.stages['garden1']
     with pytest.raises(ValueError, match='Открытия'):
-        validate_stage(stage, claimed=[], verified_discovered=[],
-            verified_crafted=CATALOG.recipe_keys, recipes=CATALOG.recipes)
-    with pytest.raises(ValueError, match='Эксперимент'):
-        validate_stage(stage, claimed=[], verified_discovered=stage.goals,
-            verified_crafted=[], recipes=CATALOG.recipes)
+        validate_stage(stage, claimed=[], discovered=[],
+            crafted=CATALOG.recipe_keys, recipes=CATALOG.recipes)
+    with pytest.raises(ValueError, match='Опыт'):
+        validate_stage(stage, claimed=[], discovered=stage.goals,
+            crafted=[], recipes=CATALOG.recipes)
     with pytest.raises(ValueError, match='предыдущие'):
         validate_stage(CATALOG.stages['garden2'], claimed=[],
-            verified_discovered=CATALOG.element_ids,
-            verified_crafted=CATALOG.recipe_keys, recipes=CATALOG.recipes)
+            discovered=CATALOG.element_ids,
+            crafted=CATALOG.recipe_keys, recipes=CATALOG.recipes)
     raw = {'x': [1, 2], 'y': 3}
     assert catalog_revision(raw) == catalog_revision({'y': 3, 'x': [1, 2]})
     assert catalog_revision(raw) != catalog_revision({'x': [1, 3], 'y': 3})
@@ -105,12 +109,12 @@ def test_guest_false_pair_reverifies_only_after_legitimate_chain(pg_env):
     asyncio.run(run())
 
 
-def test_import_is_not_evidence_claim_replay_concurrency_snapshot_and_ownership(pg_env, monkeypatch):
+def test_import_counts_claim_replay_concurrency_snapshot_and_ownership(pg_env, monkeypatch):
+    # The manual claim command is checked here on its own; automatic sealing has its own test.
+    monkeypatch.setattr('application.alchemy_journey.claim_ready', no_auto_claim)
     async def run():
         async with isolated_database(pg_env) as (db, _):
             service, raw, account_id = await guest(db)
-            await service.guest_sync(raw, expected_account_id=account_id,
-                discovered=CATALOG.element_ids, crafted=CATALOG.recipe_keys, attempts=99999)
             command = {'command_id': 'claim-recovery-0001', 'stage_id': 'garden1',
                        'catalog_revision': REVISION}
             with pytest.raises(MiniAppError) as error:
@@ -118,7 +122,9 @@ def test_import_is_not_evidence_claim_replay_concurrency_snapshot_and_ownership(
             assert error.value.code == 'stage_ineligible'
             async with db.transaction() as session:
                 assert await session.scalar(select(func.count()).select_from(AlchemyClaimCommand)) == 0
-            await craft_goals(service, raw, account_id, CATALOG.stages['garden1'].goals)
+            # Offline and pre-check discoveries are the player's own: they count for stages.
+            await service.guest_sync(raw, expected_account_id=account_id,
+                discovered=CATALOG.element_ids, crafted=CATALOG.recipe_keys, attempts=99999)
             responses = await asyncio.gather(*[service.guest_claim_stage(raw,
                 expected_account_id=account_id, **{**command, 'command_id': f'claim-concurrent-{i:02d}'})
                 for i in range(5)])
@@ -159,6 +165,35 @@ def test_import_is_not_evidence_claim_replay_concurrency_snapshot_and_ownership(
             with pytest.raises(MiniAppError) as blocked:
                 await service.guest_claim_stage(raw, expected_account_id=account_id, **command)
             assert blocked.value.status == 401
+    asyncio.run(run())
+
+
+def test_stages_seal_themselves_from_any_discovery(pg_env):
+    async def run():
+        async with isolated_database(pg_env) as (db, _):
+            service, raw, account_id = await guest(db)
+            stage = CATALOG.stages['garden1']
+            seen = []
+            for index, recipe in enumerate(chain(stage.goals)):
+                done = await service.guest_craft(raw, expected_account_id=account_id,
+                    command_id=f'auto-chain-{index:04d}', ingredient_a=recipe[0], ingredient_b=recipe[1])
+                seen.append(done['claims'])
+            # Sealed by the craft that opened the last goal, not before.
+            assert seen[0] == [] and done['claims'] == ['garden1']
+            assert done['expedition_points'] == stage.points
+            # Old offline progress opened long ago seals every stage it covers, in campaign order.
+            _, old_raw, old_id = await guest(db)
+            imported = await service.guest_sync(old_raw, expected_account_id=old_id,
+                discovered=CATALOG.element_ids, crafted=CATALOG.recipe_keys, attempts=10)
+            assert imported['claims'] and set(imported['claims']) == set(CATALOG.stages)
+            assert imported['expedition_points'] == sum(item.points for item in CATALOG.stages.values())
+            again = await service.guest_sync(old_raw, expected_account_id=old_id)
+            assert again['claims'] == imported['claims'] and again['awarded'] == 0
+            async with db.transaction() as session:
+                progress = await session.get(AlchemyProgress, UUID(old_id))
+                # Stages count by the collection; rated progress and points stay server-checked.
+                assert set(progress.verified_discovered) == BASE_ELEMENTS
+                assert progress.points_total == Decimal('0')
     asyncio.run(run())
 
 
@@ -220,6 +255,7 @@ def test_claim_failure_after_insert_rolls_back_claim_and_receipt(pg_env, monkeyp
         import application.alchemy_journey as journey
         async with isolated_database(pg_env) as (db, _):
             service, raw, account_id = await guest(db)
+            monkeypatch.setattr('application.alchemy_journey.claim_ready', no_auto_claim)
             await craft_goals(service, raw, account_id, CATALOG.stages['garden1'].goals)
             original, calls = journey.journey_projection, []
             async def fail_after_claim(session, actor):
@@ -267,19 +303,21 @@ def test_http_strict_auth_claim_and_restore(pg_env, identity):
                 assert (await client.post(prefix + '/claim-stage', headers={**headers, 'Content-Type': 'application/json'}, content=duplicate)).status_code == 400
                 assert (await client.post(prefix + '/claim-stage', headers=headers, content='x' * 513)).status_code == 415
                 assert (await client.post(prefix + '/claim-stage', headers={**headers, 'Content-Type': 'application/json'}, content='x' * 513)).status_code == 413
-                imported = await client.post(prefix + '/sync', headers=headers,
-                    json={'discovered': sorted(CATALOG.element_ids), 'crafted': sorted(CATALOG.recipe_keys), 'attempts': 1000})
+                imported = await client.post(prefix + '/sync', headers=headers, json={'attempts': 1000})
                 assert imported.status_code == 200 and imported.json()['claims'] == []
                 rejected = await client.post(prefix + '/claim-stage', headers=headers, json=body)
                 assert rejected.status_code == 409 and rejected.json()['code'] == 'stage_ineligible'
+                async with db.transaction() as session:
+                    score_before = (await session.get(User, 981020000029)).global_score if identity == 'mini' else 0
                 for index, recipe in enumerate(chain(CATALOG.stages['garden1'].goals)):
                     crafted = await client.post(prefix + '/craft', headers=headers, json={
                         'command_id': f'http-chain-{index:04d}', 'ingredient_a': recipe[0], 'ingredient_b': recipe[1]})
                     assert crafted.status_code == 200 and crafted.json()['verified'] is True, crafted.text
-                async with db.transaction() as session:
-                    score_before = (await session.get(User, 981020000029)).global_score if identity == 'mini' else 0
+                # The last craft of the stage seals it by itself; the manual claim only confirms.
+                assert crafted.json()['claims'] == ['garden1'] and crafted.json()['expedition_points'] == 10
                 claimed = await client.post(prefix + '/claim-stage', headers=headers, json=body)
                 assert claimed.status_code == 200 and claimed.json()['expedition_points'] == 10
+                assert claimed.json()['awarded_expedition_points'] == 0
                 assert (await client.post(prefix + '/claim-stage', headers=headers, json=body)).json() == claimed.json()
                 restored = (await client.post(prefix + '/sync', headers=headers, json={})).json()
                 assert restored['crafted'] and restored['attempts'] == 1000 and restored['claims'] == ['garden1']

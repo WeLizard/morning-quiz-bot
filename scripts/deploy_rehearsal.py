@@ -15,7 +15,8 @@ Steps:
 
 Migrations (``alembic/versions``) stop the deploy: they need a database backup first, see docs/DEPLOYMENT.md.
 Changes the Docker trial bot runs (bot handlers) are listed; scripts/deploy_rehearsal_bot.py rolls the bot (owner's yes).
-The tool never touches player data, .env, venv or git-ignored files (Night City art packs go by hand).
+The tool never touches player data, .env, venv or git-ignored files: the Night City art goes with
+scripts/sync_night_assets.py.
 """
 
 from __future__ import annotations

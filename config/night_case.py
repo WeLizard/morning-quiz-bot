@@ -5,6 +5,9 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+# The mini app's own health check: the worker asks it before applying deadlines. Port 8081 is where the mini app
+# runs (docs/DEPLOYMENT.md); 8000 is the admin panel.
+READINESS_URL = 'http://127.0.0.1:8081/healthz'
 MANOR_HASH = '58d436ac56b17bd9107892fa92ab7f420076c9da87c9fe6189ec1c653f137e4f'
 
 
@@ -21,7 +24,7 @@ class NightCaseSettings:
     starts_enabled: bool = False
     cursor_secret: bytes = b''
     allowed_hashes: frozenset[str] = frozenset({MANOR_HASH})
-    readiness_url: str = 'http://127.0.0.1:8000/healthz'
+    readiness_url: str = READINESS_URL
     runtime_key: str = 'night-case'
     poll_seconds: float = 5.0
     heartbeat_seconds: float = 30.0
@@ -46,7 +49,7 @@ class NightCaseSettings:
         return cls(enabled=_flag(env, 'MQB_NIGHT_CASE_ENABLED'), starts_enabled=_flag(env, 'MQB_NIGHT_CASE_STARTS_ENABLED'),
             cursor_secret=env.get('MQB_NIGHT_CASE_CURSOR_SECRET', '').encode('utf-8'),
             allowed_hashes=frozenset(h.strip() for h in env.get('MQB_NIGHT_CASE_CASE_HASHES', MANOR_HASH).split(',') if h.strip()),
-            readiness_url=env.get('MQB_NIGHT_CASE_READINESS_URL', 'http://127.0.0.1:8000/healthz'))
+            readiness_url=env.get('MQB_NIGHT_CASE_READINESS_URL', READINESS_URL))
 
     def registry(self, paths=None):
         from application.night_case import NightCaseRegistry, FrozenCaseRef

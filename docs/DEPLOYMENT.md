@@ -234,6 +234,71 @@ DuckDNS даёт имя поприятнее. Сертификаты — Let's E
 отдельная CSP с `'unsafe-inline'` — см.
 [minigames/alchemia-1.0/INTEGRATION.md](../minigames/alchemia-1.0/INTEGRATION.md).
 
+## «Ночной город» (недельное дело)
+
+Дело работает в трёх процессах с одной базой:
+
+- **mini app** (`mqb-mini-app`, uvicorn на `127.0.0.1:8081`) — экраны и команды игроков;
+- **игровой воркер** (`mqb-game-worker`, `python -m scripts.run_game_worker` из каталога приложения) —
+  дедлайны окон, слушания, развязка и, при `NIGHT_AI_NARRATION_WORKER=true`, рассказ ведущего;
+- **бот** — доставляет из очереди `notification_outbox` напоминания в личку (`night_case.nudge`, со стартовым
+  досье) и сводки в группу компании (`night_case.group`, команда `/delo КОД`).
+
+Без Telegram дело продолжается: воркер закрывает окна сам, а напоминания остаются в очереди.
+
+### Переменные
+
+Mini app и воркер читают одно и то же окружение (на песочнице — `/etc/mqb/mini-app.env`). Образец с пояснениями —
+блок «Ночной город» в `env.example`.
+
+| Переменная | Где | Что |
+|---|---|---|
+| `MQB_NIGHT_CASE_ENABLED` | mini app, воркер | включает дело; по умолчанию выключено |
+| `MQB_NIGHT_CASE_STARTS_ENABLED` | mini app | `0` — идущие дела доигрываются, новые не начинаются |
+| `MQB_NIGHT_CASE_CURSOR_SECRET` | mini app, воркер | не короче 32 знаков, постоянный: подписывает курсоры истории и проверку готовности |
+| `MQB_NIGHT_CASE_CASE_HASHES` | mini app, воркер | SHA-256 содержимого разрешённых версий дела через запятую; без переменной — встроенная версия «Усадьбы» |
+| `MQB_NIGHT_CASE_READINESS_URL` | mini app, воркер | `/healthz` mini app, который воркер спрашивает перед дедлайнами; по умолчанию `http://127.0.0.1:8081/healthz` |
+| `MQB_NIGHT_CASE_DELIVERY_ENABLED` | бот | `0` — бот не отправляет напоминания и сводки, они ждут в очереди |
+| `MQB_ROOM_CODE_SECRET` | mini app, бот | ключ коротких кодов приглашения; у бота должен быть тот же, иначе `/delo` отвечает «Код не подходит» |
+| `GAME_WORKER_INTERVAL_SECONDS` | воркер | пауза между проходами, 0,25–30 с |
+| `NIGHT_NARRATOR_*`, `NIGHT_AI_*` | mini app, воркер | ведущий-ИИ, по умолчанию выключен: [NIGHT_CASE_AI_ACCESS](tasks/night_city/NIGHT_CASE_AI_ACCESS.md) §4 |
+
+Обычный `curl /healthz` отвечает 400 «Недопустимый адрес сервиса». Это не сбой: проверка готовности подписана
+секретом курсоров, её делает только воркер.
+
+### Выкладка в песочницу
+
+1. **Код:** `python scripts/deploy_rehearsal.py` (сначала `--dry-run`). Скрипт везёт файлы дела
+   (`content/night_city/`) и схему дела вместе с кодом, перезапускает `mqb-mini-app`, `mqb-game-worker` и
+   админку, ставит штамп сборки и печатает команду отката.
+2. **Арт** (`web/mini_client/night/`, вне git): `python scripts/sync_night_assets.py` (сначала `--dry-run`).
+   Скрипт сверяет md5, копирует новые и изменённые файлы с архивом для отката и перезапускает mini app: тот
+   читает список файлов арта при старте, и без перезапуска новая картинка отвечает 404. Файлы, которые есть
+   только на сервере, скрипт не удаляет: на них могут ссылаться зарегистрированные версии дела.
+3. **Миграции:** `deploy_rehearsal.py` останавливается, если в выкладке есть новая миграция. Тогда сначала
+   нужен свежий дамп БД, затем из каталога песочницы:
+   `sudo bash -c 'set -a; . /etc/mqb/mini-app.env; set +a; venv/bin/python -m alembic upgrade head'`.
+4. **Бот** (Docker, рабочий токен): `python scripts/deploy_rehearsal_bot.py` — только с «да» владельца на эту
+   выкладку. Скрипт берёт окружение работающего контейнера и `MQB_ROOM_CODE_SECRET` из
+   `/etc/mqb/mini-app.env`.
+
+**Новая версия дела.** Регистрация неизменна по паре (`meta.id`, `meta.version`), поэтому:
+
+1. Повысь `meta.version` в `content/night_city/<дело>.case.json`.
+2. Собери пакет арта: `python scripts/art/night_city/build_world_pack.py --immutable-only --report-out <отчёт>`.
+   Скрипт пишет `night/sealed/case-<hash>.json`.
+3. Допиши хеш в `MQB_NIGHT_CASE_CASE_HASHES` до выкладки файла дела: сервисы не стартуют, если файл дела не
+   совпадает ни с одним разрешённым хешем.
+4. Выложи код и арт (шаги 1–2 выше).
+5. Зарегистрируй версию: `scripts/register_night_case.py`; как запускать с окружением сервиса — в его docstring.
+6. Перезапусти `mqb-mini-app` и `mqb-game-worker`.
+
+**Проверка после выкладки:** службы `active`; в журналах нет ошибок; в приложении открывается «Ночной город».
+В очереди `notification_outbox` записи `night_case.*` переходят в `delivered`.
+
+Первая обкатка 2026-11-16 и её откат — в [ранбуке обкатки](tasks/night_city/NIGHT_CASE_REHEARSAL_RUNBOOK.md).
+На прод — только с разрешения владельца.
+
 ## Диагностика
 
 - **Бот не стартует, `RuntimeError: Morning Quiz runtime requires STORAGE_BACKEND=postgres`** —

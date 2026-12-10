@@ -138,6 +138,11 @@ test('building purpose is generated from the catalog: what it makes, from what, 
  assert.ok(m.buildingPurpose('bakery',catalog).join(' ').includes('мука'));
  assert.deepEqual(Array.from(m.buildingPurpose('bench',catalog)),[],'decor has no purpose line');
  assert.deepEqual(Array.from(m.buildingPurpose('unknown',catalog)),[]);
+ // The Красильня never names a recipe the farm has not learned (its notes are riddles without hints).
+ assert.ok(m.buildingPurpose('bakery',catalog).join(' ').includes('хлеб'));
+ assert.equal(m.buildingPurpose('feedmill',catalog,r=>!!r.outputs.hay).join(' ').includes('сено'),false,'a hidden recipe is not named');
+ assert.ok(m.buildingPurpose('feedmill',catalog,r=>!!r.outputs.hay).join(' ').includes('зерносмесь'),'the open recipes still are');
+ assert.deepEqual(Array.from(m.buildingPurpose('feedmill',catalog,()=>true)),[],'nothing open — nothing to say');
  assert.deepEqual(Array.from(m.buildingPurpose('feedmill',null)),[]);
  // long lists are trimmed
  const big={items:{},recipes:{},animals:{}};for(let i=0;i<9;i++){big.items['i'+i]={name:'Т'+i};big.recipes['r'+i]={building:'x',inputs:{['i'+i]:1},outputs:{['o'+i]:1}};}

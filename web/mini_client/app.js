@@ -1355,6 +1355,14 @@
     }
     function play(command) { playCommand = command; navigate('play'); }
     const HOME_GAME_CARDS = [
+        // The farm leads the list (owner request 2026-12-11).
+        {
+            id: 'farm', side: 'left', illustration: '🌱',
+            alt: 'Саженец для будущего режима Филиныча', eyebrow: 'ТИХО РАСТЁТ · СКОРО',
+            title: 'Весёлый фермер',
+            description: 'Свой маленький участок, урожай и заказы. Готовим игру — пока без фальшивой кнопки запуска.',
+            label: 'Скоро', action: null,
+        },
         {
             id: 'classic', side: 'left', palette: 'green', image: '/app/host-card.webp',
             alt: 'Филиныч ведёт классический квиз в студии', eyebrow: 'РАЗМИНКА ДЛЯ ЛЮБОПЫТНЫХ',
@@ -1385,13 +1393,6 @@
                 window.location.assign('/app/alchemy?mode=telegram');
             }, position: '72% 50%'
         },
-        {
-            id: 'farm', side: 'left', illustration: '🌱',
-            alt: 'Саженец для будущего режима Филиныча', eyebrow: 'ТИХО РАСТЁТ · СКОРО',
-            title: 'Весёлый фермер',
-            description: 'Свой маленький участок, урожай и заказы. Готовим игру — пока без фальшивой кнопки запуска.',
-            label: 'Скоро', action: null,
-        },
     ];
     // Guest/password accounts see the same HOME_GAME_CARDS; only the action differs per card.
     function guestCardSpec(spec, ctx) {
@@ -1401,7 +1402,7 @@
         if (spec.id === 'night') return {...spec, action: () => openNightCity()};
         if (spec.id === 'atlas') return {...spec, action: () => window.location.assign('/app/alchemy?mode=guest')};
         if (spec.id === 'farm') return ctx.farmLive
-            ? {...spec, image: '/app/farm-card-v2.webp', alt: 'Филиныч с урожаем на своей ферме', palette: 'green', position: '45% center',
+            ? {...spec, image: '/app/farm-card-v2.webp', alt: 'Филиныч с урожаем на своей ферме', side: 'left', palette: 'green', position: '45% center',
                eyebrow: 'НОВЫЙ РЕЖИМ · АЛЬФА', label: 'На свою ферму',
                description: 'Выращивай урожай, запускай мастерские и заглядывай к соседям.',
                action: () => window.location.assign('/app/farm?identity=guest')}
@@ -1493,7 +1494,7 @@
         HOME_GAME_CARDS.filter(spec => modes.has(spec.id)).forEach(spec => {
             const mode = modes.get(spec.id);
             const actual = spec.id === 'farm' && mode.status === 'development'
-                ? {...spec, image: '/app/farm-card-v2.webp', alt: 'Филиныч с урожаем на своей ферме', side: 'left', palette: 'green', position: '45% center',
+                ? {...spec, image: '/app/farm-card-v2.webp', alt: 'Филиныч с урожаем на своей ферме', palette: 'green', position: '45% center',
                    eyebrow: 'НОВЫЙ РЕЖИМ · АЛЬФА', label: 'На свою ферму',
                    description: 'Выращивай урожай, запускай мастерские и заглядывай к соседям.',
                    action: () => window.location.assign('/app/farm?identity=telegram')}

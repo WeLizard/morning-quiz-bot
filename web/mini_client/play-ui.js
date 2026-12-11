@@ -2,6 +2,16 @@
     'use strict';
     const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
     const number = value => new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 1}).format(Number(value) || 0);
+    // «1 балл», «2 балла», «5 баллов», «1,5 балла».
+    const pointsWord = value => {
+        const n = Math.abs(Number(value) || 0);
+        if (!Number.isInteger(n)) return 'балла';
+        const tens = n % 100, ones = n % 10;
+        if (tens >= 11 && tens <= 14) return 'баллов';
+        return ones === 1 ? 'балл' : ones >= 2 && ones <= 4 ? 'балла' : 'баллов';
+    };
+    const points = value => `${number(value)} ${pointsWord(Number(value) || 0)}`;
+    const signedPoints = value => `${Number(value) > 0 ? '+' : ''}${points(value)}`;
     let dispose = () => {};
     const seconds = value => typeof value === 'number' ? value : Date.parse(value) / 1000;
     // Transport adapters. play-ui only talks to an `api` object, so the same screen plays a
@@ -129,7 +139,7 @@
             }
             function stats(game) {
                 const bar = el('div', undefined, 'round-progress');
-                bar.append(el('span', `${game.current} / ${game.total}`, 'round-count'), el('span', `${number(game.points)} баллов`, 'round-points'));
+                bar.append(el('span', `${game.current} / ${game.total}`, 'round-count'), el('span', points(game.points), 'round-points'));
                 const meter = el('progress'); meter.max = Math.max(1, game.total); meter.value = game.current; meter.setAttribute('aria-label', `Вопрос ${game.current} из ${game.total}`);
                 stage.append(bar, meter);
             }
@@ -282,6 +292,8 @@
                 }; stage.append(form);
             }
             function myScore(view) {
+                // Chat games send the viewer's own game points; room games send the player list.
+                if (view.game_points !== undefined && view.game_points !== null) return Number(view.game_points) || 0;
                 const list = view.scores || [];
                 const mine = list.find(item => api.accountId && item.account_id === api.accountId) || (list.length === 1 ? list[0] : null);
                 return mine ? Number(mine.score) || 0 : 0;
@@ -291,7 +303,7 @@
                 if (!accepted || accepted.round_id === view.question?.round_id) return;
                 const verdict = el('section', undefined, `play-verdict ${accepted.is_correct ? 'is-correct' : ''}`);
                 verdict.append(el('strong', accepted.is_correct ? 'Верно! Ответ принят.' : 'Не в этот раз.'),
-                    el('span', `${Number(accepted.points) > 0 ? '+' : ''}${number(accepted.points)} баллов`));
+                    el('span', signedPoints(accepted.points)));
                 if (Number.isInteger(accepted.correct_option) && accepted.options) verdict.append(el('p', `Правильный ответ: ${accepted.options[accepted.correct_option]}`));
                 if (accepted.explanation) verdict.append(el('p', accepted.explanation));
                 stage.append(verdict);
@@ -307,7 +319,7 @@
                 const complete = view.status === 'finished';
                 stage.append(el('span', complete ? 'ПАРТИЯ ЗАВЕРШЕНА' : 'ПАРТИЯ ОСТАНОВЛЕНА', 'eyebrow'),
                     el('h1', complete ? 'Квиз пройден.' : 'Продолжим в другой раз.', 'result-title'));
-                const score = el('div', undefined, 'result-score'); score.append(el('strong', number(myScore(view))), el('span', 'баллов за партию')); stage.append(score);
+                const score = el('div', undefined, 'result-score'); const total = myScore(view); score.append(el('strong', number(total)), el('span', `${pointsWord(total)} за партию`)); stage.append(score);
                 acceptedVerdict(view); scoreList(view);
                 actionStack(button('Сыграть ещё', () => replay('classic'), 'primary play-primary'), button('Мой прогресс', onProfile, 'quiet play-secondary'));
             }
@@ -337,7 +349,7 @@
                 if (poll.answered) {
                     const verdict = el('section', undefined, `play-verdict ${poll.is_correct ? 'is-correct' : ''}`);
                     verdict.append(el('strong', poll.is_correct ? 'Есть! Именно так.' : 'Не в этот раз. Зато теперь знаешь.'),
-                        el('span', `${Number(poll.points) > 0 ? '+' : ''}${number(poll.points)} баллов`));
+                        el('span', signedPoints(poll.points)));
                     if (poll.explanation) verdict.append(el('p', poll.explanation)); stage.append(verdict);
                     stage.append(el('p', room ? 'Ответ сохранён. Следующий вопрос появится здесь.' : 'Ответ сохранён в общей игре. Следующий вопрос появится здесь и в чате.', 'play-footnote'));
                 } else if (poll.closed) stage.append(hostLine(room ? 'Время вышло. Ждём следующий вопрос.' : 'Время вышло. Ждём следующий вопрос общей игры.'));
@@ -374,7 +386,7 @@
                 if (view.last_result && view.answer_policy !== 'group_private_deadline') {
                     const result = view.last_result, verdict = el('section', undefined, `play-verdict ${result.correct ? 'is-correct' : ''}`);
                     verdict.append(el('strong', result.correct ? 'Верно! Следующая картинка уже здесь.' : 'Время вышло. Идём дальше.'),
-                        el('span', result.correct ? `+${number(result.points)} баллов` : `Ответ: ${result.answer}`)); stage.append(verdict);
+                        el('span', result.correct ? signedPoints(result.points) : `Ответ: ${result.answer}`)); stage.append(verdict);
                 }
                 if (question.feedback === 'almost') stage.append(el('p', 'Очень близко — образ верный, собери точное слово.', 'photo-hint'));
                 else if (question.feedback === 'wrong') stage.append(el('p', 'Пока мимо. Посмотри, какие два образа соединяются.', 'photo-hint'));
@@ -400,7 +412,7 @@
                 const group = view.answer_policy === 'group_private_deadline';
                 stage.append(el('span', complete ? 'ФОТО-СЕРИЯ ЗАВЕРШЕНА' : 'ФОТО-СЕРИЯ ОСТАНОВЛЕНА', 'eyebrow'),
                     el('h1', complete ? 'Образы сложились.' : 'Продолжим в другой раз.', 'result-title'));
-                const score = el('div', undefined, 'result-score'); score.append(el('strong', number(group ? view.own_score ?? 0 : view.score)), el('span', 'баллов за серию')); stage.append(score);
+                const score = el('div', undefined, 'result-score'); const total = Number(group ? view.own_score ?? 0 : view.score) || 0; score.append(el('strong', number(total)), el('span', `${pointsWord(total)} за серию`)); stage.append(score);
                 stage.append(el('p', `${group ? view.own_correct ?? 0 : view.correct} правильных из ${view.game.total}`, 'previous-answer'));
                 if (view.last_result?.answer) stage.append(hostLine(`Последний ответ: ${view.last_result.answer}`));
                 if (view.answer_policy === 'group_private_deadline') photoRoundResult(view.last_result);
@@ -410,6 +422,8 @@
             }
             function render() {
                 if (!active) return;
+                // An ended chat game still carries its last question: show the result, as room games do.
+                if (direct?.question && ['finished', 'stopped', 'interrupted'].includes(direct.status)) direct = {...direct, question: null};
                 if (starting) { screen = 'setup'; }
                 else if (directPhoto) { shown = 'photo'; screen = directPhoto.question ? 'question' : 'result'; }
                 else if (direct?.question) { shown = 'classic'; screen = 'question'; }

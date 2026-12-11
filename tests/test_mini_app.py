@@ -331,6 +331,16 @@ def test_classic_v2_runs_in_mini_app_without_telegram_bridge(pg_env):
                 json=payload,
             )
             assert answered.status_code == 200, answered.text
+            # The chat game sends the viewer's own game points and the accepted
+            # answer: without them the Mini App showed 0 points for correct answers.
+            accepted = answered.json()['accepted_answer']
+            assert accepted['round_id'] == payload['round_id']
+            earned = Decimal('1') if accepted['is_correct'] else Decimal('-0.5')
+            assert Decimal(accepted['points']) == earned
+            assert Decimal(answered.json()['game_points']) == earned
+            synced = await env.client.post(
+                f'/api/mini/classic/chats/{USER}/sync', headers=headers)
+            assert Decimal(synced.json()['game_points']) == earned
             repeated = await env.client.post(
                 f'/api/mini/classic/chats/{USER}/answer', headers=headers,
                 json=payload,
@@ -361,6 +371,7 @@ def test_classic_v2_runs_in_mini_app_without_telegram_bridge(pg_env):
             )
             assert stopped.status_code == 200, stopped.text
             assert stopped.json()['status'] == 'stopped'
+            assert Decimal(stopped.json()['game_points']) == earned
             assert (await env.client.post(
                 f'/api/mini/classic/chats/{USER}/sync', headers=headers
             )).status_code == 404

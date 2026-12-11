@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from hashlib import sha256
 import json
 from typing import Any, Sequence
@@ -75,16 +76,42 @@ class ClassicApplicationService:
                 return poll_id, poll
         return None
 
-    async def _answers(self, game_id: str, user_id: int) -> dict[str, int]:
-        rows = (await self.session.scalars(select(PollAnswer).where(
+    async def _answer_rows(self, game_id: str, user_id: int) -> list[PollAnswer]:
+        return list((await self.session.scalars(select(PollAnswer).where(
             PollAnswer.game_id == game_id,
             PollAnswer.user_id == user_id,
-        ))).all()
-        return {
+        ))).all())
+
+    async def _viewer_projection(
+        self, game: Game, state: dict[str, Any], user_id: int | None, *,
+        answered_round_id: str | None = None, now=None,
+    ) -> dict[str, Any]:
+        """Projection plus the viewer's own points in this game.
+
+        Chat games have no per-game player list, so without ``game_points`` the
+        Mini App showed 0 points for a game of correct answers.
+        """
+        rows = await self._answer_rows(game.id, user_id) if user_id is not None else []
+        answers = {
             row.round_id: row.selected_option
             for row in rows
             if isinstance(row.round_id, str) and type(row.selected_option) is int
         }
+        if answered_round_id not in answers:
+            answered_round_id = None
+        result = project_classic(
+            state, selected_options=answers, answered_round_id=answered_round_id, now=now,
+        )
+        result['game_id'] = game.id
+        result['game_points'] = str(sum(
+            (Decimal(str(row.points_delta)) for row in rows), Decimal('0')))
+        points = {row.round_id: str(row.points_delta) for row in rows}
+        if result['question'] and result['question']['round_id'] in points:
+            result['question']['points'] = points[result['question']['round_id']]
+        accepted = result.get('accepted_answer')
+        if accepted and accepted['round_id'] in points:
+            accepted['points'] = points[accepted['round_id']]
+        return result
 
     async def _enqueue_question(self, game: Game, state: dict[str, Any]) -> None:
         round_id = state.get('current_round_id')
@@ -118,18 +145,7 @@ class ClassicApplicationService:
             return None
         state = normalize_classic(game.state, chat_id=chat_id)
         if state is not None:
-            answers = await self._answers(game.id, user_id)
-            result = project_classic(
-                state, selected_options=answers
-            )
-            if result['question'] and result['question']['answered']:
-                answer = await self.session.get(
-                    PollAnswer, (result['question']['round_id'], user_id)
-                )
-                if answer is not None:
-                    result['question']['points'] = str(answer.points_delta)
-            result['game_id'] = game.id
-            return result
+            return await self._viewer_projection(game, state, user_id)
 
         # A migrated v1 game remains playable only through its compatibility
         # adapter; Mini App can still project and answer the same durable poll.
@@ -322,9 +338,8 @@ class ClassicApplicationService:
                         deadlines=classic_deadlines(next_state),
                     )
                 state = next_state
-            answers = await self._answers(game.id, user_id)
-            projection = project_classic(
-                state, selected_options=answers, now=now
+            projection = await self._viewer_projection(
+                game, state, user_id, answered_round_id=internal_id, now=now,
             )
             saved = await self.session.get(PollAnswer, (internal_id, user_id))
             result = {
@@ -333,8 +348,6 @@ class ClassicApplicationService:
                 'own_score': str(score.data.get('score', 0)),
                 'points': str(saved.points_delta if saved is not None else 0),
             }
-            if result['question'] is not None and saved is not None:
-                result['question']['points'] = str(saved.points_delta)
             await self.games.complete_command(command_id, result)
             return result
 
@@ -469,8 +482,7 @@ class ClassicApplicationService:
             game, state, event_kind='classic_stopped', actor_user_id=user_id,
             status=state['status'], phase=state['phase'], deadlines={},
         )
-        result = project_classic(state, now=now)
-        result['game_id'] = game.id
+        result = await self._viewer_projection(game, state, user_id, now=now)
         await self.games.complete_command(command_id, result)
         return result
 
@@ -506,13 +518,7 @@ class ClassicApplicationService:
                 await self._enqueue_finished(game, state)
             if state.get('current_round_id') != previous_round_id:
                 await self._enqueue_question(game, state)
-        result = project_classic(
-            state,
-            selected_options=await self._answers(game.id, user_id) if user_id is not None else {},
-            now=timestamp,
-        )
-        result['game_id'] = game.id
-        return result
+        return await self._viewer_projection(game, state, user_id, now=timestamp)
 
     async def question_delivery(
         self, *, game_id: str, round_id: str,

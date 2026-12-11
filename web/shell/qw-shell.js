@@ -1252,6 +1252,8 @@
             if (DESKTOP_PLATFORMS.has(t.platform)) root.classList.add('qw-desktop');
             call(() => t.ready()); call(() => t.expand());
             if (versionAtLeast('7.7')) call(() => t.disableVerticalSwipes());
+            // Players turn phones on their side (owner request 2026-12-11): never keep an orientation lock.
+            if (versionAtLeast('8.0') && MOBILE_PLATFORMS.has(t.platform)) call(() => t.unlockOrientation());
             call(() => t.BackButton.onClick(() => nav.back()));
             if (versionAtLeast('7.0')) { call(() => t.SettingsButton.onClick(() => menu.toggle())); call(() => t.SettingsButton.show()); }
             for (const event of ['safeAreaChanged', 'contentSafeAreaChanged', 'viewportChanged', 'fullscreenChanged']) call(() => t.onEvent(event, onViewportChange));

@@ -1178,20 +1178,21 @@ test('home game cards are driven by the canonical five-mode catalog; Farmer is n
     const app = await application();
     const cards = app.content.querySelectorAll('.game-mode-card');
     assert.equal(cards.length, 5);
-    assert.deepEqual(cards.map(card => card.dataset.gameMode), ['classic', 'photo', 'night', 'atlas', 'farm']);
-    assert.match(cards[0].className, /palette-green.*image-left/);
-    assert.match(cards[1].className, /palette-green.*image-right/);
-    assert.match(cards[2].className, /palette-brown.*image-left/);
-    assert.match(cards[3].className, /palette-brown.*image-right/);
+    // The farm leads the list (owner request 2026-12-11).
+    assert.deepEqual(cards.map(card => card.dataset.gameMode), ['farm', 'classic', 'photo', 'night', 'atlas']);
+    assert.match(cards[1].className, /palette-green.*image-left/);
+    assert.match(cards[2].className, /palette-green.*image-right/);
+    assert.match(cards[3].className, /palette-brown.*image-left/);
+    assert.match(cards[4].className, /palette-brown.*image-right/);
     assert.match(app.content.textContent, /Атлас маленьких чудес/);
-    assert.equal(cards[4].dataset.modeStatus, 'coming_soon');
-    assert.match(cards[4].textContent, /Скоро/);
-    assert.equal(cards[4].querySelectorAll('button').length, 0);
+    assert.equal(cards[0].dataset.modeStatus, 'coming_soon');
+    assert.match(cards[0].textContent, /Скоро/);
+    assert.equal(cards[0].querySelectorAll('button').length, 0);
 });
 
 test('enabled Farm card uses its own illustration and the same game-card layout', async () => {
     const app = await application(true, '', {farmEnabled: true});
-    const card = app.content.querySelectorAll('.game-mode-card')[4];
+    const card = app.content.querySelectorAll('.game-mode-card')[0];
     assert.equal(card.dataset.modeStatus, 'development');
     assert.match(card.className, /palette-green.*image-left/);
     assert.equal(card.querySelector('img').src, '/app/farm-card-v2.webp');
@@ -1612,13 +1613,13 @@ test('quiz and photo stay disabled without a selected chat and never enter the t
     }});
     const cards = app.content.querySelectorAll('.game-mode-card');
     assert.equal(cards.length, 5);
-    assert.equal(cards[0].querySelector('button').disabled, true);
     assert.equal(cards[1].querySelector('button').disabled, true);
+    assert.equal(cards[2].querySelector('button').disabled, true);
     assert.match(app.content.textContent, /запусти \/start|Запусти \/start/);
 
     // The DOM double mirrors browser activation: disabled buttons do not dispatch clicks.
-    await findButton(cards[0], 'Играть в квиз').click(); await flush();
-    await findButton(cards[1], 'Угадывать фото').click(); await flush();
+    await findButton(cards[1], 'Играть в квиз').click(); await flush();
+    await findButton(cards[2], 'Угадывать фото').click(); await flush();
     assert.match(app.content.textContent, /запусти \/start|Запусти \/start/);
     assert.equal(app.mounts.length, 0);
     assert.equal(app.requests.some(item => item.path.startsWith('/api/mini/runtime')), false);
@@ -1772,6 +1773,26 @@ test('group Photo final screen uses the viewer totals and never aggregate wins a
     assert.doesNotMatch(host.textContent, /2 правильных из 1|Твои очки: 17/);
     assert.match(host.querySelector('.result-score').textContent, /^8баллов за серию$/);
     assert.match(host.textContent, /Твои очки: 8/);
+    ui.stop();
+});
+
+test('chat Classic shows the viewer game points and the result of an ended game, not its last question', async () => {
+    const ui = player(), host = new Element('main');
+    const question = {round_id: 'r1', question: 'Кто ведёт квиз?', options: ['Сова', 'Кот'], question_number: 1,
+        ends_at: new Date(Date.now() + 60000).toISOString(), answered: true, selected_option: 0, correct_option: 0,
+        is_correct: true, closed: false, points: '1.000000'};
+    let view = {game_id: 'g1', revision: 3, status: 'active', phase: 'question_open', question, game: {current: 1, total: 2}, game_points: '1.000000'};
+    const api = {kind: 'chat', setup: async () => ({questions: 2, seconds: 60, interval: 0}), current: async () => view, imageUrl: q => q.image_url};
+    const options = {host, api, command: '/quiz', media: async () => { throw new Error('skip'); }, selection() {}, onHome() {}, onReplay() {}, onProfile() {}};
+    await ui.mount(options); await flush();
+    // Chat games carry no player list: without game_points the bar said 0 for a correct answer.
+    assert.equal(host.querySelector('.round-points').textContent, '1 балл');
+    assert.match(host.textContent, /\+1 балл/);
+    view = {...view, status: 'stopped', phase: 'finished'};
+    const ended = new Element('main');
+    await ui.mount({...options, host: ended}); await flush();
+    assert.equal(ended.querySelector('.play-question'), null, 'an ended game shows its result');
+    assert.match(ended.querySelector('.result-score').textContent, /^1балл за партию$/);
     ui.stop();
 });
 

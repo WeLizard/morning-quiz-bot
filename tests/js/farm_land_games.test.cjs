@@ -1,8 +1,8 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
-// «Плетёнка», «Корень марены», «Раскол» and «Вьюк на двоих»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
+// «Плетёнка», «Корень марены», «Раскол», «Сеть у косяка» and «Вьюк на двоих»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
 // (built by qw_farm/land_games.py in tests/test_farm_land_games.py).
 const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/land_games.js'),'utf8').replace(/^import .*$/mg,'').replace(/export (const|function|class) /g,'$1 ');
-const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality packState packScore packFinish masterMove packTilt splitResult splitCut splitCost splitScore splitUnits'.split(' ');
+const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality packState packScore packFinish masterMove packTilt splitResult splitCut splitCost splitScore splitUnits shoalResult shoalAt shoalCatch'.split(' ');
 const ctx={Set,Map,Math,Object,String,Array,Number,JSON};
 vm.createContext(ctx);vm.runInContext(source+`\nglobalThis.api={${names.join(',')}};`,ctx);
 const api=ctx.api,data=JSON.parse(fs.readFileSync(path.join(__dirname,'../fixtures/farm_trip_games/land.json'),'utf8'));
@@ -63,4 +63,16 @@ test('split: the generator cuts give 1000, a false vein spoils a block, live cut
 test('a quarter turn goes N -> E -> S -> W and the quality is x1.0..x1.6',()=>{
  assert.equal(api.turn(1),2);assert.equal(api.turn(8),1);assert.equal(api.turn(5),10);assert.equal(api.turn(3,4),3);
  assert.equal(api.landQuality(0),1000);assert.equal(api.landQuality(1000),1600);assert.equal(api.landQuality(500,{land:data.rules}),1300);
+});
+
+test('shoal: leading throws catch every run, throws at the shadow miss, a run let go is empty',()=>{
+ const sh=data.cases.filter(c=>c.kind==='shoal');
+ assert.ok(sh.some(c=>c.name.endsWith('/perfect')&&c.result.score===1000&&c.result.caught===5));
+ assert.ok(sh.some(c=>c.name.endsWith('/shadow')&&c.result.score<200));
+ assert.ok(sh.some(c=>c.name.endsWith('/skip')&&c.result.catches[0]===0&&c.result.catches[3]===0));
+ assert.ok(sh.some(c=>c.result===null));
+ for(const c of sh.filter(c=>c.name.endsWith('/perfect'))){
+  const plan=data.plans[c.plan_ref];
+  c.log.throws.forEach(([ms,x,y],k)=>{const t=ms-c.result.starts[k]+data.rules.shoal.flight_ms;assert.equal(api.shoalCatch(plan.runs[k],t,x,y),1000,c.name);});
+ }
 });

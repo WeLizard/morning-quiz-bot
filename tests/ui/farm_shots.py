@@ -4,6 +4,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots lands     # «Плетёнка» and «Корень марены»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots pack      # «Вьюк на двоих» with a guest
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots split     # «Раскол» at the «Каменный карьер»
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots shoal     # «Сеть у косяка» at the «Морское побережье»
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -378,6 +379,93 @@ def scenario_split(page, tag, full):
         open_tab(page, 'dyeworks')
         page.locator('.card', has_text='Протрава на квасцах').first.scroll_into_view_if_needed()
         shot(page, 'dyeworks-alum', tag)
+
+
+# ------------------------------------------------------------------------------------------------ «Сеть у косяка»
+SHOAL_READY = []
+
+
+def _shoal_layout(w, h):
+    """shoalLayout of land_games.js (JS Math.round: half up)."""
+    jr = lambda v: math.floor(v + .5)
+    band, deck = jr(min(118, h * .17)), jr(min(150, max(110, h * .19)))
+    top, bottom, side = band + 6, h - deck, max(12, jr(w * .04))
+    k = min((w - 2 * side) / 1000, (bottom - top) / 1000)
+    return dict(k=k, x=jr((w - 1000 * k) / 2), y=jr(top + (bottom - top - 1000 * k) / 2))
+
+
+def _shoal_go(page):
+    """«Начать» pressed from inside the page: the moment it returns is the game's t0 (its click handler sets t0 = performance.now())."""
+    return page.evaluate("(() => { const b = [...document.querySelectorAll('.land-game button')].find(b => b.textContent.trim() === 'Начать');"
+                         " b.click(); return performance.now(); })()")
+
+
+def _shoal_throw(page, t0, at, px, py):
+    """A pointerdown on the sea at game time ``at`` ms (waited out in the page, so Python's latency does not move it); returns the real time."""
+    return page.evaluate("""async ([t0, at, px, py]) => {
+        const c = document.querySelector('.land-game .fg-canvas'), r = c.getBoundingClientRect();
+        while (performance.now() - t0 < at) await new Promise(f => setTimeout(f, Math.max(0, Math.min(8, at - (performance.now() - t0) - 1))));
+        c.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: r.left + px, clientY: r.top + py}));
+        return Math.round(performance.now() - t0); }""", [t0, at, px, py])
+
+
+def _shoal_play(page, t0, plan, runs, tag, full):
+    """Throw where the shoal will be when the net lands, 1.2 s into each run (or as soon as the frames let); shoot the first net."""
+    sys.path.insert(0, str(ROOT))
+    from qw_farm import land_games as lg
+    S = lg.SHOAL
+    left, top, w, h = _canvas(page)
+    lay = _shoal_layout(w, h)
+    start = 0
+    for k, run in enumerate(plan['runs'][:runs]):
+        now = page.evaluate('t0 => performance.now() - t0', t0)
+        at = max(start + 1200, round(now) + 250)
+        lead = at - start + S['flight_ms']
+        assert lead <= run['end'], f'run {k}: the frames took too long ({at - start} ms into it)'
+        x, y = (max(0, min(S['size'], v)) for v in lg.shoal_at(run, lead))
+        real = _shoal_throw(page, t0, at, lay['x'] + x * lay['k'], lay['y'] + y * lay['k'])
+        start = real + S['flight_ms'] + S['haul_ms']
+        if k == 0:
+            page.wait_for_timeout(350)
+            shot(page, 'shoal-flight', tag)
+            page.wait_for_timeout(700)
+            shot(page, 'shoal-catch', tag)
+        if k == 2 and full:
+            shot(page, 'shoal-mid', tag)
+
+
+def scenario_shoal(page, tag, full):
+    if not SHOAL_READY:
+        _stand_state('--level', '35', '--trips', 'flood_meadows=1,steppe_kurgan=1,south_caravan=1,stone_quarry=1,sea_coast=1',
+                     '--item', 'bread=20', '--item', 'tea=20', '--item', 'cheese=20', '--coins', '50000')
+        SHOAL_READY.append(1)
+    _clear_trips(page)
+    reload(page)
+    open_tab(page, 'expeditions')
+    page.locator('.card', has_text='Морское побережье').first.scroll_into_view_if_needed()
+    shot(page, 'coast-expedition', tag)
+    page.locator('.card', has_text='Рыбацкая коса').first.scroll_into_view_if_needed()
+    shot(page, 'coast-lands', tag)
+    _start(page, 'Рыбацкая коса')
+    shot(page, 'shoal-intro', tag)
+    t0 = _shoal_go(page)
+    page.wait_for_timeout(500)
+    shot(page, 'shoal-start', tag)
+    plan = _land_trip(page, 'coast_net')['game']['plan']
+    _shoal_play(page, t0, plan, len(plan['runs']) if full else 2, tag, full)
+    if full:
+        page.wait_for_timeout(3500)
+        shot(page, 'shoal-result', tag)
+        page.get_by_role('button', name='Готово').click()
+    else:
+        page.wait_for_timeout(2500)
+        _leave(page)
+    page.wait_for_timeout(800)
+    _clear_trips(page)
+    if full:
+        reload(page)
+        open_tab(page, 'production')
+        shot(page, 'coast-production', tag)
 
 
 # ------------------------------------------------------------------------------------------------ «Вьюк на двоих»

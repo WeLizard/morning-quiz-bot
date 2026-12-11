@@ -635,7 +635,7 @@ def validate():
         assert all(type(q) is int and q>0 for q in r['outputs'].values())
         assert r['kind'] in {'forest', 'fishing', 'expedition', 'land'} and r['category'] == r['kind']
         assert (r['kind'] == 'land') == bool(r.get('land')) and (r['kind'] != 'land' or (
-            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack', 'split'}))
+            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack', 'split', 'shoal'}))
         assert (r['kind'] == 'expedition') == (r.get('game') == 'trek') and bool(r.get('joint')) >= (r.get('game') == 'pack')
         assert not r.get('joint') or (r['kind'] == 'expedition' or r.get('game') == 'pack') and all(
             q % 2 == 0 for q in [*r['inputs'].values(), *r['outputs'].values(), r['cost']])           # halves
@@ -1327,6 +1327,16 @@ for _id, _n, _p, _col in (('alum', 'Квасцы', 22, '#e6e1ee'), ('clay', 'Г�
 # A second mordant opened by the same seal ``mordant`` (one note teaches the dyer both ways): no wood, more mordant, slower.
 RECIPES['mordant_alum'] = dict(id='mordant_alum', name='Протрава на квасцах', building='dyeworks', inputs={'alum': 1, 'clay': 1},
                                outputs={'mordant': 8}, seconds=1500, level=25, xp=_xp_r9('dyeworks', 1500), dyeworks='mordant')
+# The sea's raw (§4а.5): salt, kelp and herring from the «Морское побережье», and the three workshops that take them.
+# Product prices by the workshop law: (value in + AV of the time at L35) / qty.
+for _id, _n, _p, _col in (('salt', 'Соль', 8, '#eef0f2'), ('seaweed', 'Водоросли', 12, '#4f8a5b'), ('herring', 'Сельдь', 30, '#7f9cab')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='expedition', level=35)
+for _id, _n, _b, _inp, _out, _t, _p, _col in (
+        ('smoked_herring', 'Копчёная сельдь', 'smokehouse', {'herring': 3, 'wood': 1}, 2, 1500, 124, '#c08a4a'),
+        ('sea_kale', 'Морская капуста', 'cannery', {'seaweed': 3, 'carrot': 1}, 2, 900, 65, '#5d8f52'),
+        ('brine_cheese', 'Рассольный сыр', 'dairy', {'milk': 4, 'salt': 1}, 2, 1200, 100, '#f4f1e6')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='product')
+    RECIPES[_id] = dict(id=_id, name=_n, building=_b, inputs=_inp, outputs={_id: _out}, seconds=_t, level=35, xp=_xp_r9(_b, _t))
 
 # Dye consumers (FARM_DYEWORKS_AND_ENDGAME.md §3.4): dyed yarn in the dyeworks (open from its level, the dye may come from
 # Сорока), festive flags, ribbons and costumes in the tailor's shop. Prices follow the workshop law (value in + AV) / qty.
@@ -1355,7 +1365,8 @@ DYE_GOODS = ('indigo_linen', 'madder_linen', 'saffron_linen', 'indigo_yarn', 'ma
 # The «Южный караван» is ``joint``: only two neighbours together, each pays half and gets half (``expeditions.caravan_*``).
 EXPEDITION_LEVEL = 30
 for _id, _n, _p, _col in (('river_pearl', 'Речная жемчужина', 1500, '#e6e2f0'), ('kurgan_bead', 'Бусина из кургана', 2400, '#4f9e9a'),
-                          ('silk_skein', 'Моток шёлка-сырца', 3200, '#efe3c2'), ('ammonite', 'Аммонит', 2000, '#c9a77c')):
+                          ('silk_skein', 'Моток шёлка-сырца', 3200, '#efe3c2'), ('ammonite', 'Аммонит', 2000, '#c9a77c'),
+                          ('amber', 'Янтарь', 2600, '#e9a23b')):
     ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='find', level=EXPEDITION_LEVEL)
 ROUTES.update({
  'flood_meadows': dict(id='flood_meadows', name='Заливные луга', kind='expedition', category='expedition', level=30, seconds=8 * 3600, cost=400,
@@ -1379,6 +1390,10 @@ ROUTES.update({
 # back (``expeditions.trips[land] >= 1``). Going yourself is the land's minigame (``land_games``, up to x1.6); any guide goes
 # without a game for the base haul.
 ROUTES.update({
+ 'sea_coast': dict(id='sea_coast', name='Морское побережье', kind='expedition', category='expedition', level=35, seconds=12 * 3600,
+    cost=700, description='За дюнами — море. Соль выпаривают в лиманах, водоросли выносит прибой, а сельдь ходит косяками у самой косы.',
+    inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'salt': 8, 'seaweed': 6, 'herring': 4}, xp=220, specialty='expedition',
+    icon='herring', game='trek', rare='amber'),
  'meadow_weaving': dict(id='meadow_weaving', name='Отмели с вайдой', kind='land', category='land', land='flood_meadows', level=30,
     seconds=2 * 3600, cost=30, inputs={'bread': 1}, outputs={'woad': 4, 'herbs': 2}, xp=30, specialty='land', icon='woad',
     description='Знакомые отмели Заливных лугов. Вайду носят в плетёных корзинах: сплетёшь крепкую — унесёшь больше.', game='weave'),
@@ -1394,6 +1409,10 @@ ROUTES.update({
     seconds=4 * 3600, cost=60, inputs={'bread': 2, 'tea': 2}, outputs={'saffron_stigma': 4}, xp=60, specialty='land',
     icon='saffron_stigma', description='Стоянка купцов у шафрановых полей. Верблюда грузят вдвоём: один бок твой, другой соседа.',
     game='pack', joint=True),
+ 'coast_net': dict(id='coast_net', name='Рыбацкая коса', kind='land', category='land', land='sea_coast', level=35,
+    seconds=3 * 3600, cost=50, inputs={'bread': 1, 'tea': 1}, outputs={'herring': 4, 'salt': 2}, xp=50, specialty='land',
+    icon='herring', description='С лодки у косы ловят сельдь. Косяк не ждёт: бросай сеть туда, где он будет, а не где он сейчас.',
+    game='shoal'),
 })
 
 

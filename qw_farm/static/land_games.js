@@ -13,8 +13,11 @@ export const PACK={v:1,cols:2,tiers:3,pairs:6,spares:2,tilt_span:12,even:600,low
  kinds:['saffron','dishes','silk','carpet','spice','oil','pot'],weight:[1,2,2,3,3,4,5],fragile:[0,1,0,0,0,1,0]};
 export const SPLIT={v:1,w:5,h:6,max_dim:3,block_min:2,block_max:9,waste_max:2,leaves_min:6,leaves_max:8,blocks_min:5,
  cut_gap:150,limit_ms:60000,max_cuts:24,vein_cost:1,plain_cost:2};
-export const LAND={weave:WEAVE,root:ROOT,split:SPLIT,pack:PACK,bonus:600};
-export const LAND_KINDS=['weave','root','split','pack'];
+export const SHOAL={v:1,size:1000,runs:5,speed_min:180,speed_max:300,angle_max:35,turn_min:1600,turn_max:3000,bend_min:35,
+ bend_max:70,y_min:200,y_max:800,x_in:30,stay_ms:4000,run_max:8000,first_ms:300,ripple_ms:500,dive_ms:1000,
+ flight_ms:900,haul_ms:1200,radius:110,full:60,zero:170,limit_ms:60000,step_ms:50};
+export const LAND={weave:WEAVE,root:ROOT,split:SPLIT,shoal:SHOAL,pack:PACK,bonus:600};
+export const LAND_KINDS=['weave','root','split','shoal','pack'];
 const DIRS=[[1,0,-1,4],[2,1,0,8],[4,0,1,1],[8,-1,0,2]];          // bit, dx, dy, opposite bit (N, E, S, W)
 const idiv=(a,b)=>(a-a%b)/b;
 const isInt=v=>Number.isInteger(v);
@@ -180,7 +183,35 @@ export function splitResult(plan,log,rules=LAND){
  const r=splitScore(plan,pieces);
  return {score:r.score,end,cuts:cuts.length,wedges:spent,blocks:r.blocks,pieces,flags:r.flags};
 }
-export const landResult=(kind,plan,log,rules=LAND)=>kind==='weave'?weaveResult(plan,log,rules):kind==='split'?splitResult(plan,log,rules):kind==='pack'?(packState(plan,log,rules)?packFinish(plan,log,rules):null):rootResult(plan,log,rules);
+/* ---- «Сеть у косяка» (land_games.py SHOAL): the shoal swims straight, half the runs turn once; the net lands flight_ms later */
+const HR=rules=>LR(rules).shoal||SHOAL;
+const fdiv=(a,b)=>Math.floor(a/b);                 // Python's // (the velocities may be negative)
+export function shoalAt(run,t){
+ if(!run.turn||t<=run.turn)return [run.x0+fdiv(run.vx*t,1000),run.y0+fdiv(run.vy*t,1000)];
+ const tx=run.x0+fdiv(run.vx*run.turn,1000),ty=run.y0+fdiv(run.vy*run.turn,1000);
+ return [tx+fdiv(run.vx2*(t-run.turn),1000),ty+fdiv(run.vy2*(t-run.turn),1000)];
+}
+export function shoalCatch(run,t,x,y,rules=LAND){
+ const S=HR(rules),[sx,sy]=shoalAt(run,t),d=Math.floor(Math.sqrt((sx-x)**2+(sy-y)**2));
+ return d<=S.full?1000:d>=S.zero?0:fdiv(1000*(S.zero-d),S.zero-S.full);
+}
+export function shoalResult(plan,log,rules=LAND){
+ const S=HR(rules);
+ if(!log||typeof log!=='object'||Array.isArray(log)||Object.keys(log).sort().join()!=='throws,v'||log.v!==S.v)return null;
+ const throws=log.throws,runs=plan.runs;if(!Array.isArray(throws)||throws.length>runs.length)return null;
+ const catches=runs.map(()=>0),starts=[];let k=0,start=0,end=0;
+ for(const th of throws){
+  if(!Array.isArray(th)||th.length!==3||!th.every(isInt))return null;
+  const [ms,x,y]=th;if(!(0<=x&&x<=S.size&&0<=y&&y<=S.size&&ms<=S.limit_ms))return null;
+  while(k<runs.length&&ms>start+runs[k].end){starts.push(start);start+=runs[k].end+S.haul_ms;k++;}
+  if(k>=runs.length||ms<start+S.first_ms)return null;
+  starts.push(start);catches[k]=shoalCatch(runs[k],ms-start+S.flight_ms,x,y,rules);end=ms+S.flight_ms;start=end+S.haul_ms;k++;
+ }
+ const weight=runs.reduce((a,r)=>a+r.w,0),score=fdiv(runs.reduce((a,r,i)=>a+r.w*catches[i],0),weight);
+ return {score,end,throws:throws.length,caught:catches.filter(c=>c).length,catches,starts};
+}
+const LAND_RESULT={weave:weaveResult,root:rootResult,split:splitResult,shoal:shoalResult,pack:(plan,log,rules)=>packState(plan,log,rules)?packFinish(plan,log,rules):null};
+export const landResult=(kind,plan,log,rules=LAND)=>LAND_RESULT[kind](plan,log,rules);
 export const landQuality=(score,rules=LAND)=>1000+idiv(LR(rules).bonus*score,1000);
 const scaled=(outputs,q)=>{const r={};for(const [k,v] of Object.entries(outputs))r[k]=Math.max(v,idiv(v*q+500,1000));return r;};
 
@@ -209,6 +240,11 @@ const LAND_TEXT={
   intro:'Колю сам',time:'минута',warn:10,begin:'Коснись глыбы там, где хочешь её расколоть.',
   rules:'Стройке деревни нужны блоки по заказу — он написан мелом на доске. Раскалывай глыбу клиньями: по рыжей прожилке камень идёт ровно и берёт один клин, мимо — два. Одна прожилка ложная и портит блок, а кусок с каверной годен только в бут. Больше годных блоков — больше тёсаного камня.'}
 };
+const SHOAL_HELP='Под водой идёт косяк сельди: за ним расходятся круги ряби. Сеть летит почти секунду — бросай туда, где косяк будет, а не где он сейчас. Чайка ныряет туда, где косяк повернёт.';
+LAND_TEXT.shoal={title:'Сеть у косяка',aria:'Море с косяком сельди: коснись воды, чтобы бросить сеть; стрелки двигают прицел, Enter бросает',help:SHOAL_HELP,
+ act:'Сдать улов',heading:'Сеть выбрана',intro:'Ловлю сам',time:'до минуты',warn:10,begin:'Смотри на круги ряби: они показывают, куда идёт косяк.',
+ rules:'Пять заходов косяка сельди. Круги ряби показывают, куда он плывёт, а чайка ныряет туда, где он повернёт. Сеть летит почти секунду — бросай туда, где косяк будет. Один бросок на заход: чем ближе к косяку, тем больше улов.'};
+const runWord=n=>n%10===1&&n%100!==11?'заходе':'заходах';
 const wedgeWord=n=>n%10===1&&n%100!==11?'клин':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'клина':'клиньев';
 
 /**
@@ -217,7 +253,7 @@ const wedgeWord=n=>n%10===1&&n%100!==11?'клин':n%10>=2&&n%10<=4&&(n%100<12||
  */
 export function openLandGame(opts){
  if(opts.trip.game.kind==='pack')return openPackGame(opts);
- const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave',split=kind==='split';
+ const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave',split=kind==='split',shoal=kind==='shoal';
  const R=lr[kind],TX=LAND_TEXT[kind];
  if(plan.v!==R.v)throw new Error('old land plan');
  const name=opts.itemName||(id=>id),prev=document.activeElement,inerted=[];
@@ -253,12 +289,20 @@ export function openLandGame(opts){
  /* ---- state: split */
  const pieces=[[0,0,plan.w,plan.h]],cuts=[],units=split?splitUnits(plan):null;let spent=0,sel=null,crack=null,splitOver=false;
 
- const score=()=>weave?weaveScore(plan,taps.length,woven,matched(masks,W,H),start0,total,rules):split?splitScore(plan,pieces).score:idiv((st.got.size-1)*1000,beadTotal);
+ /* ---- state: shoal (the same clock as the replay: a run starts at ``runStart``, a thrown net lands at ``net.at``) */
+ const throws=[],catches=shoal?plan.runs.map(()=>null):[];let run=0,runStart=0,net=null,aim=shoal?{x:500,y:500}:null,keyAim=false,shoalOver=false;
+ const landed=()=>catches.map((c,i)=>net&&!net.shown&&net.run===i?0:c||0);/* a net still in the air tells nothing yet */
+ const shoalScore=()=>{const wt=plan.runs.reduce((a,r)=>a+r.w,0),c=landed();return idiv(plan.runs.reduce((a,r,i)=>a+r.w*c[i],0),wt);};
+ const score=()=>weave?weaveScore(plan,taps.length,woven,matched(masks,W,H),start0,total,rules):split?splitScore(plan,pieces).score
+  :shoal?shoalScore():idiv((st.got.size-1)*1000,beadTotal);
  function paint(){
   const s=score(),q=landQuality(s,rules);
   if(weave){
    const m=matched(masks,W,H);
    setText(stat,`Поворотов: ${taps.length} · без лишних хватит ${plan.par} · сошлось концов ${m} из ${total}`);
+   setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
+  }else if(shoal){
+   {const got=landed().filter(c=>c).length;setText(stat,`Заход ${Math.min((net?net.run:run)+1,plan.runs.length)} из ${plan.runs.length} · улов в ${got} ${runWord(got)}`);}
    setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
   }else if(split){
    setText(stat,`Клиньев осталось: ${plan.wedges-spent} из ${plan.wedges} · блоков по заказу: ${splitScore(plan,pieces).blocks} из ${plan.order.length}`);
@@ -355,6 +399,27 @@ export function openLandGame(opts){
   for(const c of cands){const d=Math.abs((c.axis?fy:fx)-c.line);if(d<bd){bd=d;best=c;}}
   if(sameCut(sel,best))splitDo(best);else splitMark(best);
  }
+ /* ---- shoal input: a tap on the sea throws the net there; the clock moves the runs on (shoalTick) */
+ function shoalTick(t){
+  const S=R;
+  if(shoalOver||!started)return;
+  if(net&&!net.shown&&t>=net.at){net.shown=true;const c=catches[net.run];buzz(c?[20,30,20]:[8]);
+   const big=plan.runs[net.run].w===3?'большой ':'';
+   say(c>=600?`Полная сеть — ${big}косяк в ней!`:c>0?'Зацепили край косяка.':'Мимо: косяк прошёл стороной.',!c);announce(c?'Улов есть.':'Мимо.');paint();}
+  if(net&&t<net.at+S.haul_ms)return;
+  if(net){net=null;paint();}
+  while(run<plan.runs.length&&t>runStart+plan.runs[run].end){catches[run]=0;runStart+=plan.runs[run].end+S.haul_ms;run++;say('Косяк ушёл — не успел бросить сеть.',true);paint();}
+  if(run>=plan.runs.length&&!net){shoalOver=true;say('Все заходы позади — выбираем сеть.');setTimeout(()=>finish(),reducedMotion()?200:700);}
+ }
+ function shoalThrow(x,y){
+  if(!started||done||sending||confirming||shoalOver)return;
+  const S=R,t=Math.round(tNow());shoalTick(t);
+  if(net||run>=plan.runs.length||t<runStart+S.first_ms||t>S.limit_ms)return;
+  x=Math.max(0,Math.min(S.size,Math.round(x)));y=Math.max(0,Math.min(S.size,Math.round(y)));
+  throws.push([t,x,y]);catches[run]=shoalCatch(plan.runs[run],t-runStart+S.flight_ms,x,y,rules);
+  net={run,x,y,at:t+S.flight_ms,from:t,shown:false,start:runStart};runStart=t+S.flight_ms+S.haul_ms;run++;buzz(6);paint();
+ }
+ const shoalField=(px,py)=>{const lay=shoalLayout(size.w,size.h);return [(px-lay.x)/lay.k,(py-lay.y)/lay.k,lay];};
  function splitStep(dir){
   const cands=splitCands();if(!cands.length)return;
   const k=cands.findIndex(c=>sameCut(c,sel));splitMark(cands[k<0?(dir>0?0:cands.length-1):(k+dir+cands.length)%cands.length]);
@@ -362,7 +427,8 @@ export function openLandGame(opts){
 
  const pos=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
  canvas.addEventListener('pointerdown',e=>{if(e.button>0)return;e.preventDefault();try{canvas.setPointerCapture?.(e.pointerId);}catch{}canvas.focus({preventScroll:true});
-  const [x,y]=pos(e);if(weave){const c=cellAt(x,y);if(c>=0)tapCell(c);}else if(split)splitTap(x,y);else rootDown(x,y);});
+  const [x,y]=pos(e);if(weave){const c=cellAt(x,y);if(c>=0)tapCell(c);}else if(split)splitTap(x,y);
+  else if(shoal){const [fx,fy]=shoalField(x,y);if(fx>=-40&&fx<=R.size+40&&fy>=-40&&fy<=R.size+40){keyAim=false;shoalThrow(fx,fy);}}else rootDown(x,y);});
  canvas.addEventListener('pointermove',e=>{if(kind!=='root')return;const [x,y]=pos(e);rootMove(x,y);});
  for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,()=>{if(kind==='root')rootUp();});
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -374,6 +440,12 @@ export function openLandGame(opts){
   if(e.code==='Tab'){const scope=root.querySelector('.fg-confirm')||root.querySelector('.fg-result')||root,items=[...scope.querySelectorAll('button:not(:disabled),canvas')];
    if(items.length){const i=items.indexOf(document.activeElement),n=e.shiftKey?(i<=0?items.length-1:i-1):(i<0||i>=items.length-1?0:i+1);e.preventDefault();e.stopPropagation();items[n].focus();}return;}
   if(document.activeElement!==canvas)return;
+  if(shoal){
+   const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.code];
+   if(mv){e.preventDefault();keyAim=true;aim.x=Math.max(0,Math.min(R.size,aim.x+mv[0]*40));aim.y=Math.max(0,Math.min(R.size,aim.y+mv[1]*40));return;}
+   if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(!e.repeat)shoalThrow(aim.x,aim.y);}
+   return;
+  }
   if(split){
    const d={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.code];
    if(d){e.preventDefault();splitStep(d);return;}
@@ -390,7 +462,7 @@ export function openLandGame(opts){
  /* ---- sending / result / closing */
  function finish(){
   if(done||sending||closed||!started)return;
-  live=null;sel=null;submit(weave?{v:R.v,taps:taps.slice()}:split?{v:R.v,cuts:cuts.map(c=>c.slice())}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
+  live=null;sel=null;submit(weave?{v:R.v,taps:taps.slice()}:split?{v:R.v,cuts:cuts.map(c=>c.slice())}:shoal?{v:R.v,throws:throws.map(c=>c.slice())}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
  }
  async function submit(payload){
   sending=true;paint();
@@ -411,6 +483,7 @@ export function openLandGame(opts){
   const sum=node('div','lj-sum');if(opts.icon){const first=Object.keys(final)[0];if(first)sum.append(opts.icon(first));}
   const txt=node('div');txt.append(node('div','lj-big',goodsText(final,name)),node('div','fg-compare',`база ${goodsText(trip.outputs,name)} · ${times(q)} за ручную работу`));sum.append(txt);
   const line=weave?(local&&local.woven?`Корзина сплетена за ${local.taps} поворот${local.taps%10===1&&local.taps%100!==11?'':local.taps%10>=2&&local.taps%10<=4&&(local.taps%100<12||local.taps%100>14)?'а':'ов'} (без лишних хватило бы ${plan.par}).`:`Корзина не сошлась: сошлось концов ${local?local.matched:0} из ${total}.`)
+   :shoal?`Улов в ${local?local.caught:0} ${runWord(local?local.caught:0)} из ${plan.runs.length}${local&&local.caught===plan.runs.length?': ни один косяк не ушёл':''}.`
    :split?`Годных блоков по заказу: ${local?local.blocks:0} из ${plan.order.length}; ушло ${local?local.wedges:0} ${wedgeWord(local?local.wedges:0)} из ${plan.wedges}.`
    :`Вынуто бусин корня: ${local?local.got:0} из ${beadTotal}${local&&local.lost?`, порвано и осталось в земле: ${local.lost}`:', ни одного разрыва'}.`;
   const better=q>1000;
@@ -424,7 +497,7 @@ export function openLandGame(opts){
  }
  function requestClose(){
   if(closed)return;
-  if(done||!started||!(weave?taps:split?cuts:strokes).length){finishClose();return;}
+  if(done||!started||!(weave?taps:split?cuts:shoal?throws:strokes).length){finishClose();return;}
   if(confirming)return;
   live=null;confirming=true;
   const box=node('div','fg-confirm');box.setAttribute('role','alertdialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Выйти из игры?');
@@ -452,6 +525,23 @@ export function openLandGame(opts){
   const stack=node('div','qw-btn-stack');stack.append(go,btn('Без игры','secondary wide',()=>finishClose()));box.append(stack);root.append(box);go.focus();
  }
 
+ // What the sea shows at game time t: the run under way (or the one whose net is out), its trail of ripples, the gulls, the net.
+ function shoalView(t){
+  const S=R,cur=net?net.run:Math.min(run,plan.runs.length-1),rs=net?net.start:runStart,r=plan.runs[cur],tr=t-rs;
+  const v={plan,round:cur,rounds:plan.runs.map((x,i)=>({done:catches[i]!==null&&(i!==cur||!net||net.shown),catch:catches[i]||0})),ripples:[],gulls:[]};
+  if(!started||shoalOver&&!net)return {...v,round:-1};
+  const live=tr>=0&&tr<=r.end+600;
+  if(live){
+   const [x,y]=shoalAt(r,tr);v.shoal={x,y,w:r.w};
+   for(let b=S.first_ms;b<=tr;b+=S.ripple_ms){const age=(tr-b)/1500;if(age<1){const [rx,ry]=shoalAt(r,b);v.ripples.push({x:rx,y:ry,age});}}
+   const c=r.turn?shoalAt(r,r.turn):[x,y],ph=performance.now()/1000;
+   v.gulls=[{x:c[0]+Math.cos(ph*.9)*70,y:c[1]-150+Math.sin(ph*.9)*24,flap:ph*7},{x:x+Math.cos(ph*.7+2)*90,y:y-190+Math.sin(ph*.7+2)*20,flap:ph*6+1}];
+   if(r.turn&&tr>=r.turn-S.dive_ms&&tr<=r.turn+400){v.dive={x:c[0],y:c[1],f:Math.min(1,(tr-(r.turn-S.dive_ms))/S.dive_ms)};v.gulls.shift();}/* the circling gull is the one diving */
+  }
+  if(net){if(t<net.at)v.flight={x:net.x,y:net.y,f:Math.max(0,Math.min(1,1-(net.at-t)/S.flight_ms))};else v.landed={x:net.x,y:net.y,catch:catches[net.run]||0};}
+  else if(keyAim&&document.activeElement===canvas)v.aim={x:aim.x,y:aim.y};
+  return v;
+ }
  /* ---- layout and the loop */
  function layout(){
   if(closed)return;
@@ -473,6 +563,7 @@ export function openLandGame(opts){
   if(weave)drawWeaveScene(g,w,h,{...look,grid:grid(),plan,masks,spin,woven,wovenAt,cursor,focus:document.activeElement===canvas&&started});
   else if(split){const r=splitScore(plan,pieces);drawSplitScene(g,w,h,{...look,plan,pieces,flags:r.flags,taken:r.taken,hover:sel,crack,
    wedges:{left:plan.wedges-spent,total:plan.wedges},over:done||sending||splitOver,focus:document.activeElement===canvas&&started});}
+  else if(shoal){if(started&&!done&&!sending)shoalTick(Math.round(t));drawShoalScene(g,w,h,{...look,...shoalView(started?Math.round(t):0)});}
   else drawRootScene(g,w,h,{...look,field:field(),plan,st,live:!!live,finger,strain,flash,started});
   raf=requestAnimationFrame(draw);
  }
@@ -766,6 +857,132 @@ export function drawSplitScene(g,w,h,s){
   if(met){g.strokeStyle=L.ok;g.lineWidth=3;g.beginPath();g.moveTo(ox+ow*.2,oy+oh*.55);g.lineTo(ox+ow*.42,oy+oh*.78);g.lineTo(ox+ow*.82,oy+oh*.25);g.stroke();}
   ox+=ow+10;
  });
+}
+
+/* «Сеть у косяка» at the «Морское побережье» (§4а.5): the sea from the bow of a boat, a cape with a lighthouse, the shoal's
+ * ripples and gulls; the net flies from the pile on the deck. */
+const SHOAL_LOOK={
+ day:{sky:['#cfe6f1','#f1efdf'],cloud:'#ffffff',cape:'#b9b08f',capeDark:'#9a9274',grass:'#9fbf7e',tower:'#f4efe2',towerBand:'#c0563f',
+  lamp:'#ffe7a0',seaFar:'#9fd0d6',sea:'#5fa9b8',seaDeep:'#3f8597',wave:'#d9f1ef',ripple:'#ffffff',weed:'#3f7a5a',shadow:'#1f4f5e',spray:'#ffffff',fin:'#e9f1f4',fishBack:'#4d6b78',
+  gull:'#ffffff',gullWing:'#9aa8b0',boat:'#9a6f45',boatDark:'#6e4c2c',boatTrim:'#e8dcc0',net:'#e9dfc2',netDark:'#b9a77a',
+  float:'#d95f3b',aim:'#fff3c4',aimEdge:'#7a5a1e',ok:'#3f8f4e',text:'#22333a'},
+ night:{sky:['#16233a','#2e4560'],cloud:'#46607a',cape:'#3e4844',capeDark:'#323a37',grass:'#2f4a3c',tower:'#c9cbc4',towerBand:'#9b4a3a',
+  lamp:'#ffe08a',seaFar:'#2d5566',sea:'#1f4656',seaDeep:'#163644',wave:'#5d8f9c',ripple:'#d6f3f2',weed:'#1d3f35',shadow:'#08202a',spray:'#d6f3f2',fin:'#c9d8de',fishBack:'#7d98a3',
+  gull:'#e6ecef',gullWing:'#8696a0',boat:'#5e4630',boatDark:'#45331f',boatTrim:'#a99c80',net:'#cfc5a8',netDark:'#8f8463',
+  float:'#e0704c',aim:'#fff3c4',aimEdge:'#3a2b1b',ok:'#7fd18e',text:'#e8f1f2'}
+};
+export function shoalLayout(w,h){
+ const band=Math.round(Math.min(118,h*.17)),deck=Math.round(Math.min(150,Math.max(110,h*.19)));
+ const top=band+6,bottom=h-deck,side=Math.max(12,Math.round(w*.04));
+ const k=Math.min((w-2*side)/1000,(bottom-top)/1000);
+ return {band,deck,k,x:Math.round((w-1000*k)/2),y:Math.round(top+(bottom-top-1000*k)/2),bottom};
+}
+function shoalBackdrop(g,w,h,lay,L,s){
+ const band=lay.band,sky=g.createLinearGradient(0,0,0,band);sky.addColorStop(0,L.sky[0]);sky.addColorStop(1,L.sky[1]);g.fillStyle=sky;g.fillRect(0,0,w,band+2);
+ if(s.night){g.fillStyle='#f3edc8';for(let i=0;i<18;i++){g.globalAlpha=.4+hash(i,4)*.5;g.fillRect(hash(i,1)*w,hash(i,2)*band*.6,1.6,1.6);}g.globalAlpha=1;
+  g.beginPath();g.arc(w*.63,band*.3,10,0,TAU);g.fill();g.fillStyle=L.sky[0];g.beginPath();g.arc(w*.63+5,band*.27,9,0,TAU);g.fill();}
+ else{g.fillStyle='#fff4cf';g.beginPath();g.arc(w*.63,band*.32,13,0,TAU);g.fill();}
+ g.fillStyle=L.cloud;g.globalAlpha=s.night?.5:.9;
+ for(const [cx,cy,r] of [[.46,.5,12],[.51,.45,16],[.56,.52,11],[.74,.16,10],[.78,.13,13]]){g.beginPath();g.arc(w*cx,band*cy,r,0,TAU);g.fill();}g.globalAlpha=1;
+ // the cape on the right: cliff, grass, a lighthouse with a red band
+ const hz=band-4;
+ g.fillStyle=L.capeDark;g.beginPath();g.moveTo(w*.6,hz+4);g.lineTo(w*.68,hz-band*.22);g.lineTo(w*.84,hz-band*.3);g.lineTo(w,hz-band*.26);g.lineTo(w,hz+4);g.fill();
+ g.fillStyle=L.cape;g.beginPath();g.moveTo(w*.63,hz+4);g.lineTo(w*.7,hz-band*.2);g.lineTo(w*.84,hz-band*.27);g.lineTo(w,hz-band*.23);g.lineTo(w,hz+4);g.fill();
+ g.fillStyle=L.grass;g.beginPath();g.moveTo(w*.69,hz-band*.2);g.lineTo(w*.84,hz-band*.29);g.lineTo(w,hz-band*.25);g.lineTo(w,hz-band*.21);g.lineTo(w*.84,hz-band*.25);g.lineTo(w*.7,hz-band*.17);g.fill();
+ const lx=w*.86,ly=hz-band*.28,lh=band*.38;
+ g.fillStyle=L.tower;g.beginPath();g.moveTo(lx-7,ly);g.lineTo(lx-4,ly-lh);g.lineTo(lx+4,ly-lh);g.lineTo(lx+7,ly);g.fill();
+ g.fillStyle=L.towerBand;g.fillRect(lx-6,ly-lh*.55,12,lh*.16);g.fillRect(lx-5,ly-lh-6,10,6);
+ g.fillStyle=L.lamp;g.fillRect(lx-3,ly-lh-5,6,4);
+ if(s.night){const beam=g.createRadialGradient(lx,ly-lh-3,2,lx,ly-lh-3,60);beam.addColorStop(0,'#ffe08a88');beam.addColorStop(1,'#ffe08a00');g.fillStyle=beam;g.beginPath();g.arc(lx,ly-lh-3,60,0,TAU);g.fill();}
+ // the sea down to the deck
+ const sea=g.createLinearGradient(0,hz,0,h);sea.addColorStop(0,L.seaFar);sea.addColorStop(.35,L.sea);sea.addColorStop(1,L.seaDeep);g.fillStyle=sea;g.fillRect(0,hz,w,h-hz);
+ g.strokeStyle=L.wave;g.lineWidth=1.6;g.lineCap='round';
+ for(let i=0;i<46;i++){const y=hz+8+hash(i,11)*(lay.bottom-hz),x=(hash(i,12)*w+(s.calm?0:s.now*.012*(.5+hash(i,13))))%(w+40)-20,len=8+hash(i,14)*14;
+  g.globalAlpha=.25+.45*(y-hz)/(h-hz);g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(x+len/2,y-3,x+len,y);g.stroke();}
+ g.globalAlpha=1;
+ // a line of the coast's own nets: floats from the cape
+ g.fillStyle=L.float;for(let i=0;i<7;i++){const x=w*(.66+i*.05),y=hz+10+i*3;g.beginPath();g.arc(x,y,2.4,0,TAU);g.fill();}
+ // a buoy with a bell to the left
+ const bx=w*.1,by=hz+(lay.bottom-hz)*.55;g.fillStyle=L.float;g.beginPath();g.moveTo(bx-7,by);g.lineTo(bx-3,by-16);g.lineTo(bx+3,by-16);g.lineTo(bx+7,by);g.fill();
+ g.fillStyle=L.tower;g.fillRect(bx-5,by-10,10,3);g.fillStyle=L.boatDark;g.beginPath();g.ellipse(bx,by,9,3,0,0,TAU);g.fill();
+}
+function gull(g,x,y,s,L,flap){
+ const a=Math.sin(flap)*.5;
+ g.strokeStyle=L.gullWing;g.lineWidth=Math.max(1.6,s*.16);g.lineCap='round';g.lineJoin='round';
+ g.beginPath();g.moveTo(x-s,y-s*.25+a*s*.5);g.quadraticCurveTo(x-s*.45,y-s*.6-a*s*.4,x,y);g.quadraticCurveTo(x+s*.45,y-s*.6-a*s*.4,x+s,y-s*.25+a*s*.5);g.stroke();
+ g.fillStyle=L.gull;g.beginPath();g.ellipse(x,y+1,s*.26,s*.14,0,0,TAU);g.fill();
+}
+function diveGull(g,x,y,s,L,f){            // a gull folded into a dive, head down, f 0..1 from high to the water
+ const yy=y-s*3*(1-f);
+ if(f<.95){g.strokeStyle=L.wave;g.lineWidth=1.4;g.globalAlpha=.6;for(const d of [-.22,.22]){g.beginPath();g.moveTo(x+d*s,yy-s*1.2);g.lineTo(x+d*s*.6,yy-s*2);g.stroke();}g.globalAlpha=1;}
+ g.fillStyle=L.gullWing;
+ for(const d of [-1,1]){g.beginPath();g.moveTo(x+d*s*.1,yy-s*.05);g.quadraticCurveTo(x+d*s*.5,yy-s*.55,x+d*s*.42,yy-s*1.1);g.lineTo(x+d*s*.08,yy-s*.42);g.closePath();g.fill();}
+ g.fillStyle=L.gull;g.beginPath();g.ellipse(x,yy,s*.17,s*.46,0,0,TAU);g.fill();
+ g.fillStyle=L.float;g.beginPath();g.moveTo(x-s*.07,yy+s*.38);g.lineTo(x,yy+s*.66);g.lineTo(x+s*.07,yy+s*.38);g.fill();
+ if(f>.95){g.strokeStyle=L.spray;g.lineWidth=2;for(const a of [-1,-.4,.4,1]){g.beginPath();g.moveTo(x,y);g.lineTo(x+a*s*.6,y-s*.5);g.stroke();}}
+}
+function ripple(g,x,y,age,L,k,bold){        // age 0..1: a ring that widens and fades, a fin flicks at its birth
+ const r=(16+64*age)*Math.max(.7,k*1.6);
+ g.strokeStyle=L.shadow;g.globalAlpha=(1-age)*.35;g.lineWidth=bold?6:5;g.beginPath();g.ellipse(x,y+1.5,r,r*.42,0,0,TAU);g.stroke();
+ g.strokeStyle=L.ripple;g.globalAlpha=(1-age);g.lineWidth=bold?4:3.2;g.beginPath();g.ellipse(x,y,r,r*.42,0,0,TAU);g.stroke();
+ if(age<.35){g.globalAlpha=1-age/.35;g.fillStyle=L.fin;g.beginPath();g.moveTo(x-9,y+2);g.quadraticCurveTo(x,y-13,x+9,y+2);g.fill();
+  g.fillStyle=L.spray;for(let i=0;i<4;i++){g.beginPath();g.arc(x+(i-1.5)*5,y-6-age*20*(1+i%2),1.6,0,TAU);g.fill();}}
+ g.globalAlpha=1;
+}
+function netMesh(g,x,y,r,L,open){
+ g.save();g.beginPath();g.ellipse(x,y,r,r*.45,0,0,TAU);g.clip();
+ g.strokeStyle=L.net;g.globalAlpha=.85;g.lineWidth=1.2;
+ for(let i=-r;i<=r;i+=r/5){g.beginPath();g.moveTo(x+i,y-r);g.lineTo(x+i+r*.4,y+r);g.stroke();g.beginPath();g.moveTo(x+i,y-r);g.lineTo(x+i-r*.4,y+r);g.stroke();}
+ g.restore();g.globalAlpha=1;
+ g.strokeStyle=L.netDark;g.lineWidth=2.4;g.beginPath();g.ellipse(x,y,r,r*.45,0,0,TAU);g.stroke();
+ g.fillStyle=L.float;for(let i=0;i<10;i++){const a=i/10*TAU;g.beginPath();g.arc(x+Math.cos(a)*r,y+Math.sin(a)*r*.45,2.6,0,TAU);g.fill();}
+}
+function fishHaul(g,x,y,n,L){
+ for(let i=0;i<n;i++){const fx=x+(hash(i,31)-.5)*40,fy=y+(hash(i,32)-.5)*14,a=(hash(i,33)-.5)*1.2;
+  g.save();g.translate(fx,fy);g.rotate(a);g.fillStyle=L.fishBack;g.beginPath();g.ellipse(0,0,9,3.4,0,0,TAU);g.fill();
+  g.beginPath();g.moveTo(8,0);g.lineTo(13,-4);g.lineTo(13,4);g.fill();g.fillStyle=L.fin;g.beginPath();g.ellipse(-1,1.2,6,1.4,0,0,TAU);g.fill();g.restore();}
+}
+function boatDeck(g,w,h,lay,L,s){
+ // the bow of the boat from the stern: planks, the net pile, the rope coil; the throw starts here
+ const y0=lay.bottom+6,cx=w/2;
+ g.fillStyle=L.boatDark;g.beginPath();g.moveTo(cx-w*.46,h);g.lineTo(cx-w*.3,y0+8);g.quadraticCurveTo(cx,y0-14,cx+w*.3,y0+8);g.lineTo(cx+w*.46,h);g.fill();
+ g.fillStyle=L.boat;g.beginPath();g.moveTo(cx-w*.42,h);g.lineTo(cx-w*.27,y0+14);g.quadraticCurveTo(cx,y0-4,cx+w*.27,y0+14);g.lineTo(cx+w*.42,h);g.fill();
+ g.strokeStyle=L.boatDark;g.lineWidth=1.2;for(let i=1;i<6;i++){const t=i/6;g.beginPath();g.moveTo(cx-w*(.27+.15*t),y0+14+(h-y0-14)*t);g.lineTo(cx+w*(.27+.15*t),y0+14+(h-y0-14)*t);g.stroke();}
+ g.strokeStyle=L.boatTrim;g.lineWidth=3;g.beginPath();g.moveTo(cx-w*.3,y0+8);g.quadraticCurveTo(cx,y0-14,cx+w*.3,y0+8);g.stroke();
+ // the net pile on the left, a rope coil on the right
+ const px=cx-w*.18,py=y0+lay.deck*.45;
+ if(s.pile!==false){g.fillStyle=L.netDark;g.beginPath();g.ellipse(px,py+6,30,12,0,0,TAU);g.fill();netMesh(g,px,py,26,L,false);}
+ g.strokeStyle=L.boatTrim;g.lineWidth=3;for(const r of [14,10,6]){g.beginPath();g.ellipse(cx+w*.18,py+4,r*1.6,r*.7,0,0,TAU);g.stroke();}
+ return {x:px,y:py};
+}
+const toScreen=(lay,x,y)=>[lay.x+x*lay.k,lay.y+y*lay.k];
+/* s: {night, calm, now, plan, round (index), t (ms since its start), ripples [{x,y,age}], gulls [{x,y,flap}], dive {x,y,f}|null,
+ *     aim {x,y}|null, flight {x,y,f}|null, landed {x,y,catch}|null, rounds [{done, catch}] } */
+export function drawShoalScene(g,w,h,s){
+ const L=SHOAL_LOOK[s.night?'night':'day'],lay=shoalLayout(w,h);
+ shoalBackdrop(g,w,h,lay,L,s);
+ const k=lay.k;
+ if(s.shoal){const [x,y]=toScreen(lay,s.shoal.x,s.shoal.y);g.fillStyle=L.shadow;g.globalAlpha=.32;
+  const z=.65+.22*(s.shoal.w||2);for(let i=0;i<5+3*(s.shoal.w||2);i++){g.beginPath();g.ellipse(x+(hash(i,51)-.5)*44*z,y+(hash(i,52)-.5)*16*z,9*z,3.5*z,(hash(i,53)-.5)*.6,0,TAU);g.fill();}g.globalAlpha=1;}
+ for(const r of s.ripples||[]){const [x,y]=toScreen(lay,r.x,r.y);ripple(g,x,y,r.age,L,k,s.contrast);}
+ if(s.landed){const [x,y]=toScreen(lay,s.landed.x,s.landed.y);netMesh(g,x,y,110*k,L,true);if(s.landed.catch)fishHaul(g,x,y-4,Math.round(s.landed.catch/120),L);}
+ for(const b of s.gulls||[]){const [x,y]=toScreen(lay,b.x,b.y);gull(g,x,y,15,L,b.flap);}
+ if(s.dive){const [x,y]=toScreen(lay,s.dive.x,s.dive.y);diveGull(g,x,y,14,L,s.dive.f);}
+ const pile=boatDeck(g,w,h,lay,L,{pile:!s.flight&&!s.landed});
+ if(s.aim&&!s.flight&&!s.landed){const [x,y]=toScreen(lay,s.aim.x,s.aim.y);
+  for(const [col,lw] of [[L.aimEdge,4],[L.aim,2.2]]){g.strokeStyle=col;g.lineWidth=lw;g.setLineDash([6,5]);g.beginPath();g.ellipse(x,y,110*k,110*k*.45,0,0,TAU);g.stroke();
+   g.beginPath();g.moveTo(pile.x,pile.y-10);g.quadraticCurveTo((pile.x+x)/2,Math.min(pile.y,y)-90,x,y);g.stroke();}g.setLineDash([]);}
+ if(s.flight){const [x,y]=toScreen(lay,s.flight.x,s.flight.y),f=s.flight.f,mx=(pile.x+x)/2,my=Math.min(pile.y,y)-90;
+  const bx=(1-f)*(1-f)*pile.x+2*(1-f)*f*mx+f*f*x,by=(1-f)*(1-f)*(pile.y-10)+2*(1-f)*f*my+f*f*y;
+  g.strokeStyle=L.netDark;g.lineWidth=1.5;g.setLineDash([3,4]);g.beginPath();g.moveTo(pile.x,pile.y-10);g.quadraticCurveTo(mx,my,bx,by);g.stroke();g.setLineDash([]);
+  netMesh(g,bx,by,(30+80*f)*k*1.2,L,true);}
+ // the rounds: five fish on the sky band, filled by the share caught
+ const rs=s.rounds||[],fs=12;g.fillStyle=s.night?'#0b1a26cc':'#ffffffcc';rr(g,6,6,154,44,10);g.fill();
+ g.font=`650 ${fs}px system-ui`;g.fillStyle=s.night?'#e8f1f2':'#22333a';g.textAlign='left';g.fillText('Заходы косяка',14,21);
+ rs.forEach((r,i)=>{const x=14+i*28,y=36;g.globalAlpha=r.done?1:.5;g.fillStyle=r.done?(r.catch>=600?L.ok:L.fishBack):L.fishBack;
+  g.beginPath();g.ellipse(x+9,y,9,4,0,0,TAU);g.fill();g.beginPath();g.moveTo(x+17,y);g.lineTo(x+22,y-4);g.lineTo(x+22,y+4);g.fill();
+  if(i===s.round&&!r.done){g.globalAlpha=1;g.strokeStyle=s.night?'#e8f1f2':'#22333a';g.lineWidth=1.5;g.beginPath();g.ellipse(x+11,y,14,8,0,0,TAU);g.stroke();}
+  g.globalAlpha=1;});
 }
 
 const PACK_LOOK = {

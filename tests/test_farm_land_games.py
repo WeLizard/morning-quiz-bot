@@ -251,6 +251,16 @@ def fixture_data():
                           ('spent', played([plain, plain[:1] + [plain[1]] + [1]] * 5))):
             cases.append(dict(name=f'{seed}/split/{name}', kind='split', plan_ref=f'split/{seed}', log=log,
                               result=lg.result('split', sp, log)))
+        # «Сеть у косяка»: leading throws, throws at the shadow, a run let go, broken logs
+        from tests.test_farm_shoal_game import at_shadow, perfect_throws
+        cp = plans['shoal/' + seed] = lg.make_shoal_plan(seed)
+        best = perfect_throws(cp)
+        for name, throws in (('perfect', best), ('shadow', at_shadow(cp)), ('skip', perfect_throws(cp, skip=(0, 3))),
+                             ('early', perfect_throws(cp, wait=400)), ('late', perfect_throws(cp, wait=10 ** 6)), ('none', []),
+                             ('two', [best[0], [best[0][0] + 100, 500, 500]]), ('soon', [[100, 500, 500]])):
+            log = dict(v=1, throws=throws)
+            cases.append(dict(name=f'{seed}/shoal/{name}', kind='shoal', plan_ref=f'shoal/{seed}', log=log,
+                              result=lg.result('shoal', cp, log)))
     return dict(rules=lg.public_rules(), plans=plans, cases=cases)
 
 

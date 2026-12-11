@@ -1,4 +1,5 @@
-"""Games of the far lands' short work routes: «Плетёнка» (weave), «Корень марены» (root), «Раскол» (split) and «Вьюк на двоих» (pack).
+"""Games of the far lands' short work routes: «Плетёнка» (weave), «Корень марены» (root), «Раскол» (split), «Сеть у косяка»
+(shoal) and «Вьюк на двоих» (pack).
 
 Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2.  They plug into ``trip_games`` like the felling game: the plan comes from
 sha256(seed) and is shipped to the client in ``trip.game.plan``; the server replays the log itself, integers only.  The client copy
@@ -20,6 +21,14 @@ x = line, 1 a horizontal one at y = line; ``t`` is the row (column) that picks t
 piece along the whole line; it costs 1 wedge when veins cover the cut, else 2.  Every piece without a flaw whose size matches
 an open block of the order counts; ``score = 1000 * matched area / order area``.
 
+SHOAL «Сеть у косяка» (§4а.5), the work at the «Морское побережье».  A sea of 1000 x 1000 and five runs of a herring shoal:
+each enters at a side and swims straight (``x0 + vx * t // 1000``), half of them turn once at ``turn`` ms onto ``vx2, vy2``.
+Log ``{v: 1, throws: [[ms, x, y], ...]}``, one throw per run at most.  Run k starts at ``start``: 0 for the first, then the
+landing of the last throw plus the haul, or the end of a run nobody threw at plus the haul.  A throw belongs to the run under
+way; it is allowed from ``first_ms`` after the run starts up to the run's ``end``.  The net lands ``flight_ms`` later; the catch
+of the run is 1000 when the shoal is within ``full`` of the net's centre then, 0 from ``zero``, linear between (integer sqrt).
+``score = sum(weight * catch) // sum(weight)`` over the five runs.
+
 PACK «Вьюк на двоих» (§4а.3), the joint work at the «Южный караван».  Not a ``trip_play`` game: two neighbours take turns, one
 move per command (``expeditions`` ``pack_move``), and both farms keep the same copy of the game.  The plan is a pile of 14 bundles
 (6 equal pairs and 2 spares, so a perfect load always exists).  A move ``[bundle, col]`` puts an untaken bundle into the lowest
@@ -37,7 +46,7 @@ WEAVE = dict(v=1, w=4, h=4, tap_gap=80, max_taps=200, limit_ms=90000, min_par=8,
 ROOT = dict(v=1, w=1000, h=1400, step=44, reach=44, stray=110, window_ms=100, soft=1500, hard=700, limit_ms=45000,
             sample_gap=15, max_strokes=20, max_points=2500, margin=200, tear_loss=4)
 BONUS = 600                    # permille over the autopilot at score 1000: x1.0 .. x1.6, like the felling game
-KINDS = ('weave', 'root', 'split')   # played alone through ``trip_play``
+KINDS = ('weave', 'root', 'split', 'shoal')   # played alone through ``trip_play``
 # «Вьюк на двоих»: bundle kinds in a fixed order (the plan stores ids), weight and fragility; scoring parts in points
 PACK_KINDS = (('saffron', 1, 0), ('dishes', 2, 1), ('silk', 2, 0), ('carpet', 3, 0), ('spice', 3, 0), ('oil', 4, 1), ('pot', 5, 0))
 PACK = dict(v=1, cols=2, tiers=3, pairs=6, spares=2, tilt_span=12, even=600, low=250, low_pen=25, safe=150, crack_pen=75,
@@ -45,10 +54,13 @@ PACK = dict(v=1, cols=2, tiers=3, pairs=6, spares=2, tilt_span=12, even=600, low
 PACK_MOVES = 2 * PACK['cols'] * PACK['tiers']                       # 12: six each
 SPLIT = dict(v=1, w=5, h=6, max_dim=3, block_min=2, block_max=9, waste_max=2, leaves_min=6, leaves_max=8, blocks_min=5,
              cut_gap=150, limit_ms=60000, max_cuts=24, vein_cost=1, plain_cost=2)
+SHOAL = dict(v=1, size=1000, runs=5, speed_min=180, speed_max=300, angle_max=35, turn_min=1600, turn_max=3000, bend_min=35,
+             bend_max=70, y_min=200, y_max=800, x_in=30, stay_ms=4000, run_max=8000, first_ms=300, ripple_ms=500, dive_ms=1000,
+             flight_ms=900, haul_ms=1200, radius=110, full=60, zero=170, limit_ms=60000, step_ms=50)
 
 
 def public_rules():
-    return dict(weave=dict(WEAVE), root=dict(ROOT), split=dict(SPLIT), pack=dict(PACK), bonus=BONUS)
+    return dict(weave=dict(WEAVE), root=dict(ROOT), split=dict(SPLIT), shoal=dict(SHOAL), pack=dict(PACK), bonus=BONUS)
 
 
 def _stream(seed, label):
@@ -515,13 +527,100 @@ def split_result(plan, log):
     return dict(score=score, end=end, cuts=len(cuts), wedges=spent, blocks=blocks, pieces=pieces, flags=flags)
 
 
+# ------------------------------------------------------------------------------------------------ shoal
+def shoal_at(run, t):
+    """Where the shoal of ``run`` is ``t`` ms after the run started (it keeps swimming past the edge)."""
+    turn = run['turn']
+    if not turn or t <= turn:
+        return run['x0'] + run['vx'] * t // 1000, run['y0'] + run['vy'] * t // 1000
+    tx, ty = run['x0'] + run['vx'] * turn // 1000, run['y0'] + run['vy'] * turn // 1000
+    return tx + run['vx2'] * (t - turn) // 1000, ty + run['vy2'] * (t - turn) // 1000
+
+
+def _inside(x, y):
+    return 0 <= x <= SHOAL['size'] and 0 <= y <= SHOAL['size']
+
+
+def make_shoal_plan(seed):
+    """Five runs; ``end`` is the last ``step_ms`` the shoal is still in the sea, at most ``run_max``."""
+    S, rng = SHOAL, _stream(seed, 'shoal')
+    runs = []
+    while len(runs) < S['runs']:
+        side = _u16(rng) % 2
+        speed = S['speed_min'] + _u16(rng) % (S['speed_max'] - S['speed_min'] + 1)
+        a = _u16(rng) % (2 * S['angle_max'] + 1) - S['angle_max']
+        y0 = S['y_min'] + _u16(rng) % (S['y_max'] - S['y_min'] + 1)
+        dx = -1 if side else 1
+        run = dict(x0=S['size'] - S['x_in'] if side else S['x_in'], y0=y0, vx=dx * round(speed * math.cos(math.radians(a))),
+                   vy=round(speed * math.sin(math.radians(a))), turn=0, vx2=0, vy2=0, w=1 + _u16(rng) % 3)
+        if _u16(rng) % 2:
+            bend = (S['bend_min'] + _u16(rng) % (S['bend_max'] - S['bend_min'] + 1)) * (1 if _u16(rng) % 2 else -1)
+            a2 = max(-75, min(75, a + bend))
+            run.update(turn=S['turn_min'] + _u16(rng) % (S['turn_max'] - S['turn_min'] + 1),
+                       vx2=dx * round(speed * math.cos(math.radians(a2))), vy2=round(speed * math.sin(math.radians(a2))))
+            tx, ty = shoal_at(run, run['turn'])
+            if not (100 <= tx <= 900 and 100 <= ty <= 900):
+                continue
+        end = 0
+        while end + S['step_ms'] <= S['run_max'] and _inside(*shoal_at(run, end + S['step_ms'])):
+            end += S['step_ms']
+        if end < S['stay_ms']:
+            continue
+        run['end'] = end
+        runs.append(run)
+    return dict(v=S['v'], size=S['size'], runs=runs)
+
+
+def shoal_catch(run, t, x, y):
+    """Catch (permille) of a net landing at (x, y) ``t`` ms into the run."""
+    S = SHOAL
+    sx, sy = shoal_at(run, t)
+    d = math.isqrt((sx - x) ** 2 + (sy - y) ** 2)
+    return 1000 if d <= S['full'] else 0 if d >= S['zero'] else 1000 * (S['zero'] - d) // (S['zero'] - S['full'])
+
+
+def shoal_result(plan, log):
+    """Server replay -> {score, end, throws, caught, catches, starts} or None when the log breaks the rules."""
+    S = SHOAL
+    if not (isinstance(log, dict) and set(log) == {'v', 'throws'} and type(log['v']) is int and log['v'] == S['v']):
+        return None
+    throws, runs = log['throws'], plan['runs']
+    if not (isinstance(throws, list) and len(throws) <= len(runs)):
+        return None
+    catches, starts, k, start, end = [0] * len(runs), [], 0, 0, 0
+    for th in throws:
+        if not (isinstance(th, list) and len(th) == 3 and all(type(v) is int for v in th)):
+            return None
+        ms, x, y = th
+        if not (0 <= x <= S['size'] and 0 <= y <= S['size'] and ms <= S['limit_ms']):
+            return None
+        while k < len(runs) and ms > start + runs[k]['end']:          # runs nobody threw at
+            starts.append(start)
+            start, k = start + runs[k]['end'] + S['haul_ms'], k + 1
+        if k >= len(runs) or ms < start + S['first_ms']:
+            return None
+        starts.append(start)
+        catches[k] = shoal_catch(runs[k], ms - start + S['flight_ms'], x, y)
+        end = ms + S['flight_ms']
+        start, k = end + S['haul_ms'], k + 1
+    weight = sum(r['w'] for r in runs)
+    score = sum(r['w'] * c for r, c in zip(runs, catches)) // weight
+    return dict(score=score, end=end, throws=len(throws), caught=sum(1 for c in catches if c), catches=catches, starts=starts)
+
+
 # ------------------------------------------------------------------------------------------------ hooks for trip_games
+MAKERS = dict(weave=lambda s: make_weave_plan(s), root=lambda s: make_root_plan(s), split=lambda s: make_split_plan(s),
+              shoal=lambda s: make_shoal_plan(s))
+RESULTS = dict(weave=lambda p, l: weave_result(p, l), root=lambda p, l: root_result(p, l), split=lambda p, l: split_result(p, l),
+               shoal=lambda p, l: shoal_result(p, l))
+
+
 def make_plan(kind, seed):
-    return make_weave_plan(seed) if kind == 'weave' else make_split_plan(seed) if kind == 'split' else make_root_plan(seed)
+    return MAKERS[kind](seed)
 
 
 def result(kind, plan, log):
-    return weave_result(plan, log) if kind == 'weave' else split_result(plan, log) if kind == 'split' else root_result(plan, log)
+    return RESULTS[kind](plan, log)
 
 
 def summary(kind, res):
@@ -530,4 +629,6 @@ def summary(kind, res):
         return dict(taps=res['taps'], woven=res['woven'])
     if kind == 'split':
         return dict(blocks=res['blocks'], cuts=res['cuts'], wedges=res['wedges'])
+    if kind == 'shoal':
+        return dict(caught=res['caught'], throws=res['throws'])
     return dict(got=res['got'], lost=res['lost'], total=res['total'])

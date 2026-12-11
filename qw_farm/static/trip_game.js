@@ -7,7 +7,7 @@
  */
 import {smallAnimal} from './scene_expansion.js';
 import {drawFellScene,fellVerdict,FELL_ANIM} from './lumberjack_art.js';
-import {openLandGame,LAND_KINDS} from './land_games.js?v=20261211-split';
+import {openLandGame,LAND_KINDS} from './land_games.js?v=20261211-shoal';
 export const FISH2={v:2,tick:50,fly:600,land_pause:1000,scare_pause:600,toggle_gap:40,max_toggles:200,rare_acc:800,
  fight:{d0:600,d_max:1000,t0:450,hold_base:200,hold_k:15,rel_k:5,up:5,down:6,reel:9,drag:8,run:4,tire_hold:4,tire_rel:1,floor:500,snap:1000,slack:60,slack_ticks:24,ticks:400},
  species:{crucian:{name:'Карась',rare:false,par:90},perch:{name:'Окунь',rare:false,par:150},pike:{name:'Щука',rare:false,par:200},
@@ -20,7 +20,7 @@ export const FELL={v:1,trees:5,period:2100,dead:50,tick:50,cut_delay:250,cut_rat
  hinge_pct:80,max_ticks:300,fall_ms:1200,tree_pause:400,time_pen_max:400,premature_pen:300,stall_cap:250,toggle_gap:40,max_toggles:80,first_aim_ms:500,bonus:600};
 /** «Переход» of the far expeditions (trip_games.py TREK): a 7x7 map with ravines and springs. */
 // Sites of the trek ask for a choice the first time they are reached: the next log character is 1 or 2 (trip_games.py TREK_CHOICES).
-export const TREK={grid:7,budget:{flood_meadows:18,steppe_kurgan:20,stone_quarry:19,south_caravan:22},ravines:4,springs:2,spring_gain:3,extra:4,sites:['kurgan','ford','camp'],
+export const TREK={grid:7,budget:{flood_meadows:18,steppe_kurgan:20,stone_quarry:19,south_caravan:22,sea_coast:21},ravines:4,springs:2,spring_gain:3,extra:4,sites:['kurgan','ford','camp'],
  choices:{kurgan:{1:{steps:3,got:2},2:{steps:0,got:0,reveal:'around'}},ford:{1:{steps:0,got:-1},2:{steps:2,got:0}},camp:{1:{steps:-4,got:-1},2:{steps:0,got:0,reveal:'springs'}}}};
 export const RULES={ttl:900,bonus:250,fell:FELL,mark_period:1600,dead_zone:60,acc_span:300,react:150,first_aim_ms:500,grid:6,trap_cost:2,step_cs:20,fish2:FISH2,trek:TREK};
 const DIRS={U:[0,-1],D:[0,1],L:[-1,0],R:[1,0]};
@@ -244,7 +244,8 @@ const TREK_LOOK={
  flood_meadows:{day:{grass:['#cfe5b4','#c3dda6'],ink:'#26402d',tile:'#00000012',frame:'#5d7a6a'},night:{grass:['#2f4c45','#2a463f'],ink:'#e4eedd',tile:'#ffffff12',frame:'#8fb5a8'}},
  steppe_kurgan:{day:{grass:['#e8dca6','#e0d299'],ink:'#3f3a24',tile:'#00000012',frame:'#8a7a52'},night:{grass:['#4a4b3a','#444534'],ink:'#efe8cf',tile:'#ffffff12',frame:'#b5a77f'}},
  stone_quarry:{day:{grass:['#e3ddcf','#d9d2c2'],ink:'#3a362c',tile:'#00000012',frame:'#8a8170'},night:{grass:['#4a4841','#43413b'],ink:'#ece7da',tile:'#ffffff12',frame:'#b3ab98'}},
- south_caravan:{day:{grass:['#f0dcb0','#e9d2a2'],ink:'#4a3520',tile:'#00000012',frame:'#a07a4f'},night:{grass:['#524636','#4b402f'],ink:'#f3e6cc',tile:'#ffffff12',frame:'#c4a27a'}}
+ south_caravan:{day:{grass:['#f0dcb0','#e9d2a2'],ink:'#4a3520',tile:'#00000012',frame:'#a07a4f'},night:{grass:['#524636','#4b402f'],ink:'#f3e6cc',tile:'#ffffff12',frame:'#c4a27a'}},
+ sea_coast:{day:{grass:['#ece3c8','#e2d8b8'],ink:'#26404a',tile:'#00000012',frame:'#6f8f99'},night:{grass:['#3c4a4c','#364345'],ink:'#e6eef0',tile:'#ffffff12',frame:'#9fbcc4'}}
 };
 const trekLook=route=>(TREK_LOOK[route]||TREK_LOOK.flood_meadows)[isNight()?'night':'day'];
 /** A ravine of the trek (the trap): a jagged crack in the ground, earth on its lips, a red X for the colour-blind. */

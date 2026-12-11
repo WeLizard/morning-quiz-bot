@@ -24,7 +24,12 @@ test('the barn materials card and progress summary share the legacy-aware requir
  const summary=source.slice(summaryStart,summaryEnd);
  assert.match(barn,/needs=projectMissing\(id,entry\)/);
  assert.doesNotMatch(barn,/stage\?\.needs/);
- assert.match(summary,/needs=projectMissing\(project,entry\)/);
+ // Both show the materials as «N из M» chips; the chips read the legacy-aware requirements (2026-12-11).
+ assert.match(summary,/projectNeedChips\(project,entry\)/);
+ assert.match(barn,/projectNeedChips\(id,entry\)/);
+ const chips=source.slice(source.indexOf('function projectNeedChips('),source.indexOf('\n',source.indexOf('function projectNeedChips(')));
+ assert.match(chips,/projectMissing\(project,entry\)/);
+ assert.match(chips,/sourceDialog\(item,qty-held\)/);
  assert.match(source,/Отложи нужное на складе/);
  assert.doesNotMatch(source,/Отложи урожай для строительства дома|Урожай для проектов отправляется мастерам/);
 });

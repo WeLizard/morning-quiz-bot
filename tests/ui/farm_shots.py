@@ -6,6 +6,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots split     # «Раскол» at the «Каменный карьер»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots shoal     # «Сеть у косяка» at the «Морское побережье»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots sources   # «где взять» from a needed good
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots project   # a home project on the barn shelf and in the house
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -132,6 +133,24 @@ def scenario_sources(page, tag, full):
         go.first.click()
         page.wait_for_timeout(1500)
         shot(page, 'sources-place', tag)
+
+
+def scenario_project(page, tag, full):
+    """A home project («Причал у озера»): its materials on the barn shelf and the project card in the house (2026-12-11)."""
+    close_reward(page)
+    state = farm_state(page)
+    if not (state.get('home_projects') or {}).get('active'):
+        print(tag, 'project: select', command(page, 'project_select', {'project': 'lake_pier'}))
+        reload(page)
+    for building, name in (('Склад', 'project-barn'), ('Дом', 'project-house')):
+        page.evaluate("[...document.querySelectorAll('button')].find(b=>/Найти|Объекты/.test(b.getAttribute('aria-label')||''))?.click()")
+        page.wait_for_timeout(1000)
+        page.locator('button.object-card', has_text=building).first.click()
+        page.wait_for_timeout(1200)
+        target = page.locator('#panel-content .project-barn-shelf, #panel-content .home-projects').first
+        if target.count():
+            target.scroll_into_view_if_needed()
+        shot(page, name, tag)
 
 def _solve_weave(plan):
     """Rotations (taps per cell) that weave the basket: backtracking over the cells in reading order."""

@@ -865,25 +865,10 @@ function projectMissing(project,entry){
  if(entry.legacy_needs&&Object.keys(entry.reserved||{}).length)return entry.legacy_needs;
  return projectStage(project,entry)?.needs||{};
 }
-function projectPickCrop(item){
- const plots=(S.me?.objects||[]).filter(o=>o.type==='plot');
- const plot=plots.find(o=>!o.crop)||plots.sort((a,b)=>(a.crop?.ready_at||0)-(b.crop?.ready_at||0))[0];
- S.seed=item;renderSeeds();
- if(!plot){openCatalog('plots');return;}
- farmViewEpoch++;S.selected=plot.id;S.tab='object';scene.focus(plot,true,sheetInset());showPanel();renderRail();renderPanel();
-}
-function projectMaterialSource(item){
- const catalog=S.catalog||{},stock=S.me?.objects||[];
- if(catalog.crops?.[item])return {text:`Выращивается на грядке: ${catalog.crops[item].name}.`,go:()=>projectPickCrop(item),label:stock.some(o=>o.type==='plot'&&!o.crop)?'К свободной грядке':stock.some(o=>o.type==='plot')?'К грядке':'Построить грядку'};
- const route=Object.values(catalog.routes||{}).find(r=>r.outputs?.[item]);
- if(route){const k=routeCategory(route);return {text:`${k==='fishing'?'Рыбалка':k==='expedition'?'Экспедиция':k==='land'?'Работа на земле':'Лесная вылазка'} «${route.name}»: ${route.joint?Math.floor(route.outputs[item]/2):route.outputs[item]} шт. за ${timeText(route.seconds)}${S.me.level<route.level?` · откроется на ${route.level} уровне`:''}.`,go:()=>selectTab(k==='fishing'?'lake':k==='expedition'||k==='land'?'expeditions':'forest'),label:k==='fishing'?'К озеру':k==='expedition'||k==='land'?'К экспедициям':'В лес'};}
- const animal=Object.values(catalog.animals||{}).find(a=>a.outputs?.[item]);
- if(animal){const building=catalog.buildings?.[animal.building],built=stock.some(o=>o.type===animal.building),kept=stock.some(o=>o.type===animal.building&&o.animal===animal.id);return {text:`${animal.name}: ${!built?`сначала построй ${building?.name||animal.building}`:!kept?'посели животное в постройке':'покорми животных и забери продукцию'}.`,go:()=>built?projectPickBuilding(animal.building):openCatalog(NAV.sectionOf(animal.building,catalog)),label:built?'К животным':'К строительству'};}
- const recipe=Object.values(catalog.recipes||{}).filter(r=>r.outputs?.[item]).sort((a,b)=>a.level-b.level)[0];
- if(recipe){const built=stock.find(o=>o.type===recipe.building),building=catalog.buildings?.[recipe.building];return {text:`${recipe.name}: ${Object.entries(NAV.recipeInputs(recipe,built?.level)).map(([id,qty])=>`${itemName(id)} ×${qty}`).join(', ')}. ${built?'Готовится в постройке.':`Сначала построй ${building?.name||recipe.building}.`}`,go:()=>built?projectPickBuilding(recipe.building):openCatalog(NAV.sectionOf(recipe.building,catalog)),label:built?'К производству':'К строительству'};}
- return {text:'Способ получения пока не указан.'};
-}
 function projectHasAll(project,entry){const rows=Object.entries(projectMissing(project,entry));return rows.length>0&&rows.every(([id,q])=>(Number(entry.reserved?.[id])||0)>=q);}
+// Project materials read as a picture and «3 из 10» (players, 2026-12-11): what is put aside out of what the stage needs.
+// A chip opens «где взять» like any other needed good.
+function projectNeedChips(project,entry){const wrap=el('div',null,'goods project-needs');for(const [item,qty]of Object.entries(projectMissing(project,entry))){const held=Math.min(qty,Number(entry.reserved?.[item])||0),label=`${itemName(item)} ${held} из ${qty}`,b=button(null,()=>sourceDialog(item,qty-held),`good${held<qty?' missing':''}`);b.title=itemName(item);b.setAttribute('aria-label',`${label}. Где взять`);b.append(icon(item),el('span',label));wrap.append(b);}return wrap;}
 function projectPickBuilding(type){const building=(S.me?.objects||[]).find(o=>o.type===type);if(!building){selectTab('inventory');return;}farmViewEpoch++;S.selected=building.id;S.tab='object';scene.focus(building,true,sheetInset());showPanel();renderRail();renderPanel();}
 const minigameShelves={grain:'Зерновая полка',vegetable:'Овощная полка',berry:'Ягодная полка'};
 function renderMinigameResult(game,result,parent){
@@ -943,7 +928,7 @@ function projectStageSummary(project,entry=projectEntry(project),showProgress=tr
  box.append(el('strong',`Этап ${entry.stage+1} · ${stage.name||'Работа продолжается'}`,'project-stage-name'));
  const description=stage.description||def?.description;if(description)box.append(el('small',description,'project-stage-note'));
  if(entry.legacy_needs)box.append(el('small','Ранее отложенные материалы сохранены по прежней смете. Если вернуть их на склад, этап перейдёт на новую смету.','project-stage-note'));
- if(showProgress){const needs=projectMissing(project,entry),needTotal=Object.values(needs).reduce((n,q)=>n+q,0),held=Object.entries(needs).reduce((n,[id,q])=>n+Math.min(q,Number(entry.reserved?.[id])||0),0),line=el('div',null,'project-stage-progress');line.append(el('span',`${held} / ${needTotal} материалов`),meter(held,needTotal));box.append(line);}
+ if(showProgress&&Object.keys(projectMissing(project,entry)).length)box.append(projectNeedChips(project,entry));
  return box;
 }
 function renderProjectHouse(p){
@@ -969,25 +954,22 @@ function renderProjectInventoryShelf(p){
  if(!own())return;const state=projectState(),id=state.active,def=homeProjects()[id],shelf=el('section',null,'project-inventory-shelf');shelf.append(el('h3','Проекты дома','subheading'));
  if(!def){note('Собери нужные материалы для строительства дома. Выбери проект в панели дома.',shelf);shelf.append(button('Открыть дом',()=>projectPickBuilding('house'),'secondary small'));p.append(shelf);return;}
  const entry=projectEntry(id);shelf.append(projectStageSummary(id,entry));
- const summary=el('div',null,'project-inventory-needs');for(const [item,qty]of Object.entries(projectMissing(id,entry)))summary.append(el('span',`${itemName(item)} ${Number(entry.reserved?.[item])||0}/${qty}`));
- if(summary.childElementCount)shelf.append(summary);shelf.append(button(projectFinished(entry)?'Все этапы завершены':'Открыть проект дома',()=>projectPickBuilding('house'),'secondary small'));p.append(shelf);
+ if(Object.keys(projectMissing(id,entry)).length)shelf.append(projectNeedChips(id,entry));shelf.append(button(projectFinished(entry)?'Все этапы завершены':'Открыть проект дома',()=>projectPickBuilding('house'),'secondary small'));p.append(shelf);
 }
 function renderProjectBarnShelf(p){
  const state=projectState(),id=state.active,def=homeProjects()[id],shelf=el('section',null,'project-barn-shelf');shelf.append(el('h3','Материалы проекта','subheading'));
  if(!def){note('Выбери проект в доме — здесь появятся нужные материалы.',shelf);shelf.append(button('Открыть проекты дома',()=>projectPickBuilding('house'),'secondary small'));p.append(shelf);return;}
  const entry=projectEntry(id),finished=projectFinished(entry);shelf.append(el('strong',def.name,'project-barn-name'));
  if(finished){shelf.append(projectStageSummary(id,entry,false),button('Открыть проекты дома',()=>projectPickBuilding('house'),'secondary small'));p.append(shelf);return;}
- shelf.append(projectStageSummary(id,entry,false));const list=el('div',null,'project-material-list'),needs=projectMissing(id,entry);
- for(const [item,qty]of Object.entries(needs)){
-  const reserved=Number(entry.reserved?.[item])||0,free=Math.max(0,Number(S.me.inventory?.[item])||0),row=el('div',null,'project-material-row'),copy=el('div',null,'project-material-copy');
-  const source=projectMaterialSource(item);row.append(icon(item));copy.append(el('strong',itemName(item)),el('small',`Нужно ${qty} · отложено ${reserved} · свободно ${free}`),el('small',source.text,'project-material-source'));
-  if(source.go)copy.append(button(source.label,source.go,'text-button project-material-link'));row.append(copy);list.append(row);
- }
- if(!list.childElementCount)note('На этом этапе материалы не нужны.',shelf);else shelf.append(list);
+ shelf.append(projectStageSummary(id,entry,false));const needs=projectMissing(id,entry);
+ if(!Object.keys(needs).length)note('На этом этапе материалы не нужны.',shelf);else shelf.append(projectNeedChips(id,entry));
+ const canPut=Object.entries(needs).some(([item,q])=>(Number(S.me.inventory?.[item])||0)>0&&Math.max(0,q-(Number(entry.reserved?.[item])||0))>0);
+ if(projectHasAll(id,entry))note('Всё собрано — заверши этап в доме Филиныча.',shelf);else note(canPut?'Нужное есть на складе — отложи его для проекта.':'На складе пока нет нужного. Нажми на материал — подскажу, где его взять.',shelf);
  const ready=projectHasAll(id,entry),hasEscrow=Object.values(entry.reserved||{}).some(q=>q>0),actions=el('div',null,'project-actions');
- if(!ready)actions.append(button('Отложить доступное',()=>command('project_reserve',{project:id,stage:entry.stage,revision:entry.revision}),'secondary small',!Object.entries(needs).some(([item,q])=>(Number(S.me.inventory?.[item])||0)>0&&Math.max(0,q-(Number(entry.reserved?.[item])||0))>0)));
+ if(!ready)actions.append(button('Отложить со склада',()=>command('project_reserve',{project:id,stage:entry.stage,revision:entry.revision}),'secondary small',!canPut));
+ if(ready)actions.append(button('К дому Филиныча',()=>projectPickBuilding('house'),'primary small'));
  if(hasEscrow)actions.append(button('Освободить запасы',()=>command('project_release',{project:id,stage:entry.stage,revision:entry.revision}),'light small'));
- if(actions.childElementCount)shelf.append(actions);note('Зарезервированные продукты нельзя продать. После завершения этапа они отправятся мастерам.',shelf);p.append(shelf);
+ if(actions.childElementCount)shelf.append(actions);note('Отложенное нельзя продать. Когда этап готов, оно уходит мастерам.',shelf);p.append(shelf);
 }
 function renderOrders(p){heading('Доска заказов','ДЕЛА НА СЕГОДНЯ');let call=el('div',null,'callout owl-note'),t=el('div');t.append(el('strong','Филиныч уже ждёт урожай'),el('span','Заказы не пропадают. Мельница и курочки готовы к работе — загляни к ним после первого сбора.'));call.append(icon('owl'),t);p.append(call);
  marketCards(p);FRIEND_REQUESTS.boardCards(p);

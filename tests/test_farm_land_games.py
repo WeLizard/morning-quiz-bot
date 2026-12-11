@@ -261,6 +261,14 @@ def fixture_data():
             log = dict(v=1, throws=throws)
             cases.append(dict(name=f'{seed}/shoal/{name}', kind='shoal', plan_ref=f'shoal/{seed}', log=log,
                               result=lg.result('shoal', cp, log)))
+        # «Перегон»: the shepherd, the shepherd with whistles, a straight push, an early hand-in, nobody, broken logs
+        from tests.test_farm_herd_game import play, shepherd, straight_down
+        hp = plans['herd/' + seed] = lg.make_herd_plan(seed)
+        best = play(hp, shepherd)
+        for name, log in (('perfect', best), ('whistle', play(hp, shepherd, whistle_every=5000)), ('down', play(hp, straight_down)),
+                          ('early', play(hp, shepherd, end=12_000)), ('none', play(hp)),
+                          ('late', dict(best, end=1000)), ('soon', dict(v=1, moves=[], whistles=[1000, 2000], end=5000))):
+            cases.append(dict(name=f'{seed}/herd/{name}', kind='herd', plan_ref=f'herd/{seed}', log=log, result=lg.result('herd', hp, log)))
     return dict(rules=lg.public_rules(), plans=plans, cases=cases)
 
 

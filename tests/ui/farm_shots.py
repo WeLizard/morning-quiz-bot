@@ -468,6 +468,101 @@ def scenario_shoal(page, tag, full):
         shot(page, 'coast-production', tag)
 
 
+# ------------------------------------------------------------------------------------------------ «Перегон»
+HERD_READY = []
+
+
+def _herd_layout(w, h):
+    """herdLayout of land_games.js (JS Math.round: half up)."""
+    jr = lambda v: math.floor(v + .5)
+    band = jr(min(110, h * .16))
+    top, bottom, side = band + 4, h - 6, max(16, jr(w * .045))
+    k = min((w - 2 * side) / 1000, (bottom - top) / 1000)
+    return dict(k=k, x=jr((w - 1000 * k) / 2), y=jr(top + (bottom - top - 1000 * k) / 2))
+
+
+# The shepherd of tests/test_farm_herd_game.py, run in the page against the live herd (the overlay's read-only ``qwHerd``): the herd
+# is chaotic, so a log planned ahead drifts off as soon as a screenshot delays a touch; deciding on what is there now does not.
+HERD_DRIVER = """async ([until, plan, rules, lay, whistleEvery]) => {
+  const root = document.querySelector('.land-game'), c = root.querySelector('.fg-canvas'), F = rules.fx, fences = rules.fences;
+  const stage = (s, i) => s.pen[i] ? fences.length : fences.slice(0, -1).filter(fy => s.p[i][1] > fy * F).length;
+  const sleep = ms => new Promise(f => setTimeout(f, ms));
+  let last = -1, nextWhistle = whistleEvery || Infinity;
+  for (;;) {
+    const s = root.qwHerd && root.qwHerd();
+    if (!s || s.t >= until || s.pen.every(Boolean) || !document.querySelector('.land-game')) return s && s.t;
+    if (Math.floor(s.t / 100) > last) {
+      last = Math.floor(s.t / 100);
+      const free = s.p.map((_, i) => i).filter(i => !s.pen[i]), st = Math.min(...free.map(i => stage(s, i)));
+      const pts = free.filter(i => stage(s, i) === st).map(i => [s.p[i][0] / F, s.p[i][1] / F]);
+      const g = [pts.reduce((a, q) => a + q[0], 0) / pts.length, pts.reduce((a, q) => a + q[1], 0) / pts.length];
+      const T = [plan.gaps[st], fences[st] + 80], dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const far = pts.reduce((a, q) => dist(q, g) > dist(a, g) ? q : a, pts[0]);
+      let x, y;
+      if (dist(far, g) > 60 + 25 * Math.sqrt(pts.length)) { const d = dist(far, g); x = far[0] + (far[0] - g[0]) / d * 70; y = far[1] + (far[1] - g[1]) / d * 70; }
+      else { const d = dist(g, T) || 1; x = g[0] + (g[0] - T[0]) / d * 130; y = g[1] + (g[1] - T[1]) / d * 130; }
+      x = Math.max(0, Math.min(1000, Math.round(x))); y = Math.max(0, Math.min(1000, Math.round(y)));
+      const r = c.getBoundingClientRect();
+      c.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0, pointerId: 1,
+        clientX: r.left + lay.x + x * lay.k, clientY: r.top + lay.y + y * lay.k}));
+    }
+    if (s.t >= nextWhistle) {
+      const b = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Свистнуть');
+      if (b && !b.disabled) { b.click(); nextWhistle += whistleEvery; }
+    }
+    await sleep(15);
+  }
+}"""
+
+
+def _herd_drive(page, plan, lay, until, whistle_every=5000):
+    sys.path.insert(0, str(ROOT))
+    from qw_farm import land_games as lg
+    return page.evaluate(HERD_DRIVER, [until, plan, lg.HERD, lay, whistle_every])
+
+
+def scenario_herd(page, tag, full):
+    if not HERD_READY:
+        _stand_state('--level', '36', '--trips', 'flood_meadows=1,steppe_kurgan=1,south_caravan=1,stone_quarry=1,sea_coast=1,mountain_pasture=1',
+                     '--item', 'bread=20', '--item', 'tea=20', '--item', 'cheese=20', '--coins', '50000')
+        HERD_READY.append(1)
+    _clear_trips(page)
+    reload(page)
+    open_tab(page, 'expeditions')
+    page.locator('.card', has_text='Горное пастбище').first.scroll_into_view_if_needed()
+    shot(page, 'pasture-expedition', tag)
+    page.locator('.card', has_text='Летовка').first.scroll_into_view_if_needed()
+    shot(page, 'pasture-lands', tag)
+    _start(page, 'Летовка')
+    shot(page, 'herd-intro', tag)
+    plan = _land_trip(page, 'pasture_drive')['game']['plan']
+    left, top, w, h = _canvas(page)
+    lay = _herd_layout(w, h)
+    _shoal_go(page)
+    _herd_drive(page, plan, lay, 600)
+    shot(page, 'herd-start', tag)
+    _herd_drive(page, plan, lay, 5300)
+    shot(page, 'herd-whistle', tag)
+    if not full:
+        _leave(page)
+        page.wait_for_timeout(800)
+        _clear_trips(page)
+        return
+    _herd_drive(page, plan, lay, 16_000)
+    shot(page, 'herd-mid', tag)
+    _herd_drive(page, plan, lay, 60_000)
+    page.locator('.land-game .fg-result button', has_text='Готово').wait_for(timeout=15_000)
+    page.wait_for_timeout(400)
+    shot(page, 'herd-result', tag)
+    print('herd', tag, _land_trip(page, 'pasture_drive')['game'].get('penned'), 'penned')
+    page.get_by_role('button', name='Готово').click()
+    page.wait_for_timeout(800)
+    _clear_trips(page)
+    reload(page)
+    open_tab(page, 'production')
+    shot(page, 'pasture-production', tag)
+
+
 # ------------------------------------------------------------------------------------------------ «Вьюк на двоих»
 GUEST = {}
 

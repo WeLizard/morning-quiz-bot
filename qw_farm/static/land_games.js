@@ -1,6 +1,7 @@
 /* Games of the far lands' work routes: «Плетёнка» (weave, «Отмели с вайдой»), «Корень марены» (root, «Склон кургана») and the
- * joint «Вьюк на двоих» (pack, «Шафрановая стоянка»: two neighbours take turns, see openPackGame).
- * Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2, §4а.3; server: qw_farm/land_games.py.
+ * joint «Вьюк на двоих» (pack, «Шафрановая стоянка»: two neighbours take turns, see openPackGame), «Раскол», «Сеть у косяка» and
+ * «Перегон» (herd, «Горное пастбище»: a live sim of the herd, the replay steps it the same way).
+ * Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2–§4а.6; server: qw_farm/land_games.py.
  *
  * The first half is a 1:1 port of the pure rules (integers only; the server ships the plan in trip.game.plan). The client runs the
  * same steps live, so what the player sees is what the server will count. tests/js/farm_land_games.test.cjs runs the pure part in a
@@ -16,8 +17,12 @@ export const SPLIT={v:1,w:5,h:6,max_dim:3,block_min:2,block_max:9,waste_max:2,le
 export const SHOAL={v:1,size:1000,runs:5,speed_min:180,speed_max:300,angle_max:35,turn_min:1600,turn_max:3000,bend_min:35,
  bend_max:70,y_min:200,y_max:800,x_in:30,stay_ms:4000,run_max:8000,first_ms:300,ripple_ms:500,dive_ms:1000,
  flight_ms:900,haul_ms:1200,radius:110,full:60,zero:170,limit_ms:60000,step_ms:50};
-export const LAND={weave:WEAVE,root:ROOT,split:SPLIT,shoal:SHOAL,pack:PACK,bonus:600};
-export const LAND_KINDS=['weave','root','split','shoal','pack'];
+export const HERD={v:1,size:1000,yaks:7,fences:[290,480,670,840],gap:220,gap_min:180,gap_max:820,shift:300,start_y:[90,190],
+ fx:16,step_ms:50,limit_ms:60000,yak_r:30,fear:240,flee:40,coh:5,coh_far:70,whistle_coh:26,whistle_ms:1500,
+ whistle_gap:5000,sep:36,wander:9,wander_ms:1000,downhill:1,damp:[7,8],yak_max:11,dog_max:24,stubborn:[3,5],
+ stubborn_ms:[1500,3000],fence_pad:24,dog0:[500,20]};
+export const LAND={weave:WEAVE,root:ROOT,split:SPLIT,shoal:SHOAL,herd:HERD,pack:PACK,bonus:600};
+export const LAND_KINDS=['weave','root','split','shoal','herd','pack'];
 const DIRS=[[1,0,-1,4],[2,1,0,8],[4,0,1,1],[8,-1,0,2]];          // bit, dx, dy, opposite bit (N, E, S, W)
 const idiv=(a,b)=>(a-a%b)/b;
 const isInt=v=>Number.isInteger(v);
@@ -210,7 +215,70 @@ export function shoalResult(plan,log,rules=LAND){
  const weight=runs.reduce((a,r)=>a+r.w,0),score=fdiv(runs.reduce((a,r,i)=>a+r.w*catches[i],0),weight);
  return {score,end,throws:throws.length,caught:catches.filter(c=>c).length,catches,starts};
 }
-const LAND_RESULT={weave:weaveResult,root:rootResult,split:splitResult,shoal:shoalResult,pack:(plan,log,rules)=>packState(plan,log,rules)?packFinish(plan,log,rules):null};
+/* ---- «Перегон» (land_games.py HERD): the dog runs to the finger, the yaks flee it, keep to the herd and pass the walls at the gates */
+const GR=rules=>LR(rules).herd||HERD;
+const isq=n=>n>0?Math.floor(Math.sqrt(n)):0;
+export function herdStart(plan,rules=LAND){
+ const H=GR(rules),F=H.fx;
+ return {t:0,p:plan.yaks.map(([x,y])=>[x*F,y*F]),v:plan.yaks.map(()=>[0,0]),pen:plan.yaks.map(()=>false),dog:[H.dog0[0]*F,H.dog0[1]*F],target:null,whistle:null};
+}
+export function herdStage(st,i,rules=LAND){const H=GR(rules);if(st.pen[i])return H.fences.length;let n=0;for(let k=0;k<H.fences.length-1;k++)if(st.p[i][1]>H.fences[k]*H.fx)n++;return n;}
+export function herdScore(st,rules=LAND){let s=0;for(let i=0;i<st.p.length;i++)s+=herdStage(st,i,rules);return fdiv(1000*s,st.p.length*GR(rules).fences.length);}
+export const herdStubborn=(plan,i,t)=>plan.stubborn[i].some(([a,b])=>a<=t&&t<b);
+export const herdWhistleOk=(st,rules=LAND)=>st.whistle===null||st.t-st.whistle>=GR(rules).whistle_gap;
+export const herdPenned=st=>st.pen.filter(Boolean).length;
+export function herdStep(plan,st,rules=LAND){
+ const H=GR(rules),F=H.fx;
+ if(st.target){const tx=st.target[0]*F,ty=st.target[1]*F,dx=tx-st.dog[0],dy=ty-st.dog[1],d=isq(dx*dx+dy*dy),m=H.dog_max*F;
+  st.dog=d<=m?[tx,ty]:[st.dog[0]+fdiv(dx*m,d),st.dog[1]+fdiv(dy*m,d)];}
+ const t=st.t,free=[];st.pen.forEach((q,i)=>{if(!q)free.push(i);});
+ if(free.length){
+  const p=st.p,v=st.v;let cx=0,cy=0;for(const i of free){cx+=p[i][0];cy+=p[i][1];}cx=fdiv(cx,free.length);cy=fdiv(cy,free.length);
+  const whistling=st.whistle!==null&&t-st.whistle<H.whistle_ms,R=H.fear*F,S2=2*H.yak_r*F,far=H.coh_far*F,wk=fdiv(t,H.wander_ms),last=H.fences.length-1;
+  for(const i of free){
+   const [px,py]=p[i];let ax=0,ay=H.downhill;
+   const dx=px-st.dog[0],dy=py-st.dog[1],d=isq(dx*dx+dy*dy),near=d<R;
+   if(near&&d>0){const f=fdiv(fdiv((R-d)*H.flee,R),herdStubborn(plan,i,t)?3:1);ax+=fdiv(dx*f,d);ay+=fdiv(dy*f,d);}
+   const gx=cx-px,gy=cy-py,dc=isq(gx*gx+gy*gy);
+   if((dc>far||whistling)&&dc>0){const k=whistling?H.whistle_coh:H.coh;ax+=fdiv(gx*k,dc);ay+=fdiv(gy*k,dc);}
+   for(const j of free){if(j===i)continue;let sx=px-p[j][0],sy=py-p[j][1],s=isq(sx*sx+sy*sy);
+    if(s<S2){if(s===0){sx=i>j?1:-1;sy=0;s=1;}const f=fdiv((S2-s)*H.sep,S2);ax+=fdiv(sx*f,s);ay+=fdiv(sy*f,s);}}
+   if(!near&&!whistling){const w=plan.wander[i][wk];ax+=fdiv(w[0]*H.wander,64);ay+=fdiv(w[1]*H.wander,64);}
+   let vx=fdiv((v[i][0]+ax)*H.damp[0],H.damp[1]),vy=fdiv((v[i][1]+ay)*H.damp[0],H.damp[1]);
+   const sp=isq(vx*vx+vy*vy),m=H.yak_max*F;if(sp>m){vx=fdiv(vx*m,sp);vy=fdiv(vy*m,sp);}
+   const lo=H.yak_r*F,hi=(H.size-H.yak_r)*F;let nx=Math.max(lo,Math.min(hi,px+vx)),ny=Math.max(lo,Math.min(hi,py+vy));
+   H.fences.forEach((fy,k)=>{
+    const Y=fy*F,pad=H.fence_pad*F,gl=(plan.gaps[k]-fdiv(H.gap,2)+H.yak_r)*F,gr=(plan.gaps[k]+fdiv(H.gap,2)-H.yak_r)*F,inside=gl<=nx&&nx<=gr;
+    if(py<=Y&&Y<ny&&!inside){ny=Math.min(ny,Y-pad);vy=0;}
+    else if(py>=Y&&Y>ny&&!inside){ny=Math.max(ny,Y+pad);vy=0;}
+    else if(!inside&&Math.abs(ny-Y)<pad)ny=py<Y?Y-pad:Y+pad;
+    if(k===last&&py<=Y&&Y<ny&&inside)st.pen[i]=true;
+   });
+   p[i]=[nx,ny];v[i]=[vx,vy];
+  }
+ }
+ st.t=t+H.step_ms;
+}
+export function herdResult(plan,log,rules=LAND){
+ const H=GR(rules);
+ if(!log||typeof log!=='object'||Array.isArray(log)||Object.keys(log).sort().join()!=='end,moves,v,whistles'||log.v!==H.v)return null;
+ const {moves,whistles,end}=log;
+ if(!Array.isArray(moves)||!Array.isArray(whistles)||!isInt(end)||end<0||end>H.limit_ms||end%H.step_ms)return null;
+ let prev=-1;
+ for(const mv of moves){if(!Array.isArray(mv)||mv.length!==3||!mv.every(isInt))return null;const [ms,x,y]=mv;
+  if(!(prev<ms&&ms<=end&&ms%H.step_ms===0&&0<=x&&x<=H.size&&0<=y&&y<=H.size))return null;prev=ms;}
+ prev=null;
+ for(const ms of whistles){if(!isInt(ms)||ms<0||ms>end||ms%H.step_ms||(prev!==null&&ms-prev<H.whistle_gap))return null;prev=ms;}
+ const st=herdStart(plan,rules);let mi=0,wi=0;
+ while(st.t<end&&!st.pen.every(Boolean)){
+  if(mi<moves.length&&moves[mi][0]===st.t){st.target=moves[mi].slice(1);mi++;}
+  if(wi<whistles.length&&whistles[wi]===st.t){st.whistle=st.t;wi++;}
+  herdStep(plan,st,rules);
+ }
+ if(mi<moves.length||wi<whistles.length)return null;
+ return {score:herdScore(st,rules),end:st.t,penned:herdPenned(st),moves:moves.length,whistles:whistles.length};
+}
+const LAND_RESULT={weave:weaveResult,root:rootResult,split:splitResult,shoal:shoalResult,herd:herdResult,pack:(plan,log,rules)=>packState(plan,log,rules)?packFinish(plan,log,rules):null};
 export const landResult=(kind,plan,log,rules=LAND)=>LAND_RESULT[kind](plan,log,rules);
 export const landQuality=(score,rules=LAND)=>1000+idiv(LR(rules).bonus*score,1000);
 const scaled=(outputs,q)=>{const r={};for(const [k,v] of Object.entries(outputs))r[k]=Math.max(v,idiv(v*q+500,1000));return r;};
@@ -244,7 +312,12 @@ const SHOAL_HELP='Под водой идёт косяк сельди: за ни�
 LAND_TEXT.shoal={title:'Сеть у косяка',aria:'Море с косяком сельди: коснись воды, чтобы бросить сеть; стрелки двигают прицел, Enter бросает',help:SHOAL_HELP,
  act:'Сдать улов',heading:'Сеть выбрана',intro:'Ловлю сам',time:'до минуты',warn:10,begin:'Смотри на круги ряби: они показывают, куда идёт косяк.',
  rules:'Пять заходов косяка сельди. Круги ряби показывают, куда он плывёт, а чайка ныряет туда, где он повернёт. Сеть летит почти секунду — бросай туда, где косяк будет. Один бросок на заход: чем ближе к косяку, тем больше улов.'};
+const HERD_HELP='Собака бежит за пальцем, яки уходят от неё. Заходи стаду за спину и гони его к воротам: ограды яки не перепрыгнут. Свист на полторы секунды сбивает стадо в кучу.';
+LAND_TEXT.herd={title:'Перегон',aria:'Склон с яками: веди пальцем, собака бежит за ним; стрелки двигают собаку, пробел — свист',help:HERD_HELP,
+ act:'Загнать',heading:'Перегон окончен',intro:'Гоню сам',time:'минута',warn:10,begin:'Веди пальцем: собака бежит за ним, а яки уходят от собаки.',
+ rules:'Семь яков на склоне, внизу — загон. Собака бежит за пальцем, яки уходят от неё. Ворота в оградах стоят вразнобой: заходи стаду за спину и гони его к ним. Свист сбивает стадо в кучу. Больше яков в загоне — больше молока.'};
 const runWord=n=>n%10===1&&n%100!==11?'заходе':'заходах';
+const yakWord=n=>n%10===1&&n%100!==11?'як':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'яка':'яков';
 const wedgeWord=n=>n%10===1&&n%100!==11?'клин':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'клина':'клиньев';
 
 /**
@@ -253,7 +326,7 @@ const wedgeWord=n=>n%10===1&&n%100!==11?'клин':n%10>=2&&n%10<=4&&(n%100<12||
  */
 export function openLandGame(opts){
  if(opts.trip.game.kind==='pack')return openPackGame(opts);
- const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave',split=kind==='split',shoal=kind==='shoal';
+ const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave',split=kind==='split',shoal=kind==='shoal',herd=kind==='herd';
  const R=lr[kind],TX=LAND_TEXT[kind];
  if(plan.v!==R.v)throw new Error('old land plan');
  const name=opts.itemName||(id=>id),prev=document.activeElement,inerted=[];
@@ -267,8 +340,10 @@ export function openLandGame(opts){
  const hud=node('div','fg-hud'),forecast=node('div','fg-forecast'),stat=node('div','fg-stat'),help=node('p','fg-help',TX.help),status=node('div','fg-status');
  status.setAttribute('role','status');hud.append(forecast,stat,help,status);
  const sr=node('div','fg-sr');sr.setAttribute('role','status');sr.setAttribute('aria-live','polite');
- const controls=node('div','fg-controls tg-controls'),act=btn(TX.act,'fg-act secondary tg-big',()=>finish()),skip=btn('Без игры','fg-act',()=>requestClose());
+ const controls=node('div','fg-controls tg-controls'),act=btn(TX.act,herd?'fg-act secondary':'fg-act secondary tg-big',()=>finish()),skip=btn('Без игры','fg-act',()=>requestClose());
  skip.title='Закрыть игру: работа продолжится как обычно, без бонуса (можно вернуться к игре, пока не вышло время)';
+ const whistleBtn=herd?btn('Свистнуть','fg-act primary tg-big',()=>herdWhistle()):null;
+ if(whistleBtn){whistleBtn.title='Свист на полторы секунды сбивает стадо в кучу; не чаще раза в 5 секунд';controls.append(whistleBtn);}
  controls.append(act,skip);root.append(top,stage,hud,controls,sr);document.body.append(root);document.body.classList.add('fg-open');
  for(const el of [...document.body.children])if(el!==root&&!el.inert){el.inert=true;inerted.push(el);}
  let size={w:300,h:300,dpr:1};
@@ -292,9 +367,13 @@ export function openLandGame(opts){
  /* ---- state: shoal (the same clock as the replay: a run starts at ``runStart``, a thrown net lands at ``net.at``) */
  const throws=[],catches=shoal?plan.runs.map(()=>null):[];let run=0,runStart=0,net=null,aim=shoal?{x:500,y:500}:null,keyAim=false,shoalOver=false;
  const landed=()=>catches.map((c,i)=>net&&!net.shown&&net.run===i?0:c||0);/* a net still in the air tells nothing yet */
+ /* ---- state: herd (the live sim is the replay: a step every step_ms of game time; the finger and the whistle apply at the next step) */
+ const hst=herd?herdStart(plan,rules):null,hmoves=[],hwhistles=[],hlook=herd?plan.yaks.map(()=>Math.PI/2):[];
+ if(herd)root.qwHerd=()=>({t:hst.t,p:hst.p.map(q=>q.slice()),pen:hst.pen.slice(),target:hst.target&&hst.target.slice(),whistle:hst.whistle});
+ let hprev=null,hwant=null,hwantWhistle=false,herdOver=false,herdDown=false,hdogA=Math.PI/2,hkey=herd?{x:500,y:120}:null;
  const shoalScore=()=>{const wt=plan.runs.reduce((a,r)=>a+r.w,0),c=landed();return idiv(plan.runs.reduce((a,r,i)=>a+r.w*c[i],0),wt);};
  const score=()=>weave?weaveScore(plan,taps.length,woven,matched(masks,W,H),start0,total,rules):split?splitScore(plan,pieces).score
-  :shoal?shoalScore():idiv((st.got.size-1)*1000,beadTotal);
+  :shoal?shoalScore():herd?herdScore(hst,rules):idiv((st.got.size-1)*1000,beadTotal);
  function paint(){
   const s=score(),q=landQuality(s,rules);
   if(weave){
@@ -304,6 +383,12 @@ export function openLandGame(opts){
   }else if(shoal){
    {const got=landed().filter(c=>c).length;setText(stat,`Заход ${Math.min((net?net.run:run)+1,plan.runs.length)} из ${plan.runs.length} · улов в ${got} ${runWord(got)}`);}
    setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
+  }else if(herd){
+   const pen=herdPenned(hst),ok=herdWhistleOk(hst,rules),wait=ok?0:Math.ceil((R.whistle_gap-(hst.t-hst.whistle))/1000);
+   setText(stat,`Яков в загоне: ${pen} из ${plan.yaks.length}`);
+   setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
+   setText(whistleBtn,ok||herdOver||done?'Свистнуть':`Свист через ${wait} с`);
+   whistleBtn.disabled=!started||done||sending||herdOver||!ok||hwantWhistle;
   }else if(split){
    setText(stat,`Клиньев осталось: ${plan.wedges-spent} из ${plan.wedges} · блоков по заказу: ${splitScore(plan,pieces).blocks} из ${plan.order.length}`);
    setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
@@ -419,6 +504,25 @@ export function openLandGame(opts){
   throws.push([t,x,y]);catches[run]=shoalCatch(plan.runs[run],t-runStart+S.flight_ms,x,y,rules);
   net={run,x,y,at:t+S.flight_ms,from:t,shown:false,start:runStart};runStart=t+S.flight_ms+S.haul_ms;run++;buzz(6);paint();
  }
+ /* ---- herd input: the finger (or the arrows) is where the dog runs; the clock steps the herd (herdTick) */
+ const herdField=(px,py)=>{const lay=herdLayout(size.w,size.h);return [Math.max(0,Math.min(R.size,Math.round((px-lay.x)/lay.k))),Math.max(0,Math.min(R.size,Math.round((py-lay.y)/lay.k)))];};
+ function herdAim(x,y){if(!started||done||sending||herdOver)return;hwant=[x,y];}
+ function herdWhistle(){if(!started||done||sending||herdOver||!herdWhistleOk(hst,rules))return;hwantWhistle=true;paint();}
+ function herdTick(t){
+  if(!started||herdOver||done||sending)return;
+  const S=R;let stepped=false;
+  while(hst.t+S.step_ms<=t&&hst.t<S.limit_ms&&!hst.pen.every(Boolean)){
+   if(hwant&&(!hst.target||hwant[0]!==hst.target[0]||hwant[1]!==hst.target[1])){hst.target=hwant.slice();hmoves.push([hst.t,hwant[0],hwant[1]]);}
+   if(hwantWhistle){hwantWhistle=false;if(herdWhistleOk(hst,rules)){hst.whistle=hst.t;hwhistles.push(hst.t);buzz([10,30,10]);}}
+   hprev={p:hst.p.map(q=>q.slice()),dog:hst.dog.slice()};
+   const before=herdPenned(hst);herdStep(plan,hst,rules);stepped=true;
+   const now=herdPenned(hst);
+   if(now>before){buzz([16]);const left=plan.yaks.length-now;if(left){say(`В загоне ${now} ${yakWord(now)}. Осталось ${left}.`);announce(`В загоне ${now} из ${plan.yaks.length}.`);}}
+  }
+  if(hst.pen.every(Boolean)){herdOver=true;say('Всё стадо в загоне!');announce('Всё стадо в загоне.');setTimeout(()=>finish(),reducedMotion()?200:900);}
+  else if(hst.t>=S.limit_ms){herdOver=true;say('Минута вышла — считаем, кто куда дошёл.');setTimeout(()=>finish(),reducedMotion()?200:700);}
+  if(stepped)paint();
+ }
  const shoalField=(px,py)=>{const lay=shoalLayout(size.w,size.h);return [(px-lay.x)/lay.k,(py-lay.y)/lay.k,lay];};
  function splitStep(dir){
   const cands=splitCands();if(!cands.length)return;
@@ -428,9 +532,10 @@ export function openLandGame(opts){
  const pos=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
  canvas.addEventListener('pointerdown',e=>{if(e.button>0)return;e.preventDefault();try{canvas.setPointerCapture?.(e.pointerId);}catch{}canvas.focus({preventScroll:true});
   const [x,y]=pos(e);if(weave){const c=cellAt(x,y);if(c>=0)tapCell(c);}else if(split)splitTap(x,y);
-  else if(shoal){const [fx,fy]=shoalField(x,y);if(fx>=-40&&fx<=R.size+40&&fy>=-40&&fy<=R.size+40){keyAim=false;shoalThrow(fx,fy);}}else rootDown(x,y);});
- canvas.addEventListener('pointermove',e=>{if(kind!=='root')return;const [x,y]=pos(e);rootMove(x,y);});
- for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,()=>{if(kind==='root')rootUp();});
+  else if(shoal){const [fx,fy]=shoalField(x,y);if(fx>=-40&&fx<=R.size+40&&fy>=-40&&fy<=R.size+40){keyAim=false;shoalThrow(fx,fy);}}
+  else if(herd){herdDown=true;keyAim=false;herdAim(...herdField(x,y));}else rootDown(x,y);});
+ canvas.addEventListener('pointermove',e=>{const [x,y]=pos(e);if(herd){if(herdDown)herdAim(...herdField(x,y));return;}if(kind!=='root')return;rootMove(x,y);});
+ for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,()=>{if(kind==='root')rootUp();herdDown=false;});
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
 
  function onKey(e){
@@ -440,6 +545,14 @@ export function openLandGame(opts){
   if(e.code==='Tab'){const scope=root.querySelector('.fg-confirm')||root.querySelector('.fg-result')||root,items=[...scope.querySelectorAll('button:not(:disabled),canvas')];
    if(items.length){const i=items.indexOf(document.activeElement),n=e.shiftKey?(i<=0?items.length-1:i-1):(i<0||i>=items.length-1?0:i+1);e.preventDefault();e.stopPropagation();items[n].focus();}return;}
   if(document.activeElement!==canvas)return;
+  if(herd){
+   const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.code];
+   if(mv){e.preventDefault();keyAim=true;const b=hwant||hst.target||[hkey.x,hkey.y];
+    hkey.x=Math.max(0,Math.min(R.size,b[0]+mv[0]*50));hkey.y=Math.max(0,Math.min(R.size,b[1]+mv[1]*50));herdAim(hkey.x,hkey.y);return;}
+   if(e.code==='Space'||e.code==='KeyW'){e.preventDefault();if(!e.repeat)herdWhistle();}
+   else if(e.code==='Enter'){e.preventDefault();if(!e.repeat)finish();}
+   return;
+  }
   if(shoal){
    const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.code];
    if(mv){e.preventDefault();keyAim=true;aim.x=Math.max(0,Math.min(R.size,aim.x+mv[0]*40));aim.y=Math.max(0,Math.min(R.size,aim.y+mv[1]*40));return;}
@@ -462,7 +575,8 @@ export function openLandGame(opts){
  /* ---- sending / result / closing */
  function finish(){
   if(done||sending||closed||!started)return;
-  live=null;sel=null;submit(weave?{v:R.v,taps:taps.slice()}:split?{v:R.v,cuts:cuts.map(c=>c.slice())}:shoal?{v:R.v,throws:throws.map(c=>c.slice())}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
+  live=null;sel=null;submit(weave?{v:R.v,taps:taps.slice()}:split?{v:R.v,cuts:cuts.map(c=>c.slice())}:shoal?{v:R.v,throws:throws.map(c=>c.slice())}
+   :herd?{v:R.v,moves:hmoves.map(c=>c.slice()),whistles:hwhistles.slice(),end:hst.t}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
  }
  async function submit(payload){
   sending=true;paint();
@@ -484,6 +598,7 @@ export function openLandGame(opts){
   const txt=node('div');txt.append(node('div','lj-big',goodsText(final,name)),node('div','fg-compare',`база ${goodsText(trip.outputs,name)} · ${times(q)} за ручную работу`));sum.append(txt);
   const line=weave?(local&&local.woven?`Корзина сплетена за ${local.taps} поворот${local.taps%10===1&&local.taps%100!==11?'':local.taps%10>=2&&local.taps%10<=4&&(local.taps%100<12||local.taps%100>14)?'а':'ов'} (без лишних хватило бы ${plan.par}).`:`Корзина не сошлась: сошлось концов ${local?local.matched:0} из ${total}.`)
    :shoal?`Улов в ${local?local.caught:0} ${runWord(local?local.caught:0)} из ${plan.runs.length}${local&&local.caught===plan.runs.length?': ни один косяк не ушёл':''}.`
+   :herd?`В загоне ${local?local.penned:0} ${yakWord(local?local.penned:0)} из ${plan.yaks.length}${local&&local.penned===plan.yaks.length?': всё стадо дома':''}.`
    :split?`Годных блоков по заказу: ${local?local.blocks:0} из ${plan.order.length}; ушло ${local?local.wedges:0} ${wedgeWord(local?local.wedges:0)} из ${plan.wedges}.`
    :`Вынуто бусин корня: ${local?local.got:0} из ${beadTotal}${local&&local.lost?`, порвано и осталось в земле: ${local.lost}`:', ни одного разрыва'}.`;
   const better=q>1000;
@@ -497,7 +612,7 @@ export function openLandGame(opts){
  }
  function requestClose(){
   if(closed)return;
-  if(done||!started||!(weave?taps:split?cuts:shoal?throws:strokes).length){finishClose();return;}
+  if(done||!started||!(weave?taps:split?cuts:shoal?throws:herd?hmoves:strokes).length){finishClose();return;}
   if(confirming)return;
   live=null;confirming=true;
   const box=node('div','fg-confirm');box.setAttribute('role','alertdialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Выйти из игры?');
@@ -542,6 +657,18 @@ export function openLandGame(opts){
   else if(keyAim&&document.activeElement===canvas)v.aim={x:aim.x,y:aim.y};
   return v;
  }
+ // The herd at game time t: 50 ms behind the sim, between the last two steps; a yak turns where it goes, a penned one rests.
+ function herdView(t){
+  const S=R,F=S.fx,f=hprev?Math.max(0,Math.min(1,(t-hst.t)/S.step_ms)):1,mix=(a,b)=>a+(b-a)*f;
+  const P=(i,k)=>(hprev?mix(hprev.p[i][k],hst.p[i][k]):hst.p[i][k])/F;
+  const yaks=hst.p.map((q,i)=>{const v=hst.v[i];if(!hst.pen[i]&&Math.abs(v[0])+Math.abs(v[1])>8){let d=Math.atan2(v[1],v[0])-hlook[i];d=Math.atan2(Math.sin(d),Math.cos(d));hlook[i]+=d*.2;}
+   return {x:P(i,0),y:P(i,1),a:hlook[i],pen:hst.pen[i],graze:started&&!hst.pen[i]&&herdStubborn(plan,i,hst.t)};});
+  const dx=hst.dog[0]-(hprev?hprev.dog[0]:hst.dog[0]),dy=hst.dog[1]-(hprev?hprev.dog[1]:hst.dog[1]),moving=Math.abs(dx)+Math.abs(dy)>4;
+  if(moving){let d=Math.atan2(dy,dx)-hdogA;d=Math.atan2(Math.sin(d),Math.cos(d));hdogA+=d*.35;}
+  const dog={x:(hprev?mix(hprev.dog[0],hst.dog[0]):hst.dog[0])/F,y:(hprev?mix(hprev.dog[1],hst.dog[1]):hst.dog[1])/F,a:hdogA,run:moving?performance.now()/60:0};
+  const target=hwant?{x:hwant[0],y:hwant[1]}:null,whistle=hst.whistle!==null&&hst.t-hst.whistle<S.whistle_ms?((t-hst.whistle)/600)%1:null;
+  return {plan,fences:S.fences,half:fdiv(S.gap,2),yaks,dog,target,whistle,penned:herdPenned(hst),total:plan.yaks.length};
+ }
  /* ---- layout and the loop */
  function layout(){
   if(closed)return;
@@ -553,10 +680,11 @@ export function openLandGame(opts){
  function draw(){
   if(closed)return;
   const now=performance.now(),t=started?tNow():0;
+  if(herd&&started&&!done&&!sending)herdTick(Math.min(Math.round(t),R.limit_ms));
   const lf=Math.max(0,(deadline-now)/1000),gameLeft=started?Math.max(0,(R.limit_ms-t)/1000):R.limit_ms/1000,shown=Math.min(lf,gameLeft);
   timer.textContent=`Осталось ${mmss(shown)}`;timer.classList.toggle('warn',shown<=TX.warn);
   if(lf<=0&&!done&&!sending&&started){done=true;showNote('Время вышло','Окно мини-игры закрылось. Работа идёт как обычно, без бонуса.');}
-  else if(started&&!done&&!sending&&!confirming&&t>R.limit_ms)finish();
+  else if(started&&!done&&!sending&&!confirming&&t>R.limit_ms&&!herd)finish();
   const g=canvas.getContext('2d'),{w,h,dpr}=size;
   g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
   const look={night:isNight(),contrast:isContrast(),calm:reducedMotion(),now};
@@ -564,6 +692,7 @@ export function openLandGame(opts){
   else if(split){const r=splitScore(plan,pieces);drawSplitScene(g,w,h,{...look,plan,pieces,flags:r.flags,taken:r.taken,hover:sel,crack,
    wedges:{left:plan.wedges-spent,total:plan.wedges},over:done||sending||splitOver,focus:document.activeElement===canvas&&started});}
   else if(shoal){if(started&&!done&&!sending)shoalTick(Math.round(t));drawShoalScene(g,w,h,{...look,...shoalView(started?Math.round(t):0)});}
+  else if(herd)drawHerdScene(g,w,h,{...look,...herdView(started?t:0)});
   else drawRootScene(g,w,h,{...look,field:field(),plan,st,live:!!live,finger,strain,flash,started});
   raf=requestAnimationFrame(draw);
  }
@@ -1376,4 +1505,185 @@ export function openPackGame(opts){
  if(v0.g.state==='done')showResult(v0.g);
  else if(v0.open&&!v0.g.moves.some((m,i)=>i%2===side))showIntro();
  return {close:finishClose,requestClose:()=>{finishClose();return true;}};
+}
+
+/* ---------------------------------------------------------------- «Перегон»: a summer pasture seen from above, peaks on the skyline,
+ * stone walls with gates down the slope, the pen with the summer hut at the bottom. */
+
+export const HERD_LOOK={
+ day:{sky:['#bfe0f0','#eef3e6'],peak:'#8e9cab',peakDark:'#6f7d8c',snow:'#ffffff',hill:'#9cc07c',hillFar:'#b8d39a',
+  meadow:['#a9cf86','#8fbd6c'],stripe:'#9ac576',tuft:'#6f9f52',flower:'#ffffff',flower2:'#c48fd0',flowerEye:'#f0c64a',
+  scree:'#b7b1a3',screeDark:'#8f897c',stone:'#c9c3b5',stoneDark:'#9a9384',stoneLight:'#e4dfd3',trail:'#d8c99c',
+  post:'#8a6440',postDark:'#5f432a',rail:'#a77c50',earth:'#c9ad7f',hay:'#e3c66a',hayDark:'#b99a45',roof:'#a5553d',wall:'#d9cfbd',
+  yak:'#4b3528',yakDark:'#2f2118',yakFringe:'#3a281d',horn:'#efe4c8',muzzle:'#8c6b55',rim:null,dog:'#24201d',dogWhite:'#f4f1ea',
+  shadow:'#2d4a1f',pine:'#4f7d4a',pineDark:'#3c6439',ring:'#fff3c4',ringEdge:'#5b4a1e',whistle:'#ffffff',chip:'#ffffffcc',text:'#22333a',ok:'#3f8f4e',sun:'#fff4cf'},
+ night:{sky:['#16233a','#2e4560'],peak:'#3f4c5c',peakDark:'#323d4b',snow:'#c9d6e2',hill:'#2f4a3a',hillFar:'#38533f',
+  meadow:['#2f4b37','#27412f'],stripe:'#2b4733',tuft:'#1f3627',flower:'#cfd8dc',flower2:'#7d6390',flowerEye:'#bfa04a',
+  scree:'#4d4a45',screeDark:'#3a3834',stone:'#6c6960',stoneDark:'#4d4a43',stoneLight:'#8a867b',trail:'#4f4a39',
+  post:'#5a412a',postDark:'#3e2c1c',rail:'#6b5034',earth:'#5a4b37',hay:'#8f7d45',hayDark:'#6d5f33',roof:'#6e3a2b',wall:'#7c766b',
+  yak:'#6a5140',yakDark:'#4a3729',yakFringe:'#56412f',horn:'#e6dcc2',muzzle:'#8f735f',rim:'#e9dcc0',dog:'#1a1715',dogWhite:'#d9d6cf',
+  shadow:'#0c1a10',pine:'#2c4634',pineDark:'#203829',ring:'#fff3c4',ringEdge:'#3a2b1b',whistle:'#e8f1f2',chip:'#0b1a26cc',text:'#e8f1f2',ok:'#7fd18e',sun:'#f3edc8'}
+};
+export function herdLayout(w,h){
+ const band=Math.round(Math.min(110,h*.16)),top=band+4,bottom=h-6,side=Math.max(16,Math.round(w*.045));
+ const k=Math.min((w-2*side)/1000,(bottom-top)/1000);
+ return {band,k,off:Math.max(10,26*k),x:Math.round((w-1000*k)/2),y:Math.round(top+(bottom-top-1000*k)/2),top,bottom};
+}
+const hat=(lay,x,y)=>[lay.x+x*lay.k,lay.y+y*lay.k];
+
+function herdBackdrop(g,w,h,lay,L,s){
+ const band=lay.band,sky=g.createLinearGradient(0,0,0,band);sky.addColorStop(0,L.sky[0]);sky.addColorStop(1,L.sky[1]);g.fillStyle=sky;g.fillRect(0,0,w,band+2);
+ if(s.night){g.fillStyle='#f3edc8';for(let i=0;i<20;i++){g.globalAlpha=.4+hash(i,4)*.5;g.fillRect(hash(i,1)*w,hash(i,2)*band*.5,1.6,1.6);}g.globalAlpha=1;
+  g.beginPath();g.arc(w*.7,band*.28,10,0,TAU);g.fill();g.fillStyle=L.sky[0];g.beginPath();g.arc(w*.7+5,band*.25,9,0,TAU);g.fill();}
+ else{g.fillStyle=L.sun;g.beginPath();g.arc(w*.7,band*.3,13,0,TAU);g.fill();}
+ // three ranges of peaks with snow caps, then the far green shoulder of the pasture
+ const hz=band;
+ const peaks=[[.08,.18],[.24,.06],[.42,.22],[.58,.02],[.8,.14],[.96,.08]];
+ for(const [px,py] of peaks){const x=w*px,y=band*(py+.12),bw=w*.16+band*.4;
+  g.fillStyle=L.peakDark;g.beginPath();g.moveTo(x-bw,hz);g.lineTo(x,y);g.lineTo(x+bw,hz);g.fill();
+  g.fillStyle=L.peak;g.beginPath();g.moveTo(x-bw,hz);g.lineTo(x,y);g.lineTo(x+bw*.25,hz);g.fill();
+  const sh=(hz-y)*.28;g.fillStyle=L.snow;g.beginPath();g.moveTo(x,y);g.lineTo(x-bw*sh/(hz-y),y+sh);g.lineTo(x-bw*sh/(hz-y)*.4,y+sh*.8);g.lineTo(x,y+sh*1.05);
+  g.lineTo(x+bw*sh/(hz-y)*.45,y+sh*.75);g.lineTo(x+bw*sh/(hz-y),y+sh);g.fill();}
+ g.fillStyle=L.hillFar;g.beginPath();g.moveTo(0,hz-band*.12);g.quadraticCurveTo(w*.3,hz-band*.3,w*.55,hz-band*.14);g.quadraticCurveTo(w*.8,hz-band*.02,w,hz-band*.2);g.lineTo(w,hz+2);g.lineTo(0,hz+2);g.fill();
+ // the meadow down the slope: lighter at the bottom, bands across like contour lines
+ const m=g.createLinearGradient(0,hz,0,h);m.addColorStop(0,L.meadow[1]);m.addColorStop(1,L.meadow[0]);g.fillStyle=m;g.fillRect(0,hz,w,h-hz);
+ g.strokeStyle=L.stripe;g.lineWidth=6;g.globalAlpha=.55;
+ for(let i=0;i<9;i++){const y=hz+(i+.5)*(h-hz)/9;g.beginPath();g.moveTo(-10,y+10);g.bezierCurveTo(w*.3,y-14,w*.6,y+16,w+10,y-6);g.stroke();}
+ g.globalAlpha=1;
+ // outside the field: the same meadow in shade, boulders and firs; a long stone wall along each edge keeps the herd in
+ const fx0=lay.x-lay.off,fx1=lay.x+1000*lay.k+lay.off,fy0=lay.y,fy1=lay.y+1000*lay.k;
+ for(const [a,b] of [[0,fx0],[fx1,w]]){if(b-a<2)continue;
+  g.fillStyle=L.shadow;g.globalAlpha=.16;g.fillRect(a,hz,b-a,h-hz);g.globalAlpha=1;
+  const n=Math.max(3,Math.round((b-a)*(h-hz)/5200));
+  for(let i=0;i<n;i++){const x=a+8+hash(i,21+a)*(b-a-16),y=hz+18+hash(i,22+a)*(h-hz-24);
+   if(Math.abs(x-fx0)<26||Math.abs(x-fx1)<26)continue;
+   if(hash(i,25+a)<.55){const t=10+hash(i,26)*12;g.fillStyle=L.shadow;g.globalAlpha=.22;g.beginPath();g.ellipse(x+2,y+2,t*.5,t*.18,0,0,TAU);g.fill();g.globalAlpha=1;
+    g.fillStyle=L.postDark;g.fillRect(x-1.5,y-t*.25,3,t*.3);
+    for(let l=0;l<3;l++){g.fillStyle=l%2?L.pine:L.pineDark;g.beginPath();g.moveTo(x-t*(.5-l*.1),y-t*(.2+l*.38));g.lineTo(x,y-t*(.85+l*.38));g.lineTo(x+t*(.5-l*.1),y-t*(.2+l*.38));g.fill();}}
+   else{const r=4+hash(i,27)*7;g.fillStyle=L.stoneDark;g.beginPath();g.ellipse(x,y+1,r,r*.7,0,0,TAU);g.fill();g.fillStyle=L.stone;g.beginPath();g.ellipse(x,y,r*.92,r*.62,0,0,TAU);g.fill();
+    g.fillStyle=L.stoneLight;g.beginPath();g.ellipse(x-r*.3,y-r*.25,r*.35,r*.18,-.3,0,TAU);g.fill();}}}
+ for(const x of [fx0,fx1]){const r=Math.max(3.4,10*lay.k);
+  for(let y=fy0,i=0;y<fy1;y+=r*1.5,i++){const s2=r*(.85+hash(i,x)*.3);
+   g.fillStyle=L.stoneDark;g.beginPath();g.ellipse(x,y+1.2,s2*.72,s2,0,0,TAU);g.fill();g.fillStyle=L.stone;g.beginPath();g.ellipse(x,y,s2*.66,s2*.92,0,0,TAU);g.fill();}}
+ // grass tufts and flowers (edelweiss white stars, purple bells)
+ for(let i=0;i<70;i++){const x=lay.x+hash(i,31)*1000*lay.k,y=lay.y+hash(i,32)*800*lay.k;   // the slope only: not on the pen floor
+  if(hash(i,33)<.62){g.strokeStyle=L.tuft;g.lineWidth=1.4;g.beginPath();g.moveTo(x-3,y);g.lineTo(x-1,y-5);g.moveTo(x,y);g.lineTo(x,y-6);g.moveTo(x+3,y);g.lineTo(x+1,y-5);g.stroke();}
+  else{const c=hash(i,34)<.55?L.flower:L.flower2;g.fillStyle=c;for(let p=0;p<5;p++){const a=p*TAU/5;g.beginPath();g.ellipse(x+Math.cos(a)*2.2,y+Math.sin(a)*2.2,1.7,1,a,0,TAU);g.fill();}
+   g.fillStyle=L.flowerEye;g.beginPath();g.arc(x,y,1,0,TAU);g.fill();}}
+}
+function herdTrail(g,lay,L,gaps,fences){
+ g.strokeStyle=L.trail;g.lineWidth=Math.max(8,40*lay.k);g.lineCap='round';g.globalAlpha=.55;g.beginPath();
+ let [x,y]=hat(lay,500,40);g.moveTo(x,y);
+ fences.forEach((fy,i)=>{const [a,b]=hat(lay,gaps[i],fy);const [pa,pb]=hat(lay,gaps[i],fy-60);g.bezierCurveTo(x,(y+pb)/2,pa,(y+pb)/2,pa,pb);g.lineTo(a,b+ (i<fences.length-1?60*lay.k:20*lay.k));[x,y]=[a,b+60*lay.k];});
+ g.stroke();g.globalAlpha=1;
+}
+function herdWall(g,lay,L,fy,gap,half,w){
+ const [,y]=hat(lay,0,fy),k=lay.k,gl=lay.x+(gap-half)*k,gr=lay.x+(gap+half)*k,r=Math.max(4,12*k);
+ for(const [a,b] of [[lay.x-lay.off,gl],[gr,lay.x+1000*k+lay.off]]){
+  g.fillStyle=L.shadow;g.globalAlpha=.18;rr(g,a,y-r*.2,b-a,r*1.6,r*.7);g.fill();g.globalAlpha=1;
+  for(let row=0;row<2;row++){const yy=y-row*r*.9,step=r*1.7;
+   for(let x=a+(row?step/2:0),i=0;x<b;x+=step,i++){const s=r*(.85+hash(i+row*50,fy)*.3),cx=Math.min(x+s,b-s*.6);
+    g.fillStyle=L.stoneDark;g.beginPath();g.ellipse(cx,yy+1.2,s,s*.72,0,0,TAU);g.fill();
+    g.fillStyle=L.stone;g.beginPath();g.ellipse(cx,yy,s*.94,s*.66,0,0,TAU);g.fill();
+    g.fillStyle=L.stoneLight;g.beginPath();g.ellipse(cx-s*.3,yy-s*.25,s*.35,s*.18,-.3,0,TAU);g.fill();}}}
+ // two posts and an opened gate leaf
+ for(const x of [gl,gr]){g.fillStyle=L.postDark;g.fillRect(x-3,y-r*2.4,6,r*2.8);g.fillStyle=L.post;g.fillRect(x-2.2,y-r*2.4,3.4,r*2.6);}
+ g.strokeStyle=L.rail;g.lineWidth=2.4;g.beginPath();g.moveTo(gr,y-r*1.9);g.lineTo(gr+r*1.4,y+r*1.4);g.moveTo(gr,y-r*.6);g.lineTo(gr+r*1.4,y+r*2.4);g.moveTo(gr+r*1.4,y+r*1.4);g.lineTo(gr+r*1.4,y+r*2.4);g.stroke();
+}
+function herdPen(g,lay,L,fy,gap,half,w,h){
+ const [,y]=hat(lay,0,fy),k=lay.k,gl=lay.x+(gap-half)*k,gr=lay.x+(gap+half)*k,x0=lay.x-lay.off,x1=lay.x+1000*k+lay.off,yb=lay.y+1000*k;
+ g.fillStyle=L.earth;g.globalAlpha=.8;g.fillRect(x0,y,x1-x0,yb-y);g.globalAlpha=1;
+ for(let i=0;i<14;i++){g.fillStyle=L.hayDark;g.globalAlpha=.5;g.fillRect(x0+hash(i,61)*(x1-x0),y+6+hash(i,62)*(yb-y-8),6,1.4);}g.globalAlpha=1;
+ // the summer hut (letovka) in the far corner from the gate and a hay stack
+ const hx=gap>500?x0+(x1-x0)*.16:x1-(x1-x0)*.16,hy=y+(yb-y)*.62,hw=Math.max(22,90*k),hh=hw*.55;
+ g.fillStyle=L.wall;g.fillRect(hx-hw/2,hy-hh,hw,hh);g.fillStyle=L.roof;g.beginPath();g.moveTo(hx-hw*.62,hy-hh);g.lineTo(hx,hy-hh-hw*.42);g.lineTo(hx+hw*.62,hy-hh);g.fill();
+ g.fillStyle=L.postDark;g.fillRect(hx-hw*.1,hy-hh*.62,hw*.2,hh*.62);
+ const sx=gap>500?x0+(x1-x0)*.36:x1-(x1-x0)*.36,sy=y+(yb-y)*.6,sr=Math.max(9,34*k);
+ g.fillStyle=L.hayDark;g.beginPath();g.ellipse(sx,sy,sr,sr*.55,0,0,TAU);g.fill();g.fillStyle=L.hay;g.beginPath();g.ellipse(sx,sy-sr*.25,sr*.85,sr*.55,0,0,TAU);g.fill();
+ // the back rail closes the pen at the bottom edge of the field
+ const r=Math.max(4,12*k);
+ g.strokeStyle=L.rail;g.lineWidth=2.6;g.beginPath();g.moveTo(x0,yb-2);g.lineTo(x1,yb-2);g.stroke();
+ for(let x=x0;x<=x1+1;x+=Math.max(14,46*k)){g.fillStyle=L.postDark;g.fillRect(x-2,yb-r*1.2,4,r*1.2);}
+}
+function herdPenRail(g,lay,L,fy,gap,half){
+ const [,y]=hat(lay,0,fy),k=lay.k,gl=lay.x+(gap-half)*k,gr=lay.x+(gap+half)*k,x0=lay.x-lay.off,x1=lay.x+1000*k+lay.off;
+ // rail fence with the gate gap
+ const r=Math.max(4,12*k);
+ for(const [a,b] of [[x0,gl],[gr,x1]]){g.strokeStyle=L.rail;g.lineWidth=2.6;for(const d of [r*1.4,r*.4]){g.beginPath();g.moveTo(a,y-d);g.lineTo(b,y-d);g.stroke();}
+  for(let x=a;x<=b+1;x+=Math.max(14,46*k)){g.fillStyle=L.postDark;g.fillRect(x-2,y-r*2.1,4,r*2.4);}}
+ for(const x of [gl,gr]){g.fillStyle=L.postDark;g.fillRect(x-3,y-r*2.6,6,r*3);g.fillStyle=L.post;g.fillRect(x-2.2,y-r*2.6,3.4,r*2.8);}
+}
+function yakArt(g,x,y,ang,s,L,o={}){            // s: body half-length in px
+ g.save();g.translate(x,y);
+ g.fillStyle=L.shadow;g.globalAlpha=.25;g.beginPath();g.ellipse(1.5,2.5,s*1.05,s*.7,0,0,TAU);g.fill();g.globalAlpha=1;
+ g.rotate(ang);
+ // shaggy skirt, body, hump
+ g.fillStyle=L.yakFringe;g.beginPath();for(let i=0;i<=16;i++){const a=i/16*TAU,rr2=(i%2?1.08:.98);g.lineTo(Math.cos(a)*s*1.02*rr2,Math.sin(a)*s*.66*rr2);}g.fill();
+ if(L.rim){g.strokeStyle=L.rim;g.globalAlpha=.55;g.lineWidth=1.4;g.stroke();g.globalAlpha=1;}
+ g.fillStyle=L.yak;g.beginPath();g.ellipse(0,0,s*.92,s*.56,0,0,TAU);g.fill();
+ g.fillStyle=L.yakDark;g.beginPath();g.ellipse(s*.25,0,s*.34,s*.3,0,0,TAU);g.fill();
+ // tail
+ g.strokeStyle=L.yakDark;g.lineWidth=Math.max(1.5,s*.14);g.lineCap='round';g.beginPath();g.moveTo(-s*.9,0);g.quadraticCurveTo(-s*1.2,s*.15*(o.wag||1),-s*1.28,-s*.05);g.stroke();
+ // head (lowered when grazing), horns, muzzle
+ const hx=o.graze?s*1.08:s*.98;
+ g.fillStyle=L.yak;g.beginPath();g.ellipse(hx,0,s*.34,s*.3,0,0,TAU);g.fill();
+ g.fillStyle=L.muzzle;g.beginPath();g.ellipse(hx+s*.27,0,s*.14,s*.17,0,0,TAU);g.fill();
+ g.strokeStyle=L.horn;g.lineWidth=Math.max(1.4,s*.12);
+ for(const d of [-1,1]){g.beginPath();g.moveTo(hx-s*.05,d*s*.2);g.quadraticCurveTo(hx-s*.05,d*s*.55,hx+s*.28,d*s*.5);g.stroke();}
+ g.restore();
+ if(o.graze){g.strokeStyle=L.tuft;g.lineWidth=1.4;const tx=x+Math.cos(ang)*s*1.5,ty=y+Math.sin(ang)*s*1.5;
+  g.beginPath();g.moveTo(tx-3,ty+2);g.lineTo(tx-1,ty-4);g.moveTo(tx+2,ty+2);g.lineTo(tx+2,ty-5);g.stroke();
+  // a little «…» puff: this one is stubborn right now
+  const bx=x+s*.2,by=y-s*1.5;g.fillStyle=L.chip;g.beginPath();g.ellipse(bx,by,s*.8,s*.45,0,0,TAU);g.fill();
+  g.fillStyle=L.text;for(const d of [-1,0,1]){g.beginPath();g.arc(bx+d*s*.32,by,Math.max(1,s*.09),0,TAU);g.fill();}}
+}
+function dogArt(g,x,y,ang,s,L,run){
+ g.save();g.translate(x,y);g.fillStyle=L.shadow;g.globalAlpha=.25;g.beginPath();g.ellipse(1,2,s*1.1,s*.55,0,0,TAU);g.fill();g.globalAlpha=1;g.rotate(ang);
+ const leg=Math.sin(run||0)*s*.25;
+ g.strokeStyle=L.dog;g.lineWidth=Math.max(1.4,s*.16);g.lineCap='round';
+ g.beginPath();g.moveTo(s*.45,-s*.25);g.lineTo(s*.6+leg,-s*.5);g.moveTo(s*.45,s*.25);g.lineTo(s*.6-leg,s*.5);g.moveTo(-s*.45,-s*.25);g.lineTo(-s*.6-leg,-s*.5);g.moveTo(-s*.45,s*.25);g.lineTo(-s*.6+leg,s*.5);g.stroke();
+ g.fillStyle=L.dog;g.beginPath();g.ellipse(0,0,s*.75,s*.34,0,0,TAU);g.fill();
+ g.strokeStyle=L.dog;g.lineWidth=Math.max(2,s*.22);g.beginPath();g.moveTo(-s*.7,0);g.quadraticCurveTo(-s*1.1,-s*.2,-s*1.25,s*.1);g.stroke();
+ g.strokeStyle=L.dogWhite;g.lineWidth=Math.max(1.2,s*.12);g.beginPath();g.moveTo(-s*1.15,s*.02);g.lineTo(-s*1.27,s*.1);g.stroke();
+ g.fillStyle=L.dogWhite;g.beginPath();g.ellipse(s*.5,0,s*.2,s*.3,0,0,TAU);g.fill();
+ g.fillStyle=L.dog;g.beginPath();g.ellipse(s*.85,0,s*.3,s*.26,0,0,TAU);g.fill();
+ g.fillStyle=L.dogWhite;g.beginPath();g.ellipse(s*1.07,0,s*.14,s*.1,0,0,TAU);g.fill();
+ g.fillStyle=L.dog;for(const d of [-1,1]){g.beginPath();g.ellipse(s*.78,d*s*.22,s*.14,s*.08,d*.5,0,TAU);g.fill();}
+ g.restore();
+}
+function penSpots(n,gap){            // field coords of the resting spots: two rows across the pen, the hut side left free
+ const out=[],hutLeft=gap>500,x0=hutLeft?300:60,x1=hutLeft?940:700;
+ for(let i=0;i<n;i++){const row=i%2,col=Math.floor(i/2),cols=Math.ceil(n/2);
+  out.push({x:x0+(col+.5+row*.45)*(x1-x0)/(cols+.45),y:row?958:898,a:(i%3-1)*.35+(hutLeft?0:Math.PI)});}
+ return out;
+}
+/* s: {night, now, plan:{gaps}, fences, half (gate half-width), yaks [{x,y,a,pen,graze}], dog {x,y,a,run}, target {x,y}|null,
+ *     whistle 0..1|null, penned, total } */
+export function drawHerdScene(g,w,h,s){
+ const L=HERD_LOOK[s.night?'night':'day'],lay=herdLayout(w,h),k=lay.k;
+ herdBackdrop(g,w,h,lay,L,s);
+ const F=s.fences,gaps=s.plan.gaps,last=F.length-1;
+ herdTrail(g,lay,L,gaps,F);
+ herdPen(g,lay,L,F[last],gaps[last],s.half,w,h);
+ // penned yaks rest on their own spots in the pen, away from the hut and the hay (the model keeps them at the gate)
+ const pf=F[last],spots=penSpots(s.total,gaps[last]);let slot=0;
+ const yaks=s.yaks.map(y=>y.pen?{...y,...spots[slot++],a:spots[slot-1].a,graze:false}:y);
+ const rows=[...F.map(fy=>({fy})),...yaks.map(y=>({yak:y}))];
+ rows.sort((a,b)=>(a.fy??a.yak.y)-(b.fy??b.yak.y));
+ const ys2=Math.max(11,30*k*1.4);
+ for(const r of rows){
+  if(r.fy!==undefined){const i=F.indexOf(r.fy);if(i===last)herdPenRail(g,lay,L,r.fy,gaps[i],s.half);else herdWall(g,lay,L,r.fy,gaps[i],s.half,w);}
+  else{const [x,y]=hat(lay,r.yak.x,r.yak.y);yakArt(g,x,y,r.yak.a,ys2,L,{graze:r.yak.graze});}
+ }
+ {const [x,y]=hat(lay,s.dog.x,s.dog.y);       // the dog jumps the walls: always on top
+  if(s.whistle!=null){g.strokeStyle=L.whistle;for(let i=0;i<3;i++){const f=(s.whistle+i/3)%1;g.globalAlpha=(1-f)*.85;g.lineWidth=2.4;g.beginPath();g.arc(x,y,10+f*70*Math.max(.6,k*2.2),-2.4,-.7);g.stroke();}g.globalAlpha=1;}
+  dogArt(g,x,y,s.dog.a,Math.max(9,18*k*1.8),L,s.dog.run);}
+ if(s.target&&Math.hypot(s.target.x-s.dog.x,s.target.y-s.dog.y)>30){const [x,y]=hat(lay,s.target.x,s.target.y),r=Math.max(9,26*k);
+  for(const [c,lw] of [[L.ringEdge,3.6],[L.ring,2]]){g.strokeStyle=c;g.lineWidth=lw;g.setLineDash([5,4]);g.beginPath();g.arc(x,y,r,0,TAU);g.stroke();}g.setLineDash([]);}
+ // the chip: yaks in the pen
+ const n=s.total,cw=Math.max(150,22+n*24);g.fillStyle=L.chip;rr(g,6,6,cw,44,10);g.fill();
+ g.font='650 12px system-ui';g.fillStyle=L.text;g.textAlign='left';g.fillText(`В загоне ${s.penned} из ${n}`,14,21);
+ for(let i=0;i<n;i++){const x=22+i*24,y=35;g.globalAlpha=i<s.penned?1:.38;g.fillStyle=i<s.penned?L.ok:L.text;
+  g.beginPath();g.ellipse(x,y,7,4.4,0,0,TAU);g.fill();g.beginPath();g.ellipse(x+7.5,y-.5,3,2.8,0,0,TAU);g.fill();
+  g.strokeStyle=g.fillStyle;g.lineWidth=1.3;g.beginPath();g.moveTo(x+7,y-2.5);g.quadraticCurveTo(x+7,y-5.5,x+10,y-5);g.stroke();g.globalAlpha=1;}
 }

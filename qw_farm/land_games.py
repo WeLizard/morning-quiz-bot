@@ -1,5 +1,5 @@
 """Games of the far lands' short work routes: «Плетёнка» (weave), «Корень марены» (root), «Раскол» (split), «Сеть у косяка»
-(shoal) and «Вьюк на двоих» (pack).
+(shoal), «Перегон» (herd) and «Вьюк на двоих» (pack).
 
 Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2.  They plug into ``trip_games`` like the felling game: the plan comes from
 sha256(seed) and is shipped to the client in ``trip.game.plan``; the server replays the log itself, integers only.  The client copy
@@ -29,6 +29,17 @@ way; it is allowed from ``first_ms`` after the run starts up to the run's ``end`
 of the run is 1000 when the shoal is within ``full`` of the net's centre then, 0 from ``zero``, linear between (integer sqrt).
 ``score = sum(weight * catch) // sum(weight)`` over the five runs.
 
+HERD «Перегон» (§4а.6), the work at the «Горное пастбище».  A slope of 1000 x 1000 seen from above, seven yaks at the top, stone
+walls across it at ``fences[:-1]`` with one gate each (``gaps``, centre x, width ``gap``) and the pen fence at ``fences[-1]``.  One
+step every ``step_ms``; positions and speeds are in 1/``fx`` of a field unit.  The dog runs to the finger at ``dog_max`` per step
+and jumps the walls.  A yak flees the dog within ``fear`` (three times less while it is stubborn, the plan's ``stubborn`` spans),
+keeps to the herd when it is far from it or the whistle is on, keeps off its neighbours, wanders by the plan's ``wander`` vectors
+when nothing scares it, slides a little downhill; walls stop it outside the gates; a yak through the gate of the pen fence is
+penned and stays.  Log ``{v: 1, moves: [[ms, x, y], ...], whistles: [ms, ...], end: ms}``: the finger at step ``ms`` (strictly
+increasing multiples of ``step_ms``), the whistles (at least ``whistle_gap`` apart), and the step the player handed the herd in.
+The replay runs to ``end``, the limit, or until every yak is penned.  A yak scores a quarter per wall behind it and the whole in
+the pen: ``score = 1000 * sum(stages) // (4 * yaks)``.
+
 PACK «Вьюк на двоих» (§4а.3), the joint work at the «Южный караван».  Not a ``trip_play`` game: two neighbours take turns, one
 move per command (``expeditions`` ``pack_move``), and both farms keep the same copy of the game.  The plan is a pile of 14 bundles
 (6 equal pairs and 2 spares, so a perfect load always exists).  A move ``[bundle, col]`` puts an untaken bundle into the lowest
@@ -46,7 +57,7 @@ WEAVE = dict(v=1, w=4, h=4, tap_gap=80, max_taps=200, limit_ms=90000, min_par=8,
 ROOT = dict(v=1, w=1000, h=1400, step=44, reach=44, stray=110, window_ms=100, soft=1500, hard=700, limit_ms=45000,
             sample_gap=15, max_strokes=20, max_points=2500, margin=200, tear_loss=4)
 BONUS = 600                    # permille over the autopilot at score 1000: x1.0 .. x1.6, like the felling game
-KINDS = ('weave', 'root', 'split', 'shoal')   # played alone through ``trip_play``
+KINDS = ('weave', 'root', 'split', 'shoal', 'herd')   # played alone through ``trip_play``
 # «Вьюк на двоих»: bundle kinds in a fixed order (the plan stores ids), weight and fragility; scoring parts in points
 PACK_KINDS = (('saffron', 1, 0), ('dishes', 2, 1), ('silk', 2, 0), ('carpet', 3, 0), ('spice', 3, 0), ('oil', 4, 1), ('pot', 5, 0))
 PACK = dict(v=1, cols=2, tiers=3, pairs=6, spares=2, tilt_span=12, even=600, low=250, low_pen=25, safe=150, crack_pen=75,
@@ -57,10 +68,14 @@ SPLIT = dict(v=1, w=5, h=6, max_dim=3, block_min=2, block_max=9, waste_max=2, le
 SHOAL = dict(v=1, size=1000, runs=5, speed_min=180, speed_max=300, angle_max=35, turn_min=1600, turn_max=3000, bend_min=35,
              bend_max=70, y_min=200, y_max=800, x_in=30, stay_ms=4000, run_max=8000, first_ms=300, ripple_ms=500, dive_ms=1000,
              flight_ms=900, haul_ms=1200, radius=110, full=60, zero=170, limit_ms=60000, step_ms=50)
+HERD = dict(v=1, size=1000, yaks=7, fences=[290, 480, 670, 840], gap=220, gap_min=180, gap_max=820, shift=300, start_y=[90, 190],
+            fx=16, step_ms=50, limit_ms=60000, yak_r=30, fear=240, flee=40, coh=5, coh_far=70, whistle_coh=26, whistle_ms=1500,
+            whistle_gap=5000, sep=36, wander=9, wander_ms=1000, downhill=1, damp=[7, 8], yak_max=11, dog_max=24, stubborn=[3, 5],
+            stubborn_ms=[1500, 3000], fence_pad=24, dog0=[500, 20])
 
 
 def public_rules():
-    return dict(weave=dict(WEAVE), root=dict(ROOT), split=dict(SPLIT), shoal=dict(SHOAL), pack=dict(PACK), bonus=BONUS)
+    return dict(weave=dict(WEAVE), root=dict(ROOT), split=dict(SPLIT), shoal=dict(SHOAL), herd=dict(HERD), pack=dict(PACK), bonus=BONUS)
 
 
 def _stream(seed, label):
@@ -608,11 +623,176 @@ def shoal_result(plan, log):
     return dict(score=score, end=end, throws=len(throws), caught=sum(1 for c in catches if c), catches=catches, starts=starts)
 
 
+# ------------------------------------------------------------------------------------------------ herd
+def make_herd_plan(seed):
+    """Gates (the next at least ``shift`` from the last), the yaks at the top, a wander vector (x64) per yak and second,
+    the stubborn spans of every yak."""
+    H, rng = HERD, _stream(seed, 'herd')
+    gaps = []
+    while len(gaps) < len(H['fences']):
+        x = H['gap_min'] + _u16(rng) % (H['gap_max'] - H['gap_min'] + 1)
+        if not gaps or abs(x - gaps[-1]) >= H['shift']:
+            gaps.append(x)
+    yaks, (lo, hi) = [], H['start_y']
+    while len(yaks) < H['yaks']:
+        x, y = 250 + _u16(rng) % 501, lo + _u16(rng) % (hi - lo + 1)
+        if all((x - a) ** 2 + (y - b) ** 2 >= (2 * H['yak_r'] + 6) ** 2 for a, b in yaks):
+            yaks.append([x, y])
+    wander = []
+    for _ in range(H['yaks']):
+        row = []
+        for _ in range(H['limit_ms'] // H['wander_ms'] + 1):
+            a = math.radians(_u16(rng) % 360)
+            row.append([round(64 * math.cos(a)), round(64 * math.sin(a))])
+        wander.append(row)
+    stubborn = []
+    for _ in range(H['yaks']):
+        spans = []
+        for _ in range(H['stubborn'][0] + _u16(rng) % (H['stubborn'][1] - H['stubborn'][0] + 1)):
+            a = 2000 + _u16(rng) % (H['limit_ms'] - 6000)
+            spans.append([a, a + H['stubborn_ms'][0] + _u16(rng) % (H['stubborn_ms'][1] - H['stubborn_ms'][0] + 1)])
+        stubborn.append(sorted(spans))
+    return dict(v=H['v'], size=H['size'], gaps=gaps, yaks=yaks, wander=wander, stubborn=stubborn)
+
+
+def herd_start(plan):
+    F = HERD['fx']
+    return dict(t=0, p=[[x * F, y * F] for x, y in plan['yaks']], v=[[0, 0] for _ in plan['yaks']], pen=[False] * len(plan['yaks']),
+                dog=[HERD['dog0'][0] * F, HERD['dog0'][1] * F], target=None, whistle=None)
+
+
+def herd_stage(st, i):
+    """Walls behind yak ``i`` (the pen counts as the last)."""
+    H = HERD
+    if st['pen'][i]:
+        return len(H['fences'])
+    return sum(1 for fy in H['fences'][:-1] if st['p'][i][1] > fy * H['fx'])
+
+
+def herd_score(st):
+    n = len(st['p']) * len(HERD['fences'])
+    return 1000 * sum(herd_stage(st, i) for i in range(len(st['p']))) // n
+
+
+def herd_stubborn(plan, i, t):
+    return any(a <= t < b for a, b in plan['stubborn'][i])
+
+
+def herd_step(plan, st):
+    """One step of ``step_ms``: the dog runs to the target, every free yak moves."""
+    H, F = HERD, HERD['fx']
+    if st['target']:
+        tx, ty = st['target'][0] * F, st['target'][1] * F
+        dx, dy = tx - st['dog'][0], ty - st['dog'][1]
+        d, m = math.isqrt(dx * dx + dy * dy), H['dog_max'] * F
+        st['dog'] = [tx, ty] if d <= m else [st['dog'][0] + dx * m // d, st['dog'][1] + dy * m // d]
+    t, free = st['t'], [i for i, pen in enumerate(st['pen']) if not pen]
+    if free:
+        p, v = st['p'], st['v']
+        cx, cy = sum(p[i][0] for i in free) // len(free), sum(p[i][1] for i in free) // len(free)
+        whistling = st['whistle'] is not None and t - st['whistle'] < H['whistle_ms']
+        R, S2, far, wk = H['fear'] * F, 2 * H['yak_r'] * F, H['coh_far'] * F, t // H['wander_ms']
+        last = len(H['fences']) - 1
+        for i in free:
+            px, py = p[i]
+            ax, ay = 0, H['downhill']
+            dx, dy = px - st['dog'][0], py - st['dog'][1]
+            d = math.isqrt(dx * dx + dy * dy)
+            near = d < R
+            if near and d > 0:
+                f = (R - d) * H['flee'] // R // (3 if herd_stubborn(plan, i, t) else 1)
+                ax += dx * f // d
+                ay += dy * f // d
+            gx, gy = cx - px, cy - py
+            dc = math.isqrt(gx * gx + gy * gy)
+            if (dc > far or whistling) and dc > 0:
+                k = H['whistle_coh'] if whistling else H['coh']
+                ax += gx * k // dc
+                ay += gy * k // dc
+            for j in free:
+                if j == i:
+                    continue
+                sx, sy = px - p[j][0], py - p[j][1]
+                s = math.isqrt(sx * sx + sy * sy)
+                if s < S2:
+                    if s == 0:
+                        sx, sy, s = (1 if i > j else -1), 0, 1
+                    f = (S2 - s) * H['sep'] // S2
+                    ax += sx * f // s
+                    ay += sy * f // s
+            if not near and not whistling:
+                w = plan['wander'][i][wk]
+                ax += w[0] * H['wander'] // 64
+                ay += w[1] * H['wander'] // 64
+            vx = (v[i][0] + ax) * H['damp'][0] // H['damp'][1]
+            vy = (v[i][1] + ay) * H['damp'][0] // H['damp'][1]
+            sp, m = math.isqrt(vx * vx + vy * vy), H['yak_max'] * F
+            if sp > m:
+                vx, vy = vx * m // sp, vy * m // sp
+            lo, hi = H['yak_r'] * F, (H['size'] - H['yak_r']) * F
+            nx, ny = max(lo, min(hi, px + vx)), max(lo, min(hi, py + vy))
+            for k, fy in enumerate(H['fences']):
+                Y, pad = fy * F, H['fence_pad'] * F
+                gl = (plan['gaps'][k] - H['gap'] // 2 + H['yak_r']) * F
+                gr = (plan['gaps'][k] + H['gap'] // 2 - H['yak_r']) * F
+                inside = gl <= nx <= gr
+                if py <= Y < ny and not inside:
+                    ny, vy = min(ny, Y - pad), 0
+                elif py >= Y > ny and not inside:
+                    ny, vy = max(ny, Y + pad), 0
+                elif not inside and abs(ny - Y) < pad:
+                    ny = Y - pad if py < Y else Y + pad
+                if k == last and py <= Y < ny and inside:
+                    st['pen'][i] = True
+            p[i], v[i] = [nx, ny], [vx, vy]
+    st['t'] = t + H['step_ms']
+
+
+def herd_whistle_ok(st):
+    return st['whistle'] is None or st['t'] - st['whistle'] >= HERD['whistle_gap']
+
+
+def herd_result(plan, log):
+    """Server replay -> {score, end, penned, moves, whistles} or None when the log breaks the rules."""
+    H = HERD
+    if not (isinstance(log, dict) and set(log) == {'v', 'moves', 'whistles', 'end'} and type(log['v']) is int and log['v'] == H['v']):
+        return None
+    moves, whistles, end = log['moves'], log['whistles'], log['end']
+    if not (isinstance(moves, list) and isinstance(whistles, list) and type(end) is int and 0 <= end <= H['limit_ms']
+            and end % H['step_ms'] == 0):
+        return None
+    prev = -1
+    for mv in moves:
+        if not (isinstance(mv, list) and len(mv) == 3 and all(type(x) is int for x in mv)):
+            return None
+        ms, x, y = mv
+        if not (prev < ms <= end and ms % H['step_ms'] == 0 and 0 <= x <= H['size'] and 0 <= y <= H['size']):
+            return None
+        prev = ms
+    prev = None
+    for ms in whistles:
+        if not (type(ms) is int and 0 <= ms <= end and ms % H['step_ms'] == 0 and (prev is None or ms - prev >= H['whistle_gap'])):
+            return None
+        prev = ms
+    st, mi, wi = herd_start(plan), 0, 0
+    while st['t'] < end and not all(st['pen']):
+        if mi < len(moves) and moves[mi][0] == st['t']:
+            st['target'] = moves[mi][1:]
+            mi += 1
+        if wi < len(whistles) and whistles[wi] == st['t']:
+            st['whistle'] = st['t']
+            wi += 1
+        herd_step(plan, st)
+    if mi < len(moves) or wi < len(whistles):          # input after the herd was in: the client stops there too
+        return None
+    return dict(score=herd_score(st), end=st['t'], penned=sum(st['pen']), moves=len(moves), whistles=len(whistles))
+
+
 # ------------------------------------------------------------------------------------------------ hooks for trip_games
 MAKERS = dict(weave=lambda s: make_weave_plan(s), root=lambda s: make_root_plan(s), split=lambda s: make_split_plan(s),
-              shoal=lambda s: make_shoal_plan(s))
+              shoal=lambda s: make_shoal_plan(s), herd=lambda s: make_herd_plan(s))
 RESULTS = dict(weave=lambda p, l: weave_result(p, l), root=lambda p, l: root_result(p, l), split=lambda p, l: split_result(p, l),
-               shoal=lambda p, l: shoal_result(p, l))
+               shoal=lambda p, l: shoal_result(p, l), herd=lambda p, l: herd_result(p, l))
 
 
 def make_plan(kind, seed):
@@ -631,4 +811,6 @@ def summary(kind, res):
         return dict(blocks=res['blocks'], cuts=res['cuts'], wedges=res['wedges'])
     if kind == 'shoal':
         return dict(caught=res['caught'], throws=res['throws'])
+    if kind == 'herd':
+        return dict(penned=res['penned'], whistles=res['whistles'])
     return dict(got=res['got'], lost=res['lost'], total=res['total'])

@@ -635,7 +635,7 @@ def validate():
         assert all(type(q) is int and q>0 for q in r['outputs'].values())
         assert r['kind'] in {'forest', 'fishing', 'expedition', 'land'} and r['category'] == r['kind']
         assert (r['kind'] == 'land') == bool(r.get('land')) and (r['kind'] != 'land' or (
-            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack', 'split', 'shoal'}))
+            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack', 'split', 'shoal', 'herd'}))
         assert (r['kind'] == 'expedition') == (r.get('game') == 'trek') and bool(r.get('joint')) >= (r.get('game') == 'pack')
         assert not r.get('joint') or (r['kind'] == 'expedition' or r.get('game') == 'pack') and all(
             q % 2 == 0 for q in [*r['inputs'].values(), *r['outputs'].values(), r['cost']])           # halves
@@ -1337,6 +1337,16 @@ for _id, _n, _b, _inp, _out, _t, _p, _col in (
         ('brine_cheese', 'Рассольный сыр', 'dairy', {'milk': 4, 'salt': 1}, 2, 1200, 100, '#f4f1e6')):
     ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='product')
     RECIPES[_id] = dict(id=_id, name=_n, building=_b, inputs=_inp, outputs={_id: _out}, seconds=_t, level=35, xp=_xp_r9(_b, _t))
+# The mountain's raw (§4а.6): yak milk and mountain herbs from the «Горное пастбище» (the yaks of «Горный загон» stay for wool).
+# Product prices by the workshop law at L36; the salt of the coast goes into the cheese and the salted tea.
+for _id, _n, _p, _col in (('yak_milk', 'Молоко яка', 26, '#f3ead6'), ('mountain_herbs', 'Горные травы', 16, '#7fa36a')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='expedition', level=36)
+for _id, _n, _b, _inp, _out, _t, _p, _col in (
+        ('highland_cheese', 'Высокогорный сыр', 'dairy', {'yak_milk': 4, 'salt': 1}, 2, 1200, 117, '#f0d58c'),
+        ('mountain_tea', 'Горный чай', 'teahouse', {'mountain_herbs': 3, 'honey': 1}, 2, 600, 78, '#b5793a'),
+        ('salt_tea', 'Чай по-горному', 'teahouse', {'tea': 1, 'yak_milk': 2, 'salt': 1}, 2, 600, 87, '#d9b98a')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='product')
+    RECIPES[_id] = dict(id=_id, name=_n, building=_b, inputs=_inp, outputs={_id: _out}, seconds=_t, level=36, xp=_xp_r9(_b, _t))
 
 # Dye consumers (FARM_DYEWORKS_AND_ENDGAME.md §3.4): dyed yarn in the dyeworks (open from its level, the dye may come from
 # Сорока), festive flags, ribbons and costumes in the tailor's shop. Prices follow the workshop law (value in + AV) / qty.
@@ -1366,7 +1376,7 @@ DYE_GOODS = ('indigo_linen', 'madder_linen', 'saffron_linen', 'indigo_yarn', 'ma
 EXPEDITION_LEVEL = 30
 for _id, _n, _p, _col in (('river_pearl', 'Речная жемчужина', 1500, '#e6e2f0'), ('kurgan_bead', 'Бусина из кургана', 2400, '#4f9e9a'),
                           ('silk_skein', 'Моток шёлка-сырца', 3200, '#efe3c2'), ('ammonite', 'Аммонит', 2000, '#c9a77c'),
-                          ('amber', 'Янтарь', 2600, '#e9a23b')):
+                          ('amber', 'Янтарь', 2600, '#e9a23b'), ('edelweiss', 'Эдельвейс', 2800, '#eef0e6')):
     ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='find', level=EXPEDITION_LEVEL)
 ROUTES.update({
  'flood_meadows': dict(id='flood_meadows', name='Заливные луга', kind='expedition', category='expedition', level=30, seconds=8 * 3600, cost=400,
@@ -1394,6 +1404,10 @@ ROUTES.update({
     cost=700, description='За дюнами — море. Соль выпаривают в лиманах, водоросли выносит прибой, а сельдь ходит косяками у самой косы.',
     inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'salt': 8, 'seaweed': 6, 'herring': 4}, xp=220, specialty='expedition',
     icon='herring', game='trek', rare='amber'),
+ 'mountain_pasture': dict(id='mountain_pasture', name='Горное пастбище', kind='expedition', category='expedition', level=36,
+    seconds=12 * 3600, cost=800, description='Над перевалом — летние пастбища. Яков доят прямо на склоне, а травы там пахнут сильнее, чем в долине.',
+    inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'mountain_herbs': 8, 'yak_milk': 6}, xp=230, specialty='expedition',
+    icon='yak_milk', game='trek', rare='edelweiss'),
  'meadow_weaving': dict(id='meadow_weaving', name='Отмели с вайдой', kind='land', category='land', land='flood_meadows', level=30,
     seconds=2 * 3600, cost=30, inputs={'bread': 1}, outputs={'woad': 4, 'herbs': 2}, xp=30, specialty='land', icon='woad',
     description='Знакомые отмели Заливных лугов. Вайду носят в плетёных корзинах: сплетёшь крепкую — унесёшь больше.', game='weave'),
@@ -1413,6 +1427,10 @@ ROUTES.update({
     seconds=3 * 3600, cost=50, inputs={'bread': 1, 'tea': 1}, outputs={'herring': 4, 'salt': 2}, xp=50, specialty='land',
     icon='herring', description='С лодки у косы ловят сельдь. Косяк не ждёт: бросай сеть туда, где он будет, а не где он сейчас.',
     game='shoal'),
+ 'pasture_drive': dict(id='pasture_drive', name='Летовка', kind='land', category='land', land='mountain_pasture', level=36,
+    seconds=3 * 3600, cost=50, inputs={'bread': 1, 'tea': 1}, outputs={'yak_milk': 4, 'mountain_herbs': 2}, xp=50, specialty='land',
+    icon='yak_milk', description='Яков сводят со склона на дойку. Собака гонит стадо, а ворота в каменных оградах стоят вразнобой.',
+    game='herd'),
 })
 
 

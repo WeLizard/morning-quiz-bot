@@ -155,8 +155,11 @@ def _start(page, name):
 
 
 def _clear_trips(page):
+    """Free both trip places: abort what is under way, collect what is already back (a ready trip cannot be aborted)."""
     for trip in farm_state(page).get('trips', []):
-        command(page, 'abort_trip', {'trip': trip['id']})
+        status, body = command(page, 'abort_trip', {'trip': trip['id']})
+        if status == 409 and 'trip_done' in body:
+            command(page, 'collect_trip', {'trip': trip['id']})
 
 
 def _leave(page):

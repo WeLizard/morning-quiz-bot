@@ -632,7 +632,7 @@ function navFacts(){
   plantationHectares:me.plantations?.length||0,
   requests:FRIEND_REQUESTS.count(),festival:festivalTab()?festivalStatus(festivalView()):'',farmRewards:farmRewards().length,
   secretsFound:(me.secrets||[]).length,secretsTotal:Object.keys(S.catalog.secrets||{}).length,
-  dyeworks:!!me.dyeworks,dyeLearned:me.dyeworks?.recipes?.length||0,
+  dyeworks:!!me.dyeworks,dyeLearned:me.dyeworks?dyeRecipes().length:0,
   expeditionsBusy:tripsOf('expedition').length+tripsOf('land').length,expeditionsReady:[...tripsOf('expedition'),...tripsOf('land')].some(x=>x.ready_at<=t),
   expeditionsLocked:me.level<expeditionLevel()?expeditionLevel():0,caravanInvite:me.expeditions?.caravan?.role==='guest'?1:0,packTurn:me.trips.filter(x=>packMyTurn(x,t)).length};
 }
@@ -1445,6 +1445,8 @@ function recipeLock(r){return typeof MERCH==='undefined'?null:MERCH.scrollLock(r
 const dyeSealed=()=>(S.me?.dyeworks?.recipes||[]).map(r=>r.recipe);
 // A note the farm has not learned yet stays out of the workshop: the farm never says where the riddles are (owner 2026-11-20).
 const dyeLocked=r=>!!r.dyeworks&&!dyeSealed().includes(r.dyeworks);
+// Every dyeworks recipe a learned note opens (the mordant note also opens «Протрава на квасцах»), each note's own recipe first.
+function dyeRecipes(){return dyeSealed().flatMap(id=>Object.values(S.catalog?.recipes||{}).filter(x=>x.building==='dyeworks'&&x.dyeworks===id).sort((a,b)=>(a.id!==id)-(b.id!==id)));}
 // One row builder for every workshop card, so the Красильня screen cannot offer what the server would refuse (level, scroll, full queue).
 function recipeRow(o,r){
  const inputs=NAV.recipeInputs(r,o?o.level:1),row=el('div',null,'qw-action-row recipe-row'),info=el('div',null,'recipe-info');
@@ -2095,9 +2097,7 @@ function renderDyeworks(p){
  if(!dw)note('Котлы остыли, чаны пересохли. Старый мастер ушёл и не оставил ни одного рецепта — только синее пятно на пороге, которое не смывает дождь.',p);
  if(!learned.length)dyeworksRiddle(p);
  if(learned.length&&!dw)note('Красильни на ферме ещё нет: поставь её среди мастерских, и выученные рецепты заработают.',p);
- // A note opens every dyeworks recipe sealed with its name (the mordant note also opens «Протрава на квасцах»).
- const sealed=learned.flatMap(r=>Object.values(S.catalog.recipes||{}).filter(x=>x.building==='dyeworks'&&x.dyeworks===r.recipe).sort((a,b)=>(a.id!==r.recipe)-(b.id!==r.recipe)));
- for(const spec of sealed){
+ for(const spec of dyeRecipes()){
   const c=card(spec.name,spec.dyeworks==='mordant'?'рецепт протравы':'рецепт краски',DYE_ICONS[spec.id]||DYE_ICONS[spec.dyeworks]||'alchemy'),[row]=recipeRow(dw,spec);
   c.append(row);
   if(dw&&dw.jobs.length>=slotsOf(dw))note('Все места заняты: забери партию и вари снова.',c);

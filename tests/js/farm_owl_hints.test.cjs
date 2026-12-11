@@ -31,7 +31,7 @@ test('advice is a hint toast while hints are on, and nothing once they are off',
 
 test('the ⚙ menu has the switch and the advice goes through owlHint',()=>{
  assert.match(source,/\{id:'farm-hints'[^}]*label:'Подсказки Филиныча',toggle:\(\)=>owlHintsOn,onSelect:\(\)=>setOwlHints\(!owlHintsOn\)\}/);
- for(const text of ['Сорока приехала на рынок!','Лиса Даша может стащить пару монет','В деревне праздник','Готов компост!'])
+ for(const text of ['Сорока приехала на рынок!','Лиса Даша может стащить пару монет','В деревне праздник','Компост готов!'])
   assert.match(source,new RegExp(`owlHint\\([^)]*${text.replace(/[.*+?^${}()|[\]\\!]/g,'\\$&')}`),text);
  assert.match(source,/icon\('avatar_filinych'\)/,'the bubble shows his face');
 });

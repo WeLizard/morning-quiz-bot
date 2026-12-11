@@ -1219,7 +1219,7 @@ function fertNotices(){
  if(!S.me||fertHintShown===S.me.id||fertStock()<1)return;
  fertHintShown=S.me.id;let seen=null;try{seen=localStorage.getItem('qw-farm.fert-hint');}catch{}
  if(seen===S.me.id)return;
- if(owlHint(S.me.fert_beds?'Готов компост: «Подкормка» в ленте посадки включена — грядки, посаженные тобой, дадут на четверть больше.':'Готов компост! Включи «Подкормку» в ленте посадки — грядки, посаженные тобой, дадут на четверть больше.',S.me.fert_beds?null:{label:'Включить',fn:()=>fertToggle('beds')},12000))try{localStorage.setItem('qw-farm.fert-hint',S.me.id);}catch{}
+ if(owlHint(S.me.fert_beds?'Компост готов, «Подкормка» включена: твои посадки дадут на четверть больше.':'Компост готов! Включи «Подкормку» — твои посадки дадут на четверть больше.',S.me.fert_beds?null:{label:'Включить',fn:()=>fertToggle('beds')},12000))try{localStorage.setItem('qw-farm.fert-hint',S.me.id);}catch{}
 }
 // The orchard page: the switch for new garden years of adult trees, with what it spends and when.
 function fertGardenCard(p){

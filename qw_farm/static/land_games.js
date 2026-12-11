@@ -1515,13 +1515,13 @@ export const HERD_LOOK={
   meadow:['#a9cf86','#8fbd6c'],stripe:'#9ac576',tuft:'#6f9f52',flower:'#ffffff',flower2:'#c48fd0',flowerEye:'#f0c64a',
   scree:'#b7b1a3',screeDark:'#8f897c',stone:'#c9c3b5',stoneDark:'#9a9384',stoneLight:'#e4dfd3',trail:'#d8c99c',
   post:'#8a6440',postDark:'#5f432a',rail:'#a77c50',earth:'#c9ad7f',hay:'#e3c66a',hayDark:'#b99a45',roof:'#a5553d',wall:'#d9cfbd',
-  yak:'#4b3528',yakDark:'#2f2118',yakFringe:'#3a281d',horn:'#efe4c8',muzzle:'#8c6b55',rim:null,dog:'#24201d',dogWhite:'#f4f1ea',
+  yak:'#4b3528',yakDark:'#2f2118',yakFringe:'#3a281d',horn:'#efe4c8',muzzle:'#8c6b55',rim:'#f4ead2',rimA:.8,dog:'#24201d',dogWhite:'#f4f1ea',
   shadow:'#2d4a1f',pine:'#4f7d4a',pineDark:'#3c6439',ring:'#fff3c4',ringEdge:'#5b4a1e',whistle:'#ffffff',chip:'#ffffffcc',text:'#22333a',ok:'#3f8f4e',sun:'#fff4cf'},
  night:{sky:['#16233a','#2e4560'],peak:'#3f4c5c',peakDark:'#323d4b',snow:'#c9d6e2',hill:'#2f4a3a',hillFar:'#38533f',
   meadow:['#2f4b37','#27412f'],stripe:'#2b4733',tuft:'#1f3627',flower:'#cfd8dc',flower2:'#7d6390',flowerEye:'#bfa04a',
   scree:'#4d4a45',screeDark:'#3a3834',stone:'#6c6960',stoneDark:'#4d4a43',stoneLight:'#8a867b',trail:'#4f4a39',
   post:'#5a412a',postDark:'#3e2c1c',rail:'#6b5034',earth:'#5a4b37',hay:'#8f7d45',hayDark:'#6d5f33',roof:'#6e3a2b',wall:'#7c766b',
-  yak:'#6a5140',yakDark:'#4a3729',yakFringe:'#56412f',horn:'#e6dcc2',muzzle:'#8f735f',rim:'#e9dcc0',dog:'#1a1715',dogWhite:'#d9d6cf',
+  yak:'#6a5140',yakDark:'#4a3729',yakFringe:'#56412f',horn:'#e6dcc2',muzzle:'#8f735f',rim:'#e9dcc0',rimA:.55,dog:'#1a1715',dogWhite:'#d9d6cf',
   shadow:'#0c1a10',pine:'#2c4634',pineDark:'#203829',ring:'#fff3c4',ringEdge:'#3a2b1b',whistle:'#e8f1f2',chip:'#0b1a26cc',text:'#e8f1f2',ok:'#7fd18e',sun:'#f3edc8'}
 };
 export function herdLayout(w,h){
@@ -1586,8 +1586,7 @@ function herdWall(g,lay,L,fy,gap,half,w){
     g.fillStyle=L.stoneDark;g.beginPath();g.ellipse(cx,yy+1.2,s,s*.72,0,0,TAU);g.fill();
     g.fillStyle=L.stone;g.beginPath();g.ellipse(cx,yy,s*.94,s*.66,0,0,TAU);g.fill();
     g.fillStyle=L.stoneLight;g.beginPath();g.ellipse(cx-s*.3,yy-s*.25,s*.35,s*.18,-.3,0,TAU);g.fill();}}}
- // two posts and an opened gate leaf
- for(const x of [gl,gr]){g.fillStyle=L.postDark;g.fillRect(x-3,y-r*2.4,6,r*2.8);g.fillStyle=L.post;g.fillRect(x-2.2,y-r*2.4,3.4,r*2.6);}
+ // the opened gate leaf (the posts go over the yaks, herdPosts)
  g.strokeStyle=L.rail;g.lineWidth=2.4;g.beginPath();g.moveTo(gr,y-r*1.9);g.lineTo(gr+r*1.4,y+r*1.4);g.moveTo(gr,y-r*.6);g.lineTo(gr+r*1.4,y+r*2.4);g.moveTo(gr+r*1.4,y+r*1.4);g.lineTo(gr+r*1.4,y+r*2.4);g.stroke();
 }
 function herdPen(g,lay,L,fy,gap,half,w,h){
@@ -1611,7 +1610,11 @@ function herdPenRail(g,lay,L,fy,gap,half){
  const r=Math.max(4,12*k);
  for(const [a,b] of [[x0,gl],[gr,x1]]){g.strokeStyle=L.rail;g.lineWidth=2.6;for(const d of [r*1.4,r*.4]){g.beginPath();g.moveTo(a,y-d);g.lineTo(b,y-d);g.stroke();}
   for(let x=a;x<=b+1;x+=Math.max(14,46*k)){g.fillStyle=L.postDark;g.fillRect(x-2,y-r*2.1,4,r*2.4);}}
- for(const x of [gl,gr]){g.fillStyle=L.postDark;g.fillRect(x-3,y-r*2.6,6,r*3);g.fillStyle=L.post;g.fillRect(x-2.2,y-r*2.6,3.4,r*2.8);}
+}
+// Gate posts are drawn after the yaks: a yak going through the gate passes between them, never over one.
+function herdPosts(g,lay,L,fy,gap,half,pen){
+ const [,y]=hat(lay,0,fy),k=lay.k,r=Math.max(4,12*k),top=pen?2.6:2.4,len=pen?3:2.8;
+ for(const x of [lay.x+(gap-half)*k,lay.x+(gap+half)*k]){g.fillStyle=L.postDark;g.fillRect(x-3,y-r*top,6,r*len);g.fillStyle=L.post;g.fillRect(x-2.2,y-r*top,3.4,r*(len-.2));}
 }
 function yakArt(g,x,y,ang,s,L,o={}){            // s: body half-length in px
  g.save();g.translate(x,y);
@@ -1619,7 +1622,7 @@ function yakArt(g,x,y,ang,s,L,o={}){            // s: body half-length in px
  g.rotate(ang);
  // shaggy skirt, body, hump
  g.fillStyle=L.yakFringe;g.beginPath();for(let i=0;i<=16;i++){const a=i/16*TAU,rr2=(i%2?1.08:.98);g.lineTo(Math.cos(a)*s*1.02*rr2,Math.sin(a)*s*.66*rr2);}g.fill();
- if(L.rim){g.strokeStyle=L.rim;g.globalAlpha=.55;g.lineWidth=1.4;g.stroke();g.globalAlpha=1;}
+ g.strokeStyle=L.rim;g.globalAlpha=L.rimA;g.lineWidth=1.6;g.stroke();g.globalAlpha=1;   // a light edge: yaks side by side read one by one
  g.fillStyle=L.yak;g.beginPath();g.ellipse(0,0,s*.92,s*.56,0,0,TAU);g.fill();
  g.fillStyle=L.yakDark;g.beginPath();g.ellipse(s*.25,0,s*.34,s*.3,0,0,TAU);g.fill();
  // tail
@@ -1632,9 +1635,18 @@ function yakArt(g,x,y,ang,s,L,o={}){            // s: body half-length in px
  for(const d of [-1,1]){g.beginPath();g.moveTo(hx-s*.05,d*s*.2);g.quadraticCurveTo(hx-s*.05,d*s*.55,hx+s*.28,d*s*.5);g.stroke();}
  g.restore();
  if(o.graze){g.strokeStyle=L.tuft;g.lineWidth=1.4;const tx=x+Math.cos(ang)*s*1.5,ty=y+Math.sin(ang)*s*1.5;
-  g.beginPath();g.moveTo(tx-3,ty+2);g.lineTo(tx-1,ty-4);g.moveTo(tx+2,ty+2);g.lineTo(tx+2,ty-5);g.stroke();
-  // a little «…» puff: this one is stubborn right now
-  const bx=x+s*.2,by=y-s*1.5;g.fillStyle=L.chip;g.beginPath();g.ellipse(bx,by,s*.8,s*.45,0,0,TAU);g.fill();
+  g.beginPath();g.moveTo(tx-3,ty+2);g.lineTo(tx-1,ty-4);g.moveTo(tx+2,ty+2);g.lineTo(tx+2,ty-5);g.stroke();}
+}
+// The «…» puffs of the stubborn yaks, over everything but the dog; a puff that would sit on another moves aside, then up.
+const PUFF_SLOTS=[[0,0],[1,0],[-1,0],[.5,-1],[-.5,-1],[1.5,-1],[-1.5,-1],[0,-2]];
+function herdPuffs(g,yaks,s,L){
+ const placed=[],bw=s*.8,bh=s*.45,hit=(x,y)=>placed.some(p=>Math.abs(p[0]-x)<bw*2.05&&Math.abs(p[1]-y)<bh*2.1);
+ for(const {x,y} of yaks){
+  const slot=PUFF_SLOTS.find(([a,b])=>!hit(x+s*.2+a*bw*2.1,y-s*1.5+b*bh*2.3))||PUFF_SLOTS[0];
+  const bx=x+s*.2+slot[0]*bw*2.1,by=y-s*1.5+slot[1]*bh*2.3;
+  placed.push([bx,by]);
+  g.strokeStyle=L.text;g.globalAlpha=.35;g.lineWidth=1;g.beginPath();g.ellipse(bx,by,bw,bh,0,0,TAU);g.globalAlpha=1;
+  g.fillStyle=L.chip;g.fill();g.globalAlpha=.35;g.stroke();g.globalAlpha=1;
   g.fillStyle=L.text;for(const d of [-1,0,1]){g.beginPath();g.arc(bx+d*s*.32,by,Math.max(1,s*.09),0,TAU);g.fill();}}
 }
 function dogArt(g,x,y,ang,s,L,run){
@@ -1675,6 +1687,8 @@ export function drawHerdScene(g,w,h,s){
   if(r.fy!==undefined){const i=F.indexOf(r.fy);if(i===last)herdPenRail(g,lay,L,r.fy,gaps[i],s.half);else herdWall(g,lay,L,r.fy,gaps[i],s.half,w);}
   else{const [x,y]=hat(lay,r.yak.x,r.yak.y);yakArt(g,x,y,r.yak.a,ys2,L,{graze:r.yak.graze});}
  }
+ F.forEach((fy,i)=>herdPosts(g,lay,L,fy,gaps[i],s.half,i===last));
+ herdPuffs(g,yaks.filter(y=>y.graze).map(y=>{const [x,yy]=hat(lay,y.x,y.y);return {x,y:yy};}),ys2,L);
  {const [x,y]=hat(lay,s.dog.x,s.dog.y);       // the dog jumps the walls: always on top
   if(s.whistle!=null){g.strokeStyle=L.whistle;for(let i=0;i<3;i++){const f=(s.whistle+i/3)%1;g.globalAlpha=(1-f)*.85;g.lineWidth=2.4;g.beginPath();g.arc(x,y,10+f*70*Math.max(.6,k*2.2),-2.4,-.7);g.stroke();}g.globalAlpha=1;}
   dogArt(g,x,y,s.dog.a,Math.max(9,18*k*1.8),L,s.dog.run);}

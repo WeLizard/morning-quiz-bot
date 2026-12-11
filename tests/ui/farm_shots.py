@@ -524,7 +524,8 @@ def _herd_drive(page, plan, lay, until, whistle_every=5000):
 def scenario_herd(page, tag, full):
     if not HERD_READY:
         _stand_state('--level', '36', '--trips', 'flood_meadows=1,steppe_kurgan=1,south_caravan=1,stone_quarry=1,sea_coast=1,mountain_pasture=1',
-                     '--item', 'bread=20', '--item', 'tea=20', '--item', 'cheese=20', '--coins', '50000')
+                     '--item', 'bread=20', '--item', 'tea=20', '--item', 'cheese=20', '--item', 'yak_milk=12', '--item', 'mountain_herbs=9',
+                     '--item', 'salt=6', '--item', 'honey=6', '--coins', '50000', '--build', 'dairy,teahouse')
         HERD_READY.append(1)
     _clear_trips(page)
     reload(page)
@@ -559,8 +560,14 @@ def scenario_herd(page, tag, full):
     page.wait_for_timeout(800)
     _clear_trips(page)
     reload(page)
-    open_tab(page, 'production')
-    shot(page, 'pasture-production', tag)
+    for name, building, text in (('pasture-dairy', 'Сыроварня', 'Высокогорный сыр'), ('pasture-teahouse', 'Чайная', 'Горный чай')):
+        reload(page)
+        open_tab(page, 'production')
+        page.locator('button', has_text=building).first.click()
+        page.wait_for_timeout(800)
+        page.get_by_text(text).first.scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        shot(page, name, tag)
 
 
 # ------------------------------------------------------------------------------------------------ «Вьюк на двоих»

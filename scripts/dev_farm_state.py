@@ -10,16 +10,20 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --level 34 --expeditions 10      # woad and madder beds open
     python scripts/dev_farm_state.py --trips flood_meadows=1,steppe_kurgan=1   # work on both lands open
     python scripts/dev_farm_state.py --farm <farm id> --level 34 --trips south_caravan=1   # a guest neighbour
+    python scripts/dev_farm_state.py --level 36 --build dairy,teahouse,smokehouse,cannery      # workshops for new recipes
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
-or ``none``; a named bridge gets every note learned.
+or ``none``; a named bridge gets every note learned. ``--build`` puts each named building that the farm does not have yet
+on the first free spot through the game's own ``build`` command (level, land and the object limit are checked as for the
+player; the price is paid from the coins after ``--coins``).
 """
 import argparse
 import asyncio
 import json
 import sys
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -28,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import asyncpg  # noqa: E402
 
 from qw_farm import alchemy_notes, catalog, expeditions, plantations  # noqa: E402
-from qw_farm.domain import validate_state  # noqa: E402
+from qw_farm.domain import FarmError, apply, validate_state  # noqa: E402
 
 DSN = 'postgresql://mqb_dev:local-development-only@127.0.0.1:55433/morning_quiz_dev'
 DEMO_USER = '900000000091'
@@ -63,6 +67,30 @@ def hectares(spec, now):
     return result
 
 
+def build(farm, types, now):
+    """Each missing building of ``types`` on the first free spot, row by row, through the ``build`` command."""
+    for typ in types:
+        if typ not in catalog.BUILDINGS:
+            raise SystemExit(f'unknown building: {typ}')
+        if any(o['type'] == typ for o in farm['objects']):
+            continue
+        c = catalog.BUILDINGS[typ]
+        for y in range(farm['size'] - c['h'] + 1):
+            done = False
+            for x in range(farm['size'] - c['w'] + 1):
+                try:
+                    apply(farm, farm, 'build', dict(type=typ, x=x, y=y), now, str(uuid.uuid4()))
+                    done = True
+                    break
+                except FarmError as e:
+                    if e.code != 'occupied':
+                        raise SystemExit(f'{typ}: {e.code} {e}')
+            if done:
+                break
+        else:
+            raise SystemExit(f'{typ}: no free spot on the land')
+
+
 def apply_notes(farm, keys, now):
     bridges = {bridge.key: bridge for bridge in alchemy_notes.bridges()}
     wanted = set(bridges) if keys == ['all'] else set() if keys == ['none'] else set(keys)
@@ -82,12 +110,12 @@ async def main(args):
     conn = await asyncpg.connect(args.dsn)
     try:
         if args.farm:                      # any farm of the dev database, e.g. a guest neighbour for a joint check
-            row = await conn.fetchrow('select id, payload, xp, coins from farm_states where id::text=$1', args.farm)
+            row = await conn.fetchrow('select id, payload, xp, coins, revision, name from farm_states where id::text=$1', args.farm)
         else:
             account = await conn.fetchval('select account_id from account_identities where provider_subject=$1', args.user)
             if account is None:
                 raise SystemExit(f'no account for {args.user}; open the Mini App once to create it')
-            row = await conn.fetchrow('select id, payload, xp, coins from farm_states where account_id=$1', account)
+            row = await conn.fetchrow('select id, payload, xp, coins, revision, name from farm_states where account_id=$1', account)
         if row is None:
             raise SystemExit('the demo player has no farm yet; open the farm once')
         farm = json.loads(row['payload']) if isinstance(row['payload'], str) else dict(row['payload'])
@@ -112,6 +140,17 @@ async def main(args):
                 if catalog.ROUTES.get(route, {}).get('kind') != 'expedition':
                     raise SystemExit(f'not an expedition: {route}')
                 st['trips'][route] = int(n)
+        if args.build:                     # through the game's command, on the farm as the app sees it (persistence.unpack)
+            cols = dict(id=str(row['id']), coins=coins, xp=xp, revision=row['revision'], name=row['name'])
+            keep = {k: farm[k] for k in cols if k in farm}
+            farm.update(cols)
+            build(farm, args.build.split(','), now)
+            coins = farm['coins']
+            for k in cols:
+                if k in keep:
+                    farm[k] = keep[k]
+                else:
+                    del farm[k]
         validate_state(dict(farm, xp=xp, coins=coins))
         await conn.execute('update farm_states set payload=$1::jsonb, xp=$2, coins=$3, revision=revision+1 where id=$4',
                            json.dumps(farm, ensure_ascii=False), xp, coins, row['id'])
@@ -132,5 +171,6 @@ if __name__ == '__main__':
     parser.add_argument('--plantations', metavar='SPEC,...')
     parser.add_argument('--notes', metavar='KEY,...|all|none')
     parser.add_argument('--expeditions', type=int, metavar='N', help='expeditions the farm has come back from (0 clears them)')
+    parser.add_argument('--build', metavar='TYPE,...', help='buildings to put on the farm if missing, e.g. dairy,teahouse')
     parser.add_argument('--trips', metavar='ROUTE=N,...', help='expeditions per land, e.g. flood_meadows=1,steppe_kurgan=1')
     asyncio.run(main(parser.parse_args()))

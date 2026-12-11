@@ -788,11 +788,15 @@ export class FarmScene {
   const T=((t+30)%72+72)%72;if(T>=17)return;
   const k=T/17,fx=p.x-330+k*820,fy=p.y-ry-95-Math.sin(k*Math.PI)*34;
   // Painted last of all (also after the night-lit sign board and the badges), so no board or tree ever covers a bird.
+  // Birds are solid: a see-through flock over trees and roofs read as ghosts (owner, 2026-12-11). Night darkens their colours,
+  // and they come in and leave small, as if from far away, instead of fading through transparency.
+  const near=Math.min(1,k*6,(1-k)*6),size=.3+.7*near,f=-.38*dk,body=shade('#f6f3e6',f),wing=shade('#ffffff',f),edge=shade('#d9d6c4',f),
+   under=shade('#e9e6d6',f),beak=shade('#d8a85f',f);
   const paint=()=>{
-   for(let i=0;i<5;i++){const row=Math.ceil(i/2),side=i%2?1:-1,bx=fx-row*26,by=fy+(i?side*row*11:0)+Math.sin(t*3+i)*2,flap=Math.sin(t*8+i*1.3);
-    c.save();c.globalAlpha=Math.min(1,k*6,(1-k)*6)*(1-.4*dk);
-    this.ellipse(bx,by,8,3.4,'#f6f3e6');this.ellipse(bx+8,by-1,2.6,2.2,'#f6f3e6');this.poly([{x:bx+10,y:by-1},{x:bx+14,y:by},{x:bx+10,y:by+1}],'#d8a85f');
-    this.poly([{x:bx-1,y:by-1},{x:bx-7,y:by-7*flap-2},{x:bx+4,y:by-2}],'#ffffff','#d9d6c4',.6);this.poly([{x:bx-1,y:by+1},{x:bx-8,y:by+6*flap+3},{x:bx+3,y:by+2}],'#e9e6d6');
+   for(let i=0;i<5;i++){const row=Math.ceil(i/2),side=i%2?1:-1,bx=fx-row*26*size,by=fy+(i?side*row*11*size:0)+Math.sin(t*3+i)*2,flap=Math.sin(t*8+i*1.3);
+    c.save();c.translate(bx,by);c.scale(size,size);
+    this.ellipse(0,0,8,3.4,body);this.ellipse(8,-1,2.6,2.2,body);this.poly([{x:10,y:-1},{x:14,y:0},{x:10,y:1}],beak);
+    this.poly([{x:-1,y:-1},{x:-7,y:-7*flap-2},{x:4,y:-2}],wing,edge,.6);this.poly([{x:-1,y:1},{x:-8,y:6*flap+3},{x:3,y:2}],under);
     c.restore()}
   };
   if(this.lightMarkers)this.lightMarkers.push({kind:'fn',fn:paint});else paint();

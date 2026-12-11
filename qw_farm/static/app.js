@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,calmBattle,playerLook,CALM_KEY} from './santa-battle.js?v=20261126-exit';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261210-dye-beds';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261211-solid-flock';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -18,7 +18,7 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261211-herd2';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261210-dye-beds';
+import * as NAV from './farm_nav.js?v=20261211-sources';
 import {drawPlotCard} from './lumberjack_art.js';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261211-herd2';
 import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
@@ -256,7 +256,25 @@ function note(text,parent=$('panel-content')){parent.append(el('p',text,'note'))
 const AVATARS={'Лесоруб Степан':'avatar_lumberjack','Филиныч':'avatar_filinych','Агата':'avatar_agata','Почтальон Ёж':'avatar_hedgehog','Механик Крот':'avatar_mole','Кошка Кая':'avatar_kaya','Кошка Соня':'avatar_sonya','Суслик Игорь':'avatar_gopher','Неведома Зверушка':'avatar_mystery','Медведь Пух':'avatar_bear'};
 // ico: an icon id of the sprite, or a ready element (a guest's portrait)
 function card(title,subtitle,ico){let c=el('section',null,'card');if(title){let h=el('div',null,'card-header');h.append(ico&&typeof ico==='object'?ico:ico?icon(ico):AVATARS[title]?icon(AVATARS[title]):el('span',title[0],'avatar'));let t=el('div');t.append(el('strong',title));if(subtitle)t.append(el('small',subtitle));h.append(t);c.append(h);}return c;}
-function goods(needs,showStock=true){let wrap=el('div',null,'goods');for(let [id,q]of Object.entries(needs)){let n=el('span',null,`good ${showStock&&stock(id)<q?'missing':''}`);n.title=itemName(id);n.append(icon(id),el('span',`${itemName(id)} ${showStock?`${stock(id)} / ${q}`:`×${q}`}`));wrap.append(n);}return wrap;}
+// A requirement chip is a button: it opens «где взять» with a way to the place (owner request 2026-12-11).
+function goods(needs,showStock=true){let wrap=el('div',null,'goods');for(let [id,q]of Object.entries(needs)){const label=`${itemName(id)} ${showStock?`${stock(id)} / ${q}`:`×${q}`}`;let n=showStock?button(null,()=>sourceDialog(id,q),`good${stock(id)<q?' missing':''}`):el('span',null,'good');n.title=itemName(id);if(showStock)n.setAttribute('aria-label',`${label}. Где взять`);n.append(icon(id),el('span',label));wrap.append(n);}return wrap;}
+function sourceDialog(id,need){
+ const have=stock(id),w=el('div',null,'source-sheet'),lvl=S.me?.level||1,list=m=>Object.entries(m||{}).map(([k,q])=>`${itemName(k)} ×${q}`).join(', ');
+ const go=fn=>()=>{$('dialog').close();fn();};
+ w.append(el('p',need&&have<need?`На складе ${fmt(have)} из ${fmt(need)} — не хватает ${fmt(need-have)}.`:`На складе ${fmt(have)}.`,'note'));
+ const row=(title,sub,action)=>{const r=el('div',null,'qw-action-row source-row'),t=el('div',null,'source-copy');t.append(el('strong',title));for(const line of [].concat(sub||[]))t.append(el('small',line));r.append(t);if(action)r.append(action);w.append(r);};
+ const sources=NAV.itemSources(id,S.catalog);
+ for(const s of sources){
+  if(s.kind==='building'){const b=S.catalog.buildings?.[s.building]||{},name=b.name||s.building,built=(S.me?.objects||[]).some(o=>o.type===s.building);
+   const sub=s.recipes.map(r=>`«${r.name}»${Object.keys(r.inputs).length?` — ${list(r.inputs)}`:''}, ${MERCH.duration(r.seconds)}${r.level>lvl?`, с ${r.level} ур.`:''}`);
+   row(name,built?sub:[...sub,(b.level||1)>lvl?`Постройка с ${b.level} ур.`:'Ещё не построено.'],built?button('Перейти',go(()=>projectPickBuilding(s.building)),'secondary small'):(b.level||1)<=lvl&&!b.reward&&!b.secret?button('Построить',go(()=>{openCatalog(NAV.sectionOf(s.building,S.catalog));catState.query=name;renderPanel();}),'secondary small'):null);}
+  else if(s.kind==='seed'){const c=S.catalog.crops?.[s.crop]||{},open=(c.level||1)<=lvl;row('Грядки',`Семена «${itemName(s.crop)}» в ленте посадки${open?'':` · с ${c.level} ур.`}`,open?button('К семенам',go(()=>{closePanel();const was=S.seed;S.seed=s.crop;renderSeeds();const a=$('seed-track').querySelector('.seed.active');if(a){a.scrollIntoView({inline:'center',block:'nearest'});showSeedCard(2600);}else{S.seed=was;renderSeeds();toast('Этих семян сейчас нет в ленте посадки.',true);}}),'secondary small'):null);}
+  else if(s.kind==='tab')row(s.label,null,button('Перейти',go(()=>selectTab(s.tab)),'secondary small'));
+  else row(s.text,null,null);
+ }
+ if(!sources.length)w.append(el('p','Этот товар не делают на ферме: его дают награды, праздники и находки.','note'));
+ modal(itemName(id),w);
+}
 function meter(value,max){let b=el('div',null,'progress-bar'),i=el('i');i.style.width=`${Math.min(100,100*value/Math.max(1,max))}%`;b.append(i);return b;}
 function modal(title,content,actions=[]){let d=$('dialog'),b=$('dialog-body');b.replaceChildren(el('h2',title));if(typeof content==='string')b.append(el('p',content));else b.append(content);let row=el('div',null,'card-footer');row.append(...actions,button('Закрыть',()=>d.close(),'secondary'));b.append(row);d.showModal();}
 const FRIEND_REQUESTS=createFriendRequests({me:()=>S.me,catalog:()=>S.catalog,el,button:(label,fn,cls,disabled)=>button(label,safe(fn),cls,disabled),card,field,note,itemName,
@@ -2565,7 +2583,10 @@ function contractsCard(m){
  if(S.me.level<cfg.level){note(`Контракты появятся со ${cfg.level} уровня.`,c);return c;}
  const sub=el('p',null,'note');sub.append('Обновятся через ',timer(mskMidnight(now())),' (по Москве).');c.append(sub);
  const day=m.contracts.day,s=m.streak,days=(s.last_day===day||s.last_day===day-1)?s.count:0,streak=Math.min(cfg.streak_max,days)*cfg.streak_step;
- for(const k of items){const got=Math.min(contractProgress(k),k.goal),row=el('div',null,`contract${k.claimed?' done':''}`),txt=el('div',null,'contract-copy');txt.append(el('strong',contractText(k)),el('small',k.claimed?'награда получена':`${fmt(got)} / ${fmt(k.goal)} · +${Math.floor(k.coins*(100+streak)/100)} монет, +${Math.floor(k.xp*(100+streak)/100)} XP`));txt.append(meter(got,k.goal));row.append(txt,button(k.claimed?'Готово':'Забрать',()=>command('contract_claim',{contract:k.id}),k.claimed||got<k.goal?'secondary small':'primary small',k.claimed||got<k.goal));c.append(row);}
+ // A claimed contract leaves the list: a finished task that stays on screen as «Готово» confused players (2026-12-11).
+ const open=items.filter(k=>!k.claimed),claimed=items.length-open.length;
+ for(const k of open){const got=Math.min(contractProgress(k),k.goal),row=el('div',null,'contract'),txt=el('div',null,'contract-copy');txt.append(el('strong',contractText(k)),el('small',`${fmt(got)} / ${fmt(k.goal)} · +${Math.floor(k.coins*(100+streak)/100)} монет, +${Math.floor(k.xp*(100+streak)/100)} XP`));txt.append(meter(got,k.goal));row.append(txt,button('Забрать',()=>command('contract_claim',{contract:k.id}),got<k.goal?'secondary small':'primary small',got<k.goal));c.append(row);}
+ if(claimed)note(open.length?`Выполнено сегодня: ${claimed} из ${items.length}.`:'Все контракты на сегодня выполнены.',c);
  c.append(el('small',days?`Серия: ${days} дн. подряд${streak?` · +${streak}% к наградам`:''}`:'Выполни все три контракта — начнётся серия с небольшим бонусом.','streak'));
  return c;
 }
@@ -3043,6 +3064,8 @@ function villageBuildWorld(){
  VILLAGE_LIGHTS.forEach(([x,y,k])=>night.append(villageAt(el('i',null,`vn-light vn-${k}`),x,y)));
  VILLAGE_FLIES.forEach(([x,y],i)=>{const n=villageAt(el('i',null,'vn-fly va'),x,y);villageVars(n,{'--d':`${i*1.3}s`,'--fx':`${i%2?-30:26}px`,'--fy':`${i%3?-22:16}px`});night.append(n);});
  const actors=el('div',null,'village-actors');
+ // Villagers walk with the camera and may pass under the HUD: they are world objects, not UI buttons (ui_check gaps).
+ actors.dataset.qwUiIgnore='';
  const gate=button(null,e=>villageGo([VILLAGE_GATE[0],VILLAGE_GATE[1]-1.2],exitVillage,e),'village-gate');gate.style.left=`${VILLAGE_GATE_BOARD[0]}%`;gate.style.top=`${VILLAGE_GATE_BOARD[1]}%`;gate.style.width=`${VILLAGE_GATE_BOARD[2]}%`;gate.style.height=`${VILLAGE_GATE_BOARD[3]}%`;gate.dataset.villageGate='gate';gate.setAttribute('aria-label','На ферму: ворота деревни');gate.title='На ферму';gate.innerHTML=VILLAGE_GATE_SIGN;
  const player=el('div',null,'village-player');player.setAttribute('aria-hidden','true');player.style.left=`${villagePos[0]}%`;player.style.top=`${villagePos[1]}%`;player.dataset.face='right';player.innerHTML=villagePlayerSvg();
  world.append(villageMerchantLayer('base'),villageFestLayer('base'),villageStageLayer('base'),villageContrastLayer(),villageBuildLayer('base'),sun,villageFx(),night,villageFestLayer('glow'),villageStageLayer('glow'),villageBuildLayer('glow'),villageMerchantLayer('glow'),villageMerchantFigure(),villageWaterWheel(),villageCrewLayer(),actors,villagePlaces(),gate,player);
@@ -3157,13 +3180,14 @@ function renderVillageResident(p){
   if(npc==='Петух Олег')appendOlegAction(c);
   if(npc==='Медведь Пух')appendBallistaAction(c);
   p.append(c);
-  const q=card(spec.title,phase==='done'?'Сегодня выполнено':phase==='active'?'Задание взято':'Новое задание','orders');
+  // A delivered request does not stay as a full card: one line on the resident card is enough (2026-12-11).
+  if(phase==='done'){note(`«${spec.title}» — сделано. Новая просьба появится завтра.`,c);return;}
+  const q=card(spec.title,phase==='active'?'Задание взято':'Новое задание','orders');
   // E11: goods and reward on the left, «Взять/Сдать задание» in its own column on the right — never over the text.
   const row=el('div',null,'qw-action-row quest-row'),info=el('div',null,'order-info');info.append(goods({[spec.item]:spec.qty},false));
   const reward=el('span',`+${fmt(spec.coins)} мон. · +${fmt(spec.xp)} опыта`,'reward');info.append(reward);row.append(info);q.append(row);
   if(phase==='available')row.append(button('Взять задание',()=>villageQuestAction(npc,'take'),'primary'));
   else if(phase==='active'){const ready=enough({[spec.item]:spec.qty});row.append(button('Сдать задание',()=>villageQuestAction(npc,'deliver'),'primary',!ready));if(!ready)note(`Не хватает: ${itemName(spec.item)} ×${fmt(spec.qty-stock(spec.item))}. Вырасти или приготовь на ферме.`,q);}
-  else note('Новая просьба появится завтра.',q);
   p.append(q);return;
  }
  const npc=villageResident,r=repInfo(npc),c=card(npc,'ЖИТЕЛЬ ДЕРЕВНИ');c.classList.add('village-resident');c.tabIndex=-1;c.dataset.villageFocus='resident';

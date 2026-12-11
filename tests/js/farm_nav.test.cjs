@@ -309,3 +309,27 @@ test('village minimap stays above the bottom safe area on phone and wide layouts
  const css=read('style.css');const rules=[...css.matchAll(/\.village-minimap\{([^}]+)\}/g)];assert.ok(rules.length>=2);
  for(const [,rule]of rules)if(/bottom:/.test(rule))assert.match(rule,/bottom:calc\((?:8|10)px \+ var\(--qw-safe-bottom\)\)/);
 });
+
+test('a needed good names where it comes from: workshop with its recipes, beds, orchard, trips, merchant (owner request 2026-12-11)',async()=>{
+ const N=await load();
+ const cat={...catalog,
+  crops:{...catalog.crops,ginger:{id:'ginger',name:'Имбирь',level:1,field:true},pear:{id:'pear',name:'Груша',orchard:'pear'},exo:{id:'exo',name:'Перец',exotic:true}},
+  recipes:{...catalog.recipes,hay:{name:'Заготовить сено',building:'feedmill',inputs:{clover:2},outputs:{hay:2},seconds:120,level:2},meadow_hay:{name:'Луговое сено',building:'feedmill',inputs:{grass:4},outputs:{hay:1},seconds:60,level:2}},
+  routes:{pond:{name:'Тихий пруд',outputs:{crucian:3}},grove:{name:'Ореховая роща',outputs:{hazelnut:6}}},
+  plantations:{cultures:{tea:{name:'Чайный куст',item:'tea_leaf'}}},
+  items:{...catalog.items,hay:{name:'Сено'},crucian:{name:'Карась',kind:'fish'},hazelnut:{name:'Орех',kind:'forest'},tea_leaf:{name:'Чай'},seed_x:{name:'Семена',kind:'exotic_seed'},prize:{name:'Приз'}}};
+ const hay=N.itemSources('hay',cat);
+ assert.equal(hay.length,1,'two recipes of one workshop make one place');
+ assert.deepEqual([hay[0].kind,hay[0].building,hay[0].recipes.map(r=>r.name)],['building','feedmill',['Заготовить сено','Луговое сено']]);
+ assert.deepEqual(N.itemSources('egg',cat).map(s=>[s.kind,s.building]),[['building','coop']]);
+ assert.deepEqual(N.itemSources('ginger',cat).map(s=>s.tab||s.kind),['seed','fields']);
+ assert.deepEqual(N.itemSources('pear',cat).map(s=>s.tab),['orchard']);
+ assert.deepEqual(N.itemSources('exo',cat).map(s=>s.tab||s.kind),['seed','village']);
+ assert.deepEqual(N.itemSources('crucian',cat).map(s=>[s.tab,s.label]),[['lake','Озеро · Тихий пруд']]);
+ assert.deepEqual(N.itemSources('hazelnut',cat).map(s=>s.tab),['forest']);
+ assert.deepEqual(N.itemSources('tea_leaf',cat).map(s=>s.tab),['plantations']);
+ assert.deepEqual(N.itemSources('seed_x',cat).map(s=>s.tab),['village']);
+ assert.equal(N.itemSources('grass',cat)[0].kind,'note');
+ assert.deepEqual(N.itemSources('prize',cat),[]);
+ assert.deepEqual(N.itemSources('hay',null),[]);
+});

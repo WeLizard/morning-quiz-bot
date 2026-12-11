@@ -214,3 +214,27 @@ export function entryInfo(e,catalog,me,h={}){
  info.action={label:'Поставить',kind:'place'};
  return info;
 }
+
+// Where an item comes from (owner request 2026-12-11: tap a needed good to see where to get it and go there).
+// Pure: returns places in the order a player meets them; app.js draws the dialog and opens the place.
+// {kind:'building',building,recipes:[{name,level,seconds,inputs}]} — a workshop or an animal house on the map;
+// {kind:'seed',crop} — beds via the seed bar; {kind:'tab',tab,label} — a menu place; {kind:'note',text} — no place to open.
+export const MERCHANT_KINDS=new Set(['exotic_seed','graft','voucher','curio','scroll']);
+export function itemSources(id,catalog){
+ if(!catalog)return [];
+ const out=[],items=catalog.items||{},item=items[id]||{},crop=catalog.crops?.[id],byBuilding=new Map();
+ const make=(building,r)=>{if(!building)return;let s=byBuilding.get(building);if(!s){s={kind:'building',building,recipes:[]};byBuilding.set(building,s);out.push(s);}
+  s.recipes.push({name:r.name||'',level:r.level||1,seconds:r.seconds||0,inputs:r.inputs||{}});};
+ if(crop){
+  if(crop.orchard)out.push({kind:'tab',tab:'orchard',label:'Сад'});
+  else{out.push({kind:'seed',crop:id,exotic:!!crop.exotic});if(crop.field)out.push({kind:'tab',tab:'fields',label:'Поля'});}
+ }
+ for(const r of Object.values(catalog.recipes||{}))if(r.outputs?.[id])make(r.building,r);
+ for(const a of Object.values(catalog.animals||{}))if(a.outputs?.[id])make(a.building,a);
+ for(const r of Object.values(catalog.routes||{}))if(r.outputs?.[id])out.push({kind:'tab',tab:item.kind==='fish'?'lake':'forest',label:`${item.kind==='fish'?'Озеро':'Лес'} · ${r.name}`});
+ for(const c of Object.values(catalog.plantations?.cultures||{}))if(c.item===id)out.push({kind:'tab',tab:'plantations',label:`Плантации · ${c.name}`});
+ if(id==='grass')out.push({kind:'note',text:'Луг на ферме: скоси подросшую траву. Зимой трава не растёт.'});
+ if(id==='manure')out.push({kind:'note',text:'Животные: после каждого сбора продукции остаётся навоз (кроме пчёл и шелкопряда).'});
+ if(MERCHANT_KINDS.has(item.kind)||crop?.exotic)out.push({kind:'tab',tab:'village',label:'Торговец в деревне'});
+ return out;
+}

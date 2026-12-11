@@ -228,10 +228,13 @@ function setOwlHints(on){owlHintsOn=on;try{localStorage.setItem('qw-farm.hints',
 function owlHint(text,action=null,ms=9000){if(!owlHintsOn)return false;const t=toast(text,false,action,ms);t.hint=true;renderToasts();return true;}
 function renderToasts(){
  clearTimeout(toastTimer);expireToasts(toastList,Date.now());
- $('toasts').replaceChildren(...toastList.map(t=>{const n=el('div',null,`toast-item${t.error?' error':''}${t.hint?' owl-hint':''}`);let body=n;
+ // Филиныч's advice sits in the scene's top-left corner with equal gaps (owner, 2026-12-12); the rest stays in the header.
+ const nodes=toastList.map(t=>{const n=el('div',null,`toast-item${t.error?' error':''}${t.hint?' owl-hint':''}`);let body=n;
   if(t.hint){const face=el('span',null,'owl-hint-face');face.append(icon('avatar_filinych'));face.setAttribute('aria-hidden','true');body=el('div',null,'owl-hint-bubble');n.append(face,body);}
   if(t.hint)body.append(el('span','Филиныч: ','sr-only'));body.append(el('span',toastText(t)));
-  if(t.action){n.classList.add('has-action');body.append(button(t.action.label,()=>{toastList.splice(toastList.indexOf(t),1);renderToasts();t.action.fn();},'toast-action'));}return n;}));
+  if(t.action){n.classList.add('has-action');body.append(button(t.action.label,()=>{toastList.splice(toastList.indexOf(t),1);renderToasts();t.action.fn();},'toast-action'));}return n;});
+ const corner=$('owl-hints'),isHint=n=>corner&&n.classList.contains('owl-hint');
+ $('toasts').replaceChildren(...nodes.filter(n=>!isHint(n)));if(corner)corner.replaceChildren(...nodes.filter(isHint));
  if(toastList.length)toastTimer=setTimeout(renderToasts,Math.max(60,Math.min(...toastList.map(t=>t.until))-Date.now()+30));
 }
 const rateUntil={read:0,write:0};

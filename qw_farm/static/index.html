@@ -6,7 +6,7 @@
 <title>Весёлый фермер · QuizzyWizzy</title>
 <link rel="stylesheet" href="/app/shell/qw-tokens.css">
 <link rel="stylesheet" href="/app/shell/qw-shell.css?v=20261124-account-game-preferences">
-<link rel="stylesheet" href="/app/farm/assets/style.css?v=20261212-owl4">
+<link rel="stylesheet" href="/app/farm/assets/style.css?v=20261212-owl5">
 <link rel="stylesheet" href="/app/farm/assets/field_overlay.css?v=20261030c">
 <link rel="stylesheet" href="/app/farm/assets/plantation_overlay.css?v=20261124-plantation-work">
 <link rel="stylesheet" href="/app/farm/assets/dasha-game.css?v=20261126-exit">
@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="/app/farm/assets/merchant.css">
 <link rel="stylesheet" href="/app/farm/assets/construction.css?v=20261211-herd2">
 <script src="/app/shell/qw-shell.js?v=20261211-rotation"></script>
-<script type="module" src="/app/farm/assets/app.js?v=20261212-owl4"></script>
+<script type="module" src="/app/farm/assets/app.js?v=20261212-owl5"></script>
 </head>
 <body class="compact farm-login">
 <header class="topbar">
@@ -47,6 +47,7 @@
  <section class="scene-area" aria-label="Карта фермы">
   <div class="scene-heading"><div><div class="eyebrow" id="farm-caption">СВОЁ МЕСТО ПОД СОЛНЦЕМ</div><h1 id="farm-name">Тихая поляна</h1><p id="farm-subtitle">Посади что-нибудь хорошее.</p></div></div>
   <canvas id="farm-canvas" tabindex="0" aria-label="Интерактивная карта. Масштаб — колесо или кнопки. Двигать — WASD или стрелки, масштаб — + и −. Для действий с клавиатуры открой «Найти»."></canvas>
+  <div id="owl-hints" class="owl-hints" role="status" aria-live="polite"></div>
   <div class="map-tools" id="map-tools">
    <div class="map-tools-row"><button id="find-button" type="button" class="map-chip" aria-label="Найти объект на ферме"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.5 15.5 5 5"/></svg></button><button id="minimap-toggle" type="button" class="map-chip" aria-controls="minimap" aria-pressed="true" aria-label="Мини-карта"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15m6-12v15"/></svg></button></div>
    <canvas id="minimap" class="minimap" width="172" height="92" role="img" aria-label="Мини-карта фермы. Нажми или проведи пальцем, чтобы переместить камеру."></canvas>

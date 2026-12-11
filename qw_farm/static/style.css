@@ -175,6 +175,10 @@ body.fg-open{overflow:hidden}
 .toast-action{background:#fff3;border-radius:999px;padding:4px 14px;min-height:44px;font-weight:700;color:#fff;flex:none;white-space:nowrap}
 .toast-item.has-action{padding:4px 4px 4px 14px;border-radius:24px}
 /* Филиныч's advice: his face and a speech bubble with a tail toward it (owner request 2026-12-11). */
+.owl-hints{--owl-gap:14px;position:absolute;z-index:70;top:var(--owl-gap);left:var(--owl-gap);display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:min(340px,calc(100% - 2*var(--owl-gap)));pointer-events:none}
+.owl-hints:empty{display:none}
+/* Phone: the destination cards and the map buttons cover the scene's top 52 px; the gap counts from their lower edge. */
+@media(max-width:850px){.owl-hints{top:calc(52px + var(--owl-gap));left:calc(var(--qw-safe-left,0px) + var(--owl-gap))}body.immersive .owl-hints{top:var(--owl-gap)}}
 .toast-item.owl-hint,.toast-item.owl-hint.has-action{--owl-tail-b:1px;--owl-edge:var(--line);width:100%;max-width:340px;background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:0;border-radius:0;gap:10px;align-items:flex-end;color:var(--ink)}
 .owl-hint-face{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--surface);border:1px solid var(--line);box-shadow:0 3px 10px #25483a26}
 .owl-hint-face svg{width:32px;height:32px}

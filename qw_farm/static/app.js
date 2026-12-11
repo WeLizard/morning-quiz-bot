@@ -220,10 +220,18 @@ function updateGrowthMeter(bar){const width=`${Math.max(0,Math.min(100,100*(now(
 // Quiet notices at the top, under the counters: short, translucent, never over the seed strip, and identical ones merge
 // into one line with a counter. Errors stay longer and look stronger; only an error that carries a button takes clicks.
 const toastList=[];let toastTimer=0;
-function toast(text,error=false,action=null,ms=0){const t=pushToast(toastList,text,error,Date.now());if(action)t.action=action;if(ms)t.until=Math.max(t.until,Date.now()+ms);renderToasts();}
+function toast(text,error=false,action=null,ms=0){const t=pushToast(toastList,text,error,Date.now());if(action)t.action=action;if(ms)t.until=Math.max(t.until,Date.now()+ms);renderToasts();return t;}
+// Филиныч's advice (owner request 2026-12-11): a speech bubble with his face; ⚙ «Подсказки Филиныча» turns them off.
+// Errors and results of actions stay plain toasts.
+let owlHintsOn=(()=>{try{return localStorage.getItem('qw-farm.hints')!=='off';}catch{return true;}})();
+function setOwlHints(on){owlHintsOn=on;try{localStorage.setItem('qw-farm.hints',on?'on':'off');}catch{}if(!on){for(let i=toastList.length-1;i>=0;i--)if(toastList[i].hint)toastList.splice(i,1);renderToasts();}}
+function owlHint(text,action=null,ms=9000){if(!owlHintsOn)return false;const t=toast(text,false,action,ms);t.hint=true;renderToasts();return true;}
 function renderToasts(){
  clearTimeout(toastTimer);expireToasts(toastList,Date.now());
- $('toasts').replaceChildren(...toastList.map(t=>{const n=el('div',null,`toast-item${t.error?' error':''}`);n.append(el('span',toastText(t)));if(t.action){n.classList.add('has-action');n.append(button(t.action.label,()=>{toastList.splice(toastList.indexOf(t),1);renderToasts();t.action.fn();},'toast-action'));}return n;}));
+ $('toasts').replaceChildren(...toastList.map(t=>{const n=el('div',null,`toast-item${t.error?' error':''}${t.hint?' owl-hint':''}`);let body=n;
+  if(t.hint){const face=el('span',null,'owl-hint-face');face.append(icon('avatar_filinych'));face.setAttribute('aria-hidden','true');body=el('div',null,'owl-hint-bubble');n.append(face,body);}
+  if(t.hint)body.append(el('span','Филиныч: ','sr-only'));body.append(el('span',toastText(t)));
+  if(t.action){n.classList.add('has-action');body.append(button(t.action.label,()=>{toastList.splice(toastList.indexOf(t),1);renderToasts();t.action.fn();},'toast-action'));}return n;}));
  if(toastList.length)toastTimer=setTimeout(renderToasts,Math.max(60,Math.min(...toastList.map(t=>t.until))-Date.now()+30));
 }
 const rateUntil={read:0,write:0};
@@ -1210,8 +1218,8 @@ let fertHintShown=null;
 function fertNotices(){
  if(!S.me||fertHintShown===S.me.id||fertStock()<1)return;
  fertHintShown=S.me.id;let seen=null;try{seen=localStorage.getItem('qw-farm.fert-hint');}catch{}
- if(seen===S.me.id)return;try{localStorage.setItem('qw-farm.fert-hint',S.me.id);}catch{}
- toast(S.me.fert_beds?'Готов компост: «Подкормка» в ленте посадки включена — грядки, посаженные тобой, дадут на четверть больше.':'Готов компост! Включи «Подкормку» в ленте посадки — грядки, посаженные тобой, дадут на четверть больше.',false,S.me.fert_beds?null:{label:'Включить',fn:()=>fertToggle('beds')},12000);
+ if(seen===S.me.id)return;
+ if(owlHint(S.me.fert_beds?'Готов компост: «Подкормка» в ленте посадки включена — грядки, посаженные тобой, дадут на четверть больше.':'Готов компост! Включи «Подкормку» в ленте посадки — грядки, посаженные тобой, дадут на четверть больше.',S.me.fert_beds?null:{label:'Включить',fn:()=>fertToggle('beds')},12000))try{localStorage.setItem('qw-farm.fert-hint',S.me.id);}catch{}
 }
 // The orchard page: the switch for new garden years of adult trees, with what it spends and when.
 function fertGardenCard(p){
@@ -2117,7 +2125,7 @@ function syncFestivalWorld(){
  const view=festivalView(),flags=FEST.applyWorld(view);syncVillageFest();
  const cur=view?.current;if(!cur||!own())return;
  const mark=cur.key||`${cur.id}:${cur.starts_at}`;let seen=null;try{seen=localStorage.getItem('qw-farm.festival-seen');}catch{}
- if(seen!==mark){try{localStorage.setItem('qw-farm.festival-seen',mark);}catch{}toast(`В деревне праздник: ${cur.name}.`);}
+ if(seen!==mark){try{localStorage.setItem('qw-farm.festival-seen',mark);}catch{}owlHint(`В деревне праздник: ${cur.name}.`);}
  return flags;
 }
 function festivalHelpers(){
@@ -2486,6 +2494,7 @@ QW?.menu.register([
  {id:'farm-settings',icon:'sliders',label:'Настройки фермы',hint:'экран, название, соседи',hidden:()=>!S.me,disabled:()=>!!S.fieldGame,onSelect:()=>{if(!own())backHome();selectTab('settings');}},
  {id:'farm-light',icon:'sun',label:'Свет на ферме',value:()=>LIGHT_LABELS[lightingMode],onSelect:()=>setLightingMode({auto:'day',day:'night',night:'auto'}[lightingMode])},
  {id:'farm-immersive',icon:'layers',label:'Только ферма и счётчики · H',hidden:()=>!S.me,disabled:()=>!!S.fieldGame,toggle:()=>document.body.classList.contains('immersive'),onSelect:toggleImmersive},
+ {id:'farm-hints',icon:'<path d="M4 5h16v11H10l-6 4Z"/>',label:'Подсказки Филиныча',toggle:()=>owlHintsOn,onSelect:()=>setOwlHints(!owlHintsOn)},
  {id:'farm-help',icon:'help',label:'Управление и подсказки',onSelect:showControlsHelp},
  ...FEST.menuItems(()=>S.me?.festival,()=>{if(S.me)renderPanel();})
 ],'Весёлый фермер');
@@ -2688,7 +2697,7 @@ function villageTheftPossible(){const e=S.me?.village_errands;return !!(own()&&e
 function villagePresenceStart(){
  if(!S.me||document.hidden||villageSession||typeof crypto==='undefined')return;
  villageSession=crypto.randomUUID();villageEnterPending=villagePresencePulse('enter');
- if(villageTheftPossible())toast('Лиса Даша может стащить пару монет. Подойди к ней и поздоровайся — тогда не тронет.');
+ if(villageTheftPossible())owlHint('Лиса Даша может стащить пару монет. Подойди к ней и поздоровайся — тогда не тронет.');
  villagePulseTimer=setInterval(()=>villagePresencePulse(),10000);
  if(!villagePresenceBound){villagePresenceBound=true;document.addEventListener('visibilitychange',()=>{if(document.hidden)villagePresenceStop();else if(S.tab==='village')villagePresenceStart();});}
 }
@@ -2934,7 +2943,7 @@ function syncMerchantFlag(){
  if(typeof MERCH==='undefined')return;
  const v=own()?merchantView():null;MERCH.applyFlag(v);
  const b=$('village-scene')?.querySelector?.('.village-cart');if(b?.setAttribute)b.setAttribute('aria-label',merchantLabel(v));
- const key=MERCH.arrivalKey(v);if(key&&key!==merchantToastKey){merchantToastKey=key;let seen=null;try{seen=localStorage.getItem('qw-farm.merchant-seen');}catch{}if(seen!==key){try{localStorage.setItem('qw-farm.merchant-seen',key);}catch{}toast('Сорока приехала на рынок!');}}
+ const key=MERCH.arrivalKey(v);if(key&&key!==merchantToastKey){merchantToastKey=key;let seen=null;try{seen=localStorage.getItem('qw-farm.merchant-seen');}catch{}if(seen!==key){try{localStorage.setItem('qw-farm.merchant-seen',key);}catch{}owlHint('Сорока приехала на рынок!');}}
 }
 function openVillageConstruction(sheet){if(!own())return;villageResident=null;villageSheet=sheet;syncVillageScene();showPanel();renderPanel();}
 function syncVillageSites(){

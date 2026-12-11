@@ -7,6 +7,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots shoal     # «Сеть у косяка» at the «Морское побережье»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots sources   # «где взять» from a needed good
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots project   # a home project on the barn shelf and in the house
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hints     # Филиныч's advice bubble and its ⚙ switch
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -151,6 +152,28 @@ def scenario_project(page, tag, full):
         if target.count():
             target.scroll_into_view_if_needed()
         shot(page, name, tag)
+
+
+def scenario_hints(page, tag, full):
+    """Филиныч's advice bubble (compost) and the ⚙ switch «Подсказки Филиныча» that hides it (2026-12-11)."""
+    page.evaluate("() => { localStorage.removeItem('qw-farm.fert-hint'); localStorage.removeItem('qw-farm.hints'); }")
+    reload(page)
+    bubble = page.locator('#toasts .owl-hint')
+    print(tag, 'hints: bubble shown', bubble.count())
+    shot(page, 'hint', tag)
+    if not full:
+        return
+    page.locator('button[aria-label*="астрой"], .qw-gear, [data-qw-gear]').first.click()
+    page.wait_for_timeout(500)
+    item = page.get_by_text('Подсказки Филиныча')
+    shot(page, 'hint-menu', tag)
+    item.first.click()
+    page.wait_for_timeout(400)
+    page.keyboard.press('Escape')
+    page.evaluate("() => localStorage.removeItem('qw-farm.fert-hint')")
+    reload(page)
+    print(tag, 'hints: off', page.evaluate("localStorage.getItem('qw-farm.hints')"), 'bubble', bubble.count())
+    page.evaluate("() => localStorage.removeItem('qw-farm.hints')")
 
 def _solve_weave(plan):
     """Rotations (taps per cell) that weave the basket: backtracking over the cells in reading order."""

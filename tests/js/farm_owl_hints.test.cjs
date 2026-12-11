@@ -1,0 +1,37 @@
+// Филиныч's advice (owner request 2026-12-11): a speech bubble with his face, switched off in ⚙ «Подсказки Филиныча».
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/app.js'),'utf8');
+
+const slice=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
+const block=slice('let owlHintsOn=','\nfunction renderToasts(');
+
+function load(stored){
+ const store={...(stored||{})},toastList=[],rendered=[];
+ const toast=(text,error,action,ms)=>{const t={text,error,action,ms};toastList.push(t);return t;};
+ const make=new Function('localStorage','toast','toastList','renderToasts',`${block};return {owlHint,setOwlHints,on:()=>owlHintsOn};`);
+ const api=make({getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v;}},toast,toastList,()=>rendered.push(toastList.length));
+ return {...api,store,toastList};
+}
+
+test('advice is a hint toast while hints are on, and nothing once they are off',()=>{
+ const h=load();
+ assert.equal(h.on(),true,'on by default');
+ assert.equal(h.owlHint('Сорока приехала на рынок!'),true);
+ assert.equal(h.toastList.length,1);assert.equal(h.toastList[0].hint,true);
+ h.toastList.push({text:'Ошибка',error:true});
+ h.setOwlHints(false);
+ assert.equal(h.store['qw-farm.hints'],'off');
+ assert.deepEqual(h.toastList.map(t=>t.text),['Ошибка'],'switching off removes the open advice, not errors');
+ assert.equal(h.owlHint('В деревне праздник.'),false);assert.equal(h.toastList.length,1);
+ assert.equal(load({'qw-farm.hints':'off'}).on(),false,'the choice is kept on the device');
+});
+
+test('the ⚙ menu has the switch and the advice goes through owlHint',()=>{
+ assert.match(source,/\{id:'farm-hints'[^}]*label:'Подсказки Филиныча',toggle:\(\)=>owlHintsOn,onSelect:\(\)=>setOwlHints\(!owlHintsOn\)\}/);
+ for(const text of ['Сорока приехала на рынок!','Лиса Даша может стащить пару монет','В деревне праздник','Готов компост!'])
+  assert.match(source,new RegExp(`owlHint\\([^)]*${text.replace(/[.*+?^${}()|[\]\\!]/g,'\\$&')}`),text);
+ assert.match(source,/icon\('avatar_filinych'\)/,'the bubble shows his face');
+});

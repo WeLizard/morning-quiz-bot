@@ -87,7 +87,8 @@ test('the arrival toast is keyed by the base visit: a restock does not repeat it
  const fn=app.match(/function syncMerchantFlag\(\)\{[\s\S]*?\n\}/)[0];
  const store={},toasts=[];
  let current=view();
- const make=new Function('MERCH','own','merchantView','$','merchantLabel','toast','localStorage',`let merchantToastKey='';${fn};return syncMerchantFlag;`);
+ // The arrival is Филиныч's advice (owlHint) since 2026-12-11.
+ const make=new Function('MERCH','own','merchantView','$','merchantLabel','owlHint','localStorage',`let merchantToastKey='';${fn};return syncMerchantFlag;`);
  const sync=make(M,()=>true,()=>current,()=>null,()=>'',t=>toasts.push(t),{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v;}});
  sync();sync();
  current=view({visit_id:'v20000:h2',next_restock_at:null});sync();

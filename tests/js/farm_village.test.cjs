@@ -378,7 +378,7 @@ test('a failed talk request releases the talk lock so presence pings resume; suc
  }
 });
 test('the Dasha theft warning shows once on village entry only while theft is possible',()=>{
- const run=(mut)=>{const h=setup(),toasts=[];h.ctx.toast=t=>toasts.push(t);h.ctx.now=()=>1000;
+ const run=(mut)=>{const h=setup(),toasts=[];h.ctx.toast=t=>toasts.push(t);h.ctx.owlHint=t=>toasts.push(t);h.ctx.now=()=>1000;
   h.ctx.crypto={randomUUID:()=> '11111111-1111-4111-8111-111111111111'};h.ctx.API='/api/farm/v1';h.ctx.document.hidden=false;h.ctx.document.addEventListener=()=>{};h.ctx.setInterval=()=>1;h.ctx.clearInterval=()=>{};h.ctx.request=async()=>({stolen:0});
   h.S.me.coins=50;h.S.me.village_errands={quests:{},theft_next_at:0,theft_total:0};mut(h);h.ctx.selectTab('village');return toasts;};
  assert.equal(run(()=>{}).filter(t=>/Даша.*стащить/.test(t)).length,1);

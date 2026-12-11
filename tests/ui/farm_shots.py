@@ -5,6 +5,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots pack      # «Вьюк на двоих» with a guest
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots split     # «Раскол» at the «Каменный карьер»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots shoal     # «Сеть у косяка» at the «Морское побережье»
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots sources   # «где взять» from a needed good
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -108,6 +109,29 @@ def scenario_main(page, tag, full):
         menu.first.click()
         shot(page, 'farm-menu', tag)
 
+
+
+def scenario_sources(page, tag, full):
+    """«Где взять»: the barn upgrade card, a needed good's dialog and the place its first button opens (2026-12-11)."""
+    close_reward(page)
+    page.evaluate("[...document.querySelectorAll('button')].find(b=>/Найти|Объекты/.test(b.getAttribute('aria-label')||''))?.click()")
+    page.wait_for_timeout(1000)
+    page.locator('button.object-card', has_text='Склад').first.click()
+    page.wait_for_timeout(1200)
+    chips = page.locator('#panel-content button.good')
+    if not chips.count():
+        print(tag, 'sources: no requirement chips on the barn')
+        return
+    chips.first.scroll_into_view_if_needed()
+    shot(page, 'sources-chips', tag)
+    chips.first.click()
+    page.wait_for_timeout(600)
+    shot(page, 'sources-dialog', tag)
+    go = page.locator('#dialog-body .source-row button')
+    if full and go.count():
+        go.first.click()
+        page.wait_for_timeout(1500)
+        shot(page, 'sources-place', tag)
 
 def _solve_weave(plan):
     """Rotations (taps per cell) that weave the basket: backtracking over the cells in reading order."""

@@ -18,7 +18,7 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261211-herd2';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261211-sources';
+import * as NAV from './farm_nav.js?v=20261211-sources2';
 import {drawPlotCard} from './lumberjack_art.js';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261211-herd2';
 import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
@@ -269,7 +269,7 @@ function sourceDialog(id,need){
    const sub=s.recipes.map(r=>`«${r.name}»${Object.keys(r.inputs).length?` — ${list(r.inputs)}`:''}, ${MERCH.duration(r.seconds)}${r.level>lvl?`, с ${r.level} ур.`:''}`);
    row(name,built?sub:[...sub,(b.level||1)>lvl?`Постройка с ${b.level} ур.`:'Ещё не построено.'],built?button('Перейти',go(()=>projectPickBuilding(s.building)),'secondary small'):(b.level||1)<=lvl&&!b.reward&&!b.secret?button('Построить',go(()=>{openCatalog(NAV.sectionOf(s.building,S.catalog));catState.query=name;renderPanel();}),'secondary small'):null);}
   else if(s.kind==='seed'){const c=S.catalog.crops?.[s.crop]||{},open=(c.level||1)<=lvl;row('Грядки',`Семена «${itemName(s.crop)}» в ленте посадки${open?'':` · с ${c.level} ур.`}`,open?button('К семенам',go(()=>{closePanel();const was=S.seed;S.seed=s.crop;renderSeeds();const a=$('seed-track').querySelector('.seed.active');if(a){a.scrollIntoView({inline:'center',block:'nearest'});showSeedCard(2600);}else{S.seed=was;renderSeeds();toast('Этих семян сейчас нет в ленте посадки.',true);}}),'secondary small'):null);}
-  else if(s.kind==='tab')row(s.label,null,button('Перейти',go(()=>selectTab(s.tab)),'secondary small'));
+  else if(s.kind==='tab')row(s.label,s.places?.join(', ')||null,button('Перейти',go(()=>selectTab(s.tab)),'secondary small'));
   else row(s.text,null,null);
  }
  if(!sources.length)w.append(el('p','Этот товар не делают на ферме: его дают награды, праздники и находки.','note'));

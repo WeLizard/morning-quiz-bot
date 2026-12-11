@@ -218,7 +218,7 @@ export function entryInfo(e,catalog,me,h={}){
 // Where an item comes from (owner request 2026-12-11: tap a needed good to see where to get it and go there).
 // Pure: returns places in the order a player meets them; app.js draws the dialog and opens the place.
 // {kind:'building',building,recipes:[{name,level,seconds,inputs}]} — a workshop or an animal house on the map;
-// {kind:'seed',crop} — beds via the seed bar; {kind:'tab',tab,label} — a menu place; {kind:'note',text} — no place to open.
+// {kind:'seed',crop} — beds via the seed bar; {kind:'tab',tab,label,places?} — a menu place (trips there listed once); {kind:'note',text} — no place to open.
 export const MERCHANT_KINDS=new Set(['exotic_seed','graft','voucher','curio','scroll']);
 export function itemSources(id,catalog){
  if(!catalog)return [];
@@ -231,8 +231,12 @@ export function itemSources(id,catalog){
  }
  for(const r of Object.values(catalog.recipes||{}))if(r.outputs?.[id])make(r.building,r);
  for(const a of Object.values(catalog.animals||{}))if(a.outputs?.[id])make(a.building,a);
- for(const r of Object.values(catalog.routes||{}))if(r.outputs?.[id])out.push({kind:'tab',tab:item.kind==='fish'?'lake':'forest',label:`${item.kind==='fish'?'Озеро':'Лес'} · ${r.name}`});
- for(const c of Object.values(catalog.plantations?.cultures||{}))if(c.item===id)out.push({kind:'tab',tab:'plantations',label:`Плантации · ${c.name}`});
+ // A trip's menu place follows its category: forest, fishing → lake, a far expedition or work on a far land → expeditions.
+ const TRIP={forest:['forest','Лес'],fishing:['lake','Озеро'],expedition:['expeditions','Экспедиции'],land:['expeditions','Экспедиции']};
+ const byTab=new Map(),place=(tab,label,name)=>{let s=byTab.get(tab);if(!s){s={kind:'tab',tab,label,places:[]};byTab.set(tab,s);out.push(s);}s.places.push(name);};
+ for(const r of Object.values(catalog.routes||{}))if(r.outputs?.[id]){const [tab,label]=TRIP[r.category||r.kind]||(item.kind==='fish'?TRIP.fishing:TRIP.forest);
+  const land=r.land&&catalog.routes[r.land]?.name;place(tab,label,land?`${land}: ${r.name}`:r.name);}
+ for(const c of Object.values(catalog.plantations?.cultures||{}))if(c.item===id)place('plantations','Плантации',c.name);
  if(id==='grass')out.push({kind:'note',text:'Луг на ферме: скоси подросшую траву. Зимой трава не растёт.'});
  if(id==='manure')out.push({kind:'note',text:'Животные: после каждого сбора продукции остаётся навоз (кроме пчёл и шелкопряда).'});
  if(MERCHANT_KINDS.has(item.kind)||crop?.exotic)out.push({kind:'tab',tab:'village',label:'Торговец в деревне'});

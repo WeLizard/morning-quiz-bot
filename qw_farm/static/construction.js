@@ -84,6 +84,16 @@ export function offerLimit(row,stock,coinsEarned){
  if(row.key==='coins')return Math.max(0,Math.min(row.left,coinsEarned));
  return Math.max(0,Math.min(row.left,stock[row.key]||0));
 }
+/** Stone of the quarry counts for the wood of a stage by its price (construction.py STONE_FOR_WOOD): the rows the form offers
+ *  under the wood, [{key, per, max}] — per: wood for one stone (may be fractional), max: stones that the wood still left takes. */
+export const STONE_FOR_WOOD=['cut_stone','rubble_stone'];
+const unitCredit=item=>Math.floor((item?.fund_price??item?.price??0)*125/100);
+export function stoneRows(rows,stock,items){
+ const wood=rows.find(r=>r.key==='wood'&&r.left>0);if(!wood)return [];
+ const uw=unitCredit(items?.wood);if(!uw)return [];
+ return STONE_FOR_WOOD.filter(k=>(stock[k]||0)>0&&unitCredit(items?.[k])>0).map(k=>{const us=unitCredit(items[k]);
+  return {key:k,per:us/uw,max:Math.min(stock[k],Math.ceil(wood.left*uw/us))};});
+}
 export function lotPriceRange(base,minPct=100,maxPct=150){return [base,Math.floor(base*maxPct/100)];}
 export function buyBlock(lot,earned,rows){
  if(lot.buys_today>=rows.buys_per_day)return 'Сегодня уже три покупки у этого продавца';
@@ -354,6 +364,13 @@ export function createConstruction(h){
    input.type='number';input.inputMode='numeric';input.min='0';input.max=String(r.left);input.step='1';
    input.value=String(offerLimit(r,stock,earned()));input.setAttribute('aria-label',r.key==='coins'?'Монеты':h.itemName(r.key));
    input.dataset.key=r.key;wrap.append(input,h.el('small',`ещё нужно ${r.left}`,'note'));form.append(wrap);inputs.push(input);
+  }
+  for(const r of stoneRows(rows,stock,h.catalog()?.items)){
+   const name=h.itemName(r.key),wrap=h.el('label',`${name} — вместо древесины`,'form-field'),input=h.el('input');
+   input.type='number';input.inputMode='numeric';input.min='0';input.max=String(r.max);input.step='1';input.value='0';
+   input.setAttribute('aria-label',`${name} вместо древесины`);input.dataset.key=r.key;
+   const per=r.per>=1?`1 шт. = ${String(Math.round(r.per*10)/10).replace('.',',')} древесины`:`${Math.ceil(1/r.per)} шт. ≈ 1 древесина`;
+   wrap.append(input,h.el('small',`${per} · у тебя ${stock[r.key]}`,'note'));form.append(wrap);inputs.push(input);
   }
   form.append(h.el('p','Товары засчитываются по цене ×1,25. Лишнее сервер не берёт: оно остаётся у тебя.','note'));
   const send=h.button('Внести',async()=>{

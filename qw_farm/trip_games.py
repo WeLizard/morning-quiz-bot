@@ -92,7 +92,7 @@ TRAPS = {'night_glade': 0}
 DEFAULT_TRAPS = 3
 EXTRA_ITEMS = 3
 DIRS = {'U': (0, -1), 'D': (0, 1), 'L': (-1, 0), 'R': (1, 0)}
-TREK = dict(grid=7, budget={'flood_meadows': 18, 'steppe_kurgan': 20, 'south_caravan': 22}, ravines=4, springs=2, spring_gain=3,
+TREK = dict(grid=7, budget={'flood_meadows': 18, 'steppe_kurgan': 20, 'stone_quarry': 19, 'south_caravan': 22}, ravines=4, springs=2, spring_gain=3,
             extra=4, sites=('kurgan', 'ford', 'camp'))
 # The choices of the trek sites: (steps used, finds, what the client lifts the fog from). The client shows the same table.
 TREK_CHOICES = {
@@ -744,11 +744,13 @@ def apply_play(farm, data, now):
     game.update(state='done', score=score, q=quality(score, game['kind']))
     extra = {k: v - trip['outputs'][k] for k, v in final_outputs(trip).items() if v > trip['outputs'][k]}
     tail = {'fish': ' Добавка к улову: ', 'fell': ' Добавка к древесине: ', 'weave': ' Добавка к добыче: ',
-            'root': ' Добавка к добыче: '}.get(game['kind'], ' Добавка к находкам: ')
+            'root': ' Добавка к добыче: ', 'split': ' Добавка к добыче: '}.get(game['kind'], ' Добавка к находкам: ')
     tail = tail + ', '.join(f'{ITEMS[k]["name"]} +{v}' for k, v in extra.items()) + '.' if extra else ' Сегодня как у автопилота.'
     return {'fish': 'Рыбалка сыграна.', 'fell': 'Валка сыграна.', 'trek': 'Переход пройден.',
             'weave': 'Корзина сплетена.' if game.get('woven') else 'Плетёнка сыграна.',
-            'root': f'Корень марены: целых бусин {game.get("got", 0)} из {game.get("total", 0)}.'}.get(game['kind'], 'Прогулка сыграна.') + caught + tail
+            'root': f'Корень марены: целых бусин {game.get("got", 0)} из {game.get("total", 0)}.',
+            'split': f'Глыба расколота: годных блоков {game.get("blocks", 0)} из {len(plan.get("order", ()))}.'}.get(
+        game['kind'], 'Прогулка сыграна.') + caught + tail
 
 
 def grams_text(g):

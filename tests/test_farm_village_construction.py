@@ -181,6 +181,26 @@ def test_contribution_is_clipped_closes_the_stage_and_later_players_keep_their_g
     run(scenario())
 
 
+def test_quarry_stone_counts_for_the_wood_by_its_price_and_the_rest_stays():
+    async def scenario():
+        w = World()
+        await w.player('a', items={'wood': 10, 'cut_stone': 10_000, 'rubble_stone': 1})
+        need_ = (await w.build('a'))['projects'][0]['need']
+        a0 = await w.farm('a')
+        await w.cmd('a', 'build_contribute', {'project': 'stalls', 'items': {'wood': 10, 'rubble_stone': 1}, 'coins': 0})
+        assert (await w.project('stalls'))['got'] == {'wood': 10}          # one rubble stone is worth less than one wood: kept
+        assert (await w.farm('a'))['inventory']['rubble_stone'] == 1
+        await w.cmd('a', 'build_contribute', {'project': 'stalls', 'items': {'cut_stone': 10_000}, 'coins': 0})
+        row, a1 = await w.project('stalls'), await w.farm('a')
+        per = cn.unit_credit('cut_stone') // cn.unit_credit('wood')
+        taken = a0['inventory']['cut_stone'] - a1['inventory']['cut_stone']
+        assert taken == ceil((need_['wood'] - 10) / per) and row['got']['wood'] == need_['wood'] and 'cut_stone' not in row['got']
+        with pytest.raises(FarmError) as error:                             # no wood left to stand in for
+            await w.cmd('a', 'build_contribute', {'project': 'stalls', 'items': {'cut_stone': 1}, 'coins': 0})
+        assert error.value.code == 'nothing_needed'
+    run(scenario())
+
+
 def test_validation_level_bound_items_starter_credit_and_unknown_things():
     async def scenario():
         w = World()

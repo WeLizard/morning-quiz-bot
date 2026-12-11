@@ -46,6 +46,9 @@ GOODS = {
     'greenhouse': (('wood',), ('wood',), ('raspberry', 'lavender')),
     'fairground': (('wood',), ('wool_cloth',), ('festive_flags', 'festive_ribbons')),
 }
+# Stone of the «Каменный карьер» (FARM_DYEWORKS_AND_ENDGAME.md §4а.4) counts for the wood of a stage by its price: it helps the
+# village but never becomes a need of its own, so a village where nobody has reached the quarry is not stuck.
+STONE_FOR_WOOD = ('cut_stone', 'rubble_stone')
 BONUS_TEXT = {
     'stalls': ('−10% у Сороки в рядах', '+1 к лимиту каждого слота Сороки и своя лавка на рядах', 'Именная табличка на лавке'),
     'tavern': ('«Ужин дня» за первый заказ', '+1 заказ трактира в сутки', 'Скамья с гербом фермы и любимое блюдо'),
@@ -408,12 +411,24 @@ async def contribute(unit, farm, account_id, data, now):
     need(row['status'] == 'collecting', 'stage_closed',
          'Этап уже собран.' if row['status'] in ('working', 'done') else 'Эта стройка ещё не началась.')
     need_, got = row['need'], row['got']
-    need(all(k in need_ and k != 'coins' for k in items), 'not_needed', 'Это на стройку сейчас не нужно.', 422)
-    accepted = {}
+    need(all((k in need_ and k != 'coins') or (k in STONE_FOR_WOOD and 'wood' in need_) for k in items),
+         'not_needed', 'Это на стройку сейчас не нужно.', 422)
+    accepted, credit = {}, {}
     for k, q in items.items():
+        if k in STONE_FOR_WOOD:
+            continue
         take = min(q, need_[k] - got.get(k, 0))
         if take > 0:
-            accepted[k] = take
+            accepted[k] = credit[k] = take
+    wood_left = need_.get('wood', 0) - got.get('wood', 0) - credit.get('wood', 0)
+    for k in STONE_FOR_WOOD:
+        if items.get(k) and wood_left > 0:
+            take = min(items[k], -(-wood_left * unit_credit('wood') // unit_credit(k)))
+            wood = min(wood_left, take * unit_credit(k) // unit_credit('wood'))
+            if wood > 0:
+                accepted[k] = take
+                credit['wood'] = credit.get('wood', 0) + wood
+                wood_left -= wood
     coins_ok = min(coins, need_.get('coins', 0) - got.get('coins', 0))
     need(accepted or coins_ok > 0, 'nothing_needed', 'Этого уже хватает: лишнее не принимается.')
     need(coins_ok <= max(0, farm['coins'] - farm['starter_credit']), 'earned_coins',
@@ -423,7 +438,7 @@ async def contribute(unit, farm, account_id, data, now):
     farm['coins'] -= coins_ok
     value = coins_ok + economy.goods_value(accepted)
     new_got = dict(got)
-    for k, q in accepted.items():
+    for k, q in credit.items():
         new_got[k] = new_got.get(k, 0) + q
     if coins_ok:
         new_got['coins'] = new_got.get('coins', 0) + coins_ok

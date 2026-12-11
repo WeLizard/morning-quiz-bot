@@ -11,8 +11,10 @@ export const ROOT={v:1,w:1000,h:1400,step:44,reach:44,stray:110,window_ms:100,so
  max_strokes:20,max_points:2500,margin:200,tear_loss:4};
 export const PACK={v:1,cols:2,tiers:3,pairs:6,spares:2,tilt_span:12,even:600,low:250,low_pen:25,safe:150,crack_pen:75,
  kinds:['saffron','dishes','silk','carpet','spice','oil','pot'],weight:[1,2,2,3,3,4,5],fragile:[0,1,0,0,0,1,0]};
-export const LAND={weave:WEAVE,root:ROOT,pack:PACK,bonus:600};
-export const LAND_KINDS=['weave','root','pack'];
+export const SPLIT={v:1,w:5,h:6,max_dim:3,block_min:2,block_max:9,waste_max:2,leaves_min:6,leaves_max:8,blocks_min:5,
+ cut_gap:150,limit_ms:60000,max_cuts:24,vein_cost:1,plain_cost:2};
+export const LAND={weave:WEAVE,root:ROOT,split:SPLIT,pack:PACK,bonus:600};
+export const LAND_KINDS=['weave','root','split','pack'];
 const DIRS=[[1,0,-1,4],[2,1,0,8],[4,0,1,1],[8,-1,0,2]];          // bit, dx, dy, opposite bit (N, E, S, W)
 const idiv=(a,b)=>(a-a%b)/b;
 const isInt=v=>Number.isInteger(v);
@@ -134,7 +136,51 @@ export function packFinish(plan,moves,rules=LAND){
  const r=packScore(packState(plan,full,rules).load,rules),played=moves.length;
  return {...r,moves:full,master:all-played,load_score:r.score,score:idiv(r.score*played,all)};
 }
-export const landResult=(kind,plan,log,rules=LAND)=>kind==='weave'?weaveResult(plan,log,rules):kind==='pack'?(packState(plan,log,rules)?packFinish(plan,log,rules):null):rootResult(plan,log,rules);
+/* ---- «Раскол» (land_games.py SPLIT): the plan comes from the server; a cut [axis, line, t] splits the piece the line crosses */
+const SR=rules=>LR(rules).split||SPLIT;
+export const splitUnits=plan=>{const u=new Set();for(const [a,line,lo,hi] of plan.veins)for(let t=lo;t<hi;t++)u.add(`${a}:${line}:${t}`);return u;};
+export function splitCut(plan,pieces,cut,units=null,rules=LAND){
+ const [axis,line,t]=cut,S=SR(rules);
+ for(let i=0;i<pieces.length;i++){
+  const [x,y,w,h]=pieces[i];let span;
+  if(axis===0&&x<line&&line<x+w&&y<=t&&t<y+h){pieces.splice(i,1,[x,y,line-x,h],[line,y,x+w-line,h]);span=[y,y+h];}
+  else if(axis===1&&y<line&&line<y+h&&x<=t&&t<x+w){pieces.splice(i,1,[x,y,w,line-y],[x,line,w,y+h-line]);span=[x,x+w];}
+  else continue;
+  const u=units||splitUnits(plan);for(let k=span[0];k<span[1];k++)if(!u.has(`${axis}:${line}:${k}`))return S.plain_cost;
+  return S.vein_cost;
+ }
+ return null;
+}
+// What a cut would cost now (without making it): null when the line crosses no piece.
+export function splitCost(plan,pieces,cut,units=null,rules=LAND){return splitCut(plan,pieces.map(p=>p.slice()),cut,units,rules);}
+export function splitScore(plan,pieces){
+ const left=plan.order.map(o=>o.join('x')),taken=plan.order.map(()=>false),flags=[];let area=0;
+ for(const [x,y,w,h] of pieces){
+  const size=[Math.min(w,h),Math.max(w,h)].join('x'),flaw=plan.flaws.some(([fx,fy])=>x<=fx&&fx<x+w&&y<=fy&&fy<y+h);
+  const k=flaw?-1:left.findIndex((o,i)=>!taken[i]&&o===size);
+  if(k>=0){taken[k]=true;area+=w*h;}
+  flags.push(k>=0?1:0);
+ }
+ const total=plan.order.reduce((a,[p,q])=>a+p*q,0);
+ return {score:idiv(1000*area,total),blocks:flags.reduce((a,b)=>a+b,0),flags,taken};
+}
+export function splitResult(plan,log,rules=LAND){
+ const S=SR(rules);
+ if(!log||typeof log!=='object'||Array.isArray(log)||Object.keys(log).sort().join()!=='cuts,v'||log.v!==S.v)return null;
+ const cuts=log.cuts;if(!Array.isArray(cuts)||cuts.length>S.max_cuts)return null;
+ const pieces=[[0,0,plan.w,plan.h]],units=splitUnits(plan);let prev=-S.cut_gap,spent=0,end=0;
+ for(const c of cuts){
+  if(!Array.isArray(c)||c.length!==4||!c.every(isInt))return null;
+  const [ms,axis,line,t]=c;
+  if(!(prev+S.cut_gap<=ms&&ms<=S.limit_ms&&(axis===0||axis===1)))return null;
+  const cost=splitCut(plan,pieces,[axis,line,t],units,rules);
+  if(cost===null||spent+cost>plan.wedges)return null;
+  prev=ms;spent+=cost;end=ms;
+ }
+ const r=splitScore(plan,pieces);
+ return {score:r.score,end,cuts:cuts.length,wedges:spent,blocks:r.blocks,pieces,flags:r.flags};
+}
+export const landResult=(kind,plan,log,rules=LAND)=>kind==='weave'?weaveResult(plan,log,rules):kind==='split'?splitResult(plan,log,rules):kind==='pack'?(packState(plan,log,rules)?packFinish(plan,log,rules):null):rootResult(plan,log,rules);
 export const landQuality=(score,rules=LAND)=>1000+idiv(LR(rules).bonus*score,1000);
 const scaled=(outputs,q)=>{const r={};for(const [k,v] of Object.entries(outputs))r[k]=Math.max(v,idiv(v*q+500,1000));return r;};
 
@@ -150,6 +196,20 @@ const goodsText=(outputs,name)=>Object.entries(outputs).map(([k,v])=>`${name(k)}
 const times=q=>`×${(q/1000).toFixed(2).replace('.',',')}`;
 const WEAVE_HELP='Тапни плитку — она повернётся на четверть. Сведи прутья так, чтобы каждый конец встретил соседний и ни один не смотрел за край. Меньше поворотов — крепче корзина.';
 const ROOT_HELP='Веди пальцем по корню от ботвы вниз. Слишком быстро — корень рвётся; в тёмной глине веди вдвое медленнее. Ответвления начинай с уже вынутой части.';
+const SPLIT_HELP='Коснись глыбы — мелом встанет линия раскола; коснись ещё раз — вобьёшь клин. По рыжей прожилке камень колется одним клином, мимо — двумя. Блоки с дефектом (тёмной каверной) стройка не берёт.';
+// Texts of the games played alone, by kind.
+const LAND_TEXT={
+ weave:{title:'Плетёнка',aria:'Поле плетёнки 4 на 4: стрелки выбирают плитку, пробел поворачивает',help:WEAVE_HELP,act:'Сдать корзину',heading:'Плетёнка готова',
+  intro:'Плету сам',time:'полторы минуты',warn:20,begin:'Тапни плитку, чтобы повернуть её.',
+  rules:'Шестнадцать плиток с прутьями осоки. Поворачивай их, пока каждый прут не встретит соседний — тогда корзина сплетена. Чем меньше лишних поворотов, тем крепче корзина и больше вайды.'},
+ root:{title:'Корень марены',aria:'Склон кургана с корнем марены: веди пальцем по корню',help:ROOT_HELP,act:'Хватит копать',heading:'Корень вынут',
+  intro:'Копаю сам',time:'45 секунд',warn:10,begin:'Поставь палец на ботву у поверхности и веди вниз по корню.',
+  rules:'Под землёй — корень марены. Веди по нему пальцем от ботвы вниз и по ответвлениям, не торопясь: резкое движение рвёт корень, в тёмной глине — вдвое легче. Целый корень — больше марены.'},
+ split:{title:'Раскол',aria:'Глыба 5 на 6 клеток: стрелки выбирают линию раскола, Enter вбивает клин',help:SPLIT_HELP,act:'Сдать глыбу',heading:'Глыба расколота',
+  intro:'Колю сам',time:'минута',warn:10,begin:'Коснись глыбы там, где хочешь её расколоть.',
+  rules:'Стройке деревни нужны блоки по заказу — он написан мелом на доске. Раскалывай глыбу клиньями: по рыжей прожилке камень идёт ровно и берёт один клин, мимо — два. Одна прожилка ложная и портит блок, а кусок с каверной годен только в бут. Больше годных блоков — больше тёсаного камня.'}
+};
+const wedgeWord=n=>n%10===1&&n%100!==11?'клин':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'клина':'клиньев';
 
 /**
  * opts: the same as trip_game.openTripGame — {trip, route, rules (catalog.trip_games), serverNow(), itemName(id), icon(id),
@@ -157,21 +217,21 @@ const ROOT_HELP='Веди пальцем по корню от ботвы вни�
  */
 export function openLandGame(opts){
  if(opts.trip.game.kind==='pack')return openPackGame(opts);
- const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave';
- const R=weave?lr.weave:lr.root;
+ const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave',split=kind==='split';
+ const R=lr[kind],TX=LAND_TEXT[kind];
  if(plan.v!==R.v)throw new Error('old land plan');
  const name=opts.itemName||(id=>id),prev=document.activeElement,inerted=[];
  let closed=false,done=false,sending=false,started=false,raf=0,confirming=false,srTimer=0,t0=0,layoutTimer=0,statusKey='';
- const title=`${weave?'Плетёнка':'Корень марены'}: ${opts.route?.name||''}`;
+ const title=`${TX.title}: ${opts.route?.name||''}`;
  const root=node('div',`fg-overlay tg-overlay land-game land-${kind}`);root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label',title);
  const top=node('div','fg-top'),head=node('strong','',title),timer=node('span','fg-timer'),close=btn('×','fg-close',()=>requestClose());
  close.setAttribute('aria-label','Закрыть игру');timer.title='Осталось на игру';top.append(head,timer,close);
  const stage=node('div','fg-stage'),canvas=node('canvas','fg-canvas');canvas.tabIndex=0;stage.append(canvas);
- canvas.setAttribute('aria-label',weave?'Поле плетёнки 4 на 4: стрелки выбирают плитку, пробел поворачивает':'Склон кургана с корнем марены: веди пальцем по корню');
- const hud=node('div','fg-hud'),forecast=node('div','fg-forecast'),stat=node('div','fg-stat'),help=node('p','fg-help',weave?WEAVE_HELP:ROOT_HELP),status=node('div','fg-status');
+ canvas.setAttribute('aria-label',TX.aria);
+ const hud=node('div','fg-hud'),forecast=node('div','fg-forecast'),stat=node('div','fg-stat'),help=node('p','fg-help',TX.help),status=node('div','fg-status');
  status.setAttribute('role','status');hud.append(forecast,stat,help,status);
  const sr=node('div','fg-sr');sr.setAttribute('role','status');sr.setAttribute('aria-live','polite');
- const controls=node('div','fg-controls tg-controls'),act=btn(weave?'Сдать корзину':'Хватит копать','fg-act secondary tg-big',()=>finish()),skip=btn('Без игры','fg-act',()=>requestClose());
+ const controls=node('div','fg-controls tg-controls'),act=btn(TX.act,'fg-act secondary tg-big',()=>finish()),skip=btn('Без игры','fg-act',()=>requestClose());
  skip.title='Закрыть игру: работа продолжится как обычно, без бонуса (можно вернуться к игре, пока не вышло время)';
  controls.append(act,skip);root.append(top,stage,hud,controls,sr);document.body.append(root);document.body.classList.add('fg-open');
  for(const el of [...document.body.children])if(el!==root&&!el.inert){el.inert=true;inerted.push(el);}
@@ -189,14 +249,19 @@ export function openLandGame(opts){
  const taps=[],spin=new Map();let woven=false,cursor=0,wovenAt=0;
  /* ---- state: root */
  const strokes=[],st=rootStart();let live=null,points=0,lastT=-ROOT.sample_gap,finger=null,strain=0,flash=null;
- const beadTotal=weave?0:plan.beads.length-1;
+ const beadTotal=kind==='root'?plan.beads.length-1:0;
+ /* ---- state: split */
+ const pieces=[[0,0,plan.w,plan.h]],cuts=[],units=split?splitUnits(plan):null;let spent=0,sel=null,crack=null,splitOver=false;
 
- const score=()=>weave?weaveScore(plan,taps.length,woven,matched(masks,W,H),start0,total,rules):idiv((st.got.size-1)*1000,beadTotal);
+ const score=()=>weave?weaveScore(plan,taps.length,woven,matched(masks,W,H),start0,total,rules):split?splitScore(plan,pieces).score:idiv((st.got.size-1)*1000,beadTotal);
  function paint(){
   const s=score(),q=landQuality(s,rules);
   if(weave){
    const m=matched(masks,W,H);
    setText(stat,`Поворотов: ${taps.length} · без лишних хватит ${plan.par} · сошлось концов ${m} из ${total}`);
+   setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
+  }else if(split){
+   setText(stat,`Клиньев осталось: ${plan.wedges-spent} из ${plan.wedges} · блоков по заказу: ${splitScore(plan,pieces).blocks} из ${plan.order.length}`);
    setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
   }else{
    setText(stat,`Вынуто бусин корня: ${st.got.size-1} из ${beadTotal}${st.lost.size?` · порвано: ${st.lost.size}`:''}`);
@@ -250,11 +315,56 @@ export function openLandGame(opts){
  }
  function rootUp(){live=null;strain=0;}
 
+ /* ---- split input: a tap marks the nearest cell line in the piece under the finger, a second tap on it drives the wedge */
+ function splitCands(only=-1){
+  const out=[];
+  pieces.forEach(([x,y,w,h],i)=>{if(only>=0&&i!==only)return;
+   for(let l=x+1;l<x+w;l++)out.push({piece:i,axis:0,line:l,t:y});
+   for(let l=y+1;l<y+h;l++)out.push({piece:i,axis:1,line:l,t:x});});
+  for(const c of out)c.cost=splitCost(plan,pieces,[c.axis,c.line,c.t],units,rules);
+  return out.filter(c=>c.cost!==null&&spent+c.cost<=plan.wedges);
+ }
+ const sameCut=(a,b)=>!!a&&!!b&&a.piece===b.piece&&a.axis===b.axis&&a.line===b.line;
+ function splitMark(c){
+  sel=c;const word=`${c.cost} ${wedgeWord(c.cost)}`;
+  say(c.cost===R.vein_cost?`По прожилке — ${word}. Коснись ещё раз, чтобы расколоть.`:`Мимо прожилки — ${word}. Коснись ещё раз, чтобы расколоть.`);
+  announce(`${c.axis?'Поперёк':'Вдоль'}, линия ${c.line}: ${word}`);
+ }
+ function splitDo(c){
+  if(!started||done||sending||confirming||splitOver)return;
+  const t=Math.round(tNow()),prevT=cuts.length?cuts[cuts.length-1][0]:-R.cut_gap;
+  if(t<prevT+R.cut_gap)return;
+  if(t>R.limit_ms||cuts.length>=R.max_cuts){finish();return;}
+  const cost=splitCut(plan,pieces,[c.axis,c.line,c.t],units,rules);if(cost===null)return;
+  spent+=cost;cuts.push([t,c.axis,c.line,c.t]);sel=null;crack={...c,at:performance.now()};buzz(cost===R.vein_cost?[12]:[30,30,30]);
+  const r=splitScore(plan,pieces);
+  if(r.score===1000){splitOver=true;say('Все блоки по заказу! Глыба расколота чисто.');announce('Все блоки по заказу.');setTimeout(()=>finish(),reducedMotion()?200:900);}
+  else if(!splitCands().length){splitOver=true;say(plan.wedges-spent?'Колоть больше нечего — сдаём глыбу.':'Клинья кончились — сдаём глыбу.');setTimeout(()=>finish(),reducedMotion()?200:900);}
+  else say(cost===R.vein_cost?'Чисто раскололась по прожилке.':'Мимо прожилки — ушло два клина.',cost!==R.vein_cost);
+  paint();
+ }
+ function splitTap(px,py){
+  if(!started||done||sending||confirming||splitOver)return;
+  const lay=splitLayout(size.w,size.h,plan),slack=lay.gap;
+  const i=pieces.findIndex(p=>{const P=splitRect(lay,plan,p);return px>=P.x-slack&&px<=P.x+P.ww+slack&&py>=P.y-slack&&py<=P.y+P.hh+slack;});
+  if(i<0){sel=null;return;}
+  const p=pieces[i],P=splitRect(lay,plan,p),fx=p[0]+(px-P.x)/P.ww*p[2],fy=p[1]+(py-P.y)/P.hh*p[3];
+  const cands=splitCands(i);
+  if(!cands.length){sel=null;say(p[2]*p[3]===1?'Этот кусок уже не расколоть.':'На этот раскол не хватит клиньев.',true);return;}
+  let best=null,bd=Infinity;
+  for(const c of cands){const d=Math.abs((c.axis?fy:fx)-c.line);if(d<bd){bd=d;best=c;}}
+  if(sameCut(sel,best))splitDo(best);else splitMark(best);
+ }
+ function splitStep(dir){
+  const cands=splitCands();if(!cands.length)return;
+  const k=cands.findIndex(c=>sameCut(c,sel));splitMark(cands[k<0?(dir>0?0:cands.length-1):(k+dir+cands.length)%cands.length]);
+ }
+
  const pos=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
  canvas.addEventListener('pointerdown',e=>{if(e.button>0)return;e.preventDefault();try{canvas.setPointerCapture?.(e.pointerId);}catch{}canvas.focus({preventScroll:true});
-  const [x,y]=pos(e);if(weave){const c=cellAt(x,y);if(c>=0)tapCell(c);}else rootDown(x,y);});
- canvas.addEventListener('pointermove',e=>{if(weave)return;const [x,y]=pos(e);rootMove(x,y);});
- for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,()=>{if(!weave)rootUp();});
+  const [x,y]=pos(e);if(weave){const c=cellAt(x,y);if(c>=0)tapCell(c);}else if(split)splitTap(x,y);else rootDown(x,y);});
+ canvas.addEventListener('pointermove',e=>{if(kind!=='root')return;const [x,y]=pos(e);rootMove(x,y);});
+ for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,()=>{if(kind==='root')rootUp();});
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
 
  function onKey(e){
@@ -263,7 +373,14 @@ export function openLandGame(opts){
   if(confirming||done||!started)return;
   if(e.code==='Tab'){const scope=root.querySelector('.fg-confirm')||root.querySelector('.fg-result')||root,items=[...scope.querySelectorAll('button:not(:disabled),canvas')];
    if(items.length){const i=items.indexOf(document.activeElement),n=e.shiftKey?(i<=0?items.length-1:i-1):(i<0||i>=items.length-1?0:i+1);e.preventDefault();e.stopPropagation();items[n].focus();}return;}
-  if(!weave||document.activeElement!==canvas)return;
+  if(document.activeElement!==canvas)return;
+  if(split){
+   const d={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.code];
+   if(d){e.preventDefault();splitStep(d);return;}
+   if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(!e.repeat){if(sel)splitDo(sel);else splitStep(1);}}
+   return;
+  }
+  if(!weave)return;
   const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.code];
   if(mv){e.preventDefault();const x=Math.max(0,Math.min(W-1,cursor%W+mv[0])),y=Math.max(0,Math.min(H-1,idiv(cursor,W)+mv[1]));cursor=y*W+x;announce(`Плитка ${y+1}, ${x+1}`);return;}
   if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(!e.repeat)tapCell(cursor);}
@@ -273,7 +390,7 @@ export function openLandGame(opts){
  /* ---- sending / result / closing */
  function finish(){
   if(done||sending||closed||!started)return;
-  live=null;submit(weave?{v:R.v,taps:taps.slice()}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
+  live=null;sel=null;submit(weave?{v:R.v,taps:taps.slice()}:split?{v:R.v,cuts:cuts.map(c=>c.slice())}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
  }
  async function submit(payload){
   sending=true;paint();
@@ -294,9 +411,10 @@ export function openLandGame(opts){
   const sum=node('div','lj-sum');if(opts.icon){const first=Object.keys(final)[0];if(first)sum.append(opts.icon(first));}
   const txt=node('div');txt.append(node('div','lj-big',goodsText(final,name)),node('div','fg-compare',`база ${goodsText(trip.outputs,name)} · ${times(q)} за ручную работу`));sum.append(txt);
   const line=weave?(local&&local.woven?`Корзина сплетена за ${local.taps} поворот${local.taps%10===1&&local.taps%100!==11?'':local.taps%10>=2&&local.taps%10<=4&&(local.taps%100<12||local.taps%100>14)?'а':'ов'} (без лишних хватило бы ${plan.par}).`:`Корзина не сошлась: сошлось концов ${local?local.matched:0} из ${total}.`)
+   :split?`Годных блоков по заказу: ${local?local.blocks:0} из ${plan.order.length}; ушло ${local?local.wedges:0} ${wedgeWord(local?local.wedges:0)} из ${plan.wedges}.`
    :`Вынуто бусин корня: ${local?local.got:0} из ${beadTotal}${local&&local.lost?`, порвано и осталось в земле: ${local.lost}`:', ни одного разрыва'}.`;
   const better=q>1000;
-  box.append(node('h2','',weave?'Плетёнка готова':'Корень вынут'),sum,node('p','',line),node('p',better?'fg-proud':'fg-compare',better?'Ручная работа добавила добычи!':'Как у автопилота. В следующий раз получится лучше!'),
+  box.append(node('h2','',TX.heading),sum,node('p','',line),node('p',better?'fg-proud':'fg-compare',better?'Ручная работа добавила добычи!':'Как у автопилота. В следующий раз получится лучше!'),
    node('p','fg-compare','Время работы не изменилось. Вернись за добычей, когда таймер дойдёт до нуля.'),btn('Готово','primary wide',()=>finishClose()));
   root.append(box);box.querySelector('button.primary').focus();
  }
@@ -306,7 +424,7 @@ export function openLandGame(opts){
  }
  function requestClose(){
   if(closed)return;
-  if(done||!started||(weave?!taps.length:!strokes.length)){finishClose();return;}
+  if(done||!started||!(weave?taps:split?cuts:strokes).length){finishClose();return;}
   if(confirming)return;
   live=null;confirming=true;
   const box=node('div','fg-confirm');box.setAttribute('role','alertdialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Выйти из игры?');
@@ -328,11 +446,9 @@ export function openLandGame(opts){
   const box=node('div','fg-result tg-intro');box.setAttribute('role','dialog');box.setAttribute('aria-label','Правила');
   const base=goodsText(trip.outputs,name),best=goodsText(scaled(trip.outputs,landQuality(1000,rules)),name);
   const go=btn('Начать','primary wide',()=>{box.remove();started=true;t0=performance.now();stage.classList.add('tg-live');
-   say(weave?'Тапни плитку, чтобы повернуть её.':'Поставь палец на ботву у поверхности и веди вниз по корню.');paint();canvas.focus({preventScroll:true});});
-  box.append(node('h2','',weave?'Плету сам':'Копаю сам'),
-   node('p','',weave?'Шестнадцать плиток с прутьями осоки. Поворачивай их, пока каждый прут не встретит соседний — тогда корзина сплетена. Чем меньше лишних поворотов, тем крепче корзина и больше вайды.'
-    :'Под землёй — корень марены. Веди по нему пальцем от ботвы вниз и по ответвлениям, не торопясь: резкое движение рвёт корень, в тёмной глине — вдвое легче. Целый корень — больше марены.'),
-   node('p','fg-compare',`Без игры: ${base}. Идеально: ${best}. На игру ${weave?'полторы минуты':'45 секунд'}; время работы и опыт не меняются.`));
+   say(TX.begin);paint();canvas.focus({preventScroll:true});});
+  box.append(node('h2','',TX.intro),node('p','',TX.rules),
+   node('p','fg-compare',`Без игры: ${base}. Идеально: ${best}. На игру ${TX.time}; время работы и опыт не меняются.`));
   const stack=node('div','qw-btn-stack');stack.append(go,btn('Без игры','secondary wide',()=>finishClose()));box.append(stack);root.append(box);go.focus();
  }
 
@@ -348,13 +464,15 @@ export function openLandGame(opts){
   if(closed)return;
   const now=performance.now(),t=started?tNow():0;
   const lf=Math.max(0,(deadline-now)/1000),gameLeft=started?Math.max(0,(R.limit_ms-t)/1000):R.limit_ms/1000,shown=Math.min(lf,gameLeft);
-  timer.textContent=`Осталось ${mmss(shown)}`;timer.classList.toggle('warn',shown<=(weave?20:10));
+  timer.textContent=`Осталось ${mmss(shown)}`;timer.classList.toggle('warn',shown<=TX.warn);
   if(lf<=0&&!done&&!sending&&started){done=true;showNote('Время вышло','Окно мини-игры закрылось. Работа идёт как обычно, без бонуса.');}
   else if(started&&!done&&!sending&&!confirming&&t>R.limit_ms)finish();
   const g=canvas.getContext('2d'),{w,h,dpr}=size;
   g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
   const look={night:isNight(),contrast:isContrast(),calm:reducedMotion(),now};
   if(weave)drawWeaveScene(g,w,h,{...look,grid:grid(),plan,masks,spin,woven,wovenAt,cursor,focus:document.activeElement===canvas&&started});
+  else if(split){const r=splitScore(plan,pieces);drawSplitScene(g,w,h,{...look,plan,pieces,flags:r.flags,taken:r.taken,hover:sel,crack,
+   wedges:{left:plan.wedges-spent,total:plan.wedges},over:done||sending||splitOver,focus:document.activeElement===canvas&&started});}
   else drawRootScene(g,w,h,{...look,field:field(),plan,st,live:!!live,finger,strain,flash,started});
   raf=requestAnimationFrame(draw);
  }
@@ -495,6 +613,161 @@ export function drawRootScene(g,w,h,s){
 
 /* ================================================================ «Вьюк на двоих»: the scene
  * The camel from behind with two panniers of 2x3 nests, the pile on a carpet, a tilt needle over the hump. */
+/* «Раскол» at the «Каменный карьер» (§4а.4): a terraced quarry wall, the slab on two skids, the village's order and the
+ * wedges on a board below.  The slab is drawn in pieces set a little apart; a cut line has become a gap. */
+const SPLIT_LOOK={
+ day:{sky:['#d6e6ee','#eef2e4'],cliff:'#d9cdb4',cliffDark:'#bfae8f',cliffLight:'#ece3cf',ledge:'#a8967a',grass:'#9fbf7e',
+  ground:'#cbbd9f',groundDark:'#b5a685',dust:'#e2d6bc',wood:'#9a6f45',woodDark:'#74502f',rope:'#b9955a',
+  stone:'#e4dccb',stoneDark:'#c9bda4',stoneEdge:'#a99c82',speck:'#b4a68b',vein:'#b8643f',veinLight:'#e3a07a',
+  flaw:'#5b4a3a',flawRim:'#8d7b66',iron:'#5c6670',ironLight:'#8e99a3',chalk:'#fbf8ee',board:'#7c5b3a',boardDark:'#5f4329',
+  tick:'#8d7f66',ok:'#3f8f4e',hover:'#fff3c4',hoverEdge:'#7a5a1e',crumb:'#ffffff66'},
+ night:{sky:['#1d2c44','#33475e'],cliff:'#55524b',cliffDark:'#45423c',cliffLight:'#6a665d',ledge:'#3d3a34',grass:'#30483a',
+  ground:'#4a463d',groundDark:'#3e3a32',dust:'#57524a',wood:'#5e4630',woodDark:'#45331f',rope:'#9c8458',
+  stone:'#8f897c',stoneDark:'#77715f',stoneEdge:'#5e584c',speck:'#6c6658',vein:'#e08a5c',veinLight:'#f3b48c',
+  flaw:'#2b241d',flawRim:'#5a5045',iron:'#9aa5ae',ironLight:'#c9d2d8',chalk:'#f3ead2',board:'#4f3b27',boardDark:'#3a2b1b',
+  tick:'#cfc6b2',ok:'#7fd18e',hover:'#fff3c4',hoverEdge:'#3a2b1b',crumb:'#00000066'}
+};
+function splitBackdrop(g,w,h,band,L,night){
+ const sky=g.createLinearGradient(0,0,0,band);sky.addColorStop(0,L.sky[0]);sky.addColorStop(1,L.sky[1]);g.fillStyle=sky;g.fillRect(0,0,w,band+2);
+ if(night){
+  g.fillStyle='#f3edc8';g.beginPath();g.arc(w*.86,band*.26,10,0,TAU);g.fill();g.fillStyle=L.sky[0];g.beginPath();g.arc(w*.86+5,band*.23,9,0,TAU);g.fill();
+  g.fillStyle='#f3edc8';for(let i=0;i<16;i++){g.globalAlpha=.4+hash(i,4)*.5;g.fillRect(hash(i,1)*w,hash(i,2)*band*.5,1.6,1.6);}g.globalAlpha=1;
+ }else{g.fillStyle='#fff4cf';g.beginPath();g.arc(w*.86,band*.28,13,0,TAU);g.fill();}
+ // the quarry wall: three worked terraces of pale stone with ledges and grass on top
+ g.fillStyle=L.grass;g.fillRect(0,band*.26,w*.64,4);g.fillRect(w*.36,band*.48,w*.64,4);
+ for(const [y,a,b] of [[band*.3,0,.62],[band*.52,.38,1],[band*.72,0,.45]]){
+  const x0=a*w,x1=b*w;
+  g.fillStyle=L.cliff;g.fillRect(x0,y,x1-x0,band-y+2);g.fillStyle=L.cliffLight;g.fillRect(x0,y,x1-x0,3);g.fillStyle=L.ledge;g.fillRect(x0,y+3,x1-x0,2);
+  g.strokeStyle=L.cliffDark;g.lineWidth=1.2;const rowH=Math.max(9,(band-y)/2.4);
+  for(let yy=y+5+rowH;yy<band;yy+=rowH){g.beginPath();g.moveTo(x0,yy);g.lineTo(x1,yy);g.stroke();}
+  for(let r=0,yy=y+5;yy<band;r++,yy+=rowH)for(let xx=x0+(r%2?14:30);xx<x1;xx+=34+hash(r,xx)*10){g.beginPath();g.moveTo(xx,yy);g.lineTo(xx,Math.min(band,yy+rowH));g.stroke();}
+ }
+ // a wooden gin pole with a hanging block on the middle terrace
+ const cx=w*.74,cy=band*.52;
+ g.strokeStyle=L.wood;g.lineWidth=3;g.beginPath();g.moveTo(cx-10,cy);g.lineTo(cx,cy-band*.34);g.lineTo(cx+10,cy);g.stroke();
+ g.beginPath();g.moveTo(cx,cy-band*.34);g.lineTo(cx+band*.22,cy-band*.3);g.stroke();
+ g.strokeStyle=L.rope;g.lineWidth=1.2;g.beginPath();g.moveTo(cx+band*.2,cy-band*.3);g.lineTo(cx+band*.2,cy-band*.1);g.stroke();
+ g.fillStyle=L.stoneDark;rr(g,cx+band*.2-6,cy-band*.1,12,9,2);g.fill();
+ // the floor and a stack of finished blocks at the foot of the wall
+ const floor=g.createLinearGradient(0,band,0,h);floor.addColorStop(0,L.ground);floor.addColorStop(1,L.groundDark);g.fillStyle=floor;g.fillRect(0,band,w,h-band);
+ const sb=Math.max(14,band*.17),sx=w*.08;
+ for(const [dx,dy] of [[0,0],[sb*1.05,0],[sb*.52,-sb*.78]]){g.fillStyle=L.stoneEdge;rr(g,sx+dx,band+6+dy+3,sb,sb*.75,2);g.fill();g.fillStyle=L.cliffLight;rr(g,sx+dx,band+6+dy,sb,sb*.75,2);g.fill();}
+ g.fillStyle=L.dust;for(let i=0;i<26;i++){g.beginPath();g.ellipse(hash(i,7)*w,band+10+hash(i,8)*(h-band-14),2+hash(i,9)*4,1.5+hash(i,9)*2,0,0,TAU);g.fill();}
+}
+// Layout shared by the scene and the taps: the slab between the sky band and the board at the bottom.
+export function splitLayout(w,h,plan){
+ const band=Math.round(Math.min(120,h*.19)),bh=Math.round(Math.min(124,Math.max(100,h*.18))),board=h-bh-10;
+ const c=Math.max(16,Math.floor(Math.min(66,(w-40)/plan.w,(board-band-56)/plan.h))),sw=c*plan.w,sh=c*plan.h;
+ return {band,c,gap:Math.max(3,c*.07),x:Math.round((w-sw)/2),y:Math.round(band+(board-band-sh)/2),sw,sh,board,bh};
+}
+// A piece [x, y, w, h] in cells -> its rectangle on the canvas (pieces drift apart from the slab's middle).
+export function splitRect(lay,plan,[px,py,pw,ph]){
+ const c=lay.c,gap=lay.gap,ox=(px+pw/2-plan.w/2)*gap*.5,oy=(py+ph/2-plan.h/2)*gap*.5;
+ return {x:lay.x+px*c+ox+gap/2,y:lay.y+py*c+oy+gap/2,ww:pw*c-gap,hh:ph*c-gap};
+}
+function stoneFill(g,x,y,ww,hh,L,seed){
+ const grad=g.createLinearGradient(x,y,x,y+hh);grad.addColorStop(0,L.stone);grad.addColorStop(1,L.stoneDark);g.fillStyle=grad;g.fill();
+ g.save();g.clip();g.fillStyle=L.speck;
+ for(let i=0;i<Math.round(ww*hh/260);i++){g.globalAlpha=.45+hash(i,seed)*.4;g.beginPath();g.arc(x+hash(i,seed+1)*ww,y+hash(i,seed+2)*hh,.8+hash(i,seed+3)*1.4,0,TAU);g.fill();}
+ g.globalAlpha=1;g.restore();
+}
+function drawVein(g,x1,y1,x2,y2,L,k,bold){
+ // a rusty seam along a cell line: wavy, with a light core
+ const n=10,dx=(x2-x1)/n,dy=(y2-y1)/n,nx=-(y2-y1),ny=x2-x1,len=Math.hypot(nx,ny)||1,pts=[];
+ for(let i=0;i<=n;i++){const a=(i===0||i===n)?0:(hash(i,k)-.5)*3.2;pts.push([x1+dx*i+nx/len*a,y1+dy*i+ny/len*a]);}
+ for(const [col,lw] of [[L.vein,bold?4.6:3.4],[L.veinLight,bold?1.6:1.2]]){g.strokeStyle=col;g.lineWidth=lw;g.lineCap='round';g.beginPath();pts.forEach(([px,py],i)=>i?g.lineTo(px,py):g.moveTo(px,py));g.stroke();}
+}
+function drawFlaw(g,cx,cy,c,L){
+ g.fillStyle=L.flawRim;g.beginPath();g.ellipse(cx,cy,c*.26,c*.2,.4,0,TAU);g.fill();
+ g.fillStyle=L.flaw;g.beginPath();g.ellipse(cx+1,cy+1,c*.19,c*.14,.4,0,TAU);g.fill();
+ g.strokeStyle=L.flaw;g.lineWidth=1.3;
+ for(const a of [.3,2.2,3.9,5.2]){g.beginPath();g.moveTo(cx+Math.cos(a)*c*.2,cy+Math.sin(a)*c*.15);g.lineTo(cx+Math.cos(a+.2)*c*.36,cy+Math.sin(a+.2)*c*.3);g.stroke();}
+}
+function drawWedge(g,x,y,s,L,used){
+ g.globalAlpha=used?.3:1;
+ g.fillStyle=L.iron;g.beginPath();g.moveTo(x-s*.3,y-s*.5);g.lineTo(x+s*.3,y-s*.5);g.lineTo(x,y+s*.5);g.closePath();g.fill();
+ g.fillStyle=L.ironLight;g.fillRect(x-s*.3,y-s*.5,s*.6,s*.14);
+ g.globalAlpha=1;
+}
+/* s: {night, contrast, calm, now, plan, pieces, flags (1 = a block of the order), taken (order lines met), hover (the marked cut),
+ *     crack (the last cut and its time), wedges {left, total}, over (the game is finished)} */
+export function drawSplitScene(g,w,h,s){
+ const L=SPLIT_LOOK[s.night?'night':'day'],plan=s.plan,lay=splitLayout(w,h,plan),c=lay.c;
+ splitBackdrop(g,w,h,lay.band,L,s.night);
+ g.fillStyle='#00000026';g.beginPath();g.ellipse(w/2,lay.y+lay.sh+14,lay.sw*.58,11,0,0,TAU);g.fill();
+ for(const fy of [.22,.78]){                       // two skids across the slab, their ends out at the sides
+  const y=lay.y+lay.sh*fy-7;
+  g.fillStyle=L.woodDark;rr(g,lay.x-14,y+2,lay.sw+28,14,5);g.fill();g.fillStyle=L.wood;rr(g,lay.x-14,y,lay.sw+28,12,5);g.fill();
+  g.fillStyle=L.woodDark;for(const ex of [lay.x-10,lay.x+lay.sw+6]){g.beginPath();g.arc(ex+2,y+6,3,0,TAU);g.fill();}
+ }
+ const mx=lay.x+lay.sw+4,my=lay.y+lay.sh+4;        // the mallet leaning on the slab
+ g.strokeStyle=L.wood;g.lineWidth=4;g.lineCap='round';g.beginPath();g.moveTo(mx,my);g.lineTo(mx+14,my-c*.9);g.stroke();
+ g.fillStyle=L.iron;g.save();g.translate(mx+15,my-c*.92);g.rotate(.25);rr(g,-11,-7,22,13,3);g.fill();g.fillStyle=L.ironLight;g.fillRect(-11,-7,22,3);g.restore();
+ const rects=s.pieces.map(p=>splitRect(lay,plan,p));
+ s.pieces.forEach((p,i)=>{
+  const {x,y,ww,hh}=rects[i];
+  g.fillStyle=L.stoneEdge;rr(g,x,y+4,ww,hh,5);g.fill();
+  rr(g,x,y,ww,hh,5);stoneFill(g,x,y,ww,hh,L,11+(p[0]*7+p[1]*13+p[2]*3+p[3]));
+  // chalk ticks on the edges where a wedge can go
+  g.strokeStyle=L.tick;g.globalAlpha=.9;g.lineWidth=s.contrast?2.6:2;const tk=Math.max(5,c*.12);
+  for(let a=1;a<p[2];a++){const tx=x+a*ww/p[2];g.beginPath();g.moveTo(tx,y+2);g.lineTo(tx,y+2+tk);g.moveTo(tx,y+hh-2);g.lineTo(tx,y+hh-2-tk);g.stroke();}
+  for(let a=1;a<p[3];a++){const ty=y+a*hh/p[3];g.beginPath();g.moveTo(x+2,ty);g.lineTo(x+2+tk,ty);g.moveTo(x+ww-2,ty);g.lineTo(x+ww-2-tk,ty);g.stroke();}
+  g.globalAlpha=1;
+  if(s.flags[i]){g.strokeStyle=L.ok;g.lineWidth=3;rr(g,x+1.5,y+1.5,ww-3,hh-3,5);g.stroke();}
+  else if(s.over){g.fillStyle=L.crumb;rr(g,x,y,ww,hh,5);g.fill();}
+ });
+ const pieceAt=(cx,cy)=>s.pieces.findIndex(p=>cx>=p[0]&&cx<p[0]+p[2]&&cy>=p[1]&&cy<p[1]+p[3]);
+ // veins: only where both sides of the line are still one piece
+ plan.veins.forEach(([axis,line,lo,hi],k)=>{
+  for(let t=lo;t<hi;t++){
+   const ia=axis===0?pieceAt(line-1,t):pieceAt(t,line-1),ib=axis===0?pieceAt(line,t):pieceAt(t,line);
+   if(ia<0||ia!==ib)continue;
+   const p=s.pieces[ia],P=rects[ia],kx=P.ww/p[2],ky=P.hh/p[3],half=c/2;
+   if(axis===0){const gx=P.x+(line-p[0])*kx,gy=P.y+(t-p[1]+.5)*ky;drawVein(g,gx,gy-half,gx,gy+half,L,k*13+t,s.contrast);}
+   else{const gx=P.x+(t-p[0]+.5)*kx,gy=P.y+(line-p[1])*ky;drawVein(g,gx-half,gy,gx+half,gy,L,k*13+t,s.contrast);}
+  }
+ });
+ for(const [fx,fy] of plan.flaws){const i=pieceAt(fx,fy);if(i<0)continue;const p=s.pieces[i],P=rects[i];drawFlaw(g,P.x+(fx-p[0]+.5)*(P.ww/p[2]),P.y+(fy-p[1]+.5)*(P.hh/p[3]),c,L);}
+ // the last cut: a short light flash along the new gap
+ if(s.crack&&!s.calm){const age=(s.now-s.crack.at)/320;if(age<1){g.globalAlpha=1-age;g.strokeStyle=L.hover;g.lineWidth=4;g.beginPath();
+  const x0=lay.x,y0=lay.y;
+  if(s.crack.axis===0){const gx=x0+s.crack.line*c+(s.crack.line-plan.w/2)*lay.gap*.5;g.moveTo(gx,lay.y-4);g.lineTo(gx,lay.y+lay.sh+4);}
+  else{const gy=y0+s.crack.line*c+(s.crack.line-plan.h/2)*lay.gap*.5;g.moveTo(lay.x-4,gy);g.lineTo(lay.x+lay.sw+4,gy);}
+  g.stroke();g.globalAlpha=1;}}
+ // the marked cut: a dashed chalk line across the piece and the wedge where it goes in
+ if(s.hover&&s.pieces[s.hover.piece]){
+  const hv=s.hover,p=s.pieces[hv.piece],P=rects[hv.piece];
+  g.lineCap='butt';
+  for(const [col,lw] of [[L.hoverEdge,5],[L.hover,3]]){g.strokeStyle=col;g.lineWidth=lw;g.setLineDash([7,5]);g.beginPath();
+   if(hv.axis===0){const gx=P.x+(hv.line-p[0])*(P.ww/p[2]);g.moveTo(gx,P.y-6);g.lineTo(gx,P.y+P.hh+6);}
+   else{const gy=P.y+(hv.line-p[1])*(P.hh/p[3]);g.moveTo(P.x-6,gy);g.lineTo(P.x+P.ww+6,gy);}
+   g.stroke();}
+  g.setLineDash([]);
+  if(hv.axis===0)drawWedge(g,P.x+(hv.line-p[0])*(P.ww/p[2]),P.y-16,16,L,false);
+  else{g.save();g.translate(P.x-16,P.y+(hv.line-p[1])*(P.hh/p[3]));g.rotate(-Math.PI/2);drawWedge(g,0,0,16,L,false);g.restore();}
+ }
+ // the board: the village's order in chalk, the wedges hung below
+ const bw=Math.min(w-24,560),bx=Math.round((w-bw)/2),by=lay.board,bh=lay.bh;
+ g.fillStyle=L.boardDark;rr(g,bx,by+4,bw,bh,9);g.fill();g.fillStyle=L.board;rr(g,bx,by,bw,bh,9);g.fill();
+ g.strokeStyle=L.boardDark;g.lineWidth=1;for(const k of [.34,.67]){g.beginPath();g.moveTo(bx+6,by+bh*k);g.lineTo(bx+bw-6,by+bh*k);g.stroke();}
+ const fs=Math.max(12,Math.round(bh*.12));
+ g.fillStyle=L.chalk;g.font=`650 ${fs}px system-ui`;g.textAlign='left';g.textBaseline='alphabetic';g.fillText('Заказ стройки',bx+12,by+fs+6);
+ const wsz=Math.min(20,bh*.17),wy=by+bh-wsz*.75-6,label=`Клинья: ${s.wedges.left}`;
+ g.fillText(label,bx+12,wy+fs*.35);
+ const wx0=bx+12+g.measureText(label).width+14;
+ for(let i=0;i<s.wedges.total;i++)drawWedge(g,wx0+i*wsz*.95,wy,wsz,L,i>=s.wedges.left);
+ const cols=plan.order.reduce((a,o)=>a+o[1],0),u=Math.min(22,(wy-wsz*.7-(by+fs+14)-6)/3,(bw-24-10*(plan.order.length-1))/cols);
+ let ox=bx+12;const oy=by+fs+14;
+ plan.order.forEach((o,i)=>{
+  const met=s.taken?.[i],ow=o[1]*u,oh=o[0]*u;
+  g.strokeStyle=L.chalk;g.lineWidth=2;g.setLineDash(met?[]:[4,3]);g.strokeRect(ox,oy,ow,oh);g.setLineDash([]);
+  g.globalAlpha=.35;for(let a=1;a<o[1];a++){g.beginPath();g.moveTo(ox+a*u,oy);g.lineTo(ox+a*u,oy+oh);g.stroke();}
+  for(let a=1;a<o[0];a++){g.beginPath();g.moveTo(ox,oy+a*u);g.lineTo(ox+ow,oy+a*u);g.stroke();}g.globalAlpha=1;
+  if(met){g.strokeStyle=L.ok;g.lineWidth=3;g.beginPath();g.moveTo(ox+ow*.2,oy+oh*.55);g.lineTo(ox+ow*.42,oy+oh*.78);g.lineTo(ox+ow*.82,oy+oh*.25);g.stroke();}
+  ox+=ow+10;
+ });
+}
+
 const PACK_LOOK = {
  day: {sky: ['#f1d9aa', '#f8ecd2'], dune: '#e6c48a', duneFar: '#edd3a1', duneDark: '#d3ab6d', sand: '#ecd5a4', sandLine: '#d9bb83',
   tent: '#c6563c', tentStripe: '#f2e2b8', pole: '#7a5a3a', palm: '#6f8f4f', trunk: '#8a6a44',

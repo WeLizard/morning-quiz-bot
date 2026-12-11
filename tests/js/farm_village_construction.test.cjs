@@ -253,3 +253,13 @@ test('wiring: assets, stylesheet, map sites are buttons, the market sign leads t
  const css=fs.readFileSync(path.join(stat,'construction.css'),'utf8');
  assert.match(css,/\.village-site-btn\{pointer-events:auto;min-height:44px/);
 });
+
+test('quarry stone is offered under the wood by its price and only while wood is still needed',async()=>{
+ const {stoneRows,needRows}=await load();
+ const items={wood:{price:8},cut_stone:{price:32},rubble_stone:{price:7}};
+ const rows=needRows(project());                                  // wood 240, got 60: 180 left
+ assert.deepEqual(stoneRows(rows,{cut_stone:100,rubble_stone:3},items),[{key:'cut_stone',per:4,max:45},{key:'rubble_stone',per:0.8,max:3}]);
+ assert.deepEqual(stoneRows(rows,{},items),[]);
+ assert.deepEqual(stoneRows(needRows(project({got:{wood:240}})),{cut_stone:5},items),[]);
+ assert.deepEqual(stoneRows(needRows(project({need:{linen:5,coins:10}})),{cut_stone:5},items),[]);
+});

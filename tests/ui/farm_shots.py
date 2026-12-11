@@ -3,6 +3,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots main      # the farm screen and its menu
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots lands     # «Плетёнка» and «Корень марены»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots pack      # «Вьюк на двоих» with a guest
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots split     # «Раскол» at the «Каменный карьер»
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -256,6 +257,124 @@ def scenario_lands(page, tag, full):
     page.locator('h3', has_text='Работа на знакомых землях').scroll_into_view_if_needed()
     shot(page, 'lands-busy', tag)
     _clear_trips(page)
+
+
+# ------------------------------------------------------------------------------------------------ «Раскол»
+def _split_perfect(plan):
+    """Vein cuts [axis, line, t] that give every block of the order (a search: the client gets the plan, not the seed)."""
+    sys.path.insert(0, str(ROOT))
+    from qw_farm import land_games as lg
+    units, seen = lg._vein_units(plan), set()
+
+    def go(pieces, left):
+        if lg.split_score(plan, pieces)[0] == 1000:
+            return []
+        key = tuple(sorted(map(tuple, pieces)))
+        if left <= 0 or key in seen:
+            return None
+        seen.add(key)
+        for x, y, w, h in pieces:
+            for axis, lines, t in ((0, range(x + 1, x + w), y), (1, range(y + 1, y + h), x)):
+                for line in lines:
+                    nxt = [list(p) for p in pieces]
+                    if lg.split_cut(plan, nxt, [axis, line, t], units) == lg.SPLIT['vein_cost']:
+                        rest = go(nxt, left - 1)
+                        if rest is not None:
+                            return [[axis, line, t]] + rest
+        return None
+
+    return go([[0, 0, plan['w'], plan['h']]], plan['wedges'])
+
+
+def _split_tap(page, plan, pieces, cut, marked=None):
+    """Two taps on the cut line at the middle of its row ``t`` (the scene's layout: land_games.js splitLayout/splitRect)."""
+    left, top, w, h = _canvas(page)
+    band = round(min(120, h * .19))
+    bh = round(min(124, max(100, h * .18)))
+    board = h - bh - 10
+    c = max(16, math.floor(min(66, (w - 40) / plan['w'], (board - band - 56) / plan['h'])))
+    gap = max(3, c * .07)
+    x0, y0 = round((w - c * plan['w']) / 2), round(band + (board - band - c * plan['h']) / 2)
+    axis, line, t = cut
+    px, py, pw, ph = next(p for p in pieces if (axis == 0 and p[0] < line < p[0] + p[2] and p[1] <= t < p[1] + p[3])
+                          or (axis == 1 and p[1] < line < p[1] + p[3] and p[0] <= t < p[0] + p[2]))
+    rx = x0 + px * c + (px + pw / 2 - plan['w'] / 2) * gap * .5 + gap / 2
+    ry = y0 + py * c + (py + ph / 2 - plan['h'] / 2) * gap * .5 + gap / 2
+    kx, ky = (pw * c - gap) / pw, (ph * c - gap) / ph
+    at = (rx + (line - px) * kx, ry + (t - py + .5) * ky) if axis == 0 else (rx + (t - px + .5) * kx, ry + (line - py) * ky)   # mid-cell: no tie
+    for k in range(2):
+        page.mouse.click(left + at[0], top + at[1])
+        page.wait_for_timeout(260)
+        if k == 0 and marked:
+            shot(page, *marked)
+
+
+SPLIT_READY = []
+
+
+def scenario_split(page, tag, full):
+    if not SPLIT_READY:
+        _stand_state('--level', '34', '--trips', 'flood_meadows=1,steppe_kurgan=1,south_caravan=1,stone_quarry=1',
+                     '--item', 'bread=20', '--item', 'tea=20', '--item', 'cheese=20', '--coins', '50000')
+        SPLIT_READY.append(1)
+    _clear_trips(page)
+    reload(page)
+    open_tab(page, 'expeditions')
+    page.locator('.card', has_text='Каменный карьер').first.scroll_into_view_if_needed()
+    shot(page, 'quarry-expedition', tag)
+    page.locator('.card', has_text='Забой карьера').first.scroll_into_view_if_needed()
+    shot(page, 'quarry-lands', tag)
+    _start(page, 'Раскол')
+    shot(page, 'split-intro', tag)
+    page.get_by_role('button', name='Начать').click()
+    page.wait_for_timeout(500)
+    shot(page, 'split-start', tag)
+    plan = _land_trip(page, 'quarry_split')['game']['plan']
+    cuts = _split_perfect(plan)
+    assert cuts, 'no perfect play found'
+    sys.path.insert(0, str(ROOT))
+    from qw_farm import land_games as lg
+    pieces = [[0, 0, plan['w'], plan['h']]]
+    if full:                                                   # one cut off the veins first: two wedges and a broken plan
+        units = lg._vein_units(plan)
+        off = next([a, l, 0] for a, n in ((0, plan['w']), (1, plan['h'])) for l in range(1, n)
+                   if any((a, l, t) not in units for t in range(plan['h'] if a == 0 else plan['w'])))
+        _split_tap(page, plan, pieces, off)
+        lg.split_cut(plan, pieces, off)
+        shot(page, 'split-off-vein', tag)
+        _leave(page)
+        page.wait_for_timeout(800)
+        _clear_trips(page)
+        reload(page)
+        open_tab(page, 'expeditions')
+        _start(page, 'Раскол')
+        page.get_by_role('button', name='Начать').click()
+        page.wait_for_timeout(500)
+        plan = _land_trip(page, 'quarry_split')['game']['plan']
+        cuts, pieces = _split_perfect(plan), [[0, 0, plan['w'], plan['h']]]
+    for i, cut in enumerate(cuts):
+        _split_tap(page, plan, pieces, cut, ('split-marked', tag) if i == len(cuts) // 2 else None)
+        lg.split_cut(plan, pieces, cut)
+        if i == len(cuts) // 2:
+            shot(page, 'split-mid', tag)
+        if not full and i >= len(cuts) // 2:
+            break
+    if full:
+        page.wait_for_timeout(2200)
+        shot(page, 'split-result', tag)
+        page.get_by_role('button', name='Готово').click()
+    else:
+        _leave(page)
+    page.wait_for_timeout(800)
+    _clear_trips(page)
+    if full:                                                   # the dyeworks: the mordant note also opens the alum mordant
+        if len(SPLIT_READY) < 2:
+            _stand_state('--notes', 'dyeworks')
+            SPLIT_READY.append(2)
+        reload(page)
+        open_tab(page, 'dyeworks')
+        page.locator('.card', has_text='Протрава на квасцах').first.scroll_into_view_if_needed()
+        shot(page, 'dyeworks-alum', tag)
 
 
 # ------------------------------------------------------------------------------------------------ «Вьюк на двоих»

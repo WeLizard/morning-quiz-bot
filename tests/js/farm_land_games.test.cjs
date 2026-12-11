@@ -1,8 +1,8 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
-// «Плетёнка», «Корень марены» and «Вьюк на двоих»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
+// «Плетёнка», «Корень марены», «Раскол» and «Вьюк на двоих»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
 // (built by qw_farm/land_games.py in tests/test_farm_land_games.py).
 const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/land_games.js'),'utf8').replace(/^import .*$/mg,'').replace(/export (const|function|class) /g,'$1 ');
-const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality packState packScore packFinish masterMove packTilt'.split(' ');
+const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality packState packScore packFinish masterMove packTilt splitResult splitCut splitCost splitScore splitUnits'.split(' ');
 const ctx={Set,Map,Math,Object,String,Array,Number,JSON};
 vm.createContext(ctx);vm.runInContext(source+`\nglobalThis.api={${names.join(',')}};`,ctx);
 const api=ctx.api,data=JSON.parse(fs.readFileSync(path.join(__dirname,'../fixtures/farm_trip_games/land.json'),'utf8'));
@@ -45,6 +45,18 @@ test('pack: a perfect load, a half one finished by the master, a bad move refuse
  for(const c of pack.filter(c=>c.result)){
   const plan=data.plans[c.plan_ref],st=api.packState(plan,c.result.moves,data.rules);
   assert.equal(api.packTilt(st.load,data.rules),c.result.tilt,c.name);
+ }
+});
+
+test('split: the generator cuts give 1000, a false vein spoils a block, live cutting equals the replay',()=>{
+ const split=data.cases.filter(c=>c.kind==='split');
+ assert.ok(split.some(c=>c.name.endsWith('/perfect')&&c.result.score===1000));
+ assert.ok(split.some(c=>c.name.endsWith('/false')&&c.result.score<1000&&c.result.wedges===data.plans[c.plan_ref].wedges));
+ assert.ok(split.some(c=>c.result===null));
+ for(const c of split.filter(c=>c.result)){
+  const plan=data.plans[c.plan_ref],pieces=[[0,0,plan.w,plan.h]];let spent=0;
+  for(const [,a,line,t] of c.log.cuts){const cost=api.splitCost(plan,pieces,[a,line,t]);assert.equal(api.splitCut(plan,pieces,[a,line,t]),cost,c.name);spent+=cost;}
+  assert.equal(spent,c.result.wedges,c.name);assert.deepEqual(plain(pieces),c.result.pieces,c.name);
  }
 });
 

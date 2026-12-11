@@ -1,4 +1,4 @@
-"""Games of the far lands' short work routes: «Плетёнка» (weave) and «Корень марены» (root).
+"""Games of the far lands' short work routes: «Плетёнка» (weave), «Корень марены» (root), «Раскол» (split) and «Вьюк на двоих» (pack).
 
 Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2.  They plug into ``trip_games`` like the felling game: the plan comes from
 sha256(seed) and is shipped to the client in ``trip.game.plan``; the server replays the log itself, integers only.  The client copy
@@ -12,6 +12,13 @@ ROOT.  A tree of beads (``{x, y, p}``, p = parent index, bead 0 is the stem at t
 of hard soil.  Log ``{v: 1, strokes: [[[ms, x, y], ...], ...]}``.  A stroke that does not start near a collected bead does nothing.
 A point collects every open bead (its nearest ancestor that is not lost is collected) within ``reach``.  Moving faster than
 the soil allows tears the root: ``tear_loss`` beads down from the nearest open bead are lost and the stroke ends.  A finger far from the root ends the stroke without a loss.
+
+SPLIT «Раскол» (§4а.4), the work at the «Каменный карьер».  A slab of 5 x 6 cells; the plan is cut by straight guillotine cuts
+(each across a whole piece) into 5-6 blocks of the village's order and 1-2 waste pieces with a flaw.  The cut lines are the
+veins, plus one false vein across a block.  Log ``{v: 1, cuts: [[ms, axis, line, t], ...]}``: axis 0 is a vertical line at
+x = line, 1 a horizontal one at y = line; ``t`` is the row (column) that picks the piece the line crosses.  The cut splits that
+piece along the whole line; it costs 1 wedge when veins cover the cut, else 2.  Every piece without a flaw whose size matches
+an open block of the order counts; ``score = 1000 * matched area / order area``.
 
 PACK «Вьюк на двоих» (§4а.3), the joint work at the «Южный караван».  Not a ``trip_play`` game: two neighbours take turns, one
 move per command (``expeditions`` ``pack_move``), and both farms keep the same copy of the game.  The plan is a pile of 14 bundles
@@ -30,16 +37,18 @@ WEAVE = dict(v=1, w=4, h=4, tap_gap=80, max_taps=200, limit_ms=90000, min_par=8,
 ROOT = dict(v=1, w=1000, h=1400, step=44, reach=44, stray=110, window_ms=100, soft=1500, hard=700, limit_ms=45000,
             sample_gap=15, max_strokes=20, max_points=2500, margin=200, tear_loss=4)
 BONUS = 600                    # permille over the autopilot at score 1000: x1.0 .. x1.6, like the felling game
-KINDS = ('weave', 'root')       # played alone through ``trip_play``
+KINDS = ('weave', 'root', 'split')   # played alone through ``trip_play``
 # «Вьюк на двоих»: bundle kinds in a fixed order (the plan stores ids), weight and fragility; scoring parts in points
 PACK_KINDS = (('saffron', 1, 0), ('dishes', 2, 1), ('silk', 2, 0), ('carpet', 3, 0), ('spice', 3, 0), ('oil', 4, 1), ('pot', 5, 0))
 PACK = dict(v=1, cols=2, tiers=3, pairs=6, spares=2, tilt_span=12, even=600, low=250, low_pen=25, safe=150, crack_pen=75,
             kinds=[k for k, _, _ in PACK_KINDS], weight=[w for _, w, _ in PACK_KINDS], fragile=[f for _, _, f in PACK_KINDS])
 PACK_MOVES = 2 * PACK['cols'] * PACK['tiers']                       # 12: six each
+SPLIT = dict(v=1, w=5, h=6, max_dim=3, block_min=2, block_max=9, waste_max=2, leaves_min=6, leaves_max=8, blocks_min=5,
+             cut_gap=150, limit_ms=60000, max_cuts=24, vein_cost=1, plain_cost=2)
 
 
 def public_rules():
-    return dict(weave=dict(WEAVE), root=dict(ROOT), pack=dict(PACK), bonus=BONUS)
+    return dict(weave=dict(WEAVE), root=dict(ROOT), split=dict(SPLIT), pack=dict(PACK), bonus=BONUS)
 
 
 def _stream(seed, label):
@@ -393,17 +402,132 @@ def pack_valid(game):
             and pack_state(plan, game.get('moves')) is not None)
 
 
+# ------------------------------------------------------------------------------------------------ split
+def _split_leaves(rng):
+    """One try of the guillotine cutter: (cuts, leaves) of the whole slab."""
+    S = SPLIT
+    cuts, leaves = [], []
+
+    def go(x, y, w, h, depth):
+        if w * h == 1 or (max(w, h) <= S['max_dim'] and S['block_min'] <= w * h <= S['block_max'] and (depth >= 2 or _u16(rng) % 3 == 0)):
+            leaves.append((x, y, w, h))
+            return
+        opts = [(0, c) for c in range(1, w)] + [(1, c) for c in range(1, h)]
+        axis, c = opts[_u16(rng) % len(opts)]
+        if axis == 0:
+            cuts.append([0, x + c, y, y + h])
+            go(x, y, c, h, depth + 1)
+            go(x + c, y, w - c, h, depth + 1)
+        else:
+            cuts.append([1, y + c, x, x + w])
+            go(x, y, w, c, depth + 1)
+            go(x, y + c, w, h - c, depth + 1)
+
+    go(0, 0, S['w'], S['h'], 0)
+    return cuts, leaves
+
+
+def make_split_plan(seed):
+    return split_solution(seed)[0]
+
+
+def split_solution(seed):
+    """(plan, cuts): slab, veins (the generator's cuts and one false vein across a block), flaws in the waste, the order and the
+    wedges; ``cuts`` are the generator's cuts ``[axis, line, t]`` in an order that can be played (each crosses a piece then)."""
+    S, rng = SPLIT, _stream(seed, 'split')
+    while True:
+        cuts, leaves = _split_leaves(rng)
+        waste = [l for l in leaves if l[2] * l[3] < S['block_min']]
+        blocks = [l for l in leaves if l[2] * l[3] >= S['block_min']]
+        if not (S['leaves_min'] <= len(leaves) <= S['leaves_max'] and 1 <= len(waste) <= S['waste_max']
+                and len(blocks) >= S['blocks_min'] and len({(min(w, h), max(w, h)) for _, _, w, h in blocks}) >= 3):
+            continue
+        flaws = []
+        for x, y, w, h in waste:
+            k = _u16(rng) % (w * h)
+            flaws.append([x + k % w, y + k // w])
+        wide = [b for b in blocks if b[2] >= 2 and b[3] >= 2]
+        x, y, w, h = wide[_u16(rng) % len(wide)]
+        false = [0, x + w // 2, y, y + h] if _u16(rng) % 2 else [1, y + h // 2, x, x + w]
+        order = sorted((sorted((w, h)) for _, _, w, h in blocks), key=lambda o: (-o[0] * o[1], o))
+        plan = dict(v=S['v'], w=S['w'], h=S['h'], veins=sorted(cuts + [false]), flaws=sorted(flaws), order=order,
+                    wedges=len(cuts) + 1)
+        return plan, [[a, line, lo] for a, line, lo, _ in cuts]
+
+
+def _vein_units(plan):
+    return {(a, line, t) for a, line, lo, hi in plan['veins'] for t in range(lo, hi)}
+
+
+def split_cut(plan, pieces, cut, units=None):
+    """Apply ``[axis, line, t]`` to ``pieces`` (list of [x, y, w, h]) in place -> its wedge cost, or None when no piece is crossed."""
+    axis, line, t = cut
+    for i, (x, y, w, h) in enumerate(pieces):
+        if axis == 0 and x < line < x + w and y <= t < y + h:
+            pieces[i:i + 1] = [[x, y, line - x, h], [line, y, x + w - line, h]]
+            span = range(y, y + h)
+        elif axis == 1 and y < line < y + h and x <= t < x + w:
+            pieces[i:i + 1] = [[x, y, w, line - y], [x, line, w, y + h - line]]
+            span = range(x, x + w)
+        else:
+            continue
+        units = _vein_units(plan) if units is None else units
+        return SPLIT['vein_cost'] if all((axis, line, k) in units for k in span) else SPLIT['plain_cost']
+    return None
+
+
+def split_score(plan, pieces):
+    """-> (score, matched blocks, a flag per piece: 1 block, 0 crumb) with the order matched by size, rotation allowed."""
+    left = [tuple(o) for o in plan['order']]
+    flaws = [tuple(f) for f in plan['flaws']]
+    area, flags = 0, []
+    for x, y, w, h in pieces:
+        size = tuple(sorted((w, h)))
+        ok = size in left and not any(x <= fx < x + w and y <= fy < y + h for fx, fy in flaws)
+        if ok:
+            left.remove(size)
+            area += w * h
+        flags.append(1 if ok else 0)
+    total = sum(a * b for a, b in plan['order'])
+    return 1000 * area // total, sum(flags), flags
+
+
+def split_result(plan, log):
+    """Server replay -> {score, end, cuts, wedges, blocks, pieces, flags} or None when the log breaks the rules."""
+    S = SPLIT
+    if not (isinstance(log, dict) and set(log) == {'v', 'cuts'} and type(log['v']) is int and log['v'] == S['v']):
+        return None
+    cuts = log['cuts']
+    if not (isinstance(cuts, list) and len(cuts) <= S['max_cuts']):
+        return None
+    pieces, units, prev, spent, end = [[0, 0, plan['w'], plan['h']]], _vein_units(plan), -S['cut_gap'], 0, 0
+    for cut in cuts:
+        if not (isinstance(cut, list) and len(cut) == 4 and all(type(v) is int for v in cut)):
+            return None
+        ms, axis, line, t = cut
+        if not (prev + S['cut_gap'] <= ms <= S['limit_ms'] and axis in (0, 1)):
+            return None
+        cost = split_cut(plan, pieces, [axis, line, t], units)
+        if cost is None or spent + cost > plan['wedges']:
+            return None
+        prev, spent, end = ms, spent + cost, ms
+    score, blocks, flags = split_score(plan, pieces)
+    return dict(score=score, end=end, cuts=len(cuts), wedges=spent, blocks=blocks, pieces=pieces, flags=flags)
+
+
 # ------------------------------------------------------------------------------------------------ hooks for trip_games
 def make_plan(kind, seed):
-    return make_weave_plan(seed) if kind == 'weave' else make_root_plan(seed)
+    return make_weave_plan(seed) if kind == 'weave' else make_split_plan(seed) if kind == 'split' else make_root_plan(seed)
 
 
 def result(kind, plan, log):
-    return weave_result(plan, log) if kind == 'weave' else root_result(plan, log)
+    return weave_result(plan, log) if kind == 'weave' else split_result(plan, log) if kind == 'split' else root_result(plan, log)
 
 
 def summary(kind, res):
     """What the trip keeps after the game (shown in the result card)."""
     if kind == 'weave':
         return dict(taps=res['taps'], woven=res['woven'])
+    if kind == 'split':
+        return dict(blocks=res['blocks'], cuts=res['cuts'], wedges=res['wedges'])
     return dict(got=res['got'], lost=res['lost'], total=res['total'])

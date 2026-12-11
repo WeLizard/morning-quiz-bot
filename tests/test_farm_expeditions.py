@@ -41,7 +41,7 @@ def neighbours(a, b):
 
 def test_catalog_rules_of_expeditions():
     far = ex.expedition_routes()
-    assert set(far) == {'flood_meadows', 'steppe_kurgan', 'south_caravan'}
+    assert set(far) == {'flood_meadows', 'steppe_kurgan', 'stone_quarry', 'south_caravan'}
     for r in far.values():
         assert r['level'] >= 30 and 8 * 3600 <= r['seconds'] <= 24 * 3600 and set(r['inputs']) == {'bread', 'cheese', 'tea'}
         assert r['game'] == 'trek' and ITEMS[r['rare']]['kind'] == 'find' and r['cost'] > 0

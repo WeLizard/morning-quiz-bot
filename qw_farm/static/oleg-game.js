@@ -1,6 +1,6 @@
 // Oleg's chime ("Перезвон с Олегом"): listen to a melody of four bells and repeat it. Three rounds of 3, 4 and 5 notes.
 // The server (qw_farm/oleg.py) owns the melodies, the rounds and the once-a-day reward; this view only plays and collects taps.
-import {cashBonusText} from './construction.js?v=20261116-building-effects';
+import {cashBonusText} from './construction.js?v=20261211-split';
 const BELL_NAMES=['Первый колокольчик, красный','Второй колокольчик, золотой','Третий колокольчик, зелёный','Четвёртый колокольчик, синий'];
 const FREQUENCIES=[523.25,659.25,783.99,987.77];
 const MODIFIERS={classic:['Запомни и повтори','Повтори мелодию по порядку.'],echo:['Эхо','Повтори мелодию задом наперёд: начни с последней ноты.'],false_note:['Фальшивая нота','Послушай две мелодии. Во второй появится новый колокольчик — нажми его один раз.'],acceleration:['Ускорение','Повтори по порядку. С каждым раундом Олег играет быстрее.'],shuffle:['Перепутанные колокольчики','Повтори по порядку. После мелодии колокольчики поменяются местами; их номера и звуки сохранятся.']};

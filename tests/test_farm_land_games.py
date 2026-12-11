@@ -237,6 +237,20 @@ def fixture_data():
                             ('swapped', [[b, 1 - c] for b, c in best[:7]])):
             res = lg.pack_finish(pp, moves) if lg.pack_state(pp, moves) is not None else None
             cases.append(dict(name=f'{seed}/pack/{name}', kind='pack', plan_ref=f'pack/{seed}', log=moves, result=res))
+        # «Раскол»: the generator's cuts, a cut along the false vein first, a cut off the veins, half the cuts, broken logs
+        sp, cuts = lg.split_solution(seed)
+        plans['split/' + seed] = sp
+        played = lambda cs, gap=200: dict(v=1, cuts=[[gap * (k + 1), *c] for k, c in enumerate(cs)])
+        false = next(v[:3] for v in sp['veins'] if v[:3] not in cuts)
+        units = lg._vein_units(sp)
+        across = [[0, x, 0] for x in range(1, sp['w'])] + [[1, y, 0] for y in range(1, sp['h'])]
+        plain = next(c for c in across if any((c[0], c[1], t) not in units for t in range(sp['h'] if c[0] == 0 else sp['w'])))
+        for name, log in (('perfect', played(cuts)), ('false', played(cuts + [false])),
+                          ('plain', played([plain])), ('plain_then', played([plain] + cuts[:3])), ('half', played(cuts[:len(cuts) // 2])), ('none', played([])),
+                          ('fast', played(cuts, gap=100)), ('nowhere', played([[0, 0, 0]])),
+                          ('spent', played([plain, plain[:1] + [plain[1]] + [1]] * 5))):
+            cases.append(dict(name=f'{seed}/split/{name}', kind='split', plan_ref=f'split/{seed}', log=log,
+                              result=lg.result('split', sp, log)))
     return dict(rules=lg.public_rules(), plans=plans, cases=cases)
 
 

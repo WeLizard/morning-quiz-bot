@@ -635,7 +635,7 @@ def validate():
         assert all(type(q) is int and q>0 for q in r['outputs'].values())
         assert r['kind'] in {'forest', 'fishing', 'expedition', 'land'} and r['category'] == r['kind']
         assert (r['kind'] == 'land') == bool(r.get('land')) and (r['kind'] != 'land' or (
-            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack'}))
+            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack', 'split'}))
         assert (r['kind'] == 'expedition') == (r.get('game') == 'trek') and bool(r.get('joint')) >= (r.get('game') == 'pack')
         assert not r.get('joint') or (r['kind'] == 'expedition' or r.get('game') == 'pack') and all(
             q % 2 == 0 for q in [*r['inputs'].values(), *r['outputs'].values(), r['cost']])           # halves
@@ -1319,6 +1319,14 @@ DYEWORKS_RECIPE_IDS = frozenset(r[0] for r in DYEWORKS_RECIPE_ROWS)
 for _i, _n, _inp, _out, _t in DYEWORKS_RECIPE_ROWS:
     RECIPES[_i] = dict(id=_i, name=_n, building='dyeworks', inputs=_inp, outputs=_out, seconds=_t, level=25,
                        xp=_xp_r9('dyeworks', _t), dyeworks=_i)
+# The quarry's raw (§4а.4): alum and clay from the «Каменный карьер», stone for the village. Prices solved by the workshop law
+# from the second mordant recipe below: 8 mordant (152) = alum + clay (30) + AV of 25 min at L25 (125), within the 10% of the law.
+for _id, _n, _p, _col in (('alum', 'Квасцы', 22, '#e6e1ee'), ('clay', 'Глина', 8, '#b8794e'),
+                          ('rubble_stone', 'Бутовый камень', 7, '#9c968a'), ('cut_stone', 'Тёсаный камень', 32, '#d6cdb9')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='expedition', level=33)
+# A second mordant opened by the same seal ``mordant`` (one note teaches the dyer both ways): no wood, more mordant, slower.
+RECIPES['mordant_alum'] = dict(id='mordant_alum', name='Протрава на квасцах', building='dyeworks', inputs={'alum': 1, 'clay': 1},
+                               outputs={'mordant': 8}, seconds=1500, level=25, xp=_xp_r9('dyeworks', 1500), dyeworks='mordant')
 
 # Dye consumers (FARM_DYEWORKS_AND_ENDGAME.md §3.4): dyed yarn in the dyeworks (open from its level, the dye may come from
 # Сорока), festive flags, ribbons and costumes in the tailor's shop. Prices follow the workshop law (value in + AV) / qty.
@@ -1347,7 +1355,7 @@ DYE_GOODS = ('indigo_linen', 'madder_linen', 'saffron_linen', 'indigo_yarn', 'ma
 # The «Южный караван» is ``joint``: only two neighbours together, each pays half and gets half (``expeditions.caravan_*``).
 EXPEDITION_LEVEL = 30
 for _id, _n, _p, _col in (('river_pearl', 'Речная жемчужина', 1500, '#e6e2f0'), ('kurgan_bead', 'Бусина из кургана', 2400, '#4f9e9a'),
-                          ('silk_skein', 'Моток шёлка-сырца', 3200, '#efe3c2')):
+                          ('silk_skein', 'Моток шёлка-сырца', 3200, '#efe3c2'), ('ammonite', 'Аммонит', 2000, '#c9a77c')):
     ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='find', level=EXPEDITION_LEVEL)
 ROUTES.update({
  'flood_meadows': dict(id='flood_meadows', name='Заливные луга', kind='expedition', category='expedition', level=30, seconds=8 * 3600, cost=400,
@@ -1358,6 +1366,10 @@ ROUTES.update({
     description='Ковыль до горизонта и старый курган. Корень марены сидит глубоко: копать придётся долго.',
     inputs={'bread': 4, 'cheese': 3, 'tea': 2}, outputs={'madder_root': 10, 'hay': 6}, xp=240, specialty='expedition', icon='madder_root',
     game='trek', rare='kurgan_bead'),
+ 'stone_quarry': dict(id='stone_quarry', name='Каменный карьер', kind='expedition', category='expedition', level=33, seconds=10 * 3600,
+    cost=500, description='Старый карьер за холмами. Камень там колют клиньями, в отвалах белеют квасцы, а под ногами — жирная глина.',
+    inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'alum': 6, 'clay': 8, 'rubble_stone': 6}, xp=200, specialty='expedition',
+    icon='alum', game='trek', rare='ammonite'),
  'south_caravan': dict(id='south_caravan', name='Южный караван', kind='expedition', category='expedition', level=34, seconds=24 * 3600, cost=1600,
     description='Сутки пути с купцами на юг, к шафрановым полям. Одного не берут: идут двое соседей, провиант пополам.',
     inputs={'bread': 6, 'cheese': 4, 'tea': 4}, outputs={'saffron_stigma': 8}, xp=480, specialty='expedition', icon='saffron_stigma',
@@ -1374,6 +1386,10 @@ ROUTES.update({
     seconds=3 * 3600, cost=45, inputs={'bread': 1, 'tea': 1}, outputs={'madder_root': 4, 'hay': 2}, xp=45, specialty='land',
     icon='madder_root', description='Марена растёт у старого кургана. Корень тянется глубоко: порвёшь — половина останется в земле.',
     game='root'),
+ 'quarry_split': dict(id='quarry_split', name='Забой карьера', kind='land', category='land', land='stone_quarry', level=33,
+    seconds=3 * 3600, cost=45, inputs={'bread': 1, 'tea': 1}, outputs={'cut_stone': 3, 'clay': 2}, xp=45, specialty='land',
+    icon='cut_stone', description='Глыбу колют клиньями на блоки для стройки деревни. Прочитай прожилки — и блоки выйдут ровными.',
+    game='split'),
  'caravan_camp': dict(id='caravan_camp', name='Шафрановая стоянка', kind='land', category='land', land='south_caravan', level=34,
     seconds=4 * 3600, cost=60, inputs={'bread': 2, 'tea': 2}, outputs={'saffron_stigma': 4}, xp=60, specialty='land',
     icon='saffron_stigma', description='Стоянка купцов у шафрановых полей. Верблюда грузят вдвоём: один бок твой, другой соседа.',

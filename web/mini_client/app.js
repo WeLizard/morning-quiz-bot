@@ -1355,9 +1355,9 @@
     }
     function play(command) { playCommand = command; navigate('play'); }
     const HOME_GAME_CARDS = [
-        // The farm leads the list (owner request 2026-12-11).
+        // The farm leads the list with its owl on the right, mirrored art (owner request 2026-12-11).
         {
-            id: 'farm', side: 'left', illustration: '🌱',
+            id: 'farm', side: 'right', illustration: '🌱',
             alt: 'Саженец для будущего режима Филиныча', eyebrow: 'ТИХО РАСТЁТ · СКОРО',
             title: 'Весёлый фермер',
             description: 'Свой маленький участок, урожай и заказы. Готовим игру — пока без фальшивой кнопки запуска.',
@@ -1402,7 +1402,7 @@
         if (spec.id === 'night') return {...spec, action: () => openNightCity()};
         if (spec.id === 'atlas') return {...spec, action: () => window.location.assign('/app/alchemy?mode=guest')};
         if (spec.id === 'farm') return ctx.farmLive
-            ? {...spec, image: '/app/farm-card-v2.webp', alt: 'Филиныч с урожаем на своей ферме', side: 'left', palette: 'green', position: '45% center',
+            ? {...spec, image: '/app/farm-card-v2.webp', alt: 'Филиныч с урожаем на своей ферме', palette: 'green', position: '45% center',
                eyebrow: 'НОВЫЙ РЕЖИМ · АЛЬФА', label: 'На свою ферму',
                description: 'Выращивай урожай, запускай мастерские и заглядывай к соседям.',
                action: () => window.location.assign('/app/farm?identity=guest')}

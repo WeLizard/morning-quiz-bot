@@ -53,6 +53,10 @@
 .game-mode-card.mode-farm{--card-bg:#192b20;--card-border:#486044;--accent:#d0fc50}
 .game-mode-card.mode-farm .mode-choice-host{width:61%}
 .game-mode-card.mode-farm.image-left::after{background:linear-gradient(90deg,rgba(10,23,13,.04) 0%,rgba(15,30,18,.10) 36%,rgba(22,40,26,.88) 57%,var(--card-bg) 73%,var(--card-bg) 100%)}
+/* The farm card leads the list with its image on the right: the art (owl on the left, no lettering) is mirrored. */
+.game-mode-card.mode-farm.image-right .mode-choice-host{transform:scaleX(-1)}
+.game-mode-card.mode-farm.image-right .choice-copy{width:50%}
+.game-mode-card.mode-farm.image-right::after{background:linear-gradient(270deg,rgba(10,23,13,.04) 0%,rgba(15,30,18,.10) 36%,rgba(22,40,26,.88) 57%,var(--card-bg) 73%,var(--card-bg) 100%)}
 .mode-coming-illustration{position:absolute;z-index:2;left:12%;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:112px;height:112px;border:1px solid rgba(183,215,165,.28);border-radius:50%;background:radial-gradient(circle at 50% 35%,rgba(183,215,165,.19),rgba(183,215,165,.025) 68%);font-size:54px;filter:saturate(.78)}
 .mode-coming-status{display:inline-flex;align-items:center;margin-top:14px;min-height:38px;padding:0 15px;border:1px solid rgba(183,215,165,.4);border-radius:999px;color:#c8d8c4;font-size:var(--qw-fs-caption);letter-spacing:.06em;text-transform:uppercase}
 .game-mode-card[data-mode-status="coming_soon"]{cursor:default}
@@ -195,6 +199,8 @@ p.error{background:var(--err-bg);border-color:var(--err-line);color:var(--err-in
  .game-mode-card .eyebrow{font-size:var(--qw-fs-caption);margin-bottom:0}
  .game-mode-card .primary{min-height:44px;margin-top:8px;padding:9px 12px}
  .game-mode-card.mode-farm.image-left::after{background:linear-gradient(90deg,transparent 0%,rgba(15,30,18,.08) 28%,rgba(22,40,26,.88) 49%,var(--card-bg) 75%)}
+ .game-mode-card.mode-farm.image-right::after{background:linear-gradient(270deg,transparent 0%,rgba(15,30,18,.08) 28%,rgba(22,40,26,.88) 49%,var(--card-bg) 75%)}
+ .game-mode-card.mode-farm.image-right .choice-copy{width:62%}
 }
 
 @media(min-width:561px) and (max-width:1023px){

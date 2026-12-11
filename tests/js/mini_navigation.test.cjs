@@ -1194,7 +1194,8 @@ test('enabled Farm card uses its own illustration and the same game-card layout'
     const app = await application(true, '', {farmEnabled: true});
     const card = app.content.querySelectorAll('.game-mode-card')[0];
     assert.equal(card.dataset.modeStatus, 'development');
-    assert.match(card.className, /palette-green.*image-left/);
+    // First in the list, image on the right (mirrored art), so the sides keep alternating.
+    assert.match(card.className, /palette-green.*image-right/);
     assert.equal(card.querySelector('img').src, '/app/farm-card-v2.webp');
     await findButton(card, 'На свою ферму').click();
     assert.equal(app.assigned[0], '/app/farm?identity=telegram');

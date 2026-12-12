@@ -26,6 +26,7 @@ test('Филиныч offers the gift from the scene frame, once a Moscow day per
  const fn=app.slice(app.indexOf('function syncWeekHint'),app.indexOf('const PRANK_TEXT'));
  assert.match(fn,/localStorage\.getItem\('qw-farm\.week-hint'\)/);
  assert.match(fn,/if\(w\.today\)return/);
+ assert.match(fn,/toastList\.some\(t=>t\.hint\)\)return/,'one bubble at a time');
  assert.match(fn,/owlHint\([^)]*\{label:'Забрать',fn:claimLogin\}/);
 });
 

@@ -2319,7 +2319,10 @@ function renderLoginWeek(p){
 // Once a Moscow day per device Филиныч offers the gift in his corner, with a button to take it.
 let weekHintDay=null;
 function syncWeekHint(){
- const w=S.me?.login_week;if(!w||!own()||weekHintDay===w.day)return;weekHintDay=w.day;if(w.today)return;
+ const w=S.me?.login_week;if(!w||!own()||weekHintDay===w.day)return;
+ // one bubble at a time: the gift waits until another advice (the finds, a festival) is gone
+ if(!w.today&&toastList.some(t=>t.hint))return;
+ weekHintDay=w.day;if(w.today)return;
  let seen=null;try{seen=localStorage.getItem('qw-farm.week-hint');}catch{}if(seen===String(w.day))return;
  try{localStorage.setItem('qw-farm.week-hint',String(w.day));}catch{}
  owlHint(`Неделя Филиныча, день ${w.next_day}: подарок ждёт.`,{label:'Забрать',fn:claimLogin},12000);

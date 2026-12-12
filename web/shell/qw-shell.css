@@ -126,6 +126,12 @@
   .qw-report{left:50%;right:auto;bottom:auto;top:50%;width:480px;max-width:calc(100vw - 32px);max-height:calc(var(--qw-vh) - 48px);border-radius:var(--qw-r-hero);transform:translate(-50%,calc(-50% + 12px))}
   .qw-report.qw-open{transform:translate(-50%,-50%)}
   .qw-report-foot{padding-bottom:var(--qw-s-3)}}
+/* Edge fade of a horizontal strip (qw-shell.js edgeFade): the clipped edge fades to transparency, never a hard cut. */
+.qw-fade-x{--qw-fade:28px}
+.qw-fade-x[data-fade-r]{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - var(--qw-fade)),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - var(--qw-fade)),transparent)}
+.qw-fade-x[data-fade-l]{-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--qw-fade));mask-image:linear-gradient(90deg,transparent,#000 var(--qw-fade))}
+.qw-fade-x[data-fade-l][data-fade-r]{-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--qw-fade),#000 calc(100% - var(--qw-fade)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--qw-fade),#000 calc(100% - var(--qw-fade)),transparent)}
+
 @media (prefers-reduced-motion:reduce){.qw-report{transition:none}}
 
 /* ---------- soft error toast (non-modal; the shell reports script errors automatically) ---------- */
@@ -144,7 +150,8 @@
 :root[data-qw-contrast="1"] .qw-btn.danger:where(:not(:disabled,[aria-disabled="true"])){border-color:currentColor}
 :root[data-qw-contrast="1"] .qw-btn.text{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
 :root[data-qw-contrast="1"] .qw-btn-group>:not([aria-pressed="true"],[aria-checked="true"],:disabled,[aria-disabled="true"]){color:var(--qw-game-text)}
-:root[data-qw-contrast="1"] .qw-btn-group>:is([aria-pressed="true"],[aria-checked="true"]):where(:not(:disabled,[aria-disabled="true"])){box-shadow:inset 0 0 0 2px var(--qw-game-accent-ink)}
+/* inside a group only the group frame and the dividers are drawn: an inner ring on a segment stacks into a double line (owner, 2026-12-12); the chosen one is the fill and the ✓ */
+:root[data-qw-contrast="1"] .qw-btn-group>*{box-shadow:none}
 :root[data-qw-contrast="1"] .qw-menu{border-top:var(--qw-outline-w) solid var(--qw-game-line)}
 @media (min-width:768px){:root[data-qw-contrast="1"] .qw-menu{border:var(--qw-outline-w) solid var(--qw-game-line)}}
 :root[data-qw-contrast="1"] .qw-menu-handle{background:var(--qw-game-text)}

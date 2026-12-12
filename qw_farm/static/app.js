@@ -3,13 +3,13 @@ import {mountDashaGame,dashaReasonText,localizeWagerNotice} from './dasha-game.j
 import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
-import {mountSantaBattle,calmBattle,playerLook,CALM_KEY} from './santa-battle.js?v=20261126-exit';
+import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
 import {FarmScene,farmLightingAt} from './scene.js?v=20261211-solid-flock';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
 import {yieldQty,growthPermille,sprayBonus} from './tractor_game.js?v=20261030c';
-import * as FEST from './festivals.js?v=20261124-wine-aging';
+import * as FEST from './festivals.js?v=20261212-settings';
 import {horsemanDisplay,openHorsemanDialog,renderHorsemanCard} from './horseman.js';
 import * as MERCH from './merchant.js';
 import * as ORCH from './orchard.js';
@@ -34,7 +34,6 @@ function updateFarmLighting(){
  root.style.colorScheme=dark?'dark':'light';
  const toggle=$('lighting-toggle'),labels={auto:'по времени',day:'всегда день',night:'всегда ночь'};
  if(toggle){toggle.dataset.mode=lightingMode;toggle.dataset.dark=String(dark);toggle.setAttribute('aria-label',`Свет: ${labels[lightingMode]}. Нажми, чтобы сменить режим`);toggle.title=`Свет: ${labels[lightingMode]}`;}
- const setting=$('farm-lighting-mode');if(setting)setting.value=lightingMode;
  const color=dark?'#172821':'#efeee4';
  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',color);
  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content',dark?'dark':'light');
@@ -61,7 +60,7 @@ function rememberMachineCommand(payload){
 }
 let mode=new URLSearchParams(location.search).get('identity');
 S.invite=incomingInvite();
-try{document.body.classList.toggle('compact',localStorage.getItem('qw-farm.compact')!=='false');}catch{}
+document.body.classList.add('compact');
 const API='/api/farm/v1';
 // Account-level form of address (он / она / не указывать); unknown means neutral wording. See static/address.js.
 const gf=(m,f,n)=>globalThis.QWAddress?globalThis.QWAddress.g(S.form,m,f,n):n;
@@ -607,10 +606,12 @@ async function enter(){
   try{S.pending=JSON.parse(sessionStorage.getItem(pendingKey(S.me.id))||'null');if(S.pending&&S.pending.actor!==S.me.id)S.pending=null;}catch{S.pending=null;}
  document.body.classList.remove('farm-login');$('game').hidden=false;$('login').hidden=true;if(S.invite&&S.invite!==S.me.id){S.tab='neighbors';showPanel();}renderRail();updateHUD();scene.set(S.farm,S.catalog);scene.resize();scene.fit();renderSeeds();renderPanel();updateReady();connection(S.config.demo?`Локальный сервер · темп ×${S.speed}`:'Сохранено в QuizzyWizzy',!!S.pending);queueNeighborGifts(S.me);FRIEND_REQUESTS.notify();orchardNotices();if(S.pending)setTimeout(()=>sendPending().catch(()=>{}),300);
   renewPlatformSession().catch(()=>{});
- }catch(e){if(epoch!==farmViewEpoch)return;if(e.status===401)showLogin(SESSION_ENDED);else{showLogin(e.message);toast(e.message,true);}}
+ }catch(e){if(epoch!==farmViewEpoch)return;if(e.status===401)showLogin(SESSION_ENDED);else if(e.status===403)showLogin(e.message);else showLogin(e.message,e);}
 }
-function showLogin(message=''){
- try{globalThis.QW?.prefs?.clearAccount?.();}catch{}
+// failure: the farm did not open for a reason other than the sign-in (a server or data error, no connection).
+// Then the screen says so once, offers «Повторить» and a report, and keeps the account (owner, 2026-12-12).
+function showLogin(message='',failure=null){
+ if(!failure)try{globalThis.QW?.prefs?.clearAccount?.();}catch{}
  shownFarmRewards.clear();confirmedFarmRewards.clear();
  closeFarmMenu();const lakeDoor=$('lake-door');if(lakeDoor)lakeDoor.hidden=true;
  // Keep an unknown command's receipt under its original actor for the next login.
@@ -619,9 +620,20 @@ function showLogin(message=''){
  clearTimeout(rateRecoveryTimer);rateRecoveryTimer=null;rateRecoveryAttempt=0;
  if(dashaGameOpen)closeDashaGame();if(olegGameOpen)closeOlegGame();if(ballistaGameOpen)closeBallistaGame();if(pieGameOpen)closePieGame();if(santaGameOpen)closeSantaGame();farmViewEpoch++;S.me=S.farm=null;S.lastRun=null;S.pending=null;S.selected=null;resetVillageView();
  S.fieldGame?.close();cancelPlacement();if($('dialog').open)$('dialog').close();closePanel();
- toastList.length=0;renderToasts();connection(message||'Войди через QuizzyWizzy',true);
+ toastList.length=0;renderToasts();connection(failure?'Ферма не открылась':message||'Войди через QuizzyWizzy',true);
  document.body.classList.add('farm-login');$('game').hidden=true;$('login').hidden=false;const parent=$('login');parent.replaceChildren();let c=el('div',null,'login-card'),img=el('img',null,'login-hero');img.src='/app/farm-card-v2.webp';img.alt='Филиныч с урожаем на своей ферме';c.append(img);
  const ended=message===SESSION_ENDED||message==='Сессия сменилась. Открой ферму заново.';
+ if(failure){
+  const offline=!!failure.unknown&&!failure.status,busy=!!(rateSeconds('read')||rateSeconds('write'));
+  c.append(el('div','QUIZZYWIZZY · ПРОГРЕСС СОХРАНЁН','eyebrow'),el('h1','Ферма не открылась'));
+  note(busy?'Сервер просит немного подождать. Урожай и постройки сохранены.':offline?'Нет связи с сервером. Проверь интернет и нажми «Повторить».':'Ошибка на нашей стороне, вход тут ни при чём. Урожай и постройки сохранены. Нажми «Повторить»; если не поможет — сообщи о проблеме.',c);
+  if(!busy&&!offline&&message)c.append(el('p',`Ответ сервера: ${message}`,'note login-error-detail'));
+  // a rate limit keeps the countdown: updateRateFeedback fills #login-rate and holds #login-retry until the wait is over
+  if(busy){const status=el('p',null,'note');status.id='login-rate';status.setAttribute('role','status');c.append(status);}
+  const actions=el('div',null,'qw-btn-stack'),retry=button('Повторить',safe(retryConnection),'primary wide');retry.id='login-retry';actions.append(retry);
+  if(!busy&&!offline&&globalThis.QW?.report?.open)actions.append(button('Сообщить о проблеме',()=>QW.report.open(),'secondary wide'));
+  c.append(actions);parent.append(c);$('hud').replaceChildren(el('small','Урожай никуда не спешит'));updateRateFeedback();return;
+ }
  if(ended){c.append(el('div','QUIZZYWIZZY · ПРОГРЕСС СОХРАНЁН','eyebrow'),el('h1','Вернуться на ферму'));note('Войди в QuizzyWizzy и снова открой ферму. Урожай, постройки и выполненная работа сохранены.',c);const link=quizzyLoginLink();link.classList.add('login-return-link');link.setAttribute('aria-label','Войти через QuizzyWizzy и вернуться на ферму');c.append(link);
  }else{c.append(el('div','QUIZZYWIZZY · СВОЁ МЕСТО ПОД СОЛНЦЕМ','eyebrow'),el('h1','Весёлый фермер'));note('Сажай, строй, пеки хлеб. Навещай соседей и не доверяй слишком серьёзным гусям.',c);if(message)note(message,c);c.append(quizzyLoginLink());}
  if(S.config?.demo){note('Это отдельная локальная альфа. Сохранения находятся на запущенном сервере, а не в QuizzyWizzy.',c);let form=el('form'),[w,input]=field('Имя на ферме');input.minLength=2;input.maxLength=20;input.required=true;input.autocomplete='nickname';input.placeholder='Например, Мария';let b=button('Открыть свою ферму',()=>{},'primary wide');b.type='submit';form.append(w,b);form.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{let r=await request('/api/farm-demo/session',{method:'POST',data:{name:input.value}});await enter();showRecovery(r.recovery);}catch(err){toast(err.message,true);}finally{b.disabled=false;}};c.append(form);
@@ -1550,11 +1562,9 @@ function renderJournal(p){
  }
  p.append(button('Показать движения ресурсов',safe(async()=>{let r=await request(API+'/ledger'),wrap=el('div');for(let x of r.entries.slice(0,25)){let n=el('div',`${x.kind} · ${x.coins_delta>=0?'+':''}${x.coins_delta} мон. · ${x.xp_delta>=0?'+':''}${x.xp_delta} XP`,'event');n.append(el('small',Object.entries(x.inventory_delta).map(([id,q])=>`${itemName(id)} ${q>0?'+':''}${q}`).join(', ')||'Без изменения склада'));wrap.append(n);}modal('Последние операции',wrap);}),'secondary wide'));
 }
-function renderSettings(p){heading('Твоя ферма','ЛЮДИ, ПРАВА И НЕМНОГО УЮТА');renderViewSettings(p);const form=el('form'),[nw,name]=field('Название фермы','text',S.me.name);name.minLength=2;name.maxLength=24;name.required=true;let[vw,v]=field('Кто может смотреть','select');for(let [id,title]of [['friends','Только принятые соседи'],['private','Только я'],['public','Все игроки этого сервера']]){let o=el('option',title);o.value=id;v.append(o);}v.value=S.me.settings.visibility;form.append(nw,vw);let flags={};for(let [id,title]of [['allow_help','Соседи могут помогать с урожаем'],['allow_gifts','Принимать подарки от соседей'],['allow_requests','Просьбы соседей'],['allow_trade','Показывать лавку и принимать покупки'],['allow_pranks','Разрешить безвредные гусиные проделки']]){let[w,input]=checkbox(title,S.me.settings[id]);flags[id]=input;form.append(w);}let b=button('Сохранить настройки',()=>{},'primary wide');b.type='submit';form.append(b);form.onsubmit=async e=>{e.preventDefault();await command('settings',{name:name.value,visibility:v.value,...Object.fromEntries(Object.entries(flags).map(([k,i])=>[k,i.checked]))});};p.append(form);
+function renderSettings(p){heading('Твоя ферма','НАЗВАНИЕ И СОСЕДИ');renderViewSettings(p);const form=el('form'),[nw,name]=field('Название фермы','text',S.me.name);name.minLength=2;name.maxLength=24;name.required=true;let[vw,v]=field('Кто может смотреть','select');for(let [id,title]of [['friends','Только принятые соседи'],['private','Только я'],['public','Все игроки этого сервера']]){let o=el('option',title);o.value=id;v.append(o);}v.value=S.me.settings.visibility;form.append(nw,vw);let flags={};for(let [id,title]of [['allow_help','Соседи могут помогать с урожаем'],['allow_gifts','Принимать подарки от соседей'],['allow_requests','Просьбы соседей'],['allow_trade','Показывать лавку и принимать покупки'],['allow_pranks','Разрешить безвредные гусиные проделки']]){let[w,input]=checkbox(title,S.me.settings[id]);flags[id]=input;form.append(w);}let b=button('Сохранить настройки',()=>{},'primary wide');b.type='submit';form.append(b);form.onsubmit=async e=>{e.preventDefault();await command('settings',{name:name.value,visibility:v.value,...Object.fromEntries(Object.entries(flags).map(([k,i])=>[k,i.checked]))});};p.append(form);
  if(S.me.pranks.some(g=>g.until>now()))p.append(button('Проводить гуся за калитку',()=>command('clear_prank'),'secondary wide'));
- note('Урожай не увядает. Животные не гибнут. Деньги фермы не превращаются в баллы квиза. Сетевой сбой не подтверждает награду.',p);
  if(S.config.demo){note(`Локальная альфа · темп роста ×${S.speed}. Сохранения: файл на сервере. После выхода можно вернуться по сохранённому секретному ключу.`,p);p.append(button('Выйти из локального профиля',()=>modal('Закрыть калитку?','Ферма останется на сервере. Для возвращения после выхода понадобится сохранённый секретный код.',[button('Выйти',safe(async()=>{await request('/api/farm-demo/logout',{method:'POST'});$('dialog').close();S.me=S.farm=null;S.pending=null;showLogin();}),'primary')]),'text-button'));}
- else{note('Вход и восстановление обслуживает QuizzyWizzy. Выход из платформы не удаляет ферму.',p);if(mode!=='telegram')note('Вход и аккаунт — в профиле QuizzyWizzy (⚙ → профиль).',p);}
 }
 // --- Equipment, helpers and exploration -------------------------------------
 /* ---- r7: zones and bulk actions. Zone/area = null (whole land) or {x,y,w,h} in 0-based cells; the server decides everything ---- */
@@ -2332,25 +2342,16 @@ function quizzyLoginLink(){
  link.append(mark,el('span','Войти через QuizzyWizzy'));return link;
 }
 function renderViewSettings(p){
- p.append(el('h3','Экран и управление','subheading'));
- if(globalThis.QW?.prefs?.hasAccount?.())note('Контраст и анимации настраиваются в профиле через меню ⚙.',p);
- const [lw,lighting]=field('Свет на ферме','select');
- for(const [value,label]of [['auto','По времени'],['day','Всегда день'],['night','Всегда ночь']]){const option=el('option',label);option.value=value;lighting.append(option);}
- lighting.id='farm-lighting-mode';lighting.value=lightingMode;lighting.onchange=()=>setLightingMode(lighting.value);p.append(lw);
- note('По времени — по часам твоего устройства: рассвет с 05:00, день с 08:00, сумерки с 17:00, ночь с 21:00.',p);
- let [cw,compact]=checkbox('Компактный интерфейс без большого заголовка',document.body.classList.contains('compact'));compact.onchange=()=>{document.body.classList.toggle('compact',compact.checked);try{localStorage.setItem('qw-farm.compact',String(compact.checked));}catch{}scene.resize();};
- if(!globalThis.QW?.prefs?.hasAccount?.()){
-  let [mw,motion]=checkbox('Спокойный режим: меньше анимаций',!scene.motion);
-  motion.onchange=()=>{try{localStorage.setItem('qw-farm.reduced-motion',String(motion.checked));}catch{}syncFarmMotion();motion.checked=!scene.motion;};p.append(mw);
- }
- // «Битва с Сантой» §4: the calm battle has no accuracy bar, every hit is plain (the battles are won without the bonus)
- let [bw,battleCalm]=checkbox('Спокойный бой с Сантой: без полоски меткости',calmBattle());battleCalm.onchange=()=>{try{localStorage.setItem(CALM_KEY,String(battleCalm.checked));}catch{}santaGame?.render();};
- p.append(cw,bw,el('p','Полный экран и режим «Только ферма и счётчики» — в меню ⚙. Управление и подсказки — там же.','note'));
+ // Owner, 2026-12-12: the settings hold only what is set here. Light, «Только ферма», hints and help live in ⚙;
+ // event options live in their event; contrast and animations in the profile. Only a guest without an account sets motion here.
+ if(globalThis.QW?.prefs?.hasAccount?.())return;
+ let [mw,motion]=checkbox('Спокойный режим: меньше анимаций',!scene.motion);
+ motion.onchange=()=>{try{localStorage.setItem('qw-farm.reduced-motion',String(motion.checked));}catch{}syncFarmMotion();motion.checked=!scene.motion;};p.append(mw);
 }
-// «Управление и подсказки» (⚙ menu): the former hint paragraphs of the settings tab.
+// «Управление» (⚙ menu): the former hint paragraphs of the settings tab.
 function showControlsHelp(){
  const wrap=el('div'),keys=el('p','F — полный экран; H — скрыть панели; Escape — закрыть панель; WASD или стрелки — двигать карту, + и − — масштаб, 0 — вся ферма. Все действия доступны и через списки.','note hint-desktop'),touch=el('p','Масштабируй двумя пальцами, карту двигай одним. Все действия доступны и через списки.','note hint-touch');
- wrap.append(keys,touch);modal('Управление и подсказки',wrap);
+ wrap.append(keys,touch);modal('Управление',wrap);
 }
 function toggleImmersive(){const hidden=document.body.classList.toggle('immersive');if(hidden){closePanel();closeFarmMenu();}scene.resize();QW?.menu.refresh();}
 let viewportFrame=0;
@@ -2496,12 +2497,11 @@ QW?.boot({mode:'game',gameId:'farm',title:'Весёлый фермер',home:'/a
  onFullscreenFailed:()=>toast('Telegram не поддерживает полный экран в этом клиенте.',true)});
 QW?.header.mountGear($('header-actions'));
 QW?.menu.register([
- {id:'farm-settings',icon:'sliders',label:'Настройки фермы',hint:'экран, название, соседи',hidden:()=>!S.me,disabled:()=>!!S.fieldGame,onSelect:()=>{if(!own())backHome();selectTab('settings');}},
+ {id:'farm-settings',icon:'sliders',label:'Настройки фермы',hint:'название и соседи',hidden:()=>!S.me,disabled:()=>!!S.fieldGame,onSelect:()=>{if(!own())backHome();selectTab('settings');}},
  {id:'farm-light',icon:'sun',label:'Свет на ферме',value:()=>LIGHT_LABELS[lightingMode],onSelect:()=>setLightingMode({auto:'day',day:'night',night:'auto'}[lightingMode])},
- {id:'farm-immersive',icon:'layers',label:'Только ферма и счётчики · H',hidden:()=>!S.me,disabled:()=>!!S.fieldGame,toggle:()=>document.body.classList.contains('immersive'),onSelect:toggleImmersive},
+ {id:'farm-immersive',icon:'layers',label:'Только ферма и счётчики',hidden:()=>!S.me,disabled:()=>!!S.fieldGame,toggle:()=>document.body.classList.contains('immersive'),onSelect:toggleImmersive},
  {id:'farm-hints',icon:'<path d="M4 5h16v11H10l-6 4Z"/>',label:'Подсказки Филиныча',toggle:()=>owlHintsOn,onSelect:()=>setOwlHints(!owlHintsOn)},
- {id:'farm-help',icon:'help',label:'Управление и подсказки',onSelect:showControlsHelp},
- ...FEST.menuItems(()=>S.me?.festival,()=>{if(S.me)renderPanel();})
+ {id:'farm-help',icon:'help',label:'Управление',onSelect:showControlsHelp}
 ],'Весёлый фермер');
 document.addEventListener('fullscreenchange',()=>{syncFullscreenState();scheduleSceneResize();});
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(farmMenuOpen&&!phoneLayout())closeFarmMenu();if(S.me)renderRail();scene.resize();villageCullHeaderControls();},100);});
@@ -2538,7 +2538,7 @@ function syncUITimers(){
 }
 syncUITimers();document.addEventListener('visibilitychange',syncUITimers);window.addEventListener('focus',()=>{if(!document.hidden){updateReady();poll();}});
 // A valid cookie opens Farm independently of the optional external Telegram SDK.
-try{S.config=await request(API+'/config');await enter();}catch(e){S.config={demo:false};showLogin(e.message);}
+try{S.config=await request(API+'/config');await enter();}catch(e){S.config={demo:false};if(e.status===401||e.status===403)showLogin(e.message);else showLogin(e.message,e);}
 
 // --- r8: residents' reputation, the caravan and daily contracts (all state is server-authoritative) ---
 function repInfo(npc){const m=S.catalog.market,pts=S.me.market?.rep?.[npc]||0;let lv=0;m.rep_points.forEach((n,i)=>{if(pts>=n)lv=i;});return {pts,lv,name:m.rep_names[lv],bonus:lv*m.rep_bonus,from:m.rep_points[lv],next:m.rep_points[lv+1]??null};}

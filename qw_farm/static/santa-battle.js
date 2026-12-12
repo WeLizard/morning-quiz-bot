@@ -123,8 +123,10 @@ export function mountSantaBattle(host,{getState,command,onBack,isCommandPending=
  const L=()=>look();
 
  host.hidden=false;
- host.innerHTML=`<div class="sb-page"><div class="sb-title"><h1>Битва с Сантой</h1><button class="sb-back qw-btn secondary" type="button">‹ В деревню</button></div><p class="sb-intro">Дед Мороз спорит с Сантой, кто главный по подаркам. Спор решает снежная дуэль на площади у ёлки: ты, Дед Мороз и Снегурочка против Санты и Крампуса. Ходы по очереди, без спешки.</p><div class="sb-layout"><div class="sb-stage-card"><div class="sb-scene" aria-hidden="true"></div><div class="sb-plates" aria-label="Здоровье"></div></div><section class="sb-controls" aria-label="Ход в бою"><p class="sb-status" role="status" aria-live="polite"></p><div class="sb-intents" aria-label="Противник объявил"></div><div class="sb-panel"></div><p class="sb-rules"></p></section></div></div>`;
- const $=s=>host.querySelector(s),stage=$('.sb-scene'),plates=$('.sb-plates'),status=$('.sb-status'),intents=$('.sb-intents'),panel=$('.sb-panel'),rules=$('.sb-rules');
+ host.innerHTML=`<div class="sb-page"><div class="sb-title"><h1>Битва с Сантой</h1><button class="sb-back qw-btn secondary" type="button">‹ В деревню</button></div><p class="sb-intro">Дед Мороз спорит с Сантой, кто главный по подаркам. Спор решает снежная дуэль на площади у ёлки: ты, Дед Мороз и Снегурочка против Санты и Крампуса. Ходы по очереди, без спешки.</p><div class="sb-layout"><div class="sb-stage-card"><div class="sb-scene" aria-hidden="true"></div><div class="sb-plates" aria-label="Здоровье"></div></div><section class="sb-controls" aria-label="Ход в бою"><p class="sb-status" role="status" aria-live="polite"></p><div class="sb-intents" aria-label="Противник объявил"></div><div class="sb-panel"></div><p class="sb-rules"></p><label class="checkbox-field sb-calm"><input type="checkbox"><span>Спокойный бой: без полоски меткости</span></label></section></div></div>`;
+ const $=s=>host.querySelector(s),stage=$('.sb-scene'),plates=$('.sb-plates'),status=$('.sb-status'),intents=$('.sb-intents'),panel=$('.sb-panel'),rules=$('.sb-rules'),calm=$('.sb-calm input');
+ // the calm switch belongs to the battle itself, not to the farm settings (owner, 2026-12-12)
+ calm.onchange=()=>{try{globalThis.localStorage?.setItem(CALM_KEY,String(calm.checked));}catch{}renderAll();};
  const state=()=>getState()||null;
  const pending=()=>submitting||isCommandPending();
  function setText(node,text){if(node.textContent!==text)node.textContent=text;}
@@ -448,9 +450,10 @@ export function mountSantaBattle(host,{getState,command,onBack,isCommandPending=
    else if(s.last_result){const reward=s.last_result.reward?(s.battles||[]).find(b=>b.reward.id===s.last_result.reward)?.reward.name:null;setText(status,resultText(s.last_result,reward));}
    else setText(status,'Выбери бой. Каждый новый бой открывается по дате и после победы в прошлом.');
   }
+  calm.checked=calmBattle();
   rules.textContent=calmBattle()
-   ?'Спокойный бой включён: полоски меткости нет, удары обычные. Выключить — ⚙ → «Настройки фермы».'
-   :'Полоска меткости даёт только бонус: удар в жёлтой зоне ×1,5. Без неё бои тоже выигрываются — «Спокойный бой» в ⚙ → «Настройки фермы». Предметы «Корзинки» тратятся из амбара; награда — праздничный предмет за первую победу в каждом бою, без монет и опыта.';
+   ?'Спокойный бой: полоски меткости нет, удары обычные.'
+   :'Полоска меткости даёт только бонус: удар в жёлтой зоне ×1,5. Без неё бои тоже выигрываются. Предметы «Корзинки» тратятся из амбара; награда — праздничный предмет за первую победу в каждом бою, без монет и опыта.';
  }
  stage.addEventListener('click',event=>{
   const g=event.target.closest?.('[data-who]');if(!g||phase!=='target'||!chosen)return;

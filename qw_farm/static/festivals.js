@@ -239,11 +239,3 @@ export function settingsCard(view,h){
  return c;
 }
 
-// Menu ⚙ entries for QW.menu.register: «Праздничное оформление» (shown by default) and «Страшилки».
-export function menuItems(getView,rerender){
- const refresh=()=>{applyWorld(getView());rerender?.();};
- return [
-  {id:'farm-festival-decor',icon:'sun',label:'Праздничное оформление',hint:'показывать украшения',hidden:()=>!getView(),toggle:()=>decorOn(),onSelect:()=>{setPref('decor',!decorOn());refresh();}},
-  {id:'farm-festival-scares',icon:'sun',label:'Страшилки Тыквенной ночи',hint:'показывать',hidden:()=>getView()?.current?.id!=='pumpkin_night',toggle:()=>scaresOn(),onSelect:()=>{setPref('scares',!scaresOn());refresh();}}
- ];
-}

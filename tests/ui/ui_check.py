@@ -525,6 +525,9 @@ def run_startup(pw_browser, base):
 def gap_scenarios(base):
     """(name, url, setup-js or None). Setup runs after load; screens that need data are best-effort."""
     hub = base + '/app'
+    # Without ?identity=telegram the farm shows its sign-in card even after the dev login on the hub: every farm scenario
+    # then scanned the sign-in screen instead of the farm (found 2026-12-12; run_gaps also signs in before each width).
+    farm = base + '/app/farm?identity=telegram'
     return [
         ('hub-home', hub, None),
         ('hub-chats', hub, "document.querySelector('[data-page=chats]')?.click()"),
@@ -535,30 +538,45 @@ def gap_scenarios(base):
         ('hub-chat', hub, "document.querySelector('[data-page=chats]')?.click(); await wait(1200); click(/Открыть|Утренний квиз/)"),
         ('hub-quiz', hub, "click(/Играть в квиз|Классический квиз/)"),
         ('hub-night-city', hub, "click(/Открыть дело/)"),
-        ('farm', base + '/app/farm', None),
-        ('farm-menu', base + '/app/farm', "document.querySelector('[data-qw-gear]')?.click()"),
-        ('farm-forest', base + '/app/farm', "window.__qwOpenFarmTab?.('forest') ?? document.querySelector('[data-tab=forest]')?.click()"),
+        ('farm', farm, None),
+        ('farm-menu', farm, "document.querySelector('[data-qw-gear]')?.click()"),
+        ('farm-forest', farm, "window.__qwOpenFarmTab?.('forest') ?? document.querySelector('[data-tab=forest]')?.click()"),
         # The active trip card (owner's bad example: three glued buttons) appears only after a trip starts.
-        ('farm-forest-active', base + '/app/farm', "(window.__qwOpenFarmTab?.('forest') ?? document.querySelector('[data-tab=forest]')?.click()); "
+        ('farm-forest-active', farm, "(window.__qwOpenFarmTab?.('forest') ?? document.querySelector('[data-tab=forest]')?.click()); "
                                                    "await wait(1200); click(/^\\s*(Без игры|Сам, без игры)\\s*$/); await wait(2500)"),
         # Every farm panel with buttons (E11/E12): orders with the neighbours' lane, warehouse, team, workshops, a workshop, lake, catalog,
         # neighbours, the farm menu sheet and a village resident with an errand.
-        *[(f'farm-{tab}', base + '/app/farm', f"document.querySelector('#rail [data-tab={tab}]')?.click()")
+        *[(f'farm-{tab}', farm, f"document.querySelector('#rail [data-tab={tab}]')?.click()")
           for tab in ('orders', 'inventory', 'team', 'production', 'orchard', 'dyeworks', 'lake', 'fields', 'plantations',
                       'village', 'neighbors', 'land', 'festival', 'secrets', 'journal')],
-        ('farm-workshop', base + '/app/farm', "document.querySelector('#rail [data-tab=production]')?.click(); await wait(800); "
+        ('farm-workshop', farm, "document.querySelector('#rail [data-tab=production]')?.click(); await wait(800); "
                                               "document.querySelector('#panel-content .object-card')?.click()"),
-        ('farm-expeditions', base + '/app/farm', "document.querySelector('#farm-menu-button')?.click(); await wait(800); "
+        ('farm-expeditions', farm, "document.querySelector('#farm-menu-button')?.click(); await wait(800); "
                                                  "document.querySelector('[data-tab=expeditions]')?.click()"),
-        ('farm-catalog', base + '/app/farm', "document.querySelector('#catalog-button')?.click()"),
+        ('farm-catalog', farm, "document.querySelector('#catalog-button')?.click()"),
         # Plantation hectares: harvest, humate, dome and uproot buttons in one card (the dev farm needs hectares: scripts/dev_farm_state.py).
-        ('farm-plantations', base + '/app/farm', "document.getElementById('plantations-door')?.click()"),
-        ('farm-menu-sheet', base + '/app/farm', "document.querySelector('#farm-menu-button')?.click()"),
-        ('farm-village-errand', base + '/app/farm', "document.querySelector('#rail [data-tab=village]')?.click(); await wait(1200); "
+        ('farm-plantations', farm, "document.getElementById('plantations-door')?.click()"),
+        ('farm-menu-sheet', farm, "document.querySelector('#farm-menu-button')?.click()"),
+        ('farm-village-errand', farm, "document.querySelector('#rail [data-tab=village]')?.click(); await wait(1200); "
                                                     "document.querySelector('[data-village-npc=\"Петух Олег\"]')?.click(); await wait(1500)"),
+        # Dialogs and sheets that open on a tap: settings, «где взять», controls help, place doors, a seed card.
+        ('farm-settings', farm, "document.querySelector('[data-qw-gear]')?.click(); await wait(600); click(/Настройки фермы/)"),
+        ('farm-sources', farm, "document.querySelector('#rail [data-tab=inventory]')?.click(); await wait(900); document.querySelector('button.good')?.click()"),
+        ('farm-help', farm, "document.querySelector('[data-qw-gear]')?.click(); await wait(600); click(/^\\s*Управление\\s*$/)"),
+        ('farm-lake-door', farm, "document.getElementById('lake-door')?.click()"),
+        ('farm-fields-door', farm, "document.getElementById('fields-door')?.click()"),
+        ('farm-seedcard', farm, "document.querySelector('.seedbar .seed')?.click()"),
         ('alchemy', base + '/app/alchemy', None),
         ('alchemy-menu', base + '/app/alchemy', "document.querySelector('[data-qw-gear]')?.click()"),
     ]
+
+
+def sign_in_dev(page, base):
+    """Local stand: enter the hub as the synthetic dev player, so every game opens signed in."""
+    page.goto(base + '/app', wait_until='load', timeout=30000)
+    page.wait_for_timeout(1200)
+    page.evaluate("""async () => { const b = [...document.querySelectorAll('button')].find(x => /dev-игрок/.test(x.textContent));
+        if (b) { b.click(); await new Promise(r => setTimeout(r, 2500)); } }""")
 
 
 def run_gaps(pw_browser, base, only=None):
@@ -567,6 +585,7 @@ def run_gaps(pw_browser, base, only=None):
     for width, height in ((320, 640), (390, 844), (1280, 800)):
         context = pw_browser.new_context(viewport={'width': width, 'height': height})
         page = context.new_page()
+        sign_in_dev(page, base)
         for name, url, setup in gap_scenarios(base):
             if only and not name.startswith(only):
                 continue
@@ -579,6 +598,9 @@ def run_gaps(pw_browser, base, only=None):
                 if setup:
                     page.evaluate(SETUP_PRELUDE + setup + ' }')
                     page.wait_for_timeout(900)
+                if name.startswith('farm') and page.evaluate("document.body.classList.contains('farm-login')"):
+                    c.ok(False, f'{name}@{width}: the farm shows its sign-in card, the screen was not checked')
+                    continue
                 result = page.evaluate(SCANNER, [MIN_GAP, MIN_TAP])
                 if width < 768:
                     result['issues'] += page.evaluate(ZONE_SCANNER, [47, 48])

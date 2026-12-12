@@ -17,7 +17,8 @@
 :root.nc:root:root .shell{padding:0;max-width:none}
 :root:root:root #content[data-page=night]{max-width:none;padding:0;margin:0}
 :root.nc #feedback{display:none}
-#content[data-page=night] :is(h1,h2,h3,p){margin:0}
+/* the reset weighs as a tag: it beats the hub tag rules (h1{margin…}) but not the panel rhythm (.nc-card>*+*); with the id it beat that rhythm, so text touched the control above it (2026-12-12) */
+:where(#content[data-page=night]) :is(h1,h2,h3,p){margin:0}
 #content[data-page=night] img{display:block}
 .nc-main .ic,.nc-bar .ic,.nc-dock .ic,.nc-net .ic{width:var(--s,24px);height:var(--s,24px);flex:none;object-fit:contain}
 

@@ -21,7 +21,7 @@ function fixture(stored='auto',blocked=false){
 }
 test('saved night synchronizes scene, surfaces, accessible control and the shell chrome color',()=>{
  const f=fixture('night');vm.runInContext('updateFarmLighting()',f.context);
- assert.equal(f.root.dataset.farmTheme,'night');assert.equal(f.root.style.colorScheme,'dark');assert.equal(f.context.$('lighting-toggle').dataset.mode,'night');assert.match(f.attrs['aria-label'],/всегда ночь/);assert.equal(f.setting.value,'night');
+ assert.equal(f.root.dataset.farmTheme,'night');assert.equal(f.root.style.colorScheme,'dark');assert.equal(f.context.$('lighting-toggle').dataset.mode,'night');assert.match(f.attrs['aria-label'],/всегда ночь/);assert.equal(f.setting.value,undefined,'the light is set in ⚙ only; the settings screen has no second control');
  assert.equal(f.meta['meta[name="theme-color"]'],'#172821');
  assert.deepEqual(f.calls.filter(c=>c[0]==='chrome').map(c=>c[1]),['#172821']);assert.equal(f.calls.find(c=>c[0]==='scene')[1].mode,'night');
  vm.runInContext("setLightingMode('day')",f.context);assert.equal(f.root.dataset.farmTheme,'day');assert.equal(f.meta['meta[name="theme-color"]'],'#efeee4');assert.deepEqual(f.saved,[['qw-farm.lighting','day']]);

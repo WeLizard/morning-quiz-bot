@@ -614,6 +614,28 @@
         toggle(opener) { if (menu.isOpen()) menu.close(); else menu.open(opener); },
     };
 
+    /* ---------------- edge fade of a horizontal strip (UI_RULES: a clipped strip fades out, never ends on a hard cut) ----------------
+       .qw-fade-x on a scrolling strip: an edge fades to transparency only while there is more content past it.
+       Bound on load for every .qw-fade-x; a strip created later calls QW.edgeFade(el). */
+    const fadeBound = new WeakSet();
+    function edgeFade(el) {
+        if (!el || fadeBound.has(el)) return el;
+        fadeBound.add(el);
+        el.classList.add('qw-fade-x');
+        const sync = () => {
+            const max = el.scrollWidth - el.clientWidth;
+            el.toggleAttribute('data-fade-l', max > 1 && el.scrollLeft > 1);
+            el.toggleAttribute('data-fade-r', max > 1 && el.scrollLeft < max - 1);
+        };
+        el.addEventListener('scroll', sync, {passive: true});
+        if (typeof ResizeObserver === 'function') new ResizeObserver(sync).observe(el);
+        if (typeof MutationObserver === 'function') new MutationObserver(sync).observe(el, {childList: true});
+        sync();
+        return el;
+    }
+    const bindFades = () => document.querySelectorAll('.qw-fade-x').forEach(edgeFade);
+    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', bindFades, {once: true}); else bindFades();
+
     /* ---------------- problem report (core menu item «Сообщить о проблеме», §5) ---------------- */
     const report = (() => {
         const DEFAULTS = {text_max: 2000, images_max: 3, image_bytes_max: 1572864, image_side_max: 1600};
@@ -1286,7 +1308,7 @@
         get sdkState() { return sdkState; },
         get tg() { return isTelegram() ? tg() : null; },
         header, menu, nav, fullscreen, session, haptic, report, errors,
-        goHome, openProfile, icon: svg,
+        goHome, openProfile, icon: svg, edgeFade,
         prefs: {
             get() { return {...prefs, gamePreferences: {...prefs.gamePreferences}}; },
             setTheme(value) { if (['system', 'dark', 'light'].includes(value)) { prefs.theme = value; savePrefs(); applyTheme(); } },

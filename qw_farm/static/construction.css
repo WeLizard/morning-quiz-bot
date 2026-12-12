@@ -23,3 +23,5 @@
 .tavern-hint{min-height:3.1em}
 /* Keep the shared 8px button gap intact while hovering a toast. */
 .tavern-toast-card .qw-btn:hover:not(:disabled){transform:none}
+/* the «Открыто» line of a finished site is a sentence: it wraps (.reward alone stays on one line) */
+.reward.build-open{white-space:normal}

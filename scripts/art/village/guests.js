@@ -6,9 +6,9 @@ import {FarmScene} from '/static/scene.js';
 import {SvgCtx} from './svg_ctx.js';
 
 export const GUEST_BOX = '-18 -50 36 54';   // as the residents: the guest stands where a resident would
-const shadow = '#41623530';
-const poly = (s, points, fill) => s.poly(points.map(([x, y]) => ({x, y})), fill);
-const curve = (c, pts, fill) => {   // closed path of [x, y] / ['q', cx, cy, x, y] / ['c', ...] steps
+export const shadow = '#41623530';
+export const poly = (s, points, fill) => s.poly(points.map(([x, y]) => ({x, y})), fill);
+export const curve = (c, pts, fill) => {   // closed path of [x, y] / ['q', cx, cy, x, y] / ['c', ...] steps
   c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
   for (const p of pts.slice(1)) {
     if (p[0] === 'q') c.quadraticCurveTo(p[1], p[2], p[3], p[4]);
@@ -17,13 +17,13 @@ const curve = (c, pts, fill) => {   // closed path of [x, y] / ['q', cx, cy, x, 
   }
   c.closePath(); c.fillStyle = fill; c.fill();
 };
-const eyes = (s, x, y, gap = 4.6, col = '#3b3a36') => { s.ellipse(x, y, .75, .85, col); s.ellipse(x + gap, y, .75, .85, col) };
-const cheeks = (s, x, y, gap = 6.8) => { s.ellipse(x, y, 1.3, .8, '#f0a9a0'); s.ellipse(x + gap, y, 1.3, .8, '#f0a9a0') };
-const smile = (c, x, y, w = 3.6, col = '#a5605a') => {
+export const eyes = (s, x, y, gap = 4.6, col = '#3b3a36') => { s.ellipse(x, y, .75, .85, col); s.ellipse(x + gap, y, .75, .85, col) };
+export const cheeks = (s, x, y, gap = 6.8) => { s.ellipse(x, y, 1.3, .8, '#f0a9a0'); s.ellipse(x + gap, y, 1.3, .8, '#f0a9a0') };
+export const smile = (c, x, y, w = 3.6, col = '#a5605a') => {
   c.beginPath(); c.moveTo(x - w / 2, y); c.quadraticCurveTo(x, y + 1.4, x + w / 2, y); c.strokeStyle = col; c.lineWidth = .7; c.lineCap = 'round'; c.stroke();
 };
 // a person's legs and boots: hip height, the boots' colour
-const legs = (s, col, boot, top = 7, w = 2.4) => {
+export const legs = (s, col, boot, top = 7, w = 2.4) => {
   s.line(-2.6, -top, -2.6, -1.5, col, w); s.line(2.7, -top, 2.7, -1.5, col, w);
   s.ellipse(-2.4, -1, 2.7, 1.2, boot); s.ellipse(3, -1, 2.7, 1.2, boot);
 };

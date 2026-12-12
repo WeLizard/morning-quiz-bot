@@ -849,6 +849,18 @@ def scenario_map(page, tag, full):
     shot(page, 'map-sheet', tag)
     page.locator('.panel-close:visible').first.click()
     page.wait_for_timeout(400)
+    # part 2-3: a land with a met resident (its card: camp or order) and the «Большой тракт» sheet from its plate
+    for land, name in (('flood_meadows', 'map-resident'), ('road', 'map-road')):
+        plate = page.locator(f'.lands-plate[data-land={land}]')
+        if not plate.count() or not plate.is_visible():
+            continue
+        plate.evaluate("b => b.scrollIntoView({block: 'center', inline: 'center'})")
+        page.wait_for_timeout(300)
+        plate.click()
+        page.wait_for_timeout(700)
+        shot(page, name, tag)
+        page.locator('.panel-close:visible').first.click()
+        page.wait_for_timeout(400)
     page.locator('.lands-list').click()
     page.wait_for_timeout(700)
     shot(page, 'map-list', tag)
@@ -861,7 +873,11 @@ def scenario_map(page, tag, full):
     big.goto(page.url, wait_until='load')
     _settle(big, 2200)
     open_tab(big, 'expeditions')
-    spots = {'village': (1200, 1520), 'coast': (330, 420), 'caravan': (1995, 870), 'observatory': (1450, 300), 'kurgan': (1815, 1290)}
+    spots = {'village': (1200, 1520), 'coast': (330, 420), 'caravan': (1995, 870), 'observatory': (1450, 300), 'kurgan': (1815, 1290),
+             'tract': (1300, 1330)}
+    # every camp on the map with its resident (FAR_LANDS.camps.sites, world units)
+    for land, x, y in big.evaluate("[...document.querySelectorAll('.lands-camp:not([hidden])')].map(n => [n.dataset.land, parseFloat(n.style.left) * 24, parseFloat(n.style.top) * 18])"):
+        spots[f'camp-{land}'] = (x + 20, y - 20)
     carts = big.evaluate("[...document.querySelectorAll('.lands-cart')].map(b => [b.dataset.land, parseFloat(b.style.left) * 24, parseFloat(b.style.top) * 18])")
     for land, x, y in carts:
         spots[f'cart-{land}'] = (x, y)

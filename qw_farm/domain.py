@@ -752,6 +752,8 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['dyeworks']=dyeworks.public(farm)
         result['expeditions']=expeditions.public(farm,now)   # only the notes already found; the invitation of a caravan
         result.pop(expeditions.CARAVAN,None)
+        from . import land_guides
+        result['land_guides']=land_guides.public(farm,now)   # residents of the far lands met so far
         result.pop(winter_dome.KEY,None)  # partial blueprint progress stays hidden
         dome=winter_dome.public(farm)
         if dome is not None:

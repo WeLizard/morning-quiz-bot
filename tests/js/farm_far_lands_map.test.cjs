@@ -77,8 +77,27 @@ test('the manifest: every land has a plate in the world, its fog and a road from
 
 test('the map files are served and linked: assets list, stylesheet and the app import',()=>{
  const root=path.join(__dirname,'../..'),api=fs.readFileSync(path.join(root,'qw_farm/api.py'),'utf8'),html=fs.readFileSync(path.join(root,'qw_farm/static/index.html'),'utf8'),app=fs.readFileSync(path.join(root,'qw_farm/static/app.js'),'utf8');
- for(const f of ['far-lands.svg','far_lands_manifest.js','far_lands_map.js','far_lands_map.css'])assert.ok(api.includes(`'${f}'`),f);
+ for(const f of ['far-lands.svg','far-lands-tract.svg','far_lands_manifest.js','far_lands_map.js','far_lands_map.css'])assert.ok(api.includes(`'${f}'`),f);
  assert.match(html,/far_lands_map\.css/);
  assert.match(app,/from '\.\/far_lands_map\.js/);
  assert.ok(!/style=/.test(fs.readFileSync(path.join(root,'qw_farm/static/far_lands_manifest.js'),'utf8')),'no inline styles under the farm CSP');
+});
+
+test('camps, residents and the tract: a sprite per land and stage, sizes with a ground point inside the box',async()=>{
+ const {FAR_LANDS:F,campArt,tractStage}=await load();
+ for(const s of [F.camps,F.guides,F.tract]){assert.ok(s.width>0&&s.height>0);for(const a of s.anchor)assert.ok(a>0&&a<1);}
+ for(const id of LANDS){
+  const c=F.camps.sites[id];assert.ok(c,id);
+  assert.ok(c.at[0]>0&&c.at[0]<2400&&c.at[1]>0&&c.at[1]<1800,id);
+  for(const k of ['frame','built'])assert.match(c[k],/^<svg[^>]*viewBox/,`${id} ${k}`);
+  assert.match(F.guides.figures[id],/^<svg[^>]*viewBox/,id);
+ }
+ assert.equal(F.tract.stages.length,4);
+ // ids inside the sprites never repeat: every camp is on the map at once
+ const ids=Object.values(F.camps.sites).flatMap(c=>[c.frame,c.built]).join('').match(/ id="[^"]+"/g)||[];
+ assert.equal(new Set(ids).size,ids.length);
+ assert.deepEqual([0,1,2,3].map(campArt),['','frame','built','built']);
+ assert.equal(tractStage(null),-1);assert.equal(tractStage({status:'soon',stage:0}),-1);
+ assert.equal(tractStage({status:'collecting',stage:0}),0);assert.equal(tractStage({status:'working',stage:2}),2);
+ assert.equal(tractStage({status:'done',stage:2}),3);
 });

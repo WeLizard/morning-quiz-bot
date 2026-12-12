@@ -7,6 +7,8 @@
 import {B,makeS,P,TW,TH} from './common.js';
 import {smallAnimal} from '/static/scene_expansion.js';
 import {SvgCtx} from './svg_ctx.js';
+import {landGuideSvgs} from './land_guides.js';
+import {GUEST_BOX} from './guests.js';
 
 export const LANDS = [
   // id, name, centre on the canvas (px), radius of its ground (px), ground
@@ -20,6 +22,16 @@ export const LANDS = [
   {id: 'old_observatory', name: 'Старая обсерватория', at: [1930, 400], r: 300, ground: 'hill', plate: [1930, 640]},
 ];
 const VILLAGE = [1600, 2060];
+// The player's camp («Стоянка», qw_farm/land_guides.py) on each land, in canvas px: a live sprite of the game, two stages.
+// The kurgan already has a yurt of its own, so the player's stands apart in the open steppe.
+const CAMPS = {
+  flood_meadows: {at: [470, 1830], kind: 'reed'}, steppe_kurgan: {at: [2720, 1830], kind: 'yurt', felt: '#efe6cf', band: '#3f6f8a'},
+  stone_quarry: {at: [330, 1300], kind: 'stone'}, south_caravan: {at: [2980, 1010], kind: 'tent'},
+  sea_coast: {at: [420, 880], kind: 'shed'}, mountain_pasture: {at: [3000, 650], kind: 'yurt', felt: '#d6c9b1', band: '#5f7f9a'},
+  north_taiga: {at: [900, 700], kind: 'log'}, old_observatory: {at: [2130, 450], kind: 'star'},
+};
+// The «Большой тракт» (construction project ``road``): its building site just north of the village, a live sprite per stage.
+const TRACT_SITE = [1690, 1800];
 const GROUND = {
   grass: ['#b9ce98', '#bdd29d', '#c1d5a3', '#b6cd96'],
   meadow: ['#9ccd8a', '#a3d290', '#97c786', '#a8d595'],
@@ -161,9 +173,21 @@ export async function render(opts = {}) {
   }
   function reeds(e, i) { for (let k = 0; k < 4; k++) { const bx = e.x + (k - 1.5) * 3.2, h = 14 + ((i * 3 + k * 5) % 7); s.line(bx, e.y, bx + (k % 2 ? 2 : -2), e.y - h, '#68925d', 1.6); if (k % 2) s.ellipse(bx + 2, e.y - h - 2, 1.7, 4, '#8b6a48'); } s.ellipse(e.x, e.y + 1, 9, 2.6, '#7fb092aa'); }
   function roadsDraw() {
+    if (opts.paved) return pavedDraw();
     for (const l of Object.values(roads)) isoStroke(l, 1.5, '#cdbf94');
     for (const l of Object.values(roads)) isoStroke(l, 1.15, '#e4d7b0');
     for (const l of Object.values(roads)) for (let i = 3; i < l.length - 3; i += 5) { const [x, y] = l[i]; if (distRiver(x, y) < RW / 2 + .4) continue; const q = P(x, y); s.ellipse(q.x + (hash(i, 2) - .5) * 14, q.y, 3, 1, '#c5ba934c'); }
+  }
+  // the «Большой тракт» open (opts.paved): the same roads as a stone causeway with kerbs and setts (a second map image)
+  function pavedDraw() {
+    for (const l of Object.values(roads)) isoStroke(l, 1.62, '#a9a28f');
+    for (const l of Object.values(roads)) isoStroke(l, 1.4, '#c9c3b0');
+    for (const l of Object.values(roads)) isoStroke(l, 1.12, '#d9d4c3');
+    for (const l of Object.values(roads)) for (let i = 2; i < l.length - 2; i += 2) {
+      const [x, y] = l[i]; if (distRiver(x, y) < RW / 2 + .4) continue;
+      const [x2, y2] = l[i + 1], dx = x2 - x, dy = y2 - y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+      for (const k of [-.36, 0, .36]) { const q = P(x + nx * (k + (i % 4 ? .18 : 0) * Math.sign(k || 1)), y + ny * k); s.ellipse(q.x, q.y, 3.4, 1.5, (i + Math.round(k * 10)) % 3 ? '#c4bead' : '#cfc9b7'); }
+    }
   }
   // a plank bridge across the river at a road crossing
   function bridge(px, py) {
@@ -315,15 +339,16 @@ export async function render(opts = {}) {
     scatter(l, 12, (x, y) => madder(x, y), .45);
     scatter(l, 14, (x, y) => grassTuft(x, y), .2);
   }
-  function yurt(x, y) {
-    const p = P(x, y); s.shadow(p.x, p.y, 44, 16);
-    B.cyl(s, x, y, .8, 0, 20, '#efe6cf', '#e6dcc0');
-    for (const z of [6, 14]) { ctx.beginPath(); ctx.ellipse(p.x, p.y - z, .8 * 36 * 1.414, .8 * 18 * 1.414, 0, 0, Math.PI); ctx.strokeStyle = '#b8574c'; ctx.lineWidth = 1.6; ctx.stroke(); }
-    const top = P(x, y, 20); ctx.beginPath(); ctx.ellipse(top.x, top.y, 40.7, 20.4, 0, 0, Math.PI * 2); ctx.fillStyle = '#e2d6b8'; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(top.x - 41, top.y); ctx.quadraticCurveTo(top.x - 18, top.y - 30, top.x, top.y - 32); ctx.quadraticCurveTo(top.x + 18, top.y - 30, top.x + 41, top.y); ctx.quadraticCurveTo(top.x, top.y + 20, top.x - 41, top.y); ctx.closePath(); ctx.fillStyle = '#ece2c8'; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(top.x, top.y - 32); ctx.quadraticCurveTo(top.x + 18, top.y - 30, top.x + 41, top.y); ctx.quadraticCurveTo(top.x + 20, top.y + 14, top.x + 6, top.y + 18); ctx.closePath(); ctx.fillStyle = '#dccfae'; ctx.fill();
-    s.ellipse(top.x, top.y - 31, 6, 3, '#9a7f5c');
-    const d = P(x + .8, y + .15); s.poly([{x: d.x - 6, y: d.y - 2}, {x: d.x + 6, y: d.y - 5}, {x: d.x + 6, y: d.y - 19}, {x: d.x - 6, y: d.y - 16}], '#b8574c'); s.poly([{x: d.x - 4, y: d.y - 3}, {x: d.x + 4, y: d.y - 5}, {x: d.x + 4, y: d.y - 16}, {x: d.x - 4, y: d.y - 14}], '#9a463d');
+  // a felt yurt (the kurgan's, and the camps of the steppe and the pasture): any scene, felt, band and radius
+  function yurt(x, y, s = S0, felt = '#efe6cf', band = '#b8574c', r = .8) {
+    const ctx = s.c, p = P(x, y), k = r / .8, R = 40.7 * k, H = 32 * k; s.shadow(p.x, p.y, 44 * k, 16 * k);
+    B.cyl(s, x, y, r, 0, 20, felt, B.sh(felt, -.04));
+    for (const z of [6, 14]) { ctx.beginPath(); ctx.ellipse(p.x, p.y - z, r * 36 * 1.414, r * 18 * 1.414, 0, 0, Math.PI); ctx.strokeStyle = band; ctx.lineWidth = 1.6; ctx.stroke(); }
+    const top = P(x, y, 20); ctx.beginPath(); ctx.ellipse(top.x, top.y, R, 20.4 * k, 0, 0, Math.PI * 2); ctx.fillStyle = B.sh(felt, -.06); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(top.x - R, top.y); ctx.quadraticCurveTo(top.x - 18 * k, top.y - H + 2, top.x, top.y - H); ctx.quadraticCurveTo(top.x + 18 * k, top.y - H + 2, top.x + R, top.y); ctx.quadraticCurveTo(top.x, top.y + 20 * k, top.x - R, top.y); ctx.closePath(); ctx.fillStyle = B.sh(felt, -.02); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(top.x, top.y - H); ctx.quadraticCurveTo(top.x + 18 * k, top.y - H + 2, top.x + R, top.y); ctx.quadraticCurveTo(top.x + 20 * k, top.y + 14 * k, top.x + 6 * k, top.y + 18 * k); ctx.closePath(); ctx.fillStyle = B.sh(felt, -.09); ctx.fill();
+    s.ellipse(top.x, top.y - H + 1, 6 * k, 3 * k, '#9a7f5c');
+    const d = P(x + r, y + .15 * k); s.poly([{x: d.x - 6, y: d.y - 2}, {x: d.x + 6, y: d.y - 5}, {x: d.x + 6, y: d.y - 19}, {x: d.x - 6, y: d.y - 16}], band); s.poly([{x: d.x - 4, y: d.y - 3}, {x: d.x + 4, y: d.y - 5}, {x: d.x + 4, y: d.y - 16}, {x: d.x - 4, y: d.y - 14}], B.sh(band, -.16));
   }
   function horse(x, y, s = S0) {
     const p = P(x, y); s.shadow(p.x, p.y, 20, 6);
@@ -395,7 +420,7 @@ export async function render(opts = {}) {
     scatter(l, 9, (x, y) => grassTuft(x, y, '#efe3c0'), .5);
     scatter(l, 5, (x, y) => rock(x, y, .6), .6);
   }
-  function tent(x, y, cloth, stripe) {
+  function tent(x, y, cloth, stripe, s = S0) {
     const r = .85, H = 34, p = P(x, y), tip = P(x, y, H);
     const a = P(x - r, y + r), b = P(x + r, y + r), c = P(x + r, y - r);
     s.shadow(p.x, p.y, 40, 15);
@@ -531,9 +556,142 @@ export async function render(opts = {}) {
     ctx.restore();
   }
 
+
+  /* ---------- live sprites: the camps and the road's site (drawn on their own, at tile 0,0) ---------- */
+  function campReed(cs, built) {
+    const c = cs.c, p = P(0, 0), top = P(0, 0, 58), r = .62;
+    cs.shadow(p.x, p.y, 34, 13);
+    if (!built) {
+      for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + .4, b = P(Math.cos(a) * r, Math.sin(a) * r); cs.line(b.x, b.y, top.x, top.y - 4, '#9a7a52', 2); }
+      for (const [dx, dy] of [[.9, .2], [.95, -.3]]) { const q = P(dx, dy); for (let k = -2; k <= 2; k++) cs.line(q.x + k * 1.6, q.y, q.x + k * 2.6 + 4, q.y - 26, '#c9b47a', 1.6); cs.line(q.x - 4, q.y - 12, q.x + 6, q.y - 13, '#8a6a45', 1.2); }
+      return;
+    }
+    const L0 = P(-r, r), R0 = P(r, -r), F = P(r, r);
+    c.beginPath(); c.moveTo(L0.x, L0.y); c.quadraticCurveTo(F.x, F.y + 14, R0.x, R0.y); c.lineTo(top.x, top.y); c.closePath(); c.fillStyle = '#cdb87c'; c.fill();
+    c.beginPath(); c.moveTo(F.x - 2, F.y + 6); c.quadraticCurveTo(R0.x - 4, R0.y + 4, R0.x, R0.y); c.lineTo(top.x, top.y); c.closePath(); c.fillStyle = '#b9a468'; c.fill();
+    for (let k = 1; k < 9; k++) { const t = k / 9, a = {x: L0.x + (R0.x - L0.x) * t, y: L0.y + (R0.y - L0.y) * t + Math.sin(Math.PI * t) * 20}; cs.line(a.x, a.y, top.x, top.y, '#a8935a', .8); }
+    for (const z of [18, 36]) { const f = z / 58; cs.line(L0.x + (top.x - L0.x) * f, L0.y + (top.y - L0.y) * f, R0.x + (top.x - R0.x) * f, R0.y + (top.y - R0.y) * f, '#8a6a45', 1.4); }
+    cs.poly([{x: F.x - 8, y: F.y + 6}, {x: F.x + 6, y: F.y + 4}, {x: F.x - 1, y: F.y - 22}], '#6b5a44');
+    for (const d of [-3, 3]) cs.line(top.x + d, top.y + 2, top.x + d * 2.4, top.y - 9, '#9a7a52', 1.6);
+    const q = P(1.05, -.1); cs.ellipse(q.x, q.y - 2, 9, 5, '#c9a66a'); cs.ellipse(q.x, q.y - 5, 8, 3, '#b48f56');
+  }
+  function campStone(cs, built) {
+    const x0 = -.6, y0 = -.5, x1 = .6, y1 = .5;
+    B.shadowAt(cs, x0, y0, x1, y1, 38, 15);
+    if (!built) {
+      B.fullBox(cs, '#bdb6a2', x0, y0, x1, y1, 0, 6, '#cfc9b6');
+      for (const [x, y] of [[x0, y1], [x1, y1], [x1, y0]]) B.L(cs, x, y, 6, x, y, 30, '#8a6c4c', 2.2);
+      for (const [dx, dy, h] of [[.95, .4, 8], [1.15, .2, 8], [1.05, .3, 16]]) B.fullBox(cs, '#c6c0ad', dx - .16, dy - .16, dx + .16, dy + .16, h - 8, h, '#d9d4c4');
+      return;
+    }
+    B.fullBox(cs, '#b6af9a', x0, y0, x1, y1, 0, 22, '#c4bda8');
+    for (const z of [6, 12, 18]) { B.L(cs, x0, y1, z, x1, y1, z, '#9d9682', .8); B.L(cs, x1, y0, z, x1, y1, z, '#8f8874', .8); }
+    B.doorY(cs, y1, x0 + .35, .3, 15, '#6f5a44', '#d9d1bb');
+    B.winX(cs, x1, 0, 9, .24, 7);
+    B.hipRoof(cs, x0, y0, x1, y1, 22, 12, '#8d7a5e', .1);
+    B.chimney(cs, x0 + .25, y0 + .2, 26, 38, '#9a9380');
+  }
+  function campTent(cs, built) {
+    const p = P(0, 0), tip = P(0, 0, 34);
+    if (!built) {
+      cs.shadow(p.x, p.y, 34, 12);
+      cs.line(p.x, p.y, tip.x, tip.y, '#8a6a45', 2.2);
+      for (const [dx, dy] of [[-.85, .85], [.85, .85], [.85, -.85]]) { const q = P(dx, dy); cs.line(tip.x, tip.y + 2, q.x, q.y, '#c9b78f', .8); cs.line(q.x, q.y, q.x, q.y - 4, '#6b5a44', 1.6); }
+      const r = P(.5, 1.05); cs.ellipse(r.x, r.y - 4, 14, 5, '#b8574c'); cs.ellipse(r.x - 12, r.y - 4, 3, 5, '#9a463d');
+      return;
+    }
+    tent(0, 0, '#f1e6c9', '#3f6f8a', cs);
+    const r = P(1.1, .7); cs.poly([{x: r.x - 18, y: r.y}, {x: r.x + 2, y: r.y - 9}, {x: r.x + 20, y: r.y}, {x: r.x, y: r.y + 9}], '#b8574c');
+    cs.poly([{x: r.x - 12, y: r.y}, {x: r.x + 2, y: r.y - 6}, {x: r.x + 14, y: r.y}, {x: r.x, y: r.y + 6}], '#d9a24f');
+  }
+  function campShed(cs, built, roof = '#6f8fa3', wall = '#c9c2ae') {
+    const x0 = -.55, y0 = -.45, x1 = .55, y1 = .45;
+    B.shadowAt(cs, x0, y0, x1, y1, 36, 14);
+    if (!built) {
+      B.fullBox(cs, '#a98a62', x0, y0, x1, y1, 0, 3, '#b89a70');
+      for (const [x, y] of [[x0, y1], [x1, y1], [x1, y0], [x0, y0]]) B.L(cs, x, y, 3, x, y, 26, '#8a6c4c', 2);
+      B.L(cs, x0, y1, 26, x1, y1, 26, '#9c7a58', 2); B.L(cs, x1, y0, 26, x1, y1, 26, '#9c7a58', 2);
+      for (const dy of [.2, .4]) B.L(cs, x1 + .35, y0 + dy, 1, x1 + .35, y1 + dy, 3, '#b89a70', 3);
+      return;
+    }
+    B.fullBox(cs, wall, x0, y0, x1, y1, 0, 20);
+    B.boards(cs, 'y', y1, x0, x1, 0, 20, 4, 'rgba(60,50,40,.22)'); B.boards(cs, 'x', x1, y0, y1, 0, 20, 4, 'rgba(60,50,40,.22)');
+    B.doorY(cs, y1, x0 + .3, .28, 14, '#5f6c74', '#e6e0d0');
+    B.winX(cs, x1, 0, 9, .22, 6);
+    B.hipRoof(cs, x0, y0, x1, y1, 20, 12, roof, .1);
+  }
+  function campLog(cs, built) {
+    const x0 = -.55, y0 = -.5, x1 = .55, y1 = .5, wood = '#9a6e44';
+    B.shadowAt(cs, x0, y0, x1, y1, 36, 14);
+    const logs = n => { for (let k = 0; k < n; k++) { const z = 2 + k * 4.4; B.L(cs, x0 - .08, y1, z, x1 + .08, y1, z, k % 2 ? '#a87b4e' : wood, 4.2); B.L(cs, x1, y0 - .08, z + 2.2, x1, y1 + .08, z + 2.2, k % 2 ? '#8a6040' : '#7e5638', 4.2); } };
+    if (!built) {
+      logs(2);
+      for (const [dx, dy] of [[1, .1], [1, .3], [1.1, .2]]) { const q = P(dx, dy, dy * 20 - 2); cs.line(q.x - 18, q.y + 4, q.x + 6, q.y - 8, '#a87b4e', 4); cs.ellipse(q.x + 6, q.y - 8, 2.2, 2, '#e2c79a'); }
+      return;
+    }
+    logs(5);
+    B.doorY(cs, y1, x0 + .32, .26, 13, '#5a4029', '#c9a66a');
+    B.winX(cs, x1, 0, 10, .22, 6);
+    B.hipRoof(cs, x0, y0, x1, y1, 22, 14, '#5f6b55', .12);
+    B.chimney(cs, x1 - .2, y0 + .2, 26, 40, '#8a8274');
+  }
+  function campStar(cs, built) {
+    campShed(cs, built, '#4f5f86', '#d9cfb6');
+    if (!built) return;
+    // a little telescope on a tripod and a star vane on the roof
+    const t = P(1, .4); for (const d of [-5, 0, 5]) cs.line(t.x, t.y - 16, t.x + d, t.y, '#8a6a45', 1.4);
+    cs.poly([{x: t.x - 2, y: t.y - 18}, {x: t.x + 14, y: t.y - 28}, {x: t.x + 16, y: t.y - 24}, {x: t.x, y: t.y - 14}], '#c9a43a');
+    const v = P(0, 0, 40); cs.line(v.x, v.y, v.x, v.y - 12, '#6a5a44', 1.2);
+    const st = (x, y, r) => { const pts = []; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; pts.push({x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr}); } cs.poly(pts, '#e8c66a'); };
+    st(v.x, v.y - 15, 5);
+  }
+  function campDraw(id, cs, built) {
+    const c = CAMPS[id];
+    if (c.kind === 'yurt') {
+      if (built) return yurt(0, 0, cs, c.felt, c.band, .62);
+      const p = P(0, 0); cs.shadow(p.x, p.y, 34, 13);
+      for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, b = (k + 1) / 12 * Math.PI * 2; if (Math.cos(a) + Math.sin(a) < -.3) continue; B.L(cs, Math.cos(a) * .62, Math.sin(a) * .62, 0, Math.cos(b) * .62, Math.sin(b) * .62, 16, '#b48f66', 1.2); B.L(cs, Math.cos(b) * .62, Math.sin(b) * .62, 0, Math.cos(a) * .62, Math.sin(a) * .62, 16, '#b48f66', 1.2); }
+      for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; B.L(cs, Math.cos(a) * .62, Math.sin(a) * .62, 16, 0, 0, 30, '#9a7a52', 1.4); }
+      const r = P(.95, .5); cs.ellipse(r.x, r.y - 6, 12, 7, c.felt); cs.ellipse(r.x, r.y - 9, 10, 4, B.sh(c.felt, -.08)); return;
+    }
+    return {reed: campReed, stone: campStone, tent: campTent, shed: campShed, log: campLog, star: campStar}[c.kind](cs, built);
+  }
+  // the road's site: the stages of the «Большой тракт» and, open, the striped verst post at the start of the road
+  function tractDraw(cs, stage) {
+    const p = P(0, 0); cs.shadow(p.x, p.y, 40, 14);
+    const stake = (x, y) => { B.L(cs, x, y, 0, x, y, 16, '#9a7a52', 1.6); const q = P(x, y, 14); cs.poly([{x: q.x, y: q.y}, {x: q.x + 7, y: q.y + 1}, {x: q.x, y: q.y + 4}], '#d0453a'); };
+    if (stage === 0) {                                  // the clearing: survey stakes, a stump with an axe, logs
+      for (const [x, y] of [[-.8, .5], [-.2, .9], [.5, 1.2]]) stake(x, y);
+      const t = P(.6, -.3); B.cyl(cs, .6, -.3, .2, 0, 8, '#8a6a45', '#d9bf8c'); cs.line(t.x - 2, t.y - 10, t.x + 8, t.y - 20, '#7a5a3a', 1.6); cs.poly([{x: t.x + 5, y: t.y - 22}, {x: t.x + 12, y: t.y - 21}, {x: t.x + 10, y: t.y - 15}], '#9aa3ab');
+      for (const [y, z] of [[-.9, 3], [-.75, 3], [-.82, 8]]) { const a = P(-.7, y, z), b = P(.3, y, z); cs.line(a.x, a.y, b.x, b.y, '#a87b4e', 5); cs.ellipse(b.x, b.y, 2.6, 2.4, '#e2c79a'); }
+      return;
+    }
+    if (stage === 1) {                                  // the embankment: a gravel heap, a roller, stakes
+      for (const [x, y] of [[-.8, .5], [.5, 1.2]]) stake(x, y);
+      const h = P(-.2, -.2); cs.ellipse(h.x, h.y, 30, 11, '#a8a190'); cs.ellipse(h.x - 2, h.y - 6, 22, 9, '#bdb6a3'); cs.ellipse(h.x - 3, h.y - 11, 12, 5, '#cfc9b6');
+      for (let k = 0; k < 14; k++) cs.ellipse(h.x - 22 + (k * 37 % 44), h.y - 2 - (k * 13 % 12), 1.4, 1, '#8f8874');
+      B.cyl(cs, .7, .3, .22, 0, 10, '#8f9aa1', '#b9c0c6'); const r = P(.7, .3, 6); cs.line(r.x, r.y, r.x + 22, r.y - 18, '#8a6a45', 1.8);
+      return;
+    }
+    if (stage === 2) {                                  // the paving: a stack of setts, a laid patch, a rammer
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const x = -.9 + i * .3, y = .2 + j * .3; cs.poly([P(x, y), P(x + .26, y), P(x + .26, y + .26), P(x, y + .26)], (i + j) % 2 ? '#c4bead' : '#d6d0bf'); }
+      for (const [dx, dy, z] of [[.5, -.5, 0], [.8, -.5, 0], [.65, -.3, 0], [.6, -.45, 7]]) B.fullBox(cs, '#bdb6a2', dx - .12, dy - .12, dx + .12, dy + .12, z, z + 7, '#d9d4c4');
+      const m = P(.9, .5); cs.line(m.x, m.y - 4, m.x + 2, m.y - 34, '#8a6a45', 2); cs.ellipse(m.x, m.y - 3, 5, 3, '#8f8874'); cs.line(m.x - 6, m.y - 30, m.x + 8, m.y - 32, '#8a6a45', 1.6);
+      return;
+    }
+    // open: the black-and-white verst post with a sign, a stone bench
+    const b = P(0, 0); B.fullBox(cs, '#bdb6a2', -.18, -.18, .18, .18, 0, 4, '#d6d0bf');
+    for (let k = 0; k < 9; k++) { const za = 4 + k * 6, zb = za + 6; B.fullBox(cs, k % 2 ? '#2f2d2c' : '#f2efe6', -.08, -.08, .08, .08, za, zb, k % 2 ? '#3a3836' : '#f8f6ee'); }
+    const sg = P(0, .12, 50); cs.poly([{x: sg.x - 2, y: sg.y - 2}, {x: sg.x + 20, y: sg.y + 8}, {x: sg.x + 20, y: sg.y + 20}, {x: sg.x - 2, y: sg.y + 10}], '#f2efe6');
+    cs.line(sg.x + 2, sg.y + 5, sg.x + 16, sg.y + 11, '#3a3836', 1); cs.line(sg.x + 2, sg.y + 9, sg.x + 12, sg.y + 13.4, '#3a3836', 1);
+    s_bench: { B.fullBox(cs, '#b6af9a', .3, .32, .44, .4, 0, 5, '#c9c3af'); B.fullBox(cs, '#b6af9a', .3, .82, .44, .9, 0, 5, '#c9c3af'); B.fullBox(cs, '#c4bda8', .26, .3, .48, .92, 5, 8, '#d6d0bf'); }
+    void b;
+  }
+
   // plan: things claim their ground first, then everything is painted in depth order
   for (const [px, py] of BRIDGES_PX) bridge(px, py);
   village(); meadows(); kurgan(); quarry(); caravan(); coast(); pasture(); taiga(); observatory();
+  for (const [px, py] of [...Object.values(CAMPS).map(c => c.at), TRACT_SITE]) claimPx(px, py, 1.5);   // live sprites stand on clear ground
   wilds();
   groundTiles(); shore(); riverDraw(); mountains(); roadsDraw();
   items.sort((a, b) => a.key - b.key); for (const it of items) it.fn();
@@ -554,6 +712,11 @@ export async function render(opts = {}) {
   // The game mirrors them for the two leftward directions.
   { const box = [-66, -74, 140, 104], sprite = (id, draw) => { const c = new SvgCtx(id), cs = makeS(c); draw(cs); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(' ')}">${c.svg()}</svg>`; };
     meta.cart = {down: sprite('fcd', cs => { wagon(-.3, 0, cs); horse(.95, 0, cs); }), up: sprite('fcu', cs => { horse(0, -1.05, cs); wagon(0, .3, cs, 'y'); }), box, scale: K}; }
+  // the camps (frame and built) and the road's site per stage: sprites of the same scale; ``at`` is the ground point in canvas px
+  { const box = [-80, -100, 170, 130], sprite = (id, draw) => { const c = new SvgCtx(id), cs = makeS(c); draw(cs); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(' ')}">${c.svg()}</svg>`; };
+    meta.camps = {box, scale: K, sites: Object.fromEntries(Object.entries(CAMPS).map(([id, c], i) => [id, {at: c.at,
+      frame: sprite(`fc${i}f`, cs => campDraw(id, cs, false)), built: sprite(`fc${i}b`, cs => campDraw(id, cs, true))}]))};
+    meta.tract = {box, scale: K, at: TRACT_SITE, stages: [0, 1, 2, 3].map(k => sprite('ft' + k, cs => tractDraw(cs, k)))}; }
 
   for (const l of LANDS) {
     const [x, y] = T(...l.at);
@@ -568,6 +731,8 @@ export async function render(opts = {}) {
     const g = puffs.map(([x, y, rx, ry]) => `<ellipse cx="${x.toFixed(1)}" cy="${(y + ry * .22).toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="#cfd6d2"/><ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="#f3f5f1"/>`).join('');
     return `<g id="fog-${l.id}" opacity=".96">${g}</g>`;
   }).join('');
+  // the residents of the lands (land_guides.js), standing at their camps; drawn larger than the scene's scale to read on a phone
+  meta.guides = {figures: landGuideSvgs(), box: GUEST_BOX.split(' ').map(Number), scale: K * 1.6};
   meta.fog = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1800">${fog}</svg>`;
   return {world: cv.toDataURL('image/png'), meta, size: [W, H]};
 }

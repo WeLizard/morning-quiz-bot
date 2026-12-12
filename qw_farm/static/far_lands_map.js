@@ -4,9 +4,11 @@
 // - a name plate per land (a button: opens the land's sheet), fog over the lands above the player's level;
 // - a cart on the road for every expedition and land work under way, placed by the trip's time (a button: opens its land);
 // - chimney smoke, the windmill's sails, gulls over the sea, clouds, the fog breathing;
-// - at night the village's tint, lit windows, a flickering campfire and the lighthouse beam.
+// - at night the village's tint, lit windows, a flickering campfire and the lighthouse beam;
+// - part 2-3: the player's camp on every land (frame, then built), the land's resident beside it once met, the «Большой тракт»
+//   site south of the village by stage and, when it is open, the paved map far-lands-tract.svg.
 // Motion is CSS only (transform/opacity) and off for reduced motion, as in the village.
-import {FAR_LANDS} from './far_lands_manifest.js?v=20261212-lands2';
+import {FAR_LANDS} from './far_lands_manifest.js?v=20261212-lands3';
 
 export {FAR_LANDS};
 export const LAND_ICONS = {flood_meadows: 'woad', steppe_kurgan: 'madder_root', stone_quarry: 'alum', south_caravan: 'saffron_stigma',
@@ -46,14 +48,30 @@ export function cartPlace(pts, kind, started, ready, t) {
 }
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+const ART = {plain: '/app/farm/assets/far-lands.svg', paved: '/app/farm/assets/far-lands-tract.svg'};
 const at = (n, x, y) => { n.style.left = `${(x / W * 100).toFixed(3)}%`; n.style.top = `${(y / H * 100).toFixed(3)}%`; return n; };
 
 /** The map: build(world) once, then sync(state) on every game update. icon(id) is the farm's item icon. */
-export function createFarLands({icon, onLand, onCart, now}) {
-  let world = null, fog = {}, lights = {}, plates = {}, carts = new Map(), state = null, timer = 0;
+/** A live sprite's size and ground point as CSS variables of its layer (world units of far_lands_manifest.js). */
+function spriteVars(n, s, pre) {
+  for (const [k, v] of Object.entries({w: `${(s.width / W * 100).toFixed(3)}%`, a: `${s.width} / ${s.height}`,
+    x: `${(-s.anchor[0] * 100).toFixed(2)}%`, y: `${(-s.anchor[1] * 100).toFixed(2)}%`})) n.style.setProperty(`--${pre}${k}`, v);
+}
+
+/** The camp's picture: none before the first stage, the frame after it, the built camp after the second. */
+export const campArt = camp => camp >= 2 ? 'built' : camp >= 1 ? 'frame' : '';
+/** The tract site's sprite: none while the project is not open, the stage being built (0..2), 3 when the road is done. */
+export function tractStage(p) {
+  if (!p || p.status === 'soon') return -1;
+  return p.status === 'done' ? 3 : Math.min(2, Math.max(0, Number(p.stage) || 0));
+}
+
+export function createFarLands({icon, onLand, onCart, onTract, now}) {
+  let world = null, art = null, fog = {}, lights = {}, plates = {}, camps = {}, guides = {}, tract = null, tractPlate = null,
+    carts = new Map(), state = null, timer = 0;
   function build() {
     world = el('div', 'village-world lands-world');
-    const art = el('img', 'village-art'); art.src = '/app/farm/assets/far-lands.svg'; art.draggable = false; art.decoding = 'async';
+    art = el('img', 'village-art'); art.src = ART.plain; art.draggable = false; art.decoding = 'async';
     art.alt = 'Карта Дальних земель: внизу деревня, от неё дороги к заливным лугам, степному кургану, каменному карьеру, южному каравану, морскому побережью с маяком, горному пастбищу, северной тайге и старой обсерватории';
     const fx = el('div', 'village-fx lands-fx'); fx.setAttribute('aria-hidden', 'true');
     FAR_LANDS.smoke.forEach(([x, y], i) => { const s = at(el('i', 'vfx-smoke va'), x, y); s.style.setProperty('--d', `${(i * 1.9) % 5.5}s`); fx.append(s); });
@@ -68,6 +86,16 @@ export function createFarLands({icon, onLand, onCart, now}) {
       if (kind === 'beacon') lit[0].append(el('b'));
       for (const n of lit) { if (land) (lights[land] ||= []).push(n); night.append(n); }
     }
+    // camps, residents and the tract site stand on the ground: they take the night tint, only the tract's plate is a button
+    const ground = el('div', 'lands-ground'); ground.setAttribute('aria-hidden', 'true');
+    spriteVars(ground, FAR_LANDS.camps, 'k'); spriteVars(ground, FAR_LANDS.tract, 't'); spriteVars(ground, FAR_LANDS.guides, 'g');
+    for (const [id, c] of Object.entries(FAR_LANDS.camps.sites)) {
+      const n = at(el('i', 'lands-camp'), ...c.at); n.hidden = true; n.dataset.land = id; ground.append(n); camps[id] = n;
+      const g = at(el('i', 'lands-guide'), c.at[0] + FAR_LANDS.camps.width * .5, c.at[1] + 6); g.hidden = true;
+      g.innerHTML = FAR_LANDS.guides.figures[id] || ''; g.style.setProperty('--d', `${-(Object.keys(guides).length * 1.3) % 4}s`);
+      ground.append(g); guides[id] = g;
+    }
+    tract = at(el('i', 'lands-tract'), ...FAR_LANDS.tract.at); tract.hidden = true; ground.append(tract);
     const cartLayer = el('div', 'lands-carts');
     // the sprite's size and its wheel point come with the art (far_lands_manifest.js)
     const cart = FAR_LANDS.cart;
@@ -83,7 +111,11 @@ export function createFarLands({icon, onLand, onCart, now}) {
       b.addEventListener('click', () => onLand(id));
       plateLayer.append(at(b, ...land.plate)); plates[id] = b;
     }
-    world.append(art, fx, fogLayer, cartLayer, night, plateLayer);   // carts take the night tint like the art; plates stay readable
+    tractPlate = el('button', 'lands-plate lands-tract-plate'); tractPlate.type = 'button'; tractPlate.hidden = true; tractPlate.dataset.land = 'road';
+    const tt = el('span', 'lands-plate-text'); tt.append(el('b', null, 'Большой тракт'), el('small'));
+    tractPlate.append(icon('wood'), tt); tractPlate.addEventListener('click', () => onTract?.());
+    plateLayer.append(at(tractPlate, FAR_LANDS.tract.at[0] + FAR_LANDS.tract.width * .3, FAR_LANDS.tract.at[1] - FAR_LANDS.tract.height * .6));   // up right of the post: the village's windmill is below it, the kurgan's plate lower right
+    world.append(art, fx, fogLayer, ground, cartLayer, night, plateLayer);   // carts take the night tint like the art; plates stay readable
     return world;
   }
   function placeCarts() {
@@ -125,6 +157,21 @@ export function createFarLands({icon, onLand, onCart, now}) {
       b.querySelector('small').textContent = land.status;
       b.querySelector('.lands-plate-badge').textContent = land.ready ? 'Готово' : '';
       b.setAttribute('aria-label', `${FAR_LANDS.lands[id].name}: ${land.status}${land.ready ? ', обоз вернулся' : ''}`);
+    }
+    const paved = next.road?.stage === 3, src = paved ? ART.paved : ART.plain;
+    if (!art.src.endsWith(src)) art.src = src;
+    for (const [id, n] of Object.entries(camps)) {
+      const g = next.guides?.[id], kind = g && next.lands[id]?.open ? campArt(g.camp) : '';
+      if (n.dataset.kind !== kind) { n.dataset.kind = kind; n.innerHTML = kind ? FAR_LANDS.camps.sites[id][kind] : ''; }
+      n.hidden = !kind;
+      guides[id].hidden = !(g && next.lands[id]?.open);
+    }
+    const st = next.road ? next.road.stage : -1;
+    if (tract.dataset.stage !== String(st)) { tract.dataset.stage = String(st); tract.innerHTML = st >= 0 ? FAR_LANDS.tract.stages[st] : ''; }
+    tract.hidden = st < 0; tractPlate.hidden = st < 0;
+    if (st >= 0) {
+      tractPlate.querySelector('small').textContent = next.road.status;
+      tractPlate.setAttribute('aria-label', `Большой тракт: ${next.road.status}`);
     }
     placeCarts();
   }

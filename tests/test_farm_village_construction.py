@@ -151,7 +151,7 @@ def test_first_stage_starts_lazily_and_a_repeated_read_changes_nothing():
         build = await w.build('a')
         first = build['projects'][0]
         assert first['id'] == 'stalls' and first['status'] == 'collecting' and first['stage'] == 0
-        assert [p['status'] for p in build['projects']] == ['collecting', 'soon', 'soon', 'soon']
+        assert [p['status'] for p in build['projects']] == ['collecting', 'soon', 'soon', 'soon', 'soon']
         before = await w.project('stalls')
         await w.build('a')
         assert await w.project('stalls') == before                                           # idempotent read

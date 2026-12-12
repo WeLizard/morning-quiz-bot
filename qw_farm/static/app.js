@@ -15,12 +15,12 @@ import * as MERCH from './merchant.js';
 import * as ORCH from './orchard.js';
 const REFUND=ORCH;   // demolition / cancel-sowing refund helpers live in orchard.js (the ASSETS list of qw_farm/api.py)
 import {createFriendRequests} from './friend_requests.js';
-import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261212-stars';
+import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261212-road';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261211-sources2';
 import {drawPlotCard} from './lumberjack_art.js';
-import {createFarLands,landOf,FAR_LANDS} from './far_lands_map.js?v=20261212-lands2';
+import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261212-lands3';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261212-stars';
 import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
@@ -1956,8 +1956,10 @@ function renderTrips(p,category,only=null){
  for(let route of routes){
   if(route.helper){renderPlotRoute(route,p);continue;}
   if(route.joint){renderCaravanRoute(route,p);continue;}
-  let c=card(route.name,`${duration(route.seconds)} · ${route.cost} монет · ур. ${route.level}`,route.icon);note(route.description,c);c.append(goods(route.outputs,false));
-  if(Object.keys(route.inputs).length){c.append(el('p','Взять с собой','note'),goods(route.inputs));}
+  const road=roadPerks(route),inputs=road.inputs;
+  let c=card(route.name,`${duration(route.seconds*road.speed)} · ${route.cost} монет · ур. ${route.level}`,route.icon);note(route.description,c);c.append(goods(route.outputs,false));
+  if(Object.keys(inputs).length){c.append(el('p','Взять с собой','note'),goods(inputs));}
+  if(road.text)c.append(el('p',road.text,'note'));
   let[w,guide]=field((fishing?'Кто рыбачит: ':'Кто идёт: ')+route.name,'select');let solo=el('option',fishing?gf('Порыбачу сам','Порыбачу сама','Рыбалка без проводника'):gf('Пойду сам','Пойду сама',far?'Экспедиция без проводника':'Вылазка без проводника'));solo.value='';solo.disabled=soloBusy();guide.append(solo);
   for(let [id,owned]of Object.entries(S.me.helpers)){const h=S.catalog.helpers[id];if(h.role!=='guide')continue;let opt=el('option',`${h.name}${h.specialty===route.specialty?fishing?' · бонус улова':' · бонус находок':''}`);opt.value=id;opt.disabled=S.me.trips.some(t=>t.guide===id||t.helper===id);guide.append(opt);}
   let choices=[...guide.options].filter(x=>!x.disabled);guide.value=choices.find(x=>x.value===S.guideChoice?.[route.id])?.value||choices[0]?.value||'';
@@ -1978,6 +1980,7 @@ function fellRoute(r){return r?.game==='fell';}
 // The player's own place is busy (a caravan with a neighbour takes a slot, not the place: expansion.start_trip).
 function soloBusy(){return S.me.trips.some(t=>!t.guide&&!t.partner);}
 function renderExpeditions(p){
+ if(landsSheet==='road'&&typeof CONSTR!=='undefined'){CONSTR.render(p,'site:road');return;}   // «Большой тракт»: the village's shared build, opened from its site on the map
  if(landsSheet&&landsSheet!=='list'&&FAR_LANDS.lands[landsSheet]){renderLandSheet(p,landsSheet);return;}
  heading('Экспедиции','ЗА КРАСКОЙ — В ДАЛЬНИЕ КРАЯ');
  const lv=expeditionLevel();
@@ -2075,7 +2078,9 @@ function landsState(){
   const work=Object.values(S.catalog.routes).some(w=>w.kind==='land'&&w.land===id)&&(S.me.expeditions?.trips?.[id]||0)>=1;
   lands[id]={open,ready,status:!open?`с ${r.level} ур.`:mine.length?(ready?'обоз вернулся':mine.some(x=>x.kind==='land')?'идёт работа':'обоз в пути'):work?'экспедиция · работа':'экспедиция'};
  }
- return {lands,trips,selected:landsSheet};
+ // part 2-3: the residents met (camp stage, qw_farm/land_guides.py) and the «Большой тракт» site (construction.py)
+ const road=(S.me.village_build?.projects||[]).find(x=>x.id==='road'),stage=tractStage(road);
+ return {lands,trips,selected:landsSheet,guides:S.me.land_guides||{},road:stage<0?null:{stage,status:road.status==='done'?'все экспедиции на 20 % быстрее':road.status==='working'?`${road.stage_name} · работы идут`:`${road.stage_name} · ${typeof CONSTR!=='undefined'?CONSTR.siteLabel('road','Большой тракт').split(' · ').pop():''}`}};
 }
 // The map opens over the village end of the roads (bottom middle); phones pan sideways and a little up.
 function landsCenter(){const r=$('lands-scene');if(!r||!r.scrollWidth)return;const [vx,vy]=FAR_LANDS.village;r.scrollLeft=Math.max(0,vx/2400*r.scrollWidth-r.clientWidth/2);r.scrollTop=r.scrollHeight<=r.clientHeight*1.2?0:Math.max(0,vy/1800*r.scrollHeight-r.clientHeight*.72);}   // a map that almost fits shows its top: the far plates stay clear of the header
@@ -2086,7 +2091,7 @@ function syncLandsScene(){
  let hud=$('lands-hud');if(!hud){hud=el('div',null,'village-hud lands-hud');hud.id='lands-hud';hud.append(button('Списком',()=>openLand('list'),'qw-btn secondary lands-list'));area.append(hud);}
  const entering=visible&&(fresh||root.hidden);
  root.hidden=!visible;hud.hidden=!visible;document.body.classList.toggle('lands-open',visible);
- if(!landsMap)landsMap=createFarLands({icon,now,onLand:id=>openLand(id),onCart:land=>openLand(land)});
+ if(!landsMap)landsMap=createFarLands({icon,now,onLand:id=>openLand(id),onCart:land=>openLand(land),onTract:()=>openLand('road')});
  landsMap.setActive(visible);
  if(!visible)return;
  if(!landsMap.world){villageBindWorld(root);root.addEventListener('scroll',landsCull,{passive:true});root.replaceChildren(landsMap.build());}
@@ -2108,14 +2113,57 @@ function renderLandSheet(p,id){
  const route=S.catalog.routes[id],land=FAR_LANDS.lands[id],[x0,y0,x1,y1]=land.box,w=x1-x0,h=y1-y0;
  heading(land.name,'ДАЛЬНИЕ ЗЕМЛИ');
  const hero=el('div',null,'lands-hero');hero.setAttribute('role','img');hero.setAttribute('aria-label',`${land.name} на карте`);
- for(const [k,v] of Object.entries({'--bs':`${(2400/w*100).toFixed(2)}%`,'--bx':`${(x0/(2400-w)*100).toFixed(2)}%`,'--by':`${(Math.max(0,y0)/(1800-h)*100).toFixed(2)}%`}))hero.style.setProperty(k,v);
+ for(const [k,v] of Object.entries({'--bs':`${(2400/w*100).toFixed(2)}%`,'--bx':`${(x0/(2400-w)*100).toFixed(2)}%`,'--by':`${(Math.max(0,y0)/(1800-h)*100).toFixed(2)}%`,
+  '--bs-n':(2400/w).toFixed(4),'--bx-n':(x0/(2400-w)).toFixed(4),'--by-n':(Math.max(0,y0)/(1800-h)).toFixed(4)}))hero.style.setProperty(k,v);
  hero.style.aspectRatio=`${w.toFixed(1)} / ${h.toFixed(1)}`;p.append(hero);
+ // the paved map once the «Большой тракт» is open; the player's camp and the resident stand on the hero as on the map
+ hero.classList.toggle('is-paved',landsState().road?.stage===3);
+ const g=S.me.land_guides?.[id],site=FAR_LANDS.camps.sites[id],kind=g?.camp>=2?'built':g?.camp>=1?'frame':'';
+ if(g&&site){
+  const put=(cls,svg,s,x,y)=>{const n=el('i',null,cls);n.innerHTML=svg;for(const [k,v] of Object.entries({'--px':(x/2400).toFixed(4),'--py':(y/1800).toFixed(4),'--pw':(s.width/2400).toFixed(4),'--ax':s.anchor[0],'--ay':s.anchor[1]}))n.style.setProperty(k,String(v));hero.append(n);};
+  if(kind)put('lands-hero-sprite',site[kind],FAR_LANDS.camps,...site.at);
+  put('lands-hero-sprite',FAR_LANDS.guides.figures[id]||'',FAR_LANDS.guides,site.at[0]+FAR_LANDS.camps.width*.5,site.at[1]+6);
+ }
  if(S.me.level<route.level)note(`Земля откроется с ${route.level} уровня. Пока над ней туман.`,p);
  if(id==='south_caravan')renderCaravanInvite(p);
+ renderLandResident(p,id);
  renderTrips(p,'expedition',id);
  if(Object.values(S.catalog.routes).some(r=>r.kind==='land'&&r.land===id)){p.append(el('h3','Работа на земле','subheading'));renderTrips(p,'land',id);}
  if(route.rare){const n=S.me.expeditions?.finds?.[route.rare]||0;p.append(card(itemName(route.rare),n?`Редкая находка земли · найдено: ${n}`:'Редкая находка земли · ещё не найдена',route.rare));}
  const stack=el('div',null,'qw-btn-stack');stack.append(button('Все земли списком',()=>openLand('list'),'qw-btn secondary wide'));p.append(stack);
+}
+// «Большой тракт» (construction.py, land_guides.trip_seconds / provisions): an open road makes every expedition 20 % faster;
+// a «Помощник» of the road takes one bread less (the server decides; this only shows the same numbers on the card).
+function roadPerks(route){
+ const p=(S.me.village_build?.projects||[]).find(x=>x.id==='road'),open=route.kind==='expedition'&&p?.status==='done';
+ if(!open)return {speed:1,inputs:route.inputs,text:''};
+ const inputs={...route.inputs},less=(p.mine?.tier||0)>=1&&(inputs.bread||0)>1;if(less)inputs.bread-=1;
+ return {speed:.8,inputs,text:`Большой тракт: дорога на 20 % быстрее${less?', хлеба берёшь на 1 меньше':''}.`};
+}
+// The land's resident (qw_farm/land_guides.py, §4а.9 part 2): met on the first expedition; the camp in two stages, then
+// a daily order and the reputation that adds to the land's haul. Called «житель земли»: «проводник» is a hired helper.
+function landPortrait(id){const n=el('span',null,'lands-portrait');n.setAttribute('aria-hidden','true');n.innerHTML=FAR_LANDS.guides.figures[id]||'';return n;}
+function renderLandResident(p,id){
+ const g=S.me.land_guides?.[id];if(!g)return;
+ const r=g.rep,c=card(g.name,`${g.who} · ${r.name}${r.bonus?` · +${r.bonus} % к добыче земли`:''}`,landPortrait(id));c.classList.add('lands-resident');
+ c.append(el('p',g.text,'lands-says'));
+ if(r.next!=null){c.append(meter(r.points,r.next),el('p',`Дружба: ${r.points} из ${r.next} — за каждый выполненный заказ +1.`,'note'));}
+ if(g.camp<2&&g.camp_need){
+  const {coins=0,...items}=g.camp_need,first=g.camp===0;
+  c.append(el('h3',first?'Стоянка · первый этап: срубы и навес':'Стоянка · второй этап: обжить','subheading'));
+  note(first?'Своя стоянка на земле: после неё житель будет давать заказы каждый день.':'Привези то, что даёт сама земля, — и стоянка готова.',c);
+  c.append(goods(items));
+  const why=coins>S.me.coins?`Не хватает монет: нужно ${fmt(coins)}.`:Object.entries(items).some(([k,q])=>stock(k)<q)?'Не хватает материалов.':'';
+  c.append(button(coins?`Построить · ${fmt(coins)} мон.`:'Построить',()=>command('land_camp',{land:id}),'qw-btn primary wide',!!why));
+  if(why)c.append(el('p',why,'qw-btn-hint'));
+ }else if(g.order){
+  const o=g.order,raw=Object.entries(o.raw||{}).map(([k,q])=>`${itemName(k)} ×${q}`).join(', ');
+  c.append(el('h3','Заказ на сегодня','subheading'),goods({[o.item]:o.qty}));
+  note(`Награда: ${fmt(o.coins)} мон., ${fmt(o.xp)} опыта${raw?`, ${raw}`:''} и +1 к дружбе.`,c);
+  if(o.done)c.append(el('p','Заказ на сегодня выполнен. Новый будет завтра.','note lands-done'));
+  else{const why=stock(o.item)<o.qty?`Не хватает: ${itemName(o.item)}.`:'';c.append(button('Отдать',()=>command('land_order',{land:id,day:o.day,item:o.item}),'qw-btn primary wide',!!why));if(why)c.append(el('p',why,'qw-btn-hint'));}
+ }
+ p.append(c);
 }
 function plotArt(){
  const cv=el('canvas',null,'plot-art');cv.width=320;cv.height=136;cv.setAttribute('role','img');cv.setAttribute('aria-label','Старый ельник: пни, штабель брёвен, пила Степана');

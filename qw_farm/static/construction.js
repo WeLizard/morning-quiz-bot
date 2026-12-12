@@ -2,6 +2,8 @@
 // (qw_farm/construction.py, S.me.village_build); this module only shows them and sends build_contribute / build_speedup /
 // stall_list / stall_buy / stall_cancel and tavern commands. Existing components only, no art of its own.
 const STAGE_LOWER=['котлован','каркас','отделка'];
+// a project with its own stages («Большой тракт»: просека, насыпь, мостовая) sends their names
+const stageLower=p=>(p.stage_names?.[p.stage]||'').toLowerCase()||STAGE_LOWER[p.stage];
 const TIER_ICON=['','①','②','③'];
 const TAVERN_NAME='Игривая кобыла';
 const TRAY_DISHES={pie:'Пирог',tea:'Чай',pancake:'Оладьи'};
@@ -68,8 +70,8 @@ export function timeLeft(seconds){
 /** The caption on the map and on the site sign. */
 export function siteLabel(p,fallback,now){
  if(!p||p.status==='soon')return `Скоро · ${fallback}`;
- if(p.status==='collecting')return `${p.name} · ${STAGE_LOWER[p.stage]} · ${stagePct(p)}%`;
- if(p.status==='working')return `${p.name} · ${STAGE_LOWER[p.stage]} · готово через ${timeLeft((p.work_until||now)-now)}`;
+ if(p.status==='collecting')return `${p.name} · ${stageLower(p)} · ${stagePct(p)}%`;
+ if(p.status==='working')return `${p.name} · ${stageLower(p)} · готово через ${timeLeft((p.work_until||now)-now)}`;
  return `${p.name} · готово`;
 }
 /** Own tier and what is missing for the next one, in coins of value at the player's level. */
@@ -335,7 +337,7 @@ export function createConstruction(h){
 
  function timeline(p,parent){
   const list=h.el('ol',null,'build-timeline');
-  const names=['Котлован · 1 сутки','Каркас · 2 суток','Отделка · 2 суток'];
+  const days=['1 сутки','2 суток','2 суток'],names=(p.stage_names||['Котлован','Каркас','Отделка']).map((n,i)=>`${n} · ${days[i]}`);
   names.forEach((text,i)=>{
    const state=p.status==='done'||i<p.stage?'done':i===p.stage&&p.status!=='soon'?'now':'later';
    const li=h.el('li',`${state==='done'?'✓ ':state==='now'?'▶ ':'○ '}${text}`,`build-step ${state}`);
@@ -380,7 +382,7 @@ export function createConstruction(h){
    if(await h.command('build_contribute',{project:p.id,items,coins}))h.close();
   },'qw-btn primary');
   form.onsubmit=e=>{e.preventDefault();send.onclick();};
-  h.modal(`${p.name}: ${STAGE_LOWER[p.stage]}`,form,[send]);
+  h.modal(`${p.name}: ${stageLower(p)}`,form,[send]);
  }
 
  function bonusTable(p,parent){
@@ -405,10 +407,11 @@ export function createConstruction(h){
   if(proj.status==='soon'){
    const active=project(b,b.active);
    c.append(h.el('p',active?`Чертёж «${proj.name}» ещё не вывешен. Сначала достроим «${active.name}».`:'Чертёж скоро появится на доске.','village-dialogue'));
-   h.note('Стройки идут по очереди: ряды, трактир, оранжерея, ярмарочное поле.',c);
+   h.note('Стройки идут по очереди: ряды, трактир, оранжерея, ярмарочное поле, Большой тракт.',c);
    return;
   }
   timeline(proj,c);
+  if(id==='road'&&proj.status!=='done')h.note('Когда тракт достроят, все экспедиции пойдут на 20 % быстрее — у всех игроков деревни. Камень с карьера идёт вместо древесины.',c);
   if(proj.status==='collecting'){
    c.append(h.el('strong',`${proj.stage_name}: нужно собрать`));
    needBlock(proj,c);
@@ -429,7 +432,7 @@ export function createConstruction(h){
    if(proj.fund_speed>0)h.note('Деревня выполнила цель фонда: бригада работает на сутки быстрее.',c);
   }else{
    const active=id==='greenhouse'&&b.greenhouse?.open||id==='fairground'&&b.fairground?.open;
-   c.append(h.el('p',`Открыто. ${id==='stalls'?'На площади работают торговые ряды.':active?'Эффекты здания действуют.':'Эффект здания скоро включится.'}`,'reward'));
+   c.append(h.el('p',`Открыто. ${id==='stalls'?'На площади работают торговые ряды.':id==='road'?'Все экспедиции идут на 20 % быстрее — у всех игроков деревни.':active?'Эффекты здания действуют.':'Эффект здания скоро включится.'}`,'reward build-open'));
    if(id==='stalls')c.append(h.button('К торговым рядам',()=>h.open('rows'),'qw-btn primary'));
    if(id==='greenhouse'&&b.greenhouse?.open)renderGreenhouse(p,b.greenhouse);
    if(id==='fairground'&&b.fairground?.open)renderFairground(p,b.fairground);

@@ -24,9 +24,15 @@ from .domain import FarmError, need, inventory, unbound, event, named
 DAY = 86400
 GREENHOUSE_COMMANDS = {'greenhouse_vote', 'greenhouse_plant', 'greenhouse_harvest'}
 COMMANDS = {'build_contribute', 'build_speedup', 'stall_list', 'stall_buy', 'stall_cancel'} | tavern.SCHEMAS.keys() | GREENHOUSE_COMMANDS
-ORDER = ('stalls', 'tavern', 'greenhouse', 'fairground')
-NAMES = dict(stalls='Торговые ряды', tavern='Трактир', greenhouse='Оранжерея', fairground='Ярмарочное поле')
+ORDER = ('stalls', 'tavern', 'greenhouse', 'fairground', 'road')
+NAMES = dict(stalls='Торговые ряды', tavern='Трактир', greenhouse='Оранжерея', fairground='Ярмарочное поле', road='Большой тракт')
 STAGE_NAMES = ('Котлован', 'Каркас', 'Отделка')
+# A road is not dug and framed: the «Большой тракт» (FARM_DYEWORKS_AND_ENDGAME.md §4а.9, part 3) has its own stage names.
+STAGE_NAMES_OF = {'road': ('Просека', 'Насыпь', 'Мостовая')}
+
+
+def stage_names(pid):
+    return STAGE_NAMES_OF.get(pid, STAGE_NAMES)
 STAGE_SHARE = (10, 20, 20)                  # percent of the sum of income_ref of the active farms
 STAGE_WORK = (DAY, 2 * DAY, 2 * DAY)
 GOODS_PCT = 60                               # the rest (40%) is earned coins
@@ -45,6 +51,8 @@ GOODS = {
     'tavern': (('wood',), ('wood',), ('bread', 'pie', 'pancake', 'linen')),
     'greenhouse': (('wood',), ('wood',), ('raspberry', 'lavender')),
     'fairground': (('wood',), ('wool_cloth',), ('festive_flags', 'festive_ribbons')),
+    # the road crew eats the provisions of an expedition; the quarry's stone counts for the wood (STONE_FOR_WOOD)
+    'road': (('wood',), ('wood', 'bread'), ('wood', 'cheese', 'tea')),
 }
 # Stone of the «Каменный карьер» (FARM_DYEWORKS_AND_ENDGAME.md §4а.4) counts for the wood of a stage by its price: it helps the
 # village but never becomes a need of its own, so a village where nobody has reached the quarry is not stuck.
@@ -54,7 +62,10 @@ BONUS_TEXT = {
     'tavern': ('«Ужин дня» за первый заказ', '+1 заказ трактира в сутки', 'Скамья с гербом фермы и любимое блюдо'),
     'greenhouse': ('Заморские семена растут на 10% быстрее', 'Оранжерейная грядка', 'Голос за культуру месяца'),
     'fairground': ('−10% на ярмарках', 'Ранний час на ярмарке', 'Флаг фермы над сценой'),
+    # Open, the road makes every expedition 20 % shorter for all players (land_guides.trip_seconds); the tiers add to that.
+    'road': ('Экспедиции берут на 1 хлеб меньше', 'Стоянки на дальних землях на четверть дешевле', 'Имя фермы на верстовом столбе'),
 }
+ROAD_BREAD = 1                               # «Помощник» of the road: one bread less in an expedition's provisions
 # own stall (docs section 5.3)
 STALL_LOTS, PRICE_MAX_PCT, COMMISSION_PCT, RENT_PCT, RENT_PERIOD = 3, 150, 5, 1, 7 * DAY
 STALL_LEVEL, BUYS_PER_DAY, LOT_QTY_MAX, HELPER_DISCOUNT_PCT = 10, 3, 20, 10
@@ -453,7 +464,7 @@ async def contribute(unit, farm, account_id, data, now):
     old_tier, new_tier = await _bump_contrib(unit, pid, account_id, farm, value, now)
     text = f'{NAMES[pid]}: внесено {value}.'
     if full:
-        text += f' Этап «{STAGE_NAMES[row["stage"]].lower()}» собран, жители взялись за работу!'
+        text += f' Этап «{stage_names(pid)[row["stage"]].lower()}» собран, жители взялись за работу!'
         await _note(unit, farm, account_id, f"v:{pid}:{row['stage']}:funded", 'village_stage', now)
     if new_tier > old_tier:
         text += f' Ступень: «{TIER_NAMES[new_tier]}»!'
@@ -661,7 +672,8 @@ async def projection(unit, farm, account_id, now):
         if r['status'] == 'collecting' and r['need']:
             pct = int(100 * sum(min(r['got'].get(k, 0), v) for k, v in r['need'].items()) / max(1, total))
         mc = mine.get(pid)
-        projects.append(dict(id=pid, name=NAMES[pid], order=i, status=r['status'], stage=r['stage'], stage_name=STAGE_NAMES[r['stage']],
+        projects.append(dict(id=pid, name=NAMES[pid], order=i, status=r['status'], stage=r['stage'], stage_name=stage_names(pid)[r['stage']],
+            stage_names=list(stage_names(pid)),
             need=r['need'], got=r['got'], pct=pct, work_until=effective_end(r) if r['status'] == 'working' else None,
             work_total=STAGE_WORK[r['stage']], speedup=r['speedup'], fund_speed=r['fund_speed'],
             speedup_room=max(0, ENERGY_CAP - r['speedup']), opened_at=r['opened_at'],

@@ -68,3 +68,31 @@
  .lands-fire{animation:lands-fire 1.3s ease-in-out infinite alternate}
  @keyframes lands-fire{from{opacity:.7;transform:translate(-50%,-50%) scale(.86)}to{opacity:1;transform:translate(-50%,-50%) scale(1.12)}}
 }
+
+/* part 2-3: camps, residents and the «Большой тракт» site, anchored by their ground point (far_lands_manifest.js) */
+.lands-ground{position:absolute;inset:0;pointer-events:none}
+.lands-ground>i{position:absolute;display:block}
+.lands-ground>i[hidden]{display:none}
+.lands-ground svg{display:block;width:100%;height:100%;overflow:visible}
+.lands-camp{width:var(--kw);aspect-ratio:var(--ka);translate:var(--kx) var(--ky)}
+.lands-tract{width:var(--tw);aspect-ratio:var(--ta);translate:var(--tx) var(--ty)}
+.lands-guide{width:var(--gw);aspect-ratio:var(--ga);translate:var(--gx) var(--gy);transform-origin:50% 92%}
+.lands-tract-plate{transform:translate(0,-50%)}
+@media(prefers-reduced-motion:no-preference){
+ .lands-guide{animation:lands-sway 3.6s ease-in-out infinite alternate;animation-delay:var(--d,0s)}
+ @keyframes lands-sway{from{rotate:-1.6deg}to{rotate:1.6deg}}
+}
+.lands-plate[hidden]{display:none}
+/* the resident's card in the land's sheet: the figure as the card's picture, their words in a speech line */
+.lands-portrait{display:block;width:44px;height:66px;flex:none;margin:-8px 0 -4px}
+.lands-portrait svg{display:block;width:100%;height:100%}
+.lands-says{margin:6px 0 8px;padding:8px 10px;border-radius:10px;background:#fff6dc;color:#5a4424;font-style:italic}
+:root[data-farm-theme=night] .lands-says{background:#2c3a4e;color:#eef2e6}
+/* the hero of a land's sheet: the paved map after the tract, and the camp and the resident placed by the same numbers as
+   the background (--bs/--bx/--by): the image is --wi wide, offset by (box - image) x position share */
+.lands-hero{position:relative;overflow:hidden;container-type:inline-size;--wi:calc(100cqw * var(--bs-n));--hi:calc(var(--wi) * .75)}
+.lands-hero.is-paved{background-image:url(/app/farm/assets/far-lands-tract.svg)}
+.lands-hero-sprite{position:absolute;display:block;pointer-events:none;width:calc(var(--wi) * var(--pw));
+ left:calc((100% - var(--wi)) * var(--bx-n) + var(--wi) * var(--px));top:calc((100% - var(--hi)) * var(--by-n) + var(--hi) * var(--py));
+ translate:calc(var(--ax) * -100%) calc(var(--ay) * -100%)}
+.lands-hero-sprite svg{display:block;width:100%;height:auto;overflow:visible}

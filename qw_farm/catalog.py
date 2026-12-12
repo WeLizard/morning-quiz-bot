@@ -1517,6 +1517,10 @@ for _ks, _n, _land in KEEPSAKE_DECOR:
     BUILDINGS[_ks] = dict(id=_ks, name=_n, cost=0, level=1, w=1, h=1, decor=True, keepsake=True,
                           source=f'«Карта звездочёта»: подарок жителя земли «{ROUTES[_land]["name"]}»' if _land else
                           '«Карта звездочёта»: подарок Луни за всю карту')
+# Филиныч's statue («Неделя Филиныча», qw_farm/login_week.py STATUE): free, one per farm, opens at 30 claimed days;
+# its look (plaque, bronze, silver, gold) follows the day total, the projection puts it on the object as ``tier``.
+BUILDINGS['owl_statue'] = dict(id='owl_statue', name='Статуя Филиныча', cost=0, level=1, w=1, h=1, decor=True, statue=True,
+                               source='Неделя Филиныча: 30 дней на ферме')
 
 # Orchard hooks (FARM_ORCHARD.md; rules in qw_farm/orchard.py): bound goods of the merchant, live since the orchard exists.
 ORCHARD_WIRED = True

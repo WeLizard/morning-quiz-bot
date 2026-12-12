@@ -86,9 +86,13 @@ export function catalogEntries(catalog,me,objects=[],orchardRows=[]){
   const section=sectionOf(b.id,catalog);if(!section)continue;
   const giftQty=b.decor?(me.farm_reward_decor?.[b.id]||0):0;
   const secret=!!b.secret&&!(me.secrets||[]).includes(b.secret),reward=!giftQty&&!!b.reward&&!(me.economy?.unlocked||[]).includes(b.id),low=!giftQty&&(b.level||1)>me.level;
-  const lock=low?`С ${b.level} ур.`:secret?'Найди в «Находках»':reward?`Награда фонда деревни${b.source?`: ${b.source}`:''}`:'';
+  // Филиныч's statue: opens at 30 days of the week, one per farm, drawn in the tier the days have reached
+  const st=b.statue?me.login_week?.statue:null,statue=!!b.statue&&(!st?.tier||!!placed[b.id]);
+  const lock=low?`С ${b.level} ур.`:secret?'Найди в «Находках»':reward?`Награда фонда деревни${b.source?`: ${b.source}`:''}`:
+   statue?(st?.tier?'Уже стоит на ферме':b.source):'';
   out.push({key:'b:'+b.id,kind:b.id==='plot'?'plot':'building',section,id:b.id,name:b.name,cost:b.cost,level:b.level||1,w:b.w||1,h:b.h||1,
-   have:placed[b.id]||0,giftQty,locked:low||secret||reward,lock,poor:!giftQty&&!low&&!secret&&!reward&&b.cost>me.coins,spec:b});
+   have:placed[b.id]||0,giftQty,locked:low||secret||reward||statue,lock,poor:!giftQty&&!low&&!secret&&!reward&&!statue&&b.cost>me.coins,
+   spec:b.statue?{...b,tier:st?.tier||'plaque',tierName:st?.name||''}:b});
  }
  for(const r of orchardRows){
   const waiting=r.options.filter(o=>o.voucher&&o.qty).reduce((n,o)=>n+(o.voucher==='free'?o.qty:0),0);

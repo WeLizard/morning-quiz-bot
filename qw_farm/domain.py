@@ -487,6 +487,10 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
             from . import star_map
             need(star_map.owns_keepsake(me,typ),'keepsake_locked','Эту вещь дарят жители дальних земель в «Карте звездочёта».')
             need(not any(o['type']==typ for o in me['objects']),'keepsake_placed','Эта вещь уже стоит на ферме.')
+        if c.get('statue'):
+            from . import login_week
+            need(login_week.statue_tier(me),'statue_locked','Статуя Филиныча откроется на 30-й день недели Филиныча.')
+            need(not any(o['type']==typ for o in me['objects']),'statue_placed','Статуя Филиныча уже стоит на ферме.')
         need(len(me['objects'])<object_limit(me['size']),'object_limit','Достигнут лимит объектов для этого участка.')
         place(me,data['x'],data['y'],c['w'],c['h'])
         free_caravan = not gift_credit and c.get('decor') and not c.get('secret') and expansion.market.free_decor(me,typ)
@@ -826,6 +830,8 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['home_projects']=projects.public_state(farm)
         from . import festivals
         result['festival']=festivals.public_calendar(farm,now)
+    from . import login_week
+    login_week.dress_statue(farm,result['objects'])   # owner and guests see the same tier
     result.update(is_owner=own,level=level(farm['xp']),server_time=now)
     if own:result.setdefault('fields',[]);result.setdefault('field_machines',{})
     if own:result['xp_bonus']=progression.status(farm,now);result['economy_status']=economy.status(farm,now,upkeep_config)

@@ -359,7 +359,7 @@ def apply_market(farm, kind, data, now, command_id):
             text = f'Обоз собран! {car["npc"]} благодарит: +{coins} монет, +{xp} XP.'
             if car.get('decor') and len(m['decor_credits']) < 5:
                 m['decor_credits'].append(car['decor'])
-                text += ' В подарок — бесплатный декор (в стройке).'
+                text += ' В подарок — бесплатный декор (в каталоге, раздел «Декор»).'
         return text
     if kind == 'contract_claim':
         need(level(farm['xp']) >= CONTRACTS['level'], 'locked', f'Контракты откроются с {CONTRACTS["level"]} уровня.')

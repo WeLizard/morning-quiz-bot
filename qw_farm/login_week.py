@@ -29,9 +29,10 @@ DECOR = MARKET['caravan']['decor']   # the caravan's free decor, one piece in tu
 # days, tier, name, «до …» (genitive for the card: «До бронзовой статуи — 70 дней»)
 STATUE = ((30, 'plaque', 'Табличка Филиныча', 'таблички'), (100, 'bronze', 'Бронзовый Филиныч', 'бронзовой статуи'),
           (200, 'silver', 'Серебряный Филиныч', 'серебряной статуи'), (365, 'gold', 'Золотой Филиныч', 'золотой статуи'))
+STATUE_ID = 'owl_statue'   # the building of the statue (catalog BUILDINGS)
 TITLES = {1: 'Семена', 2: 'Лесная корзинка', 3: 'Монеты', 4: 'Декор', 5: 'Перья', 6: 'Монеты', 7: 'Сундук'}
 
-assert all(k in ITEMS for k in (*FOREST, *FEATHERS, *CHEST)) and all(d in BUILDINGS for d in DECOR)
+assert all(k in ITEMS for k in (*FOREST, *FEATHERS, *CHEST)) and all(d in BUILDINGS for d in DECOR) and STATUE_ID in BUILDINGS
 
 
 def _state(farm):
@@ -61,7 +62,7 @@ def gift(farm, weekday, week):
         credits = farm.get('market', {}).get('decor_credits', [])
         if len(credits) < 5:
             return dict(items={}, coins=0, decor=DECOR[week % len(DECOR)])
-        return dict(items={}, coins=_coins(farm, 4), decor=None)   # five free pieces already wait in «Стройке»
+        return dict(items={}, coins=_coins(farm, 4), decor=None)   # five free pieces already wait in the catalogue
     if weekday == 5:
         return dict(items=dict(FEATHERS), coins=0, decor=None)
     return dict(items=dict(CHEST) if weekday == 7 else {}, coins=_coins(farm, COIN_PCT[weekday]), decor=None)
@@ -76,6 +77,19 @@ def statue(total):
     return (tier[1] if tier else None, tier[2] if tier else None, nxt[0] if nxt else None, nxt[3] if nxt else None)
 
 
+def statue_tier(farm):
+    """The tier of Филиныч's statue on this farm, None before 30 claimed days."""
+    return statue(_state(farm)['total'])[0]
+
+
+def dress_statue(farm, objects):
+    """Put the current tier on the statue among projected ``objects`` (copies), so the scene draws the right one."""
+    tier = statue_tier(farm) or 'plaque'
+    for obj in objects:
+        if obj['type'] == STATUE_ID:
+            obj['tier'] = tier
+
+
 def _lower(name):
     return name[:1].lower() + name[1:]
 
@@ -83,7 +97,7 @@ def _lower(name):
 def _describe(g):
     parts = [f'{_lower(ITEMS[k]["name"])} ×{q}' for k, q in g['items'].items()]
     if g['decor']:
-        parts.append(f'{_lower(BUILDINGS[g["decor"]]["name"])} (бесплатно в «Стройке»)')
+        parts.append(f'{_lower(BUILDINGS[g["decor"]]["name"])} (бесплатно в «Каталоге»)')
     if g['coins']:
         parts.append(f'{g["coins"]} монет')
     return ', '.join(parts)
@@ -107,6 +121,8 @@ def claim(farm, now):
     tier, name, _, _ = statue(farm[KEY]['total'])
     if tier != before:
         text += f' {farm[KEY]["total"]} дней на ферме — {name}!'
+        if before is None:
+            text += ' Статуя ждёт тебя в «Каталоге», в разделе «Декор».'
     return text
 
 

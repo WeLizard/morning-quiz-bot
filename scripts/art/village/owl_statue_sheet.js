@@ -1,8 +1,8 @@
-// Close-up sheet for the owner's review of Филиныч's statue (owl_statue.js): the farm trophies of today above,
+// Close-up sheet of Филиныч's statue (qw_farm/static/owl_statue_art.js): the farm trophies of today above,
 // the four statues below, drawn by the farm's own functions on farm grass.
 import {makeS} from './common.js';
 import {specialDecor} from '/static/scene_expansion.js';
-import {owlStatue, TIERS} from './owl_statue.js';
+import {owlStatue, TIERS} from '/static/owl_statue_art.js';
 
 export async function render({scale = 3} = {}) {
   const cw = 110, ch = 120, cols = 4;

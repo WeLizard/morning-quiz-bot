@@ -36,3 +36,37 @@ test('every day of the week has its own drawn icon',()=>{
  for(const id of ids)assert.ok(icons.includes(`<symbol id="${id}"`),id);
  assert.doesNotMatch(icons,/<symbol id="feather"[^>]*><ellipse/,'the feather is a feather, not an egg');
 });
+
+// Филиныч's statue (catalog owl_statue): opens at 30 days, stands once, drawn in the tier the days have reached.
+const {pathToFileURL}=require('node:url');
+const STATIC=path.join(root,'qw_farm/static');
+const statueSpec={id:'owl_statue',name:'Статуя Филиныча',cost:0,level:1,w:1,h:1,decor:true,statue:true,source:'Неделя Филиныча: 30 дней на ферме'};
+const account=(tier,name)=>({level:5,coins:0,secrets:[],economy:{unlocked:[]},merchant:{curios:[]},login_week:{statue:{tier,name}}});
+
+test('the statue waits for 30 days in the catalogue, then is free once',async()=>{
+ const N=await import(pathToFileURL(path.join(STATIC,'farm_nav.js')).href),catalog={crops:{},buildings:{owl_statue:statueSpec}};
+ const entry=(me,objects=[])=>N.catalogEntries(catalog,me,objects).find(e=>e.id==='owl_statue');
+ const locked=entry(account(null,null));
+ assert.equal(locked.locked,true);assert.equal(locked.lock,'Неделя Филиныча: 30 дней на ферме');assert.equal(locked.section,'decor');
+ const open=entry(account('bronze','Бронзовый Филиныч'));
+ assert.equal(open.locked,false);assert.equal(open.poor,false,'free even with no coins');
+ assert.equal(open.spec.tier,'bronze');assert.equal(open.spec.tierName,'Бронзовый Филиныч');
+ const placed=entry(account('bronze','Бронзовый Филиныч'),[{type:'owl_statue',x:1,y:1,w:1,h:1}]);
+ assert.equal(placed.locked,true);assert.equal(placed.lock,'Уже стоит на ферме');
+ assert.match(app,/if\(e\.spec\?\.statue\)return `\$\{e\.spec\.tierName\} · бесплатно`;/);
+ assert.match(app,/const repeatable=[^\n]*!b\.curio[^\n]*!b\.statue\)/,'a one-per-farm piece closes the placement mode');
+});
+
+test('the scene draws the statue in the tier the server put on it',async()=>{
+ const E=await import(pathToFileURL(path.join(STATIC,'scene_expansion.js')).href);
+ const draw=tier=>{
+  const colours=[],c=new Proxy({},{get:(t,k)=>k in t?t[k]:()=>{},set:(t,k,v)=>{if(k==='fillStyle')colours.push(v);t[k]=v;return true;}});
+  const s={c,time:0,shadow(){},ellipse:(x,y,a,b,col)=>colours.push(col),poly:(p,col)=>colours.push(col),line:(a,b,x,y,col)=>colours.push(col)};
+  assert.equal(E.specialDecor(s,{type:'owl_statue',tier,x:0,y:0,w:1,h:1},{x:0,y:0}),true);
+  return new Set(colours);
+ };
+ assert.ok(draw('gold').has('#d8b360'));assert.ok(!draw('gold').has('#a8743f'));
+ assert.ok(draw('bronze').has('#a8743f'));assert.ok(draw('silver').has('#b6c5bf'));
+ assert.ok(draw(undefined).has('#c9c2a8'),'no tier on the object: the stone plaque');
+ assert.match(fs.readFileSync(path.join(root,'qw_farm/api.py'),'utf8'),/'owl_statue_art\.js'/,'the server serves the art module');
+});

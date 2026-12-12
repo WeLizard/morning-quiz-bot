@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261212-starmap';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261212-starmap-statue';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -18,7 +18,7 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261212-road';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261212-starmap';
+import * as NAV from './farm_nav.js?v=20261212-starmap-statue';
 import {drawPlotCard} from './lumberjack_art.js';
 import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261212-starmap';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261212-stars';
@@ -1094,11 +1094,12 @@ function thumbCanvas(spec,cls='catalog-thumb',w=200,h=150){
  if(img){const g=c.getContext('2d'),k=Math.min(w/img.width,h/img.height),dw=img.width*k,dh=img.height*k;g.drawImage(img,(w-dw)/2,h-dh,dw,dh);}
  return c;
 }
-const entrySpec=e=>e.kind==='tree'?{species:e.id}:{type:e.id,w:e.w,h:e.h};
+const entrySpec=e=>e.kind==='tree'?{species:e.id}:{type:e.id,w:e.w,h:e.h,...(e.spec?.tier?{tier:e.spec.tier}:{})};
 function entryPicture(e,cls,w,h){if(e.kind==='crop'){const n=el('span',null,`${cls} is-icon`);n.append(icon(e.id));return n;}return thumbCanvas(entrySpec(e),cls,w,h);}
 function entryLine(e){
  if(e.locked)return e.lock;
  if(e.giftQty)return `Подарок ×${e.giftQty} · ${e.w}×${e.h}`;
+ if(e.spec?.statue)return `${e.spec.tierName} · бесплатно`;
  if(e.kind==='crop'){const c=S.catalog.crops[e.id],st=seedStats(c,S.catalog.items[c.id].price,S.speed,S.catalog.crop_classes);return `${fmt(c.cost)} мон. · ${seedTimeText(st.seconds)}`;}
  if(e.kind==='tree'){const o=NAV.bestOption(e.row);return o&&!o.price?'саженец есть · 1×1':`${fmt(o?.price??e.cost)} мон. · 1×1`;}
  return `${fmt(e.cost)} мон. · ${e.w}×${e.h}`;
@@ -1317,15 +1318,15 @@ const decorGiftQty=id=>S.me?.farm_reward_decor?.[id]||0;
 function beginPlacement(spec,obj=null){if(villageVisible())exitVillage();S.placing={spec,obj,cell:null,gift:!obj&&decorGiftQty(spec.id)>0};scene.placement={spec,ignore:obj?.id};closePanel();renderPlacement();}
 function cancelPlacement(){S.placing=null;scene.placement=null;$('placement').hidden=true;}
 // Beds and decor can be placed one after another: the mode stays open until «Готово», Esc, or the money/limit runs out.
-// A curio or a keepsake stands only once: the mode closes after it.
-const repeatable=spec=>{const b=spec&&S.catalog.buildings[spec.id];return !!spec&&!spec.obj&&(spec.id==='plot'||!!b?.decor&&!b.curio&&!b.keepsake);};
+// A curio, a keepsake and Филиныч's statue stand once per farm: after placing one the mode closes.
+const repeatable=spec=>{const b=spec&&S.catalog.buildings[spec.id];return !!spec&&!spec.obj&&(spec.id==='plot'||!!b?.decor&&!b.curio&&!b.keepsake&&!b.statue);};
 function renderPlacement(){let n=$('placement'),p=S.placing;if(!p){n.hidden=true;return;}n.hidden=false;const again=repeatable(p.spec);
  const hint=(p.committing?'Сохраняем размещение…':p.cell?`Клетка ${p.cell.x+1}, ${p.cell.y+1} · нажми ещё раз или «Поставить»`:'Нажми на свободную клетку карты')+(p.count?` · поставлено: ${p.count}`:again?' · можно ставить подряд':'');
  const tree=p.spec.tree?ORCH.saplingRows(S.catalog,S.me,ORCH.view(S.me)).find(r=>r.id===p.spec.tree.species):null;
  const head=el('header',null,'placement-head'),copy=el('span',null,'placement-copy');
- const spec=p.obj?(p.obj.type==='tree'?{species:p.obj.species}:{type:p.obj.type,w:p.obj.w,h:p.obj.h}):tree?{species:tree.id}:p.spec.id&&S.catalog.buildings[p.spec.id]||p.spec.id==='plot'?{type:p.spec.id,w:p.spec.w||1,h:p.spec.h||1}:null;
+ const tier=(p.obj||p.spec)?.tier,spec=p.obj?(p.obj.type==='tree'?{species:p.obj.species}:{type:p.obj.type,w:p.obj.w,h:p.obj.h,tier}):tree?{species:tree.id}:p.spec.id&&S.catalog.buildings[p.spec.id]||p.spec.id==='plot'?{type:p.spec.id,w:p.spec.w||1,h:p.spec.h||1,tier}:null;
  if(spec)head.append(thumbCanvas(spec,'placement-thumb',96,72));
- const gift=decorGiftQty(p.spec.id),payment=p.gift?(gift?`Подарок ×${gift} · бесплатно`:'Подарок'):`${fmt(p.spec.cost||0)} мон.`;
+ const gift=decorGiftQty(p.spec.id),payment=p.gift?(gift?`Подарок ×${gift} · бесплатно`:'Подарок'):p.spec.cost?`${fmt(p.spec.cost)} мон.`:'бесплатно';
  const sub=p.obj?'Перемещение бесплатно':tree?`Дерево · ${p.spec.cost?`${fmt(p.spec.cost)} мон.`:'саженец'} · 1×1`:`${p.spec.w||1}×${p.spec.h||1} · ${payment}`;
  copy.append(el('strong',p.obj?`Переместить: ${objName(p.obj)}`:tree?tree.name:p.spec.name),el('small',sub));head.append(copy);
  n.replaceChildren(head);
@@ -2387,7 +2388,8 @@ function renderLoginWeek(p){
  if(next)note(`${w.today?'Завтра':'Сегодня'}: ${next.day===7?'сундук — ':''}${next.text}.`,c);
  else note('Неделя собрана. Завтра начнётся новая.',c);
  if(!w.today){const stack=el('div',null,'qw-btn-stack');stack.append(button('Забрать подарок',claimLogin,'primary',S.busy));c.append(stack);}
- const st=w.statue,line=st.next?`${st.name?st.name+'. ':''}До ${st.goal} — ${DAYS(st.left)}.`:`${st.name} — все ступени пройдены.`;
+ const st=w.statue,unplaced=!!st.tier&&!(S.me.objects||[]).some(o=>o.type==='owl_statue');
+ const line=(st.next?`${st.name?st.name+'. ':''}До ${st.goal} — ${DAYS(st.left)}.`:`${st.name} — все ступени пройдены.`)+(unplaced?' Поставь её из «Каталога», раздел «Декор».':'');
  const sp=el('p',null,'week-statue');sp.append(el('strong',`Статуя Филиныча: ${DAYS(w.total)} на ферме. `),el('span',line));c.append(sp);
  note('Пропущенный день не сбрасывает неделю: подарок дождётся тебя.',c);
  p.append(c);

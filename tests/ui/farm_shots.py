@@ -1147,10 +1147,17 @@ def scenario_finds(page, tag, full):
     shot(page, 'finds-ducklings', tag)
 
 
+def _drop_statue(page):
+    for o in farm_state(page)['objects']:
+        if o['type'] == 'owl_statue':
+            command(page, 'demolish', {'object': o['id'], 'revision': o['revision']})
+
+
 def scenario_week(page, tag, full):
     """«Неделя Филиныча» (owner 2026-12-12): Филиныч offers today's gift in his corner, the card on the order board shows
     the week and the statue; the claim from the bubble pays day 2 and, on the 30th day, brings the plaque."""
     _stand_state('--level', '10', '--login-days', '29')
+    _drop_statue(page)                         # the 30th day brings the plaque: the card asks to place it
     page.evaluate("() => localStorage.removeItem('qw-farm.week-hint')")
     reload(page)
     print(tag, 'week: hint', page.locator('.owl-hint', has_text='Неделя Филиныча').count())
@@ -1166,6 +1173,45 @@ def scenario_week(page, tag, full):
     card.scroll_into_view_if_needed()
     shot(page, 'week-claimed', tag)
 
+
+
+def scenario_statue(page, tag, full):
+    """Филиныч's statue (owner 2026-12-12): at 100 days the catalogue offers it free in its bronze look, the player
+    places it by hand, then the same statue as a stone plaque, bronze, silver and gold, with a close-up of each."""
+    _stand_state('--level', '10', '--login-days', '100')
+    _drop_statue(page)                         # every size starts without the statue: the whole player path again
+    page.evaluate("d => localStorage.setItem('qw-farm.week-hint', String(d))", farm_state(page)['login_week']['day'])   # today's bubble seen
+    reload(page)
+    page.click('#catalog-button')
+    page.wait_for_timeout(800)
+    page.fill('.catalog-search input', 'Филин')
+    page.wait_for_timeout(600)
+    shot(page, 'statue-catalog', tag)
+    page.locator('#panel-content .catalog-cell button', has_text='Статуя Филиныча').first.click()
+    page.wait_for_timeout(800)
+    box = page.locator('#farm-canvas').bounding_box()
+    spot = None
+    for fx, fy in ((.5, .55), (.45, .6), (.55, .5), (.4, .5), (.6, .6), (.5, .45), (.35, .6), (.65, .5)):
+        x, y = box['x'] + box['width'] * fx, box['y'] + box['height'] * fy
+        page.mouse.click(x, y)
+        page.wait_for_timeout(400)
+        put = page.locator('#placement button', has_text='Поставить')
+        if put.count() and put.first.is_enabled():
+            shot(page, 'statue-placing', tag)
+            put.first.click()
+            page.wait_for_timeout(1500)
+            if any(o['type'] == 'owl_statue' for o in farm_state(page)['objects']):
+                spot = (x, y)
+                break
+    print(tag, 'statue: placed at', spot, '; placement open:', page.locator('#placement:not([hidden])').count())
+    assert spot, 'the statue was not placed'
+    for days, tier in ((30, 'plaque'), (100, 'bronze'), (200, 'silver'), (365, 'gold')):
+        _stand_state('--login-days', str(days))
+        reload(page)
+        shot(page, f'statue-{tier}', tag)
+        page.wait_for_timeout(200)
+        page.screenshot(path=str(OUT / f'statue-{tier}-closeup-{tag}.png'),
+                        clip=dict(x=max(0, spot[0] - 90), y=max(0, spot[1] - 150), width=180, height=200))
 
 def _pack_perfect(pile):
     weight = dict(saffron=1, dishes=2, silk=2, carpet=3, spice=3, oil=4, pot=5)

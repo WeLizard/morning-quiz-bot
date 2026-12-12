@@ -137,3 +137,38 @@ def test_broken_state_is_rejected():
     s['login_week'] = dict(day=0, total=-1)
     with pytest.raises(FarmError):
         validate_state(s)
+
+
+def build_statue(s, x=3, y=3):
+    return apply(s, s, 'build', dict(type='owl_statue', x=x, y=y), T0, f'statue-{x}-{y}-{len(s["events"])}')
+
+
+def test_the_statue_opens_at_thirty_days_and_stands_once_for_free():
+    s = state()
+    s['login_week'] = dict(day=-1, total=29)
+    with pytest.raises(FarmError) as caught:
+        build_statue(s)
+    assert caught.value.code == 'statue_locked'
+    text = claim(s)
+    assert 'Статуя ждёт тебя в «Каталоге», в разделе «Декор».' in text
+    coins = s['coins']
+    build_statue(s)
+    assert s['coins'] == coins and [o['type'] for o in s['objects']].count('owl_statue') == 1
+    with pytest.raises(FarmError) as caught:
+        build_statue(s, 5, 5)
+    assert caught.value.code == 'statue_placed'
+    validate_state(s)
+
+
+def test_owner_and_visitor_see_the_tier_the_days_have_reached():
+    s, guest = state(), state()
+    guest['id'] = 'guest-farm'
+    s['settings']['visibility'] = 'public'
+    s['login_week'] = dict(day=-1, total=30)
+    build_statue(s)
+    for total, tier in ((30, 'plaque'), (100, 'bronze'), (200, 'silver'), (365, 'gold')):
+        s['login_week']['total'] = total
+        for viewer in (s, guest):
+            statue = next(o for o in project(s, viewer, T0)['objects'] if o['type'] == 'owl_statue')
+            assert statue['tier'] == tier
+    assert 'tier' not in next(o for o in s['objects'] if o['type'] == 'owl_statue')   # stored farm stays clean

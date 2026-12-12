@@ -1,11 +1,8 @@
-// Филиныч's statue for «Неделя Филиныча» (qw_farm/login_week.py STATUE): it grows with the claimed days —
-// 30 a stone plaque, 100 bronze, 200 silver, 365 gold. Proposal for the owner's review: not wired into the game yet.
-// Drawn with the farm's own primitives (FarmScene.shadow/ellipse/poly/line), in the manner of the farm trophies
-// (scene_expansion.js lateDecor: the same stone plinth #b1ae94/#d0c8aa and the same metal colours), and the owl is
-// the approved resident figure of Филиныч (host-residents.js filinych) cast in metal.
-// After approval owlStatue moves into scene_expansion.js next to the trophies.
-//   python scripts/art/village/preview_owl_statue.py   -> .local/owl-statue-preview/ (sheet: owl_statue_sheet.js)
-// No imports: preview_owl_statue.py also serves this file into the real farm page of the review stand.
+// Филиныч's statue (catalog BUILDINGS.owl_statue, qw_farm/login_week.py STATUE): it grows with the claimed days of
+// «Неделя Филиныча» — 30 a stone plaque, 100 bronze, 200 silver, 365 gold; the projection puts the tier on the object.
+// Drawn in the manner of the farm trophies (scene_expansion.js lateDecor: the same stone plinth #b1ae94/#d0c8aa and
+// metal colours); the owl is the resident figure of Филиныч (host-residents.js filinych) cast in metal.
+// Approved by the owner 2026-12-12. Close-up sheet: python scripts/art/village/preview_owl_statue.py
 
 export const TIERS = ['plaque', 'bronze', 'silver', 'gold'];
 // base, light, dark, shine, pupil — bronze, silver and gold as the trophies have them

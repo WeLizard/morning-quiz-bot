@@ -561,10 +561,11 @@ export class FarmScene {
  // Catalogue miniature (E1): one object painted by the scene's own drawObject into a cached canvas, in daylight,
  // on its footprint of grass, without ready marks or clocks, then cropped to the painted pixels. The live map is untouched.
  thumb(spec){
-  const tree=!!spec.species,key=tree?'tree:'+spec.species:spec.type,cache=this.thumbs||(this.thumbs=new Map());
+  const tree=!!spec.species,key=tree?'tree:'+spec.species:spec.type+(spec.tier?':'+spec.tier:''),cache=this.thumbs||(this.thumbs=new Map());
   if(cache.has(key))return cache.get(key);
   const o={id:'\u0000thumb',type:tree?'tree':spec.type,x:0,y:0,w:spec.w||1,h:spec.h||1,revision:0,level:1,jobs:[],animal:null,animal_job:null};
   if(tree)Object.assign(o,{species:spec.species,harvests:30,planted_at:0,fruit:{started_at:0,ready_at:1}});
+  if(spec.tier)o.tier=spec.tier;   // Филиныч's statue: the look of the tier the player has reached
   const b=objectBounds(o),k=2,w=Math.ceil((b.x1-b.x0)*k),h=Math.ceil((b.y1-b.y0)*k),cv=document.createElement('canvas');cv.width=w;cv.height=h;
   const g=cv.getContext('2d');g.setTransform(k,0,0,k,-b.x0*k,-b.y0*k);
   const keep={c:this.c,lighting:this.lighting,selected:this.selected,lanternLights:this.lanternLights,lightMarkers:this.lightMarkers};

@@ -20,6 +20,7 @@ import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261211-sources2';
 import {drawPlotCard} from './lumberjack_art.js';
+import {createFarLands,landOf,FAR_LANDS} from './far_lands_map.js?v=20261212-lands';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261212-stars';
 import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
@@ -189,6 +190,8 @@ function syncFarmMotion(){
 const villageReduced=()=>!farmAnimationsEnabled();
 const villageClamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 let villageIO=null,villageWorldEl=null,villageVisBound=false;
+// «Дальние земли» map (§4а.9): null = the map alone, 'list' = all lands as cards, a land id = that land's sheet.
+let landsSheet=null,landsMap=null;
 // strolls of the residents (villageRoam below) and the «Праздник» decor layer (syncVillageStage)
 const VILLAGE_ROAM={speed:40,home:8,away:6,reach:[110,320],step:.36};
 const villageRoamState=new Map();let villageRoamEpoch=Date.now()/1000,villageRoamSheet=null;
@@ -745,13 +748,14 @@ async function openMenuTab(id){
  selectTab(id);
  if(wasOpen)$('farm-menu-button')?.focus({preventScroll:true});
 }
-function selectTab(id){if(dashaGameOpen)closeDashaGame();if(olegGameOpen)closeOlegGame();if(ballistaGameOpen)closeBallistaGame();if(pieGameOpen)closePieGame();if(santaGameOpen)closeSantaGame();const wasVillage=S.tab==='village';farmViewEpoch++;if(id==='village'&&S.me&&S.farm?.id!==S.me.id){S.farm=S.me;scene.set(S.me,S.catalog);updateHUD();renderSeeds();}S.tab=id;S.selected=null;scene.selected=null;if(id!=='village'){villageResident=null;villageSheet=null;if(wasVillage&&typeof villagePresenceStop==='function')villagePresenceStop();}if(id==='village'){villageResident=null;villageSheet=null;document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');if(!wasVillage&&typeof villagePresenceStart==='function')villagePresenceStart();}else showPanel();renderRail();renderPanel();}
+function selectTab(id){if(dashaGameOpen)closeDashaGame();if(olegGameOpen)closeOlegGame();if(ballistaGameOpen)closeBallistaGame();if(pieGameOpen)closePieGame();if(santaGameOpen)closeSantaGame();const wasVillage=S.tab==='village';farmViewEpoch++;if(id==='village'&&S.me&&S.farm?.id!==S.me.id){S.farm=S.me;scene.set(S.me,S.catalog);updateHUD();renderSeeds();}S.tab=id;S.selected=null;scene.selected=null;if(id!=='village'){villageResident=null;villageSheet=null;if(wasVillage&&typeof villagePresenceStop==='function')villagePresenceStop();}if(id==='village'){villageResident=null;villageSheet=null;document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');if(!wasVillage&&typeof villagePresenceStart==='function')villagePresenceStart();}else if(id==='expeditions'&&S.me&&own()){landsSheet=null;document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');}else showPanel();renderRail();renderPanel();}
 function exitVillage(){villageSheet=null;selectTab('orders');closePanel();}
-function returnToFarm(){if(villageVisible())exitVillage();else backHome();}
+function returnToFarm(){if(villageVisible())exitVillage();else if(landsVisible())exitLands();else backHome();}
 function resetVillageView(){if(typeof villagePresenceStop==='function')villagePresenceStop();villageResident=null;villageSheet=null;villageSceneSignature='';villagePos=[...VILLAGE_START];villageWalkStop();syncVillageScene();villageCenter(villagePos,false);if(S.tab==='village'&&typeof villagePresenceStart==='function')villagePresenceStart();}
 function openVillageTownHall(section=null){if(!villageVisible())selectTab('village');villageResident=null;villageSheet='townhall';showPanel();renderPanel();const title=$('panel-head').querySelector('h2');if(title){title.tabIndex=-1;title.focus({preventScroll:true});}if(section){const details=[...$('panel-content').querySelectorAll('.village-services')].find(n=>n.dataset.villageService===section);if(details){details.open=true;details.scrollIntoView({block:'nearest'});}}}
-function syncScenePause(){scene.setPaused(!!S.fieldGame||villageVisible());}
+function syncScenePause(){scene.setPaused(!!S.fieldGame||villageVisible()||landsVisible());}
 function villageVisible(){return !!S.me&&S.tab==='village';}
+function landsVisible(){return !!S.me&&own()&&S.tab==='expeditions';}
 let seedCardVisible=false,seedCardTimer=0;
 function showSeedCard(ms=0){seedCardVisible=true;clearTimeout(seedCardTimer);updateSeedCard();if(ms)seedCardTimer=setTimeout(hideSeedCard,ms);}
 function hideSeedCard(){clearTimeout(seedCardTimer);seedCardVisible=false;$('seedcard').hidden=true;}
@@ -848,7 +852,7 @@ function clickObject(o,cell){hideStoneSpeech();
  farmViewEpoch++;S.selected=o.id;S.tab='object';scene.focus(o);showPanel();renderRail();renderPanel();
 }
 function renderPanel(){
- syncVillageScene();if(typeof syncFestivalWorld==='function')syncFestivalWorld();if(!S.me)return;let p=$('panel-content');const villageFocus=S.tab==='village'?document.activeElement?.dataset?.villageFocus:null;const villageServices=S.tab==='village'?[...p.querySelectorAll('.village-services[open]')].map(n=>n.dataset.villageService):[];const villagePanelKey=S.tab==='village'?JSON.stringify([villageSheet,villageResident]):null;const oldScroll=S.lastRenderedTab===S.tab&&(S.tab!=='village'||S.lastRenderedVillageSheet===villagePanelKey)?p.scrollTop:0;S.lastRenderedTab=S.tab;S.lastRenderedVillageSheet=villagePanelKey;p.replaceChildren();
+ syncVillageScene();syncLandsScene();if(typeof syncFestivalWorld==='function')syncFestivalWorld();if(!S.me)return;let p=$('panel-content');const villageFocus=S.tab==='village'?document.activeElement?.dataset?.villageFocus:null;const villageServices=S.tab==='village'?[...p.querySelectorAll('.village-services[open]')].map(n=>n.dataset.villageService):[];const villagePanelKey=S.tab==='village'?JSON.stringify([villageSheet,villageResident]):null;const oldScroll=S.lastRenderedTab===S.tab&&(S.tab!=='village'||S.lastRenderedVillageSheet===villagePanelKey)?p.scrollTop:0;S.lastRenderedTab=S.tab;S.lastRenderedVillageSheet=villagePanelKey;p.replaceChildren();
  if(!own()&&S.tab!=='object'&&S.tab!=='neighbors'){renderVisit(p);panelRenderSignature=panelSnapshot();return;}
  scene.zones=null;scene.areaPreview=null;scene.dirty=true;
  if(S.tab==='lake')renderLake(p);else if(S.tab==='arbor')renderArbor(p);else if(S.tab==='plantations')renderPlantations(p);else{const fn={orders:renderOrders,inventory:renderInventory,land:renderLand,catalog:renderCatalog,production:renderProduction,neighbors:renderNeighbors,journal:renderJournal,settings:renderSettings,object:renderObject,objects:renderObjects,team:renderTeam,forest:renderForest,expeditions:typeof renderExpeditions==='function'?renderExpeditions:undefined,secrets:renderSecrets,village:renderVillage,fields:renderFields,orchard:typeof renderOrchard==='function'?renderOrchard:undefined,dyeworks:typeof renderDyeworks==='function'?renderDyeworks:undefined,festival:typeof renderFestivalTab==='function'?renderFestivalTab:undefined}[S.tab]||renderOrders;fn(p);}if(S.tab==='orders'&&typeof festivalBanner==='function')festivalBanner(p);for(const n of p.querySelectorAll('.village-services'))n.open=villageServices.includes(n.dataset.villageService);document.body.classList.toggle('catalog-open',S.tab==='catalog');p.scrollTop=oldScroll;if(villageFocus){const target=[...p.querySelectorAll('[data-village-focus]')].find(n=>n.dataset.villageFocus===villageFocus)||p.querySelector('[data-village-focus=resident]');target?.focus({preventScroll:true});}panelRenderSignature=panelSnapshot();
@@ -1902,9 +1906,9 @@ const LAND_PLAY={weave:{play:'Плести самому',game:'«Плетёнк�
 // «Вьюк на двоих» (§4а.3): the joint load goes in turns; it is the player's turn when the number of moves matches his side.
 function packMyTurn(trip,t=now()){const g=trip.game;return !!g&&g.kind==='pack'&&g.state==='open'&&g.expires_at>t&&g.moves.length%2===g.side;}
 function landWhy(route){const land=S.catalog.routes[route.land];return (S.me.expeditions?.trips?.[route.land]||0)>=1?'':`Откроется после первой экспедиции «${land?.name||''}».`;}
-function renderTrips(p,category){
- const fishing=category==='fishing',far=category==='expedition',onLand=category==='land';
- for(let trip of S.me.trips.filter(t=>tripCategory(t)===category)){
+function renderTrips(p,category,only=null){
+ const fishing=category==='fishing',far=category==='expedition',onLand=category==='land',mine=r=>!only||landOf(r)===only;
+ for(let trip of S.me.trips.filter(t=>tripCategory(t)===category&&mine(S.catalog.routes[t.route]))){
   let route=S.catalog.routes[trip.route],felling=fellRoute(route),c=card(route.name,trip.guide?S.catalog.helpers[trip.guide].name:trip.partner_name?`${onLand?'Вместе':'Караван вместе'} с соседом: ${trip.partner_name}`:fishing?'Твоя рыбалка':felling?'Твоя делянка':far?'Твоя экспедиция':onLand?'Твоя работа':'Твоя прогулка',route.icon);
   c.append(timer(trip.ready_at),goods(finalOutputs(trip),false));
   if(trip.game?.state==='done')c.append(el('p',bonusLine(trip,itemName),'note'));
@@ -1925,9 +1929,9 @@ function renderTrips(p,category){
   c.append(stack);
   p.append(c);
  }
- if(!onLand)note(`Лес, рыбалка и экспедиции делят два места: ${S.me.trips.length} / 2 занято. Ты и проводник или два проводника могут заниматься разными делами. ${fishing?'Улов':far?'Добыча':'Собранное'} не портится и ждёт возвращения.`,p);
- const routes=Object.values(S.catalog.routes).filter(r=>routeCategory(r)===category);
- if(!routes.length&&!onLand)note(fishing?'Места для рыбалки пока недоступны.':far?'Дальние края пока недоступны.':'Лесные тропы пока недоступны.',p);
+ if(!onLand&&!only)note(`Лес, рыбалка и экспедиции делят два места: ${S.me.trips.length} / 2 занято. Ты и проводник или два проводника могут заниматься разными делами. ${fishing?'Улов':far?'Добыча':'Собранное'} не портится и ждёт возвращения.`,p);
+ const routes=Object.values(S.catalog.routes).filter(r=>routeCategory(r)===category&&mine(r));
+ if(!routes.length&&!onLand&&!only)note(fishing?'Места для рыбалки пока недоступны.':far?'Дальние края пока недоступны.':'Лесные тропы пока недоступны.',p);
  for(let route of routes){
   if(route.helper){renderPlotRoute(route,p);continue;}
   if(route.joint){renderCaravanRoute(route,p);continue;}
@@ -1953,6 +1957,7 @@ function fellRoute(r){return r?.game==='fell';}
 // The player's own place is busy (a caravan with a neighbour takes a slot, not the place: expansion.start_trip).
 function soloBusy(){return S.me.trips.some(t=>!t.guide&&!t.partner);}
 function renderExpeditions(p){
+ if(landsSheet&&landsSheet!=='list'&&FAR_LANDS.lands[landsSheet]){renderLandSheet(p,landsSheet);return;}
  heading('Экспедиции','ЗА КРАСКОЙ — В ДАЛЬНИЕ КРАЯ');
  const lv=expeditionLevel();
  if(S.me.level<lv){note(`Дальние края откроются с ${lv} уровня. Там растут вайда, марена и шафран — сырьё для своей красильни.`,p);}
@@ -2033,6 +2038,63 @@ function renderExpeditionJournal(p){
  for(const n of j.notes||[]){const box=el('div',null,'expedition-note');box.append(el('b',n.title));for(const line of String(n.text).split('\n'))box.append(el('span',line));c.append(box);}
  if(!(j.notes||[]).length)c.append(el('p','В дороге попадаются записки старого красильщика. Пока ни одной.','note'));
  p.append(c);
+}
+// «Дальние земли» map (§4а.9): the expeditions tab shows the lands; a plate or a cart opens the land's sheet in the panel.
+function landsState(){
+ const t=now(),lands={},trips=[];
+ for(const tr of S.me.trips){
+  const cat=tripCategory(tr),r=S.catalog.routes[tr.route],land=landOf(r);
+  if(!['expedition','land'].includes(cat)||!FAR_LANDS.lands[land])continue;
+  const ready=tr.ready_at<=t;
+  trips.push({id:tr.id,land,kind:cat,started:tr.started_at,ready:tr.ready_at,label:`${r.name}: ${ready?'обоз вернулся, можно разобрать':cat==='land'?'идёт работа на земле':'обоз в пути'}`});
+ }
+ for(const id of Object.keys(FAR_LANDS.lands)){
+  const r=S.catalog.routes[id];if(!r)continue;
+  const open=S.me.level>=r.level,mine=trips.filter(x=>x.land===id),ready=mine.some(x=>x.ready<=t);
+  const work=Object.values(S.catalog.routes).some(w=>w.kind==='land'&&w.land===id)&&(S.me.expeditions?.trips?.[id]||0)>=1;
+  lands[id]={open,ready,status:!open?`с ${r.level} ур.`:mine.length?(ready?'обоз вернулся':mine.some(x=>x.kind==='land')?'идёт работа':'обоз в пути'):work?'экспедиция · работа':'экспедиция'};
+ }
+ return {lands,trips,selected:landsSheet};
+}
+// The map opens over the village end of the roads (bottom middle); phones pan sideways and a little up.
+function landsCenter(){const r=$('lands-scene');if(!r||!r.scrollWidth)return;const [vx,vy]=FAR_LANDS.village;r.scrollLeft=Math.max(0,vx/2400*r.scrollWidth-r.clientWidth/2);r.scrollTop=r.scrollHeight<=r.clientHeight*1.2?0:Math.max(0,vy/1800*r.scrollHeight-r.clientHeight*.72);}   // a map that almost fits shows its top: the far plates stay clear of the header
+function syncLandsScene(){
+ const area=document.querySelector('.scene-area'),visible=landsVisible();if(!area)return;
+ let root=$('lands-scene'),fresh=false;
+ if(!root){if(!visible)return;fresh=true;root=el('section',null,'village-scene lands-scene');root.id='lands-scene';root.tabIndex=0;root.setAttribute('aria-label','Карта Дальних земель. Прокручивай карту и выбирай землю по табличке; обозы в пути тоже открывают свою землю.');area.append(root);}
+ let hud=$('lands-hud');if(!hud){hud=el('div',null,'village-hud lands-hud');hud.id='lands-hud';hud.append(button('Списком',()=>openLand('list'),'qw-btn secondary lands-list'));area.append(hud);}
+ const entering=visible&&(fresh||root.hidden);
+ root.hidden=!visible;hud.hidden=!visible;document.body.classList.toggle('lands-open',visible);
+ if(!landsMap)landsMap=createFarLands({icon,now,onLand:id=>openLand(id),onCart:land=>openLand(land)});
+ landsMap.setActive(visible);
+ if(!visible)return;
+ if(!landsMap.world){villageBindWorld(root);root.addEventListener('scroll',landsCull,{passive:true});root.replaceChildren(landsMap.build());}
+ landsMap.sync(landsState());
+ requestAnimationFrame(()=>{if(entering)landsCenter();landsCull();});
+}
+// A plate or a cart that slides under the header, the «На ферму» card or «Списком» hides until the map is panned (as in the village).
+function landsCull(){
+ const root=$('lands-scene');if(!root||root.hidden)return;
+ const boxes=[document.querySelector('.topbar'),$('farm-card-door'),$('lands-hud')?.querySelector('.lands-list')].filter(Boolean).map(n=>n.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
+ // the header itself only clips what reaches under it; the floating buttons keep a 4 px gap round them
+ const head=document.querySelector('.topbar')?.getBoundingClientRect();
+ for(const b of root.querySelectorAll('.lands-world button')){const r=b.getBoundingClientRect(),hit=boxes.some(q=>{const m=head&&q.top===head.top&&q.bottom===head.bottom?0:4;return r.left<q.right+m&&r.right>q.left-m&&r.top<q.bottom+m&&r.bottom>q.top-m;});b.style.visibility=hit?'hidden':'';b.dataset.headerClipped=String(hit);}
+}
+function openLand(id){if(!landsVisible())selectTab('expeditions');landsSheet=id;showPanel();renderPanel();const title=$('panel-head').querySelector('h2');if(title){title.tabIndex=-1;title.focus({preventScroll:true});}}
+function exitLands(){landsSheet=null;selectTab('orders');closePanel();}
+// The land's sheet: its piece of the map, the expedition and the land work (the same cards as the list), the rare find.
+function renderLandSheet(p,id){
+ const route=S.catalog.routes[id],land=FAR_LANDS.lands[id],[x0,y0,x1,y1]=land.box,w=x1-x0,h=y1-y0;
+ heading(land.name,'ДАЛЬНИЕ ЗЕМЛИ');
+ const hero=el('div',null,'lands-hero');hero.setAttribute('role','img');hero.setAttribute('aria-label',`${land.name} на карте`);
+ for(const [k,v] of Object.entries({'--bs':`${(2400/w*100).toFixed(2)}%`,'--bx':`${(x0/(2400-w)*100).toFixed(2)}%`,'--by':`${(Math.max(0,y0)/(1800-h)*100).toFixed(2)}%`}))hero.style.setProperty(k,v);
+ hero.style.aspectRatio=`${w.toFixed(1)} / ${h.toFixed(1)}`;p.append(hero);
+ if(S.me.level<route.level)note(`Земля откроется с ${route.level} уровня. Пока над ней туман.`,p);
+ if(id==='south_caravan')renderCaravanInvite(p);
+ renderTrips(p,'expedition',id);
+ if(Object.values(S.catalog.routes).some(r=>r.kind==='land'&&r.land===id)){p.append(el('h3','Работа на земле','subheading'));renderTrips(p,'land',id);}
+ if(route.rare){const n=S.me.expeditions?.finds?.[route.rare]||0;p.append(card(itemName(route.rare),n?`Редкая находка земли · найдено: ${n}`:'Редкая находка земли · ещё не найдена',route.rare));}
+ const stack=el('div',null,'qw-btn-stack');stack.append(button('Все земли списком',()=>openLand('list'),'qw-btn secondary wide'));p.append(stack);
 }
 function plotArt(){
  const cv=el('canvas',null,'plot-art');cv.width=320;cv.height=136;cv.setAttribute('role','img');cv.setAttribute('aria-label','Старый ельник: пни, штабель брёвен, пила Степана');
@@ -2225,6 +2287,7 @@ function closePanel(){
   const target=returnSite?world.querySelector('[data-village-site="tavern"]'):[...world.querySelectorAll('[data-village-npc],[data-village-townhall],[data-village-place]')].find(n=>n.dataset.villageNpc===returnTo||n.dataset.villageTownhall===returnTo||n.dataset.villagePlace===returnTo);
   target?.focus({preventScroll:true});
  }
+ if(landsVisible()&&landsSheet){const was=landsSheet;landsSheet=null;syncLandsScene();$('lands-scene')?.querySelector(`[data-land="${was}"]`)?.focus({preventScroll:true});}
  document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');requestAnimationFrame(()=>scene.resize());
 }
 function showPanel(){document.body.classList.add('panel-open');document.body.classList.remove('panel-collapsed');requestAnimationFrame(()=>scene.resize());}
@@ -2504,7 +2567,7 @@ QW?.menu.register([
  {id:'farm-help',icon:'help',label:'Управление',onSelect:showControlsHelp}
 ],'Весёлый фермер');
 document.addEventListener('fullscreenchange',()=>{syncFullscreenState();scheduleSceneResize();});
-let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(farmMenuOpen&&!phoneLayout())closeFarmMenu();if(S.me)renderRail();scene.resize();villageCullHeaderControls();},100);});
+let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(farmMenuOpen&&!phoneLayout())closeFarmMenu();if(S.me)renderRail();scene.resize();villageCullHeaderControls();landsCull();},100);});
 const RENEW_AFTER=8*60*1000;let sessionRenewing=null;
 async function renewPlatformSession(){
  if(!S.me||S.config?.demo||!['telegram','guest'].includes(mode))return true;
@@ -3070,7 +3133,7 @@ function villageBuildWorld(){
 function syncVillageScene(){
  let root=$('village-scene');if(!root){root=el('section',null,'village-scene');root.id='village-scene';root.setAttribute('aria-label','Деревенская площадь');root.tabIndex=0;document.querySelector('.scene-area').append(root);}
  let hud=$('village-hud');if(!hud){hud=el('div',null,'village-hud');hud.id='village-hud';document.querySelector('.scene-area').append(hud);}
- const visible=villageVisible(),entering=visible&&root.hidden===true;root.hidden=!visible;hud.hidden=!visible;document.body.classList.toggle('village-open',visible);$('farm-canvas').inert=visible;if(!visible){villageWalkStop();villageResident=null;villageSheet=null;}syncScenePause();if(!visible)return;
+ const visible=villageVisible(),entering=visible&&root.hidden===true;root.hidden=!visible;hud.hidden=!visible;document.body.classList.toggle('village-open',visible||landsVisible());$('farm-canvas').inert=visible||landsVisible();if(!visible){villageWalkStop();villageResident=null;villageSheet=null;}syncScenePause();if(!visible)return;
  villageBindWorld(root);if(entering)villageCenter(villagePos,false);syncVillageFest();syncMerchantFlag();syncVillageMerchant();
  if(!villageVisBound&&document.addEventListener){villageVisBound=true;document.addEventListener('visibilitychange',()=>$('village-scene')?.classList?.toggle('village-paused',document.hidden));}
  const names=villageNames(),stage=villageStage(),jack=own()&&horsemanDisplay(S.me.horseman,now())?.stale===false&&S.me.horseman?.active===true,santaGuests=own()&&!!S.me?.village_games?.santa_battle?.available;

@@ -9,6 +9,9 @@ http://127.0.0.1:4185, so the proxy rewrites the request head to that address.  
     python scripts/review_stand.py state --level 33 --trips flood_meadows=1,steppe_kurgan=1   # scripts/dev_farm_state.py
     python scripts/review_stand.py down
 
+A worktree's stand is a compose project of its own (mqb-review-<worktree>); give it ports the main checkout's stand
+(4187/4188) does not use, e.g. --port 4189 --proxy 4190.
+
 The dev player appears after the first «Войти как dev-игрок» on the proxy address and the first visit of the farm.
 ``down`` removes the containers, the database volume, the proxy and every file ``up`` created.  Pick ports nobody uses.
 """
@@ -27,7 +30,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / '.local' / 'review-stand'
-PROJECT = 'mqb-review'
+# One stand per checkout: the main checkout keeps «mqb-review»; a worktree (.claude/worktrees/<name>) gets its own compose
+# project, so two sessions never share or tear down each other's containers and database (2026-12-12: a worktree's
+# «up» would have taken over the main checkout's running stand). Each still needs its own --port/--proxy.
+PROJECT = 'mqb-review' if ROOT.parent.name != 'worktrees' else 'mqb-review-' + ''.join(c for c in ROOT.name.lower() if c.isalnum())[:24]
 CONTAINER = f'{PROJECT}-mini-app-1'
 DSN = 'postgresql://mqb_dev:local-development-only@postgres:5432/morning_quiz_dev'
 APP_ORIGIN = '127.0.0.1:4185'

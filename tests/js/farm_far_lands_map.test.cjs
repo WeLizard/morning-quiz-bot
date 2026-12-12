@@ -1,0 +1,84 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const path=require('node:path');const {pathToFileURL}=require('node:url');const fs=require('node:fs');
+// «Дальние земли» map (qw_farm/static/far_lands_map.js, §4а.9): where a trip's cart stands, which way it looks, and that the
+// generated manifest (scripts/art/village/build_far_lands.py --install) gives every land a road, a plate and its fog.
+const load=()=>import(pathToFileURL(path.join(__dirname,'../../qw_farm/static/far_lands_map.js')).href);
+const LANDS=['flood_meadows','steppe_kurgan','stone_quarry','south_caravan','sea_coast','mountain_pasture','north_taiga','old_observatory'];
+
+test('a cart goes out, stays at the land and comes back; a finished trip waits outside the village',async()=>{
+ const {cartLeg}=await load();
+ // expedition: 40 % out, 20 % there, 40 % back
+ assert.deepEqual(cartLeg('expedition',0,100,0),{d:0,leg:'out'});
+ assert.deepEqual(cartLeg('expedition',0,100,20),{d:.5,leg:'out'});
+ assert.deepEqual(cartLeg('expedition',0,100,50),{d:1,leg:'stay'});
+ assert.equal(cartLeg('expedition',0,100,80).leg,'back');
+ assert.ok(Math.abs(cartLeg('expedition',0,100,80).d-.5)<1e-9);
+ assert.deepEqual(cartLeg('expedition',0,100,100),{d:.06,leg:'home'});
+ assert.deepEqual(cartLeg('expedition',0,100,5000),{d:.06,leg:'home'});
+ // land work: a short way there, most of the time at the land
+ assert.equal(cartLeg('land',0,100,10).leg,'out');
+ assert.equal(cartLeg('land',0,100,50).leg,'stay');
+ assert.equal(cartLeg('land',0,100,90).leg,'back');
+ // a clock behind the start (a fresh trip, server offset) keeps the cart at the village
+ assert.deepEqual(cartLeg('expedition',100,200,90),{d:0,leg:'out'});
+});
+
+test('a point along a road and the road direction there',async()=>{
+ const {pathAt}=await load();
+ const pts=[[0,0],[100,0],[100,100]];
+ assert.deepEqual(pathAt(pts,0),{x:0,y:0,dx:100,dy:0});
+ assert.deepEqual(pathAt(pts,.25),{x:50,y:0,dx:100,dy:0});
+ assert.deepEqual(pathAt(pts,.75),{x:100,y:50,dx:0,dy:100});
+ assert.deepEqual(pathAt(pts,1),{x:100,y:100,dx:0,dy:100});
+ assert.deepEqual(pathAt(pts,2),pathAt(pts,1));
+});
+
+test('the cart sprite faces the way it drives: up or down the screen, mirrored for leftwards',async()=>{
+ const {cartPlace}=await load();
+ const upRight=[[0,100],[100,0]];          // from the village (bottom left) up and right
+ let c=cartPlace(upRight,'expedition',0,100,10);
+ assert.equal(c.view,'up');assert.equal(c.flip,false);assert.equal(c.moving,true);
+ c=cartPlace(upRight,'expedition',0,100,80);   // coming back: down and left
+ assert.equal(c.view,'down');assert.equal(c.flip,true);assert.equal(c.moving,true);
+ c=cartPlace(upRight,'expedition',0,100,50);
+ assert.equal(c.leg,'stay');assert.equal(c.moving,false);
+ c=cartPlace(upRight,'expedition',0,100,120);
+ assert.equal(c.leg,'home');assert.equal(c.moving,false);assert.equal(c.view,'down');
+});
+
+test('the land of a route: an expedition is its own land, a land work names its expedition',async()=>{
+ const {landOf}=await load();
+ assert.equal(landOf({id:'sea_coast',kind:'expedition'}),'sea_coast');
+ assert.equal(landOf({id:'coast_net',kind:'land',land:'sea_coast'}),'sea_coast');
+ assert.equal(landOf(undefined),undefined);
+});
+
+test('the manifest: every land has a plate in the world, its fog and a road from the village that ends at it',async()=>{
+ const {FAR_LANDS,LAND_ICONS}=await load();
+ assert.deepEqual(Object.keys(FAR_LANDS.lands).sort(),[...LANDS].sort());
+ const fogIds=[...FAR_LANDS.fog.matchAll(/id="fog-([a-z_]+)"/g)].map(m=>m[1]).sort();
+ assert.deepEqual(fogIds,[...LANDS].sort());
+ const [vx,vy]=FAR_LANDS.village;
+ for(const id of LANDS){
+  const land=FAR_LANDS.lands[id],[px,py]=land.plate,road=FAR_LANDS.paths[id];
+  assert.ok(px>60&&px<2340&&py>40&&py<1800,`${id}: plate inside the world`);
+  assert.ok(LAND_ICONS[id],`${id}: icon`);
+  assert.ok(road.length>=5,`${id}: a road`);
+  assert.ok(Math.hypot(road[0][0]-vx,road[0][1]-vy)<10,`${id}: the road starts at the village`);
+  const [ex,ey]=road[road.length-1];
+  assert.ok(Math.hypot(ex-land.at[0],ey-land.at[1])<200,`${id}: the road ends at the land`);
+ }
+ for(const v of ['down','up'])assert.match(FAR_LANDS.cart[v],/^<svg [^>]*viewBox=/);
+ assert.ok(FAR_LANDS.smoke.length>=3&&FAR_LANDS.sails.length===1&&FAR_LANDS.gulls.length>=3);
+ assert.ok(FAR_LANDS.lights.some(l=>l[2]==='beacon')&&FAR_LANDS.lights.some(l=>l[2]==='fire'));
+ // a light inside a land hides with the land under its fog: the taiga hut, the lighthouse; the village's own windows never do
+ assert.ok(FAR_LANDS.lights.some(l=>l[3]==='north_taiga')&&FAR_LANDS.lights.find(l=>l[2]==='beacon')[3]==='sea_coast');
+ assert.ok(FAR_LANDS.lights.filter(l=>l[3]==='').length>=8);
+});
+
+test('the map files are served and linked: assets list, stylesheet and the app import',()=>{
+ const root=path.join(__dirname,'../..'),api=fs.readFileSync(path.join(root,'qw_farm/api.py'),'utf8'),html=fs.readFileSync(path.join(root,'qw_farm/static/index.html'),'utf8'),app=fs.readFileSync(path.join(root,'qw_farm/static/app.js'),'utf8');
+ for(const f of ['far-lands.svg','far_lands_manifest.js','far_lands_map.js','far_lands_map.css'])assert.ok(api.includes(`'${f}'`),f);
+ assert.match(html,/far_lands_map\.css/);
+ assert.match(app,/from '\.\/far_lands_map\.js/);
+ assert.ok(!/style=/.test(fs.readFileSync(path.join(root,'qw_farm/static/far_lands_manifest.js'),'utf8')),'no inline styles under the farm CSP');
+});

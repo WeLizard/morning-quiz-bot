@@ -255,7 +255,7 @@ test('panel refresh retains focused service, open section and scroll position',(
  Object.defineProperty(panel,'scrollTop',{get:()=>scroll,set:value=>{scroll=Math.min(value,panel.services.some(n=>n.open)?500:20);}});
  panel.querySelectorAll=selector=>selector==='.village-services[open]'?panel.services.filter(n=>n.open):selector==='.village-services'?panel.services:panel.focuses;
  panel.querySelector=()=>null;h.nodes.set('panel-content',panel);
- h.ctx.own=()=>true;h.ctx.panelSnapshot=()=>'';h.ctx.panelRenderSignature='';
+ h.ctx.own=()=>true;h.ctx.panelSnapshot=()=>'';h.ctx.panelRenderSignature='';h.ctx.syncLandsScene=()=>{};
  for(const name of ['renderOrders','renderInventory','renderLand','renderCatalog','renderProduction','renderNeighbors','renderJournal','renderSettings','renderObject','renderObjects','renderTeam','renderForest','renderSecrets','renderFields'])h.ctx[name]=()=>{};
  h.ctx.renderVillage=()=>{const next=new Node('details');next.dataset.villageService='Фонд и праздник';panel.services=[next];const focus=new Node('summary');focus.dataset.villageFocus='service:Фонд и праздник';panel.focuses=[focus];};
  const code=source.slice(source.indexOf('function renderPanel()'),source.indexOf('/* ---- building upgrades'));

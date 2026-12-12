@@ -11,6 +11,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --trips flood_meadows=1,steppe_kurgan=1   # work on both lands open
     python scripts/dev_farm_state.py --farm <farm id> --level 34 --trips south_caravan=1   # a guest neighbour
     python scripts/dev_farm_state.py --level 36 --build dairy,teahouse,smokehouse,cannery      # workshops for new recipes
+    python scripts/dev_farm_state.py --trip-age steppe_kurgan=0.3     # the cart of a trip under way a third of the road out
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
@@ -140,6 +141,15 @@ async def main(args):
                 if catalog.ROUTES.get(route, {}).get('kind') != 'expedition':
                     raise SystemExit(f'not an expedition: {route}')
                 st['trips'][route] = int(n)
+        for pair in args.trip_age:         # an active trip as if this share of its time had passed (1 = back and waiting)
+            route, _, share = pair.partition('=')
+            trips = [t for t in farm.get('trips', []) if t['route'] == route]
+            if not trips:
+                raise SystemExit(f'no active trip on {route}')
+            for t in trips:
+                span = t['ready_at'] - t['started_at']
+                t['started_at'] = now - span * float(share)
+                t['ready_at'] = t['started_at'] + span
         if args.build:                     # through the game's command, on the farm as the app sees it (persistence.unpack)
             cols = dict(id=str(row['id']), coins=coins, xp=xp, revision=row['revision'], name=row['name'])
             keep = {k: farm[k] for k in cols if k in farm}
@@ -173,4 +183,6 @@ if __name__ == '__main__':
     parser.add_argument('--expeditions', type=int, metavar='N', help='expeditions the farm has come back from (0 clears them)')
     parser.add_argument('--build', metavar='TYPE,...', help='buildings to put on the farm if missing, e.g. dairy,teahouse')
     parser.add_argument('--trips', metavar='ROUTE=N,...', help='expeditions per land, e.g. flood_meadows=1,steppe_kurgan=1')
+    parser.add_argument('--trip-age', action='append', default=[], metavar='ROUTE=SHARE',
+                        help='an active trip as if SHARE of its time had passed, e.g. steppe_kurgan=0.3 (1 = back, waiting to be unloaded)')
     asyncio.run(main(parser.parse_args()))

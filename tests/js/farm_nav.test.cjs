@@ -291,12 +291,13 @@ test('return picture card works in guests and village; a late visit cannot reope
  let resolve;const own={id:'own'},guest={id:'guest'},calls=[];
  const ctx={S:{me:own,farm:guest,tab:'neighbors'},farmViewEpoch:0,API:'/api/farm',request:()=>new Promise(r=>{resolve=r;}),
  scene:{set:f=>calls.push(f.id),fit(){}},updateHUD(){},renderSeeds(){},renderPanel(){},renderRail(){},toast(){},
- document:{body:{classList:{remove(){}}}},villageVisible:()=>false,exitVillage:()=>calls.push('village-exit')};
+ document:{body:{classList:{remove(){}}}},villageVisible:()=>false,exitVillage:()=>calls.push('village-exit'),landsVisible:()=>false,exitLands:()=>calls.push('lands-exit')};
  vm.createContext(ctx);vm.runInContext(app.slice(app.indexOf('async function visit('),app.indexOf('function renderVisit(')),ctx);
  vm.runInContext(app.slice(app.indexOf('function returnToFarm('),app.indexOf('\n',app.indexOf('function returnToFarm('))),ctx);
  const pending=ctx.visit('other');ctx.returnToFarm();assert.equal(ctx.S.farm,own);assert.equal(ctx.S.tab,'orders');
  resolve({farm:{id:'other'}});await pending;assert.equal(ctx.S.farm,own);assert.deepEqual(calls,['own']);
  ctx.villageVisible=()=>true;ctx.returnToFarm();assert.equal(calls.at(-1),'village-exit');
+ ctx.villageVisible=()=>false;ctx.landsVisible=()=>true;ctx.returnToFarm();assert.equal(calls.at(-1),'lands-exit');   // «На ферму» from the far lands map
 });
 
 test('catalogue hover keeps row gaps and outlined categories use the shared button gap',()=>{

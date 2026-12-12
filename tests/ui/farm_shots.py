@@ -10,6 +10,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots sources   # «где взять» from a needed good
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots project   # a home project on the barn shelf and in the house
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hints     # Филиныч's advice bubble and its ⚙ switch
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots map       # the «Дальние земли» map, a cart, a land's sheet, close-ups
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -826,6 +827,51 @@ def scenario_stars(page, tag, full):
         page.get_by_text(text, exact=True).first.scroll_into_view_if_needed()
         page.wait_for_timeout(300)
         shot(page, name, tag)
+
+
+def scenario_map(page, tag, full):
+    """The «Экспедиции» tab as the far lands map (§4а.9): the map, the carts of the trips under way (start them on the stand
+    first, e.g. scripts/dev_farm_state.py --trip-age), a land's sheet, the list; on the full sizes close-ups at 3x."""
+    open_tab(page, 'expeditions')
+    shot(page, 'map', tag)
+    cart = page.locator('.lands-cart').first
+    if cart.count():
+        cart.evaluate("b => b.scrollIntoView({block: 'center', inline: 'center'})")
+        page.wait_for_timeout(300)
+        shot(page, 'map-cart', tag)
+    page.locator('.lands-plate[data-land=steppe_kurgan]').evaluate("b => b.scrollIntoView({block: 'center', inline: 'center'})")
+    page.wait_for_timeout(300)
+    page.locator('.lands-plate[data-land=steppe_kurgan]').click()
+    page.wait_for_timeout(700)
+    shot(page, 'map-sheet', tag)
+    page.locator('.panel-close:visible').first.click()
+    page.wait_for_timeout(400)
+    page.locator('.lands-list').click()
+    page.wait_for_timeout(700)
+    shot(page, 'map-list', tag)
+    if not full:
+        return
+    # close-ups: the same page at 3x, centred on the world point (world units 2400x1800)
+    w, h = page.viewport_size['width'], page.viewport_size['height']
+    ctx = page.context.browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=3, storage_state=page.context.storage_state())
+    big = ctx.new_page()
+    big.goto(page.url, wait_until='load')
+    _settle(big, 2200)
+    open_tab(big, 'expeditions')
+    spots = {'village': (1200, 1520), 'coast': (330, 420), 'caravan': (1995, 870), 'observatory': (1450, 300), 'kurgan': (1815, 1290)}
+    carts = big.evaluate("[...document.querySelectorAll('.lands-cart')].map(b => [b.dataset.land, parseFloat(b.style.left) * 24, parseFloat(b.style.top) * 18])")
+    for land, x, y in carts:
+        spots[f'cart-{land}'] = (x, y)
+    for name, (x, y) in spots.items():
+        big.evaluate("""([x, y]) => { const r = document.getElementById('lands-scene');
+            r.scrollLeft = x / 2400 * r.scrollWidth - r.clientWidth / 2; r.scrollTop = y / 1800 * r.scrollHeight - r.clientHeight / 2; }""", [x, y])
+        big.wait_for_timeout(500)
+        box = big.evaluate("""([x, y]) => { const r = document.getElementById('lands-scene'), b = r.getBoundingClientRect();
+            return [b.left + x / 2400 * r.scrollWidth - r.scrollLeft, b.top + y / 1800 * r.scrollHeight - r.scrollTop]; }""", [x, y])
+        cw, ch = min(w, 260), min(h, 200)
+        big.screenshot(path=str(OUT / f'map-close-{name}-{tag}.png'),
+                       clip={'x': max(0, min(w - cw, box[0] - cw / 2)), 'y': max(0, min(h - ch, box[1] - ch / 2)), 'width': cw, 'height': ch})
+    ctx.close()
 
 
 def _stand_state(*args):

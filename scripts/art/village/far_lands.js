@@ -6,6 +6,7 @@
 // the lights are layers of the game placed from the coordinates this render exports (meta).
 import {B,makeS,P,TW,TH} from './common.js';
 import {smallAnimal} from '/static/scene_expansion.js';
+import {SvgCtx} from './svg_ctx.js';
 
 export const LANDS = [
   // id, name, centre on the canvas (px), radius of its ground (px), ground
@@ -13,10 +14,10 @@ export const LANDS = [
   {id: 'steppe_kurgan', name: 'Степной курган', at: [2420, 1720], r: 380, ground: 'steppe', plate: [2470, 2010]},
   {id: 'stone_quarry', name: 'Каменный карьер', at: [620, 1120], r: 320, ground: 'quarry', plate: [620, 900]},
   {id: 'south_caravan', name: 'Южный караван', at: [2660, 1160], r: 360, ground: 'sand', plate: [2700, 930]},
-  {id: 'sea_coast', name: 'Морское побережье', at: [420, 560], r: 300, ground: 'coast', plate: [470, 380]},
+  {id: 'sea_coast', name: 'Морское побережье', at: [420, 560], r: 300, ground: 'coast', plate: [600, 630]},
   {id: 'mountain_pasture', name: 'Горное пастбище', at: [2700, 560], r: 380, ground: 'pasture', plate: [2720, 360]},
-  {id: 'north_taiga', name: 'Северная тайга', at: [1150, 720], r: 380, ground: 'taiga', plate: [1130, 480]},
-  {id: 'old_observatory', name: 'Старая обсерватория', at: [1930, 400], r: 300, ground: 'hill', plate: [1930, 170]},
+  {id: 'north_taiga', name: 'Северная тайга', at: [1150, 720], r: 380, ground: 'taiga', plate: [1180, 470]},
+  {id: 'old_observatory', name: 'Старая обсерватория', at: [1930, 400], r: 300, ground: 'hill', plate: [1930, 640]},
 ];
 const VILLAGE = [1600, 2060];
 const GROUND = {
@@ -35,7 +36,7 @@ const GROUND = {
 export async function render(opts = {}) {
   const W = 3200, H = 2400, OX = 1600, OY = -40, K = 1.55;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const ctx = cv.getContext('2d'); const s = makeS(ctx);
+  const ctx = cv.getContext('2d'); const s = makeS(ctx), S0 = s; s.sails = [];   // windmill sails are recorded, not painted (a live layer)
   ctx.setTransform(K, 0, 0, K, OX, OY);
   const scr = p => [Math.round(OX + K * p.x), Math.round(OY + K * p.y)];
   // a canvas point -> tile coordinates (z = 0)
@@ -324,7 +325,7 @@ export async function render(opts = {}) {
     s.ellipse(top.x, top.y - 31, 6, 3, '#9a7f5c');
     const d = P(x + .8, y + .15); s.poly([{x: d.x - 6, y: d.y - 2}, {x: d.x + 6, y: d.y - 5}, {x: d.x + 6, y: d.y - 19}, {x: d.x - 6, y: d.y - 16}], '#b8574c'); s.poly([{x: d.x - 4, y: d.y - 3}, {x: d.x + 4, y: d.y - 5}, {x: d.x + 4, y: d.y - 16}, {x: d.x - 4, y: d.y - 14}], '#9a463d');
   }
-  function horse(x, y) {
+  function horse(x, y, s = S0) {
     const p = P(x, y); s.shadow(p.x, p.y, 20, 6);
     for (const dx of [-9, -5, 6, 10]) s.line(p.x + dx, p.y - 12, p.x + dx + (dx > 0 ? 1 : -1), p.y, '#7a5a3c', 2.2);
     s.ellipse(p.x, p.y - 17, 14, 7, '#9c6b45'); s.ellipse(p.x + 2, p.y - 19, 9, 4, '#a9784f');
@@ -403,13 +404,18 @@ export async function render(opts = {}) {
     const d = P(x + .1, y + r); s.poly([{x: d.x - 7, y: d.y}, {x: d.x + 5, y: d.y - 1}, {x: d.x, y: d.y - 20}], '#6b5a44');
     s.line(tip.x, tip.y, tip.x, tip.y - 10, '#8a6a45', 1.4); s.poly([{x: tip.x, y: tip.y - 10}, {x: tip.x + 9, y: tip.y - 8}, {x: tip.x, y: tip.y - 6}], stripe);
   }
-  function wagon(x, y) {
-    const p = P(x, y); s.shadow(p.x, p.y, 30, 10);
-    B.fullBox(s, '#a47544', x - .7, y - .35, x + .7, y + .35, 6, 12, '#b88a58');
-    const a = P(x - .7, y + .35, 12), b = P(x + .7, y + .35, 12), c = P(x + .7, y - .35, 12);
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 - 40, b.x, b.y); ctx.closePath(); ctx.fillStyle = '#f1e6c9'; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.quadraticCurveTo((b.x + c.x) / 2, (b.y + c.y) / 2 - 40, c.x, c.y); ctx.lineTo(c.x, c.y); ctx.quadraticCurveTo((b.x + c.x) / 2 - 18, (b.y + c.y) / 2 - 36, a.x + (b.x - a.x) * .5, (a.y + b.y) / 2 - 30); ctx.closePath(); ctx.fillStyle = '#ddd0ae'; ctx.fill();
-    for (const dx of [-.45, .45]) { const w = P(x + dx, y + .38, 6); s.ellipse(w.x, w.y, 7, 7, '#57695b'); s.ellipse(w.x, w.y, 2.6, 2.6, '#d6d1ab'); }
+  // a covered wagon, long along the x axis (as the caravan's) or along y (a cart driving up the screen)
+  function wagon(x, y, s = S0, axis = 'x') {
+    const ctx = s.c, p = P(x, y), X = axis === 'x', hx = X ? .7 : .35, hy = X ? .35 : .7; s.shadow(p.x, p.y, 30, 10);
+    B.fullBox(s, '#a47544', x - hx, y - hy, x + hx, y + hy, 6, 12, '#b88a58');
+    // the canvas is a half cylinder along the long side: a, b = the near bottom edge (back, front), c = the far corner of the
+    // front end, a2 = of the back end; the ridge runs over the middles of the two ends
+    const a = X ? P(x - hx, y + hy, 12) : P(x + hx, y - hy, 12), a2 = P(x - hx, y - hy, 12), b = P(x + hx, y + hy, 12), c = X ? P(x + hx, y - hy, 12) : P(x - hx, y + hy, 12);
+    const R = 26, tb = {x: (a.x + a2.x) / 2, y: (a.y + a2.y) / 2 - R}, tf = {x: (b.x + c.x) / 2, y: (b.y + c.y) / 2 - R};
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(a.x, tb.y, tb.x, tb.y); ctx.lineTo(tf.x, tf.y); ctx.quadraticCurveTo(b.x, tf.y, b.x, b.y); ctx.closePath(); ctx.fillStyle = '#f1e6c9'; ctx.fill();
+    for (const t of [.34, .67]) { const q = {x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t}, r = {x: tb.x + (tf.x - tb.x) * t, y: tb.y + (tf.y - tb.y) * t}; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.quadraticCurveTo(q.x, r.y, r.x, r.y); ctx.strokeStyle = '#d8caa6'; ctx.lineWidth = 1.4; ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.quadraticCurveTo(b.x, tf.y, tf.x, tf.y); ctx.quadraticCurveTo(c.x, tf.y, c.x, c.y); ctx.closePath(); ctx.fillStyle = '#ddd0ae'; ctx.fill();
+    for (const d of [-.45, .45]) { const w = X ? P(x + d, y + .38, 6) : P(x + .38, y + d, 6); s.ellipse(w.x, w.y, 7, 7, '#57695b'); s.ellipse(w.x, w.y, 2.6, 2.6, '#d6d1ab'); }
   }
   function coast() {
     const l = at('sea_coast');
@@ -425,8 +431,8 @@ export async function render(opts = {}) {
     { const [x, y] = T(560, 700); claim(x - .3, y - .3, x + 1.6, y + 1.4); add(x + 1.4 + y + 1.2, () => { B.shadowAt(s, x, y, x + 1.4, y + 1.2, 38, 14); B.box(s, '#b8c4c8', x, y, x + 1.4, y + 1.2, 0, 18); B.boards(s, 'y', y + 1.2, x, x + 1.4, 0, 18, 5, 'rgba(40,60,70,.25)'); B.doorY(s, y + 1.2, x + .45, .32, 14, '#5f6c74', '#dfe6e8'); B.winX(s, x + 1.4, y + .6, 8, .24, 7); B.hipRoof(s, x, y, x + 1.4, y + 1.2, 18, 14, '#6f8fa3', .12); }); }
     scatter(l, 12, (x, y) => grassTuft(x, y, '#c9c48f'), .3);
     scatter(l, 4, (x, y) => rock(x, y, .8), .4);
-    // gulls over the water
-    for (const [gx, gy] of [[260, 300], [330, 270], [600, 160], [180, 760]]) add(-99, () => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.moveTo(gx - 10, gy); ctx.quadraticCurveTo(gx - 5, gy - 6, gx, gy); ctx.quadraticCurveTo(gx + 5, gy - 6, gx + 10, gy); ctx.strokeStyle = '#f6f5ee'; ctx.lineWidth = 2.2; ctx.stroke(); ctx.restore(); });
+    // gulls over the water fly in the game (meta.gulls)
+    meta.gulls = [[260, 300], [330, 270], [600, 160], [180, 760]];
   }
   function lighthouse(x, y) {
     const p = P(x, y); s.shadow(p.x, p.y, 30, 12);
@@ -442,7 +448,7 @@ export async function render(opts = {}) {
     const l = at('mountain_pasture'), [cx, cy] = T(...l.at);
     // a stone shepherd's hut with a turf roof, a fold of stones, yaks grazing on the slope
     const hx = cx - 1.6, hy = cy - 1.2; claim(hx - .3, hy - .3, hx + 2.1, hy + 1.8);
-    add(hx + 2 + hy + 1.6, () => { B.shadowAt(s, hx, hy, hx + 1.8, hy + 1.5, 46, 18); B.box(s, '#c9c3b0', hx, hy, hx + 1.8, hy + 1.5, 0, 22); B.doorY(s, hy + 1.5, hx + .6, .36, 16, '#7f6a4d', '#e5d9bb'); B.winX(s, hx + 1.8, hy + .75, 9, .28, 8); B.hipRoof(s, hx, hy, hx + 1.8, hy + 1.5, 22, 16, '#8fae6f', .12); B.chimney(s, hx + .5, hy + .4, 30, 40, '#a8a28f'); });
+    add(hx + 2 + hy + 1.6, () => { B.shadowAt(s, hx, hy, hx + 1.8, hy + 1.5, 46, 18); B.box(s, '#c9c3b0', hx, hy, hx + 1.8, hy + 1.5, 0, 22); B.doorY(s, hy + 1.5, hx + .6, .36, 16, '#7f6a4d', '#e5d9bb'); B.winX(s, hx + 1.8, hy + .75, 9, .28, 8); B.hipRoof(s, hx, hy, hx + 1.8, hy + 1.5, 22, 16, '#8fae6f', .12); B.chimney(s, hx + .5, hy + .4, 30, 40, '#a8a28f'); B.smoke(s,hx + .5, hy + .4, 40); });
     const fx = cx + 1.4, fy = cy + .6; fence(fx, fy, fx + 2.6, fy, '#a9a28e'); fence(fx, fy, fx, fy + 2, '#a9a28e'); fence(fx + 2.6, fy, fx + 2.6, fy + 2, '#a9a28e');
     for (const [dx, dy, k] of [[2.2, 1.6, .85], [3.2, 1.0, .8], [.4, 2.8, .85], [-2.4, 1.6, .8], [1.4, 3.6, .75]]) { const x = cx + dx, y = cy + dy; claim(x - .4, y - .3, x + .4, y + .3); add(x + y, () => { const p = P(x, y); ctx.save(); ctx.translate(p.x, p.y); ctx.scale(k, k); smallAnimal(s, 0, 0, 'yak'); ctx.restore(); }); }
     scatter(l, 10, (x, y) => rock(x, y, .6 + rnd() * .5), .5);
@@ -454,7 +460,7 @@ export async function render(opts = {}) {
     const l = at('north_taiga'), [cx, cy] = T(...l.at);
     // a log hut in a clearing, a bog with a boardwalk, cloudberries, and the cedar forest all around
     const hx = cx - .2, hy = cy - .6; claim(hx - .4, hy - .4, hx + 2, hy + 1.8);
-    add(hx + 1.6 + hy + 1.4, () => { B.shadowAt(s, hx, hy, hx + 1.6, hy + 1.4, 42, 16); B.box(s, '#a47c55', hx, hy, hx + 1.6, hy + 1.4, 0, 20); B.boards(s, 'y', hy + 1.4, hx, hx + 1.6, 0, 20, 5, 'rgba(70,45,25,.35)'); B.boards(s, 'x', hx + 1.6, hy, hy + 1.4, 0, 20, 5, 'rgba(70,45,25,.35)'); B.doorY(s, hy + 1.4, hx + .5, .34, 15, '#6b5238', '#c9a57a'); B.winX(s, hx + 1.6, hy + .7, 8, .26, 7); B.hipRoof(s, hx, hy, hx + 1.6, hy + 1.4, 20, 18, '#7c6a52', .14); B.chimney(s, hx + 1.1, hy + .4, 26, 38, '#8f8a7c'); });
+    add(hx + 1.6 + hy + 1.4, () => { B.shadowAt(s, hx, hy, hx + 1.6, hy + 1.4, 42, 16); B.box(s, '#a47c55', hx, hy, hx + 1.6, hy + 1.4, 0, 20); B.boards(s, 'y', hy + 1.4, hx, hx + 1.6, 0, 20, 5, 'rgba(70,45,25,.35)'); B.boards(s, 'x', hx + 1.6, hy, hy + 1.4, 0, 20, 5, 'rgba(70,45,25,.35)'); B.doorY(s, hy + 1.4, hx + .5, .34, 15, '#6b5238', '#c9a57a'); B.winX(s, hx + 1.6, hy + .7, 8, .26, 7); B.hipRoof(s, hx, hy, hx + 1.6, hy + 1.4, 20, 18, '#7c6a52', .14); B.chimney(s, hx + 1.1, hy + .4, 26, 38, '#8f8a7c'); B.smoke(s,hx + 1.1, hy + .4, 38); });
     meta.lights.push(scr(P(hx + 1.6, hy + .7, 12)).concat('window'));
     const [bx, by] = T(l.at[0] + 150, l.at[1] + 90); claim(bx - 1.6, by - 1.2, bx + 1.6, by + 1.2);
     add(bx + by - 1.2, () => { const p = P(bx, by); for (const [dx, dy, rx, ry] of [[-30, 0, 60, 22], [34, 10, 44, 16], [0, -14, 30, 10]]) { s.ellipse(p.x + dx, p.y + dy, rx + 6, ry + 4, '#8fae84'); s.ellipse(p.x + dx, p.y + dy, rx, ry, '#7da1a0'); s.ellipse(p.x + dx - rx * .3, p.y + dy - ry * .2, rx * .4, ry * .25, '#a3c4bf'); } });
@@ -532,6 +538,22 @@ export async function render(opts = {}) {
   groundTiles(); shore(); riverDraw(); mountains(); roadsDraw();
   items.sort((a, b) => a.key - b.key); for (const it of items) it.fn();
   for (const [, x, y] of s.win) meta.lights.push(scr({x, y}).concat('window'));   // the village windows the farm's buildings recorded
+  meta.smoke = s.smk.map(([x, y]) => scr({x, y}));
+  meta.sails = s.sails.map(([x, y]) => scr({x, y}));
+  // the way of a cart from the village to each land: the roads it takes, a polyline in canvas px
+  const WAYS = {flood_meadows: ['west'], stone_quarry: ['west', 'quarry'], sea_coast: ['west', 'quarry', 'coast'], north_taiga: ['north', 'taiga'],
+    old_observatory: ['north', 'hill'], steppe_kurgan: ['east'], south_caravan: ['east', 'caravan'], mountain_pasture: ['east', 'caravan', 'pasture']};
+  meta.paths = Object.fromEntries(Object.entries(WAYS).map(([id, ways]) => {
+    const pts = ways.flatMap(w => roads[w]).map(([x, y]) => toPx(x, y)), out = [pts[0]];
+    for (const q of pts) { const o = out[out.length - 1]; if (Math.hypot(q[0] - o[0], q[1] - o[1]) >= 24) out.push(q); }
+    const end = pts[pts.length - 1]; if (out[out.length - 1] !== end) out.push(end);
+    return [id, out];
+  }));
+  // the cart on the road (a live sprite): a covered wagon and its horse, drawn by the same functions as the caravan's, as SVG
+  // «down»: driving down and right (+x), the horse in front; «up»: driving up and right (-y), the horse ahead behind the wagon.
+  // The game mirrors them for the two leftward directions.
+  { const box = [-66, -74, 140, 104], sprite = (id, draw) => { const c = new SvgCtx(id), cs = makeS(c); draw(cs); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(' ')}">${c.svg()}</svg>`; };
+    meta.cart = {down: sprite('fcd', cs => { wagon(-.3, 0, cs); horse(.95, 0, cs); }), up: sprite('fcu', cs => { horse(0, -1.05, cs); wagon(0, .3, cs, 'y'); }), box, scale: K}; }
 
   for (const l of LANDS) {
     const [x, y] = T(...l.at);

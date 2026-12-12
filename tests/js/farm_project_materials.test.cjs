@@ -39,7 +39,7 @@ test('wood route stays catalog-driven and the wood item has an SVG icon',()=>{
  const tripsStart=source.indexOf('function renderTrips('),tripsEnd=source.indexOf('\nfunction renderSecrets(',tripsStart);
  const icons=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/icons.svg'),'utf8');
  assert.match(source.slice(forestStart,forestEnd),/renderTrips\(p,'forest'\)/);
- assert.match(source.slice(tripsStart,tripsEnd),/Object\.values\(S\.catalog\.routes\)\.filter\(r=>routeCategory\(r\)===category\)/);
+ assert.match(source.slice(tripsStart,tripsEnd),/Object\.values\(S\.catalog\.routes\)\.filter\(r=>routeCategory\(r\)===category&&mine\(r\)\)/);
  assert.match(icons,/<symbol id="wood"/);
  assert.match(source,/Рыбачить можно прямо с берега[\s\S]*Причал строится у Филиныча/);
 });

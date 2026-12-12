@@ -15,7 +15,7 @@ MAX_ITEM_STOCK = 10**9
 MAX_ITEM_GRANT = 10**6
 ID_PATTERN = re.compile(r'[a-zA-Z0-9_:-]{1,64}')
 ALLOWED_DECOR = frozenset(key for key, spec in BUILDINGS.items()
-                          if spec.get('decor') and not any(spec.get(flag) for flag in ('ground', 'secret', 'curio')))
+                          if spec.get('decor') and not any(spec.get(flag) for flag in ('ground', 'secret', 'curio', 'keepsake')))
 ALLOWED_ITEMS = frozenset(key for key, spec in ITEMS.items() if not spec.get('bound'))
 FIELDS = {'title', 'message', 'coins', 'items', 'decor', 'created_at', 'claimed_at', 'used_decor'}
 

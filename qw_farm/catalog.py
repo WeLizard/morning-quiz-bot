@@ -1504,6 +1504,20 @@ for _sid, _sname, _slv, _names in CURIO_SERIES:
         BUILDINGS[_cid] = dict(id=_cid, name=_n, cost=0, level=_slv, w=1, h=1, decor=True, curio=True, series=_sid,
                                source='Сорока-коробейница: диковинка сезона')
 
+# «Карта звездочёта» (star_map.py): the keepsakes of the far lands' residents and Луня's globe. Free 1×1 decor, owned by
+# reading a land's fourth chapter (the globe: the finale), placed once, never sold or given by rewards.
+KEEPSAKE_DECOR = [
+    ('ks_basket', 'Корзина Варвары', 'flood_meadows'), ('ks_stone_baba', 'Каменная баба', 'steppe_kurgan'),
+    ('ks_star_stone', 'Межевой камень со звездой', 'stone_quarry'), ('ks_kumgan', 'Медный кумган', 'south_caravan'),
+    ('ks_anchor', 'Якорь с косы', 'sea_coast'), ('ks_yak_bell', 'Колокольчик яка', 'mountain_pasture'),
+    ('ks_tuesok', 'Кедровый туесок', 'north_taiga'), ('ks_sundial', 'Солнечные часы', 'old_observatory'),
+    ('ks_globe', 'Глобус звездочёта', None),
+]
+for _ks, _n, _land in KEEPSAKE_DECOR:
+    BUILDINGS[_ks] = dict(id=_ks, name=_n, cost=0, level=1, w=1, h=1, decor=True, keepsake=True,
+                          source=f'«Карта звездочёта»: подарок жителя земли «{ROUTES[_land]["name"]}»' if _land else
+                          '«Карта звездочёта»: подарок Луни за всю карту')
+
 # Orchard hooks (FARM_ORCHARD.md; rules in qw_farm/orchard.py): bound goods of the merchant, live since the orchard exists.
 ORCHARD_WIRED = True
 ORCHARD_ROWS = [

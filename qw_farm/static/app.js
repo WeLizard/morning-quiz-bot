@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261212-finds';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261212-starmap';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -18,9 +18,9 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261212-road';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261211-sources2';
+import * as NAV from './farm_nav.js?v=20261212-starmap';
 import {drawPlotCard} from './lumberjack_art.js';
-import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261212-lands3';
+import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261212-starmap';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261212-stars';
 import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
@@ -1317,7 +1317,8 @@ const decorGiftQty=id=>S.me?.farm_reward_decor?.[id]||0;
 function beginPlacement(spec,obj=null){if(villageVisible())exitVillage();S.placing={spec,obj,cell:null,gift:!obj&&decorGiftQty(spec.id)>0};scene.placement={spec,ignore:obj?.id};closePanel();renderPlacement();}
 function cancelPlacement(){S.placing=null;scene.placement=null;$('placement').hidden=true;}
 // Beds and decor can be placed one after another: the mode stays open until «Готово», Esc, or the money/limit runs out.
-const repeatable=spec=>!!spec&&!spec.obj&&(spec.id==='plot'||!!S.catalog.buildings[spec.id]?.decor);
+// A curio or a keepsake stands only once: the mode closes after it.
+const repeatable=spec=>{const b=spec&&S.catalog.buildings[spec.id];return !!spec&&!spec.obj&&(spec.id==='plot'||!!b?.decor&&!b.curio&&!b.keepsake);};
 function renderPlacement(){let n=$('placement'),p=S.placing;if(!p){n.hidden=true;return;}n.hidden=false;const again=repeatable(p.spec);
  const hint=(p.committing?'Сохраняем размещение…':p.cell?`Клетка ${p.cell.x+1}, ${p.cell.y+1} · нажми ещё раз или «Поставить»`:'Нажми на свободную клетку карты')+(p.count?` · поставлено: ${p.count}`:again?' · можно ставить подряд':'');
  const tree=p.spec.tree?ORCH.saplingRows(S.catalog,S.me,ORCH.view(S.me)).find(r=>r.id===p.spec.tree.species):null;
@@ -1982,6 +1983,7 @@ function fellRoute(r){return r?.game==='fell';}
 function soloBusy(){return S.me.trips.some(t=>!t.guide&&!t.partner);}
 function renderExpeditions(p){
  if(landsSheet==='road'&&typeof CONSTR!=='undefined'){CONSTR.render(p,'site:road');return;}   // «Большой тракт»: the village's shared build, opened from its site on the map
+ if(typeof landsSheet==='string'&&landsSheet.startsWith('story:')){renderStory(p,landsSheet);return;}   // «Карта звездочёта»: a chapter or the finale
  if(landsSheet&&landsSheet!=='list'&&FAR_LANDS.lands[landsSheet]){renderLandSheet(p,landsSheet);return;}
  heading('Экспедиции','ЗА КРАСКОЙ — В ДАЛЬНИЕ КРАЯ');
  const lv=expeditionLevel();
@@ -1991,6 +1993,7 @@ function renderExpeditions(p){
  renderTrips(p,'expedition');
  renderLandWork(p);
  renderExpeditionJournal(p);
+ renderStarMap(p);
 }
 // Work on the lands already reached: short routes with the land's minigame (§4а.2), after the expeditions themselves.
 function renderLandWork(p){
@@ -2077,11 +2080,12 @@ function landsState(){
   const r=S.catalog.routes[id];if(!r)continue;
   const open=S.me.level>=r.level,mine=trips.filter(x=>x.land===id),ready=mine.some(x=>x.ready<=t);
   const work=Object.values(S.catalog.routes).some(w=>w.kind==='land'&&w.land===id)&&(S.me.expeditions?.trips?.[id]||0)>=1;
-  lands[id]={open,ready,status:!open?`с ${r.level} ур.`:mine.length?(ready?'обоз вернулся':mine.some(x=>x.kind==='land')?'идёт работа':'обоз в пути'):work?'экспедиция · работа':'экспедиция'};
+  const sm=S.me.star_map?.lands?.[id];
+  lands[id]={open,ready,story:open&&!!sm&&sm.read<sm.ch,status:!open?`с ${r.level} ур.`:mine.length?(ready?'обоз вернулся':mine.some(x=>x.kind==='land')?'идёт работа':'обоз в пути'):work?'экспедиция · работа':'экспедиция'};
  }
  // part 2-3: the residents met (camp stage, qw_farm/land_guides.py) and the «Большой тракт» site (construction.py)
  const road=(S.me.village_build?.projects||[]).find(x=>x.id==='road'),stage=tractStage(road);
- return {lands,trips,selected:landsSheet,guides:S.me.land_guides||{},road:stage<0?null:{stage,status:road.status==='done'?'все экспедиции на 20 % быстрее':road.status==='working'?`${road.stage_name} · работы идут`:`${road.stage_name} · ${typeof CONSTR!=='undefined'?CONSTR.siteLabel('road','Большой тракт').split(' · ').pop():''}`}};
+ return {lands,trips,selected:landsSheet,guides:S.me.land_guides||{},beyond:!!S.me.star_map?.finale,road:stage<0?null:{stage,status:road.status==='done'?'все экспедиции на 20 % быстрее':road.status==='working'?`${road.stage_name} · работы идут`:`${road.stage_name} · ${typeof CONSTR!=='undefined'?CONSTR.siteLabel('road','Большой тракт').split(' · ').pop():''}`}};
 }
 // The map opens over the village end of the roads (bottom middle); phones pan sideways and a little up.
 function landsCenter(){const r=$('lands-scene');if(!r||!r.scrollWidth)return;const [vx,vy]=FAR_LANDS.village;r.scrollLeft=Math.max(0,vx/2400*r.scrollWidth-r.clientWidth/2);r.scrollTop=r.scrollHeight<=r.clientHeight*1.2?0:Math.max(0,vy/1800*r.scrollHeight-r.clientHeight*.72);}   // a map that almost fits shows its top: the far plates stay clear of the header
@@ -2109,25 +2113,34 @@ function landsCull(){
 }
 function openLand(id){if(!landsVisible())selectTab('expeditions');landsSheet=id;showPanel();renderPanel();const title=$('panel-head').querySelector('h2');if(title){title.tabIndex=-1;title.focus({preventScroll:true});}}
 function exitLands(){landsSheet=null;selectTab('orders');closePanel();}
-// The land's sheet: its piece of the map, the expedition and the land work (the same cards as the list), the rare find.
-function renderLandSheet(p,id){
- const route=S.catalog.routes[id],land=FAR_LANDS.lands[id],[x0,y0,x1,y1]=land.box,w=x1-x0,h=y1-y0;
- heading(land.name,'ДАЛЬНИЕ ЗЕМЛИ');
- const hero=el('div',null,'lands-hero');hero.setAttribute('role','img');hero.setAttribute('aria-label',`${land.name} на карте`);
+// A piece of the far lands map (the land's box) as a CSS background: the land sheet's hero, the chapter stage, a sheet of the map.
+function landPiece(n,id){
+ const [x0,y0,x1,y1]=FAR_LANDS.lands[id].box,w=x1-x0,h=y1-y0;
  for(const [k,v] of Object.entries({'--bs':`${(2400/w*100).toFixed(2)}%`,'--bx':`${(x0/(2400-w)*100).toFixed(2)}%`,'--by':`${(Math.max(0,y0)/(1800-h)*100).toFixed(2)}%`,
-  '--bs-n':(2400/w).toFixed(4),'--bx-n':(x0/(2400-w)).toFixed(4),'--by-n':(Math.max(0,y0)/(1800-h)).toFixed(4)}))hero.style.setProperty(k,v);
- hero.style.aspectRatio=`${w.toFixed(1)} / ${h.toFixed(1)}`;p.append(hero);
- // the paved map once the «Большой тракт» is open; the player's camp and the resident stand on the hero as on the map
+  '--bs-n':(2400/w).toFixed(4),'--bx-n':(x0/(2400-w)).toFixed(4),'--by-n':(Math.max(0,y0)/(1800-h)).toFixed(4)}))n.style.setProperty(k,v);
+ n.style.aspectRatio=`${w.toFixed(1)} / ${h.toFixed(1)}`;return n;
+}
+// The land on the map with the paved roads once the «Большой тракт» is open; ``sprites``: the camp and the resident as on the map.
+function landHero(id,sprites){
+ const land=FAR_LANDS.lands[id],hero=landPiece(el('div',null,'lands-hero'),id);hero.setAttribute('role','img');hero.setAttribute('aria-label',`${land.name} на карте`);
  hero.classList.toggle('is-paved',landsState().road?.stage===3);
  const g=S.me.land_guides?.[id],site=FAR_LANDS.camps.sites[id],kind=g?.camp>=2?'built':g?.camp>=1?'frame':'';
- if(g&&site){
+ if(sprites&&g&&site){
   const put=(cls,svg,s,x,y)=>{const n=el('i',null,cls);n.innerHTML=svg;for(const [k,v] of Object.entries({'--px':(x/2400).toFixed(4),'--py':(y/1800).toFixed(4),'--pw':(s.width/2400).toFixed(4),'--ax':s.anchor[0],'--ay':s.anchor[1]}))n.style.setProperty(k,String(v));hero.append(n);};
   if(kind)put('lands-hero-sprite',site[kind],FAR_LANDS.camps,...site.at);
   put('lands-hero-sprite',FAR_LANDS.guides.figures[id]||'',FAR_LANDS.guides,site.at[0]+FAR_LANDS.camps.width*.5,site.at[1]+6);
  }
+ return hero;
+}
+// The land's sheet: its piece of the map, the expedition and the land work (the same cards as the list), the rare find.
+function renderLandSheet(p,id){
+ const route=S.catalog.routes[id],land=FAR_LANDS.lands[id];
+ heading(land.name,'ДАЛЬНИЕ ЗЕМЛИ');
+ p.append(landHero(id,true));
  if(S.me.level<route.level)note(`Земля откроется с ${route.level} уровня. Пока над ней туман.`,p);
  if(id==='south_caravan')renderCaravanInvite(p);
  renderLandResident(p,id);
+ if(id==='old_observatory')renderStarMap(p);   // Луня keeps the journal of the star-gazer's map
  renderTrips(p,'expedition',id);
  if(Object.values(S.catalog.routes).some(r=>r.kind==='land'&&r.land===id)){p.append(el('h3','Работа на земле','subheading'));renderTrips(p,'land',id);}
  if(route.rare){const n=S.me.expeditions?.finds?.[route.rare]||0;p.append(card(itemName(route.rare),n?`Редкая находка земли · найдено: ${n}`:'Редкая находка земли · ещё не найдена',route.rare));}
@@ -2148,6 +2161,9 @@ function renderLandResident(p,id){
  const g=S.me.land_guides?.[id];if(!g)return;
  const r=g.rep,c=card(g.name,`${g.who} · ${r.name}${r.bonus?` · +${r.bonus} % к добыче земли`:''}`,landPortrait(id));c.classList.add('lands-resident');
  c.append(el('p',g.text,'lands-says'));
+ const sm=S.me.star_map?.lands?.[id];
+ if(sm&&sm.read<sm.ch)c.append(button(`Новая глава · ${sm.read+1} из 4`,()=>openLand(`story:${id}:${sm.read+1}`),'qw-btn primary wide star-new'));
+ else if(sm?.read)c.append(button(`Карта звездочёта · глав ${sm.read} из 4`,()=>openLand(`story:${id}:1`),'qw-btn secondary wide'));
  if(r.next!=null){c.append(meter(r.points,r.next),el('p',`Дружба: ${r.points} из ${r.next} — за каждый выполненный заказ +1.`,'note'));}
  if(g.camp<2&&g.camp_need){
   const {coins=0,...items}=g.camp_need,first=g.camp===0;
@@ -2164,6 +2180,66 @@ function renderLandResident(p,id){
   if(o.done)c.append(el('p','Заказ на сегодня выполнен. Новый будет завтра.','note lands-done'));
   else{const why=stock(o.item)<o.qty?`Не хватает: ${itemName(o.item)}.`:'';c.append(button('Отдать',()=>command('land_order',{land:id,day:o.day,item:o.item}),'qw-btn primary wide',!!why));if(why)c.append(el('p',why,'qw-btn-hint'));}
  }
+ p.append(c);
+}
+// «Карта звездочёта» (qw_farm/star_map.py, §4а.9 part 4): each resident tells four chapters about the star-gazer Аверьян;
+// the fourth gives a sheet of his map and a keepsake for the farm. Луня keeps the journal and tells the finale.
+function starPlace(ks){const spec=S.catalog.buildings[ks];if(!spec)return;landsSheet=null;selectTab('orders');beginPlacement(spec);}
+const starPlaced=ks=>!!S.me.objects?.some(o=>o.type===ks);
+function starGift(sheet,ks,name,got){
+ const box=el('div',null,'star-gift'),a=el('div'),b=el('div');
+ a.append(sheet,el('b',got.title),el('span',got.sub));
+ b.append(thumbCanvas({type:ks,w:1,h:1},'star-thumb',160,120),el('b',name),el('span','памятная вещь для фермы'));
+ box.append(a,b);return box;
+}
+function starButtons(p,rows){const stack=el('div',null,'qw-btn-stack');for(const r of rows)if(r)stack.append(r);p.append(stack);}
+function renderStory(p,key){
+ const [,id,nn]=key.split(':'),n=Number(nn)||1;
+ if(id==='finale'){renderFinale(p);return;}
+ const m=S.me.star_map,s=m?.lands?.[id],land=FAR_LANDS.lands[id],g=S.me.land_guides?.[id];
+ if(!land){landsSheet='list';renderExpeditions(p);return;}
+ if(!s||!g||n>Math.min(s.ch,s.read+1)){landsSheet=id;renderLandSheet(p,id);return;}
+ heading(land.name,'КАРТА ЗВЕЗДОЧЁТА');
+ const stage=landHero(id,false);stage.classList.add('star-stage');stage.classList.toggle('is-short',n===4);
+ const who=el('i',null,'star-who');who.setAttribute('aria-hidden','true');who.innerHTML=FAR_LANDS.guides.figures[id]||'';
+ stage.append(who,el('span',`Глава ${n} из 4`,'star-badge'));p.append(stage);
+ const says=el('p',null,'lands-says star-says');says.append(el('b',g.name),document.createTextNode(s.chapters[n-1]));p.append(says);
+ const fresh=n===s.read+1,back=button('К земле',()=>openLand(id),'qw-btn secondary wide');
+ if(n===4){
+  const have=(m.sheets||[]).length;
+  p.append(starGift(landPiece(el('div',null,'star-parch'),id),s.keepsake,s.keepsake_name,{title:`Лист карты · ${s.sheet}`,sub:fresh?'лист звездочёта':`${have} из ${m.total}`}));
+ }
+ if(fresh)starButtons(p,[button(n===4?'Забрать лист и подарок':'Дальше',async()=>{if(await command('star_read',{land:id}))openLand(n===4?`story:${id}:4`:n<s.ch?`story:${id}:${n+1}`:id);},'qw-btn primary wide')]);
+ else if(n<s.read)starButtons(p,[button('Дальше',()=>openLand(`story:${id}:${n+1}`),'qw-btn primary wide'),back]);
+ else if(n===4&&!starPlaced(s.keepsake))starButtons(p,[button(`Поставить на ферму: ${s.keepsake_name}`,()=>starPlace(s.keepsake),'qw-btn primary wide'),back]);
+ else starButtons(p,[back]);
+}
+function renderFinale(p){
+ const m=S.me.star_map;
+ if(!m?.finale_text){landsSheet='list';renderExpeditions(p);return;}
+ heading('Карта звездочёта','СТАРАЯ ОБСЕРВАТОРИЯ');
+ const map=el('div',null,'star-parch star-full');map.setAttribute('role','img');map.setAttribute('aria-label','Карта звездочёта из восьми листов: пунктир уходит за перевал');p.append(map);
+ const says=el('p',null,'lands-says star-says');says.append(el('b',S.me.land_guides?.old_observatory?.name||'Летучая мышь Луня'),document.createTextNode(m.finale_text));p.append(says);
+ const box=el('div',null,'star-gift star-globe');const b=el('div');b.append(thumbCanvas({type:m.globe,w:1,h:1},'star-thumb',160,120),el('b',m.globe_name),el('span','памятная вещь для фермы'));box.append(b);p.append(box);
+ const back=button('Все земли',()=>openLand('list'),'qw-btn secondary wide');
+ if(!m.finale)starButtons(p,[button('Сложить карту и забрать глобус',async()=>{if(await command('star_read',{land:'finale'}))openLand('story:finale:1');},'qw-btn primary wide')]);
+ else starButtons(p,[!starPlaced(m.globe)&&button(`Поставить на ферму: ${m.globe_name}`,()=>starPlace(m.globe),'qw-btn primary wide'),back]);
+}
+// The journal: eight sheets (the ones not yet given are blank), a tap re-reads the land's chapters; the finale once all are in.
+function renderStarMap(p){
+ const m=S.me.star_map;if(!m||(!Object.keys(m.lands||{}).length&&!m.finale))return;
+ const c=card('Карта звездочёта',`Листов: ${(m.sheets||[]).length} из ${m.total}`,'journal');c.classList.add('star-journal');
+ const grid=el('div',null,'star-grid');
+ for(const id of Object.keys(FAR_LANDS.lands)){
+  const s=m.lands?.[id],have=(m.sheets||[]).includes(id),read=s?.read||0;
+  const slot=el(read?'button':'div',null,`star-slot${have?'':' is-empty'}`);
+  slot.append(landPiece(el('i',null,'star-parch'),id),el('span',have?s.sheet:FAR_LANDS.lands[id].name));
+  if(read){slot.type='button';slot.onclick=()=>openLand(`story:${id}:1`);slot.setAttribute('aria-label',`${FAR_LANDS.lands[id].name}: перечитать главы, прочитано ${read} из 4`);}
+  grid.append(slot);
+ }
+ c.append(grid);
+ note(m.finale?'Карта собрана. Главы и финал можно перечитать.':'Лист отдаёт житель земли в четвёртой главе, когда вы станете друзьями. Прочитанные главы можно перечитать.',c);
+ if(m.finale_text)starButtons(c,[button(m.finale?'Перечитать финал':'Сложить карту',()=>openLand('story:finale:1'),m.finale?'qw-btn secondary wide':'qw-btn primary wide')]);
  p.append(c);
 }
 function plotArt(){

@@ -483,6 +483,10 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
             from . import merchant
             need(merchant.owns_curio(me,typ),'curio_locked','Эту диковинку продаёт Сорока-коробейница.')
             need(not any(o['type']==typ for o in me['objects']),'curio_placed','Эта диковинка уже стоит на ферме.')
+        if c.get('keepsake'):
+            from . import star_map
+            need(star_map.owns_keepsake(me,typ),'keepsake_locked','Эту вещь дарят жители дальних земель в «Карте звездочёта».')
+            need(not any(o['type']==typ for o in me['objects']),'keepsake_placed','Эта вещь уже стоит на ферме.')
         need(len(me['objects'])<object_limit(me['size']),'object_limit','Достигнут лимит объектов для этого участка.')
         place(me,data['x'],data['y'],c['w'],c['h'])
         free_caravan = not gift_credit and c.get('decor') and not c.get('secret') and expansion.market.free_decor(me,typ)
@@ -754,6 +758,8 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result.pop(expeditions.CARAVAN,None)
         from . import land_guides
         result['land_guides']=land_guides.public(farm,now)   # residents of the far lands met so far
+        from . import star_map
+        result['star_map']=star_map.public(farm)            # «Карта звездочёта»: the chapters opened so far
         result.pop(winter_dome.KEY,None)  # partial blueprint progress stays hidden
         dome=winter_dome.public(farm)
         if dome is not None:

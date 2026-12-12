@@ -17,7 +17,7 @@ CSP="default-src 'none'; script-src 'self' https://telegram.org; style-src 'self
 ASSETS.update({'village-building-effects.svg','village_building_effects_manifest.js','plantation_overlay.js','plantation_overlay.css'})
 # Developer performance overlay (docs/FARM_PERF_DEBUG.md): app.js imports it only with ?debug=perf.
 ASSETS.update({'perf_debug.js','perf_debug.css','scene_profiler.js'})
-ASSETS.update({'far-lands.svg','far_lands_manifest.js','far_lands_map.js','far_lands_map.css','far-lands-tract.svg'})   # «Дальние земли» map (§4а.9)
+ASSETS.update({'far-lands.svg','far_lands_manifest.js','far_lands_map.js','far_lands_map.css','far-lands-tract.svg','keepsake_art.js'})   # «Дальние земли» map and the keepsakes (§4а.9)
 
 
 def unique(pairs):

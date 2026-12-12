@@ -8,7 +8,7 @@
 // - part 2-3: the player's camp on every land (frame, then built), the land's resident beside it once met, the «Большой тракт»
 //   site south of the village by stage and, when it is open, the paved map far-lands-tract.svg.
 // Motion is CSS only (transform/opacity) and off for reduced motion, as in the village.
-import {FAR_LANDS} from './far_lands_manifest.js?v=20261212-lands3';
+import {FAR_LANDS} from './far_lands_manifest.js?v=20261212-starmap';
 
 export {FAR_LANDS};
 export const LAND_ICONS = {flood_meadows: 'woad', steppe_kurgan: 'madder_root', stone_quarry: 'alum', south_caravan: 'saffron_stigma',
@@ -79,10 +79,10 @@ export function createFarLands({icon, onLand, onCart, onTract, now}) {
     FAR_LANDS.gulls.forEach(([x, y], i) => { const g = at(el('i', 'lands-gull va'), x, y); g.style.setProperty('--d', `${-i * 3.7}s`); g.style.setProperty('--r', `${i % 2 ? -1 : 1}`); fx.append(g); });
     [[260, 0, 300], [820, -130, 340], [1380, -220, 280]].forEach(([y, d, t]) => { const c = at(el('i', 'vfx-cloud va'), 0, y); c.style.setProperty('--d', `${d}s`); c.style.setProperty('--t', `${t}s`); fx.append(c); });
     const fogLayer = el('div', 'lands-fog'); fogLayer.setAttribute('aria-hidden', 'true'); fogLayer.innerHTML = FAR_LANDS.fog;
-    for (const id of Object.keys(FAR_LANDS.lands)) fog[id] = fogLayer.querySelector(`#fog-${id}`);
+    for (const id of [...Object.keys(FAR_LANDS.lands), 'beyond']) fog[id] = fogLayer.querySelector(`#fog-${id}`);
     const night = el('div', 'village-night lands-night'); night.setAttribute('aria-hidden', 'true'); night.append(el('i', 'vn-tint'));
     for (const [x, y, kind, land] of FAR_LANDS.lights) {
-      const lit = kind === 'beacon' ? [at(el('i', 'lands-beam'), x, y), at(el('i', 'vn-light lands-beacon'), x, y)] : [at(el('i', `vn-light ${kind === 'fire' ? 'lands-fire va' : 'vn-r'}`), x, y)];
+      const lit = kind === 'beacon' ? [at(el('i', 'lands-beam'), x, y), at(el('i', 'vn-light lands-beacon'), x, y)] : [at(el('i', `vn-light ${kind === 'fire' ? 'lands-fire va' : kind === 'star' ? 'lands-star' : 'vn-r'}`), x, y)];
       if (kind === 'beacon') lit[0].append(el('b'));
       for (const n of lit) { if (land) (lights[land] ||= []).push(n); night.append(n); }
     }
@@ -155,9 +155,12 @@ export function createFarLands({icon, onLand, onCart, onTract, now}) {
       b.dataset.ready = String(!!land.ready);
       b.setAttribute('aria-pressed', String(next.selected === id));
       b.querySelector('small').textContent = land.status;
-      b.querySelector('.lands-plate-badge').textContent = land.ready ? 'Готово' : '';
-      b.setAttribute('aria-label', `${FAR_LANDS.lands[id].name}: ${land.status}${land.ready ? ', обоз вернулся' : ''}`);
+      b.dataset.story = String(!land.ready && !!land.story);     // «Карта звездочёта»: the resident has a new chapter
+      b.querySelector('.lands-plate-badge').textContent = land.ready ? 'Готово' : land.story ? 'Глава' : '';
+      b.setAttribute('aria-label', `${FAR_LANDS.lands[id].name}: ${land.status}${land.ready ? ', обоз вернулся' : ''}${land.story ? ', новая глава' : ''}`);
     }
+    if (fog.beyond) fog.beyond.style.display = next.beyond ? 'none' : '';   // the finale: the trail beyond the pass shows
+    for (const n of lights.beyond || []) n.hidden = !next.beyond;
     const paved = next.road?.stage === 3, src = paved ? ART.paved : ART.plain;
     if (!art.src.endsWith(src)) art.src = src;
     for (const [id, n] of Object.entries(camps)) {

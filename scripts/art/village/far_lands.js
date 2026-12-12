@@ -219,11 +219,46 @@ export async function render(opts = {}) {
       ctx.restore();
     };
     peaks(1150, 3300, 150, 300, 9, '#b9c5bb', '#aab8ad', false);
+    beyondGlow();                    // the light of the fallen star rises from behind the near range
     peaks(1250, 3250, 190, 360, 8, '#a6b8a8', '#94a897', true);
     // foothills: rounded green-grey shoulders that sink into the plain
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (const [cx, cy, rx, ry, col] of [[1350, 330, 260, 90, '#a9bc9f'], [1760, 300, 300, 80, '#a4b89b'], [2250, 330, 320, 90, '#a9bc9f'], [2800, 350, 330, 96, '#a4b89b'], [3150, 360, 260, 90, '#a9bc9f'],
       [1550, 380, 240, 60, '#b2c4a4'], [2050, 380, 280, 66, '#b4c6a6'], [2550, 400, 260, 64, '#b2c4a4'], [3050, 410, 240, 60, '#b4c6a6']]) { ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, Math.PI, 0); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); }
+    ctx.restore();
+  }
+
+  /* ---------- «Карта звездочёта» (§4а.9 part 4): the trail beyond the pass, under its own fog until the finale ---------- */
+  // the pass: the gap between two near peaks where the far range shows (right of the observatory), and the star's light over it
+  const PASS = [2250, 222], STAR = [2254, 112];
+  function beyondGlow() {
+    const [gx, gy] = STAR;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const g = ctx.createRadialGradient(gx, gy, 6, gx, gy + 20, 170);
+    g.addColorStop(0, 'rgba(255,236,170,.95)'); g.addColorStop(.35, 'rgba(250,226,150,.55)'); g.addColorStop(1, 'rgba(250,226,150,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(gx, gy + 20, 170, 120, 0, 0, Math.PI * 2); ctx.fill();
+    // the star itself: a four-pointed sparkle with a white heart
+    const star = (r, col) => { ctx.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, d = i % 2 ? r * .28 : r; ctx.lineTo(gx + Math.cos(a) * d, gy + Math.sin(a) * d); } ctx.closePath(); ctx.fillStyle = col; ctx.fill(); };
+    star(26, '#f2c46a'); star(15, '#fff4d2');
+    ctx.restore();
+    meta.lights.push([gx, gy, 'star']);   // at night the star shines through the dark (the game hides it under the fog beyond)
+  }
+  function beyondTrail() {
+    // from the back of the observatory hill up the slope in switchbacks to the pass; a post with a sign points over it,
+    // and the star-gazer's dotted line goes on to the light
+    const [px, py] = PASS, pts = [[2040, 318], [2118, 302], [2196, 284], [2150, 264], [2226, 242], [px, py]];
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const path = () => { ctx.beginPath(); ctx.moveTo(...pts[0]); for (const q of pts.slice(1)) ctx.lineTo(...q); };
+    path(); ctx.strokeStyle = '#8f9c86'; ctx.lineWidth = 8; ctx.stroke();
+    path(); ctx.strokeStyle = '#eadfbd'; ctx.lineWidth = 5; ctx.stroke();
+    ctx.setLineDash([5, 8]); ctx.beginPath(); ctx.moveTo(px + 2, py - 6); ctx.quadraticCurveTo(px + 14, py - 56, STAR[0], STAR[1] + 30);
+    ctx.strokeStyle = '#c99a46'; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]);
+    // the post at the pass, its plank pointing up and right, a star burnt on it
+    const sx = px - 14, sy = py + 4;
+    ctx.fillStyle = '#41623530'; ctx.beginPath(); ctx.ellipse(sx, sy, 9, 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#7a5c3e'; ctx.fillRect(sx - 2, sy - 34, 4, 34);
+    ctx.beginPath(); ctx.moveTo(sx - 10, sy - 30); ctx.lineTo(sx + 14, sy - 38); ctx.lineTo(sx + 20, sy - 33); ctx.lineTo(sx + 14, sy - 28); ctx.lineTo(sx - 10, sy - 21); ctx.closePath(); ctx.fillStyle = '#b48a5a'; ctx.fill();
+    ctx.fillStyle = '#f2c46a'; ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, d = i % 2 ? 1.6 : 3.8; ctx.lineTo(sx + 3 + Math.cos(a) * d, sy - 29 + Math.sin(a) * d); } ctx.closePath(); ctx.fill();
     ctx.restore();
   }
 
@@ -693,7 +728,7 @@ export async function render(opts = {}) {
   village(); meadows(); kurgan(); quarry(); caravan(); coast(); pasture(); taiga(); observatory();
   for (const [px, py] of [...Object.values(CAMPS).map(c => c.at), TRACT_SITE]) claimPx(px, py, 1.5);   // live sprites stand on clear ground
   wilds();
-  groundTiles(); shore(); riverDraw(); mountains(); roadsDraw();
+  groundTiles(); shore(); riverDraw(); mountains(); beyondTrail(); roadsDraw();
   items.sort((a, b) => a.key - b.key); for (const it of items) it.fn();
   for (const [, x, y] of s.win) meta.lights.push(scr({x, y}).concat('window'));   // the village windows the farm's buildings recorded
   meta.smoke = s.smk.map(([x, y]) => scr({x, y}));
@@ -730,7 +765,14 @@ export async function render(opts = {}) {
     puffs.sort((a, b) => a[1] - b[1]);
     const g = puffs.map(([x, y, rx, ry]) => `<ellipse cx="${x.toFixed(1)}" cy="${(y + ry * .22).toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="#cfd6d2"/><ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="#f3f5f1"/>`).join('');
     return `<g id="fog-${l.id}" opacity=".96">${g}</g>`;
-  }).join('');
+  }).join('') + (() => {
+    // the fog beyond the mountains: over the pass and the star's light, lifted by the game after the finale («Карта звездочёта»)
+    const k = 3 / 4, [px, py] = PASS, puffs = [];
+    let fs = 977; const fr = () => (fs = (fs * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 22; i++) puffs.push([(px + 30 + (fr() - .5) * 340) * k, (py - 90 + (fr() - .5) * 280) * k, (64 + fr() * 54) * k]);
+    puffs.sort((a, b) => a[1] - b[1]);
+    return `<g id="fog-beyond" opacity=".96">${puffs.map(([x, y, rx]) => `<ellipse cx="${x.toFixed(1)}" cy="${(y + rx * .14).toFixed(1)}" rx="${rx.toFixed(1)}" ry="${(rx * .62).toFixed(1)}" fill="#cfd6d2"/><ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${(rx * .62).toFixed(1)}" fill="#f3f5f1"/>`).join('')}</g>`;
+  })();
   // the residents of the lands (land_guides.js), standing at their camps; drawn larger than the scene's scale to read on a phone
   meta.guides = {figures: landGuideSvgs(), box: GUEST_BOX.split(' ').map(Number), scale: K * 1.6};
   meta.fog = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1800">${fog}</svg>`;

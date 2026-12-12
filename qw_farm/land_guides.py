@@ -189,7 +189,8 @@ def deliver(farm, land, day, item, now):
         ', '.join(f'{ITEMS[k]["name"].lower()} ×{q}' for k, q in o['raw'].items()) + '.'
     if after['level'] > before['level']:
         text += f' Теперь вы — «{after["name"]}»: добыча на этой земле +{after["bonus"]}%.'
-    return text
+    from . import star_map
+    return text + star_map.on_order(farm, land, e['rep'])   # «Карта звездочёта»: chapters 3 and 4
 
 
 # ------------------------------------------------------------------------------------------------------------ reputation

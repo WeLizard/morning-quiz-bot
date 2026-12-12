@@ -13,6 +13,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots map       # the «Дальние земли» map, a cart, a land's sheet, close-ups
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots mischief  # theft, pranks and the guard dog (needs guests, as ``pack``)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots finds     # sparkles around the farm, a find taken, the duck and ducklings
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots starmap   # «Карта звездочёта»: chapters, a keepsake, the finale
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -110,6 +111,100 @@ def open_tab(page, tab):
 
 
 # ------------------------------------------------------------------------------------------------ scenarios
+def _panel_button(page, text):
+    b = page.locator('#panel-content button:visible', has_text=text).first
+    b.scroll_into_view_if_needed()
+    b.click()
+    page.wait_for_timeout(1500)
+
+
+def _panel_shot(page, name, tag, scroll=0):
+    page.evaluate("y => { const c = document.getElementById('panel-content'); if (c) c.scrollTop = y; }", scroll)
+    shot(page, name, tag)
+
+
+def scenario_starmap(page, tag, full):
+    """«Карта звездочёта» (§4а.9 part 4): the «Глава» badge on a plate, the resident's «Новая глава», the four chapters read one
+    by one with the sheet and the keepsake, placing it on the farm, the journal, the finale with the globe and the lifted fog."""
+    _stand_state('--level', '40', '--coins', '100000', '--star', 'all=0/0', '--no-star-finale', '--star', 'flood_meadows=4/0',
+                 '--star', 'steppe_kurgan=4/4', '--star', 'stone_quarry=4/4', '--star', 'old_observatory=1/0', '--camps', 'flood_meadows=2:10')
+    reload(page)
+    open_tab(page, 'expeditions')
+    plate = page.locator('.lands-plate[data-land=flood_meadows]')
+    plate.evaluate("b => b.scrollIntoView({block: 'center', inline: 'center'})")
+    page.wait_for_timeout(400)
+    print(tag, 'starmap: badges', page.locator('.lands-plate[data-story=true]').count())
+    shot(page, 'star-map', tag)
+    plate.click()
+    page.wait_for_timeout(900)
+    page.locator('#panel-content .star-new').first.scroll_into_view_if_needed()
+    shot(page, 'star-resident', tag)
+    _panel_button(page, 'Новая глава')
+    _panel_shot(page, 'star-chapter-1', tag)
+    for _ in range(3):
+        _panel_button(page, 'Дальше')
+    _panel_shot(page, 'star-chapter-4', tag)
+    _panel_button(page, 'Забрать лист и подарок')
+    sm = farm_state(page)['star_map']
+    print(tag, 'starmap: read', sm['lands']['flood_meadows'], 'keepsakes', sm['keepsakes'])
+    _panel_shot(page, 'star-chapter-4-read', tag, 400)
+    if page.locator('#panel-content button:visible', has_text='Поставить на ферму').count():   # the first run of the stand: not placed yet
+        _panel_button(page, 'Поставить на ферму')
+        page.wait_for_timeout(800)
+        shot(page, 'star-place', tag)
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(500)
+    # the journal in the list of lands, then all the sheets and the finale
+    _stand_state('--star', 'all=4/4', '--no-star-finale', '--build', 'ks_basket,ks_anchor')
+    reload(page)
+    open_tab(page, 'expeditions')
+    page.locator('.lands-list').click()
+    page.wait_for_timeout(900)
+    page.locator('#panel-content .star-journal').first.scroll_into_view_if_needed()
+    shot(page, 'star-journal', tag)
+    _panel_button(page, 'Сложить карту')
+    _panel_shot(page, 'star-finale', tag)
+    _panel_button(page, 'Сложить карту и забрать глобус')
+    print(tag, 'starmap: finale', farm_state(page)['star_map']['finale'])
+    _panel_shot(page, 'star-finale-read', tag, 600)
+    page.locator('.panel-close:visible').first.click()
+    page.wait_for_timeout(600)
+    page.evaluate("""() => { const r = document.getElementById('lands-scene');
+        r.scrollLeft = 1690 / 2400 * r.scrollWidth - r.clientWidth / 2; r.scrollTop = 160 / 1800 * r.scrollHeight - r.clientHeight / 2; }""")
+    page.wait_for_timeout(600)
+    shot(page, 'star-beyond', tag)
+    # the keepsakes on the farm and in the catalogue
+    _stand_state('--build', 'ks_globe')
+    reload(page)
+    shot(page, 'star-farm', tag)
+    if not full or page.viewport_size['width'] > 500:   # the close-ups: phone size at 3x (a desktop page at 3x times out)
+        return
+    objs = [o for o in farm_state(page)['objects'] if o['type'].startswith('ks_')]
+    print(tag, 'starmap: on the farm', [(o['type'], o['x'], o['y']) for o in objs])
+    # close-ups at 3x: each keepsake found through «Найти на ферме», the camera flies to it above the sheet
+    w, h = page.viewport_size['width'], page.viewport_size['height']
+    ctx = page.context.browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=3, storage_state=page.context.storage_state())
+    big = ctx.new_page()
+    big.goto(page.url, wait_until='load')
+    _settle(big, 2200)
+    for name in ('Корзина Варвары', 'Якорь с косы', 'Глобус звездочёта'):
+        big.locator('#find-button').click()
+        big.wait_for_timeout(800)
+        card = big.locator('#panel-content .object-card', has_text=name).first
+        if not card.count():
+            print(tag, 'starmap: not found on the farm', name)
+            continue
+        card.click()
+        big.wait_for_timeout(1500)
+        top = big.evaluate("() => { const p = document.getElementById('panel').getBoundingClientRect(); return p.top; }")
+        vis = top if 0 < top < h else h
+        cw, ch = min(w, 240), min(vis - 60, 200)
+        big.screenshot(path=str(OUT / f'star-close-{name.split()[0]}-{tag}.png'), clip={'x': (w - cw) / 2, 'y': max(56, vis / 2 - ch / 2 + 20), 'width': cw, 'height': ch})
+        big.locator('.panel-close:visible').first.click()
+        big.wait_for_timeout(500)
+    ctx.close()
+
+
 def scenario_main(page, tag, full):
     shot(page, 'farm', tag)
     menu = page.locator('button[aria-label^="Меню фермы"]:visible')

@@ -98,8 +98,10 @@ def svg_document(webp: bytes) -> str:
 
 
 def light_land(meta, p) -> str:
-    """The land a light stands in (within its ground radius), '' for the village."""
+    """The land a light stands in (within its ground radius), '' for the village, 'beyond' for the star beyond the pass."""
     near = [(((l['at'][0] - p[0]) ** 2 + (l['at'][1] - p[1]) ** 2) ** .5, lid) for lid, l in meta['lands'].items()]
+    if p[2] == 'star':
+        return 'beyond'                     # the fallen star's light: under the fog beyond the pass until the finale
     d, lid = min(near)
     return lid if d < meta['lands'][lid]['r'] else ''
 

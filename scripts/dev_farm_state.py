@@ -15,9 +15,12 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --farm <neighbour> --ripe-beds --reset-daily --item wheat=40    # a neighbour to steal from
     python scripts/dev_farm_state.py --reset-finds --duck 6 --item bread=3   # sparkles back, one feeding before the ducklings
     python scripts/dev_farm_state.py --login-days 29             # today's gift waits; the claim brings the plaque
+    python scripts/dev_farm_state.py --camps flood_meadows=2:9 --star flood_meadows=4/1   # «Карта звездочёта»: chapters 2-4 to read
+    python scripts/dev_farm_state.py --star all=4/4 --star-finale   # every sheet given, the finale read (the globe, the trail)
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
-winter) or an offset like ``-3d``. ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
+winter) or an offset like ``-3d``. ``--camps`` sets a resident's camp stage and friendship points (``LAND=CAMP:REP``); ``--star`` the chapters open and
+read on a land (``LAND=CH/READ``, ``all`` for every land; a land with chapters gets a finished camp). ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
 or ``none``; a named bridge gets every note learned. ``--build`` puts each named building that the farm does not have yet
 on the first free spot through the game's own ``build`` command (level, land and the object limit are checked as for the
 player; the price is paid from the coins after ``--coins``).
@@ -35,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import asyncpg  # noqa: E402
 
-from qw_farm import alchemy_notes, catalog, expeditions, plantations  # noqa: E402
+from qw_farm import alchemy_notes, catalog, expeditions, land_guides, plantations, star_map  # noqa: E402
 from qw_farm.domain import FarmError, apply, validate_state  # noqa: E402
 
 DSN = 'postgresql://mqb_dev:local-development-only@127.0.0.1:55433/morning_quiz_dev'
@@ -153,6 +156,26 @@ async def main(args):
                 span = t['ready_at'] - t['started_at']
                 t['started_at'] = now - span * float(share)
                 t['ready_at'] = t['started_at'] + span
+        for pair in args.camps:            # a resident's camp stage and friendship points
+            land, _, spec = pair.partition('=')
+            camp, _, rep = spec.partition(':')
+            if land not in land_guides.GUIDES:
+                raise SystemExit(f'not a far land: {land}')
+            e = farm.setdefault(land_guides.KEY, {}).setdefault(land, dict(camp=0, rep=0, day=None))
+            e.update(camp=int(camp), rep=int(rep or e['rep']))
+        for pair in args.star:             # «Карта звездочёта»: chapters open / read on a land
+            land, _, spec = pair.partition('=')
+            ch, _, read = spec.partition('/')
+            for one in (star_map.STORY if land == 'all' else [land]):
+                if one not in star_map.STORY:
+                    raise SystemExit(f'not a far land: {one}')
+                g = farm.setdefault(land_guides.KEY, {}).setdefault(one, dict(camp=0, rep=0, day=None))
+                g['camp'] = 2
+                st = farm.setdefault(star_map.KEY, dict(lands={}, finale=False))
+                st['lands'][one] = dict(ch=int(ch), read=int(read or 0))
+                farm.setdefault('expeditions', expeditions.blank())['trips'].setdefault(one, 1)   # the resident is met
+        if args.star_finale is not None:
+            farm.setdefault(star_map.KEY, dict(lands={}, finale=False))['finale'] = args.star_finale
         if args.harvests is not None:
             farm.setdefault('stats', {})['harvests'] = args.harvests
         if args.ripe_beds:                 # a neighbour's beds to steal from in a frame check
@@ -212,4 +235,7 @@ if __name__ == '__main__':
     parser.add_argument('--reset-finds', action='store_true', help='forget today\'s finds and the duck\'s meal (sparkles and feeding come back)')
     parser.add_argument('--login-days', type=int, metavar='N', help='«Неделя Филиныча»: N gift days claimed, today\'s gift waiting')
     parser.add_argument('--duck', type=int, metavar='N', help='the duck fed N times in all (7 or more: ducklings on the pond)')
+    parser.add_argument('--camps', action='append', default=[], metavar='LAND=CAMP:REP', help='a resident\'s camp stage 0-2 and friendship points')
+    parser.add_argument('--star', action='append', default=[], metavar='LAND=CH/READ', help='«Карта звездочёта»: chapters open / read (LAND may be all)')
+    parser.add_argument('--star-finale', action=argparse.BooleanOptionalAction, default=None, help='the finale read (or --no-star-finale)')
     asyncio.run(main(parser.parse_args()))

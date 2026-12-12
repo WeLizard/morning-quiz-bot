@@ -68,7 +68,7 @@ export function sectionOf(id,catalog){
 }
 
 /** All catalogue entries for this farm. Gating is the one of the former «Строить» tab:
-    a curio shows only once owned, a secret decor needs its find, a fund reward needs the fund, then level and coins. */
+    a curio or a keepsake of the far lands shows only once owned, a secret decor needs its find, a fund reward needs the fund, then level and coins. */
 export function catalogEntries(catalog,me,objects=[],orchardRows=[]){
  if(!catalog||!me)return [];
  const out=[],placed={};for(const o of objects)placed[o.type]=(placed[o.type]||0)+1;
@@ -82,6 +82,7 @@ export function catalogEntries(catalog,me,objects=[],orchardRows=[]){
  const specs=[plot,...Object.values(catalog.buildings||{})];
  for(const b of specs){
   if(b.curio&&!(me.merchant?.curios||[]).includes(b.id))continue;
+  if(b.keepsake&&!(me.star_map?.keepsakes||[]).includes(b.id))continue;   // «Карта звездочёта»: a resident's gift
   const section=sectionOf(b.id,catalog);if(!section)continue;
   const giftQty=b.decor?(me.farm_reward_decor?.[b.id]||0):0;
   const secret=!!b.secret&&!(me.secrets||[]).includes(b.secret),reward=!giftQty&&!!b.reward&&!(me.economy?.unlocked||[]).includes(b.id),low=!giftQty&&(b.level||1)>me.level;

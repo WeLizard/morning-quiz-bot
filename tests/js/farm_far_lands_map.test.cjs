@@ -56,7 +56,7 @@ test('the manifest: every land has a plate in the world, its fog and a road from
  const {FAR_LANDS,LAND_ICONS}=await load();
  assert.deepEqual(Object.keys(FAR_LANDS.lands).sort(),[...LANDS].sort());
  const fogIds=[...FAR_LANDS.fog.matchAll(/id="fog-([a-z_]+)"/g)].map(m=>m[1]).sort();
- assert.deepEqual(fogIds,[...LANDS].sort());
+ assert.deepEqual(fogIds,[...LANDS,'beyond'].sort());   // 'beyond': the fog over the pass, lifted by the finale of «Карта звездочёта»
  const [vx,vy]=FAR_LANDS.village;
  for(const id of LANDS){
   const land=FAR_LANDS.lands[id],[px,py]=land.plate,road=FAR_LANDS.paths[id];
@@ -100,4 +100,28 @@ test('camps, residents and the tract: a sprite per land and stage, sizes with a 
  assert.equal(tractStage(null),-1);assert.equal(tractStage({status:'soon',stage:0}),-1);
  assert.equal(tractStage({status:'collecting',stage:0}),0);assert.equal(tractStage({status:'working',stage:2}),2);
  assert.equal(tractStage({status:'done',stage:2}),3);
+});
+
+test('«Карта звездочёта»: every keepsake of the catalog has its drawing, the scene draws it, the journal and chapter scenes are wired',async()=>{
+ const root=path.join(__dirname,'../..'),read=f=>fs.readFileSync(path.join(root,f),'utf8');
+ const {KEEPSAKE_ART,KEEPSAKES}=await import(pathToFileURL(path.join(root,'qw_farm/static/keepsake_art.js')).href);
+ const ids=[...read('qw_farm/catalog.py').matchAll(/\('(ks_[a-z_]+)', '/g)].map(m=>m[1]);
+ assert.equal(ids.length,9);
+ for(const id of ids)assert.equal(typeof KEEPSAKE_ART[id],'function',id);
+ assert.deepEqual(Object.keys(KEEPSAKES).sort(),[...LANDS].sort());
+ // a stub painter: every drawing runs still and in motion without touching anything it does not have
+ const c=new Proxy({},{get:(t,k)=>k in t?t[k]:()=>{},set:(t,k,v)=>(t[k]=v,true)});
+ for(const motion of [false,true]){const s={c,motion,time:1.5,shadow(){},ellipse(){},line(){},poly(){}};for(const id of ids)KEEPSAKE_ART[id](s,{x:0,y:0});}
+ assert.match(read('qw_farm/static/scene_expansion.js'),/import \{KEEPSAKE_ART\} from '\.\/keepsake_art\.js'/);
+ assert.match(read('qw_farm/static/scene_expansion.js'),/FEST_ART\[o\.type\]\|\|KEEPSAKE_ART\[o\.type\]/);
+ assert.ok(read('qw_farm/api.py').includes("'keepsake_art.js'"));
+ const app=read('qw_farm/static/app.js');
+ for(const f of ['function renderStory(','function renderFinale(','function renderStarMap(',"command('star_read',{land:id})","command('star_read',{land:'finale'})"])assert.ok(app.includes(f),f);
+ assert.match(app,/startsWith\('story:'\)\)\{renderStory\(p,landsSheet\)/);
+});
+
+test('the plate says «Глава» when a resident has a new chapter, and the finale lifts the fog beyond the pass',async()=>{
+ const src=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/far_lands_map.js'),'utf8');
+ assert.match(src,/land\.ready \? 'Готово' : land\.story \? 'Глава' : ''/);
+ assert.match(src,/if \(fog\.beyond\) fog\.beyond\.style\.display = next\.beyond \? 'none' : ''/);
 });

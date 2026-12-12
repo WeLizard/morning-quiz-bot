@@ -128,6 +128,9 @@ def manifest(meta) -> str:
         # the player's camps (part 3): frame and built per land; the land's resident stands beside the camp (part 2)
         'camps': {'sites': {lid: {'at': w(c['at']), 'frame': c['frame'], 'built': c['built']} for lid, c in camps['sites'].items()},
                   **sprite_size(camps['box'], camps['scale'])},
+        # the festival dressing of each land (part 5): shown beside the camp while the land's festival goes
+        'fests': {'sites': {lid: {'at': w(f['at']), 'svg': f['svg']} for lid, f in meta['fests']['sites'].items()},
+                  **sprite_size(meta['fests']['box'], meta['fests']['scale'])},
         'guides': {'figures': meta['guides']['figures'], **sprite_size(meta['guides']['box'], meta['guides']['scale'])},
         # the «Большой тракт»: its site's sprite per stage (0..2 building, 3 open) and the paved map far-lands-tract.svg
         'tract': {'at': w(tract['at']), 'stages': tract['stages'], **sprite_size(tract['box'], tract['scale'])},
@@ -167,11 +170,14 @@ def main():
     (out / 'fog.svg').write_text(meta['fog'], encoding='utf-8')
     paved = harness.run('far_lands.js', {'paved': True})
     (out / 'world-tract.png').write_bytes(paved['world'])
-    (out / 'meta.json').write_text(json.dumps({k: v for k, v in meta.items() if k not in ('fog', 'cart', 'camps', 'tract', 'guides')},
+    (out / 'meta.json').write_text(json.dumps({k: v for k, v in meta.items() if k not in ('fog', 'cart', 'camps', 'tract', 'guides', 'fests')},
                                               ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
     for lid, c in meta['camps']['sites'].items():
         for k in ('frame', 'built'):
             (out / f'camp-{lid}-{k}.svg').write_text(c[k], encoding='utf-8')
+    for lid, f in meta['fests']['sites'].items():
+        (out / f'fest-{lid}.svg').write_text(f['svg'], encoding='utf-8')
+    (out / 'fests.json').write_text(json.dumps({lid: f['at'] for lid, f in meta['fests']['sites'].items()}), encoding='utf-8')
     for i, svg in enumerate(meta['tract']['stages']):
         (out / f'tract-{i}.svg').write_text(svg, encoding='utf-8')
     for k in ('down', 'up'):

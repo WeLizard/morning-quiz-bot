@@ -3,7 +3,7 @@ the last chapter with the map sheet and the keepsake, and the journal of sheets,
 
     python scripts/art/village/preview_star_map.py
 
-Uses the installed far lands art and manifest (qw_farm/static) and keepsake_art.js through keepsakes_sheet.js.
+Uses the installed far lands art and manifest (qw_farm/static) and keepsake_art.js through decor_sheet.js.
 Writes .local/village-generator/star-map-preview/*.png. Nothing is written into qw_farm/static.
 """
 from __future__ import annotations
@@ -61,7 +61,7 @@ body{{margin:0;width:390px;height:844px;background:{bg};font:13px/1.45 system-ui
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    items = harness.run('keepsakes_sheet.js', {'items': True}, viewport=(400, 300))
+    items = harness.run('decor_sheet.js', {'items': True}, viewport=(400, 300))
     gid = 'flood_meadows'
     guide = LANDS['guides']['figures'][gid]
     head = lambda eyebrow, title: f'<div class="head"><div><div class="eyebrow">{eyebrow}</div><h2>{title}</h2></div><div class="x">×</div></div>'

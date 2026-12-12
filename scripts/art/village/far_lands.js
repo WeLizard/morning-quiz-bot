@@ -9,6 +9,7 @@ import {smallAnimal} from '/static/scene_expansion.js';
 import {SvgCtx} from './svg_ctx.js';
 import {landGuideSvgs} from './land_guides.js';
 import {GUEST_BOX} from './guests.js';
+import {bunting} from '/static/land_fest_art.js';
 
 export const LANDS = [
   // id, name, centre on the canvas (px), radius of its ground (px), ground
@@ -30,6 +31,12 @@ const CAMPS = {
   sea_coast: {at: [420, 880], kind: 'shed'}, mountain_pasture: {at: [3000, 650], kind: 'yurt', felt: '#d6c9b1', band: '#5f7f9a'},
   north_taiga: {at: [900, 700], kind: 'log'}, old_observatory: {at: [2130, 450], kind: 'star'},
 };
+// The festival of each land (part 5 «События земель», qw_farm/land_fests.py): while it goes, its dressing stands beside the
+// camp, a live sprite of the game: in front and to the left (the resident stands to the right) unless the land's own things
+// stand there. Offset from the camp, canvas px.
+const FEST_AT = {old_observatory: [-150, 70], stone_quarry: [-150, 70], flood_meadows: [-150, 70], sea_coast: [-160, 20],
+  south_caravan: [70, 175], mountain_pasture: [60, 140], steppe_kurgan: [-150, 70], north_taiga: [-150, 70]};
+const festAt = id => [CAMPS[id].at[0] + FEST_AT[id][0], CAMPS[id].at[1] + FEST_AT[id][1]];
 // The «Большой тракт» (construction project ``road``): its building site just north of the village, a live sprite per stage.
 const TRACT_SITE = [1690, 1800];
 const GROUND = {
@@ -691,6 +698,104 @@ export async function render(opts = {}) {
     }
     return {reed: campReed, stone: campStone, tent: campTent, shed: campShed, log: campLog, star: campStar}[c.kind](cs, built);
   }
+  /* ---------- the festival dressing of a land (part 5): two poles with bunting and the land's own centrepiece ---------- */
+  function festDraw(id, cs) {
+    const c = cs.c, ring = (x, y, rx, ry, a0, a1, col, w) => { c.beginPath(); c.ellipse(x, y, rx, ry, 0, a0, a1); c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.stroke(); };
+    const star = (x, y, r, col) => { const pts = []; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; pts.push({x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr}); } cs.poly(pts, col); };
+    const COL = {old_observatory: ['#3f5f8f', '#f2c46a', '#d9cfb6'], stone_quarry: ['#7fb069', '#f2c46a', '#e0614f'],
+      flood_meadows: ['#e0614f', '#f2c46a', '#5b78b6', '#f6f2e6'], sea_coast: ['#3f6f8a', '#f6f2e6', '#d0453a'],
+      south_caravan: ['#c4553f', '#e6b23a', '#3f6f8a'], mountain_pasture: ['#5b8fc9', '#f2c46a', '#d0453a'],
+      steppe_kurgan: ['#c4553f', '#3f6f8a', '#f3ead2'], north_taiga: ['#d0453a', '#f2c46a', '#7fb069', '#f6f2e6']}[id];
+    const A = P(-1.1, .1), Bp = P(.1, -1.1), H = 40;
+    // snow under the taiga's tree, a rug under the caravan's and the kurgan's things: drawn first, on the ground
+    if (id === 'north_taiga') { const g = P(.1, .1); cs.ellipse(g.x, g.y, 46, 18, '#eef2f0'); cs.ellipse(g.x - 8, g.y - 2, 30, 11, '#f8faf8'); }
+    cs.shadow(A.x, A.y, 5, 2); cs.shadow(Bp.x, Bp.y, 5, 2);
+    for (const q of [A, Bp]) { cs.line(q.x, q.y, q.x, q.y - H, '#8a6a45', 2.4); cs.ellipse(q.x, q.y - H, 2.2, 1.4, '#a8875c'); }
+    bunting(cs, A.x, A.y - H + 3, Bp.x, Bp.y - H + 3, COL, 5, 7);
+    bunting(cs, A.x, A.y - H + 13, Bp.x, Bp.y - H + 13, [...COL].reverse(), 4, 6);
+    const m = P(.35, .35);
+    ({
+      old_observatory() {   // a barrel rocket on its launch stand, a star on a stick
+        cs.shadow(m.x, m.y, 16, 6);
+        for (const d of [-9, 9]) cs.line(m.x + d, m.y + 2, m.x + d * .3, m.y - 12, '#7a5a3a', 1.6);
+        cs.poly([{x: m.x - 6, y: m.y - 8}, {x: m.x + 6, y: m.y - 8}, {x: m.x + 6, y: m.y - 34}, {x: m.x - 6, y: m.y - 34}], '#d9cfb6');
+        cs.poly([{x: m.x, y: m.y - 8}, {x: m.x + 6, y: m.y - 8}, {x: m.x + 6, y: m.y - 34}, {x: m.x, y: m.y - 34}], '#c4b89c');
+        for (const z of [-14, -28]) cs.line(m.x - 6, m.y + z, m.x + 6, m.y + z, '#8a6a45', 1.4);
+        cs.poly([{x: m.x - 6, y: m.y - 34}, {x: m.x + 6, y: m.y - 34}, {x: m.x, y: m.y - 46}], '#d0453a');
+        cs.ellipse(m.x, m.y - 22, 3, 3, '#5b8fc9'); cs.ellipse(m.x - .8, m.y - 22.8, 1, 1, '#cfe2f4');
+        cs.poly([{x: m.x - 6, y: m.y - 14}, {x: m.x - 11, y: m.y - 6}, {x: m.x - 6, y: m.y - 8}], '#3f5f8f');
+        cs.poly([{x: m.x + 6, y: m.y - 14}, {x: m.x + 11, y: m.y - 6}, {x: m.x + 6, y: m.y - 8}], '#34507a');
+        const t = P(-.4, .7); cs.line(t.x, t.y, t.x, t.y - 26, '#8a6a45', 1.4); star(t.x, t.y - 29, 6, '#f2c46a');
+      },
+      stone_quarry() {      // a flag on a pile of stones, a wheelbarrow of seedlings
+        cs.shadow(m.x, m.y, 18, 7);
+        for (const [dx, dy, r, col] of [[-8, -3, 9, '#b7b3a2'], [7, -2, 8, '#a6a291'], [0, -9, 8, '#cfcbb9'], [-2, -16, 5, '#bdb9a8']]) { cs.ellipse(m.x + dx, m.y + dy, r, r * .7, col); cs.ellipse(m.x + dx - r * .3, m.y + dy - r * .3, r * .4, r * .25, '#e2dfd2'); }
+        cs.line(m.x - 1, m.y - 16, m.x - 1, m.y - 48, '#7a5a3a', 1.6);
+        cs.poly([{x: m.x - 1, y: m.y - 48}, {x: m.x + 17, y: m.y - 44}, {x: m.x - 1, y: m.y - 38}], '#7fb069');
+        const w = P(-.4, .75); cs.shadow(w.x, w.y, 12, 4);
+        cs.poly([{x: w.x - 11, y: w.y - 10}, {x: w.x + 9, y: w.y - 10}, {x: w.x + 6, y: w.y - 2}, {x: w.x - 8, y: w.y - 2}], '#6f8fa3');
+        cs.ellipse(w.x - 1, w.y - 10, 10, 3, '#6b4f32');
+        for (const d of [-6, -2, 2, 6]) { cs.line(w.x + d, w.y - 10, w.x + d - 1, w.y - 16, '#7fb069', 1.4); cs.ellipse(w.x + d - 1, w.y - 17, 1.8, 1.2, '#97c27a'); }
+        cs.ellipse(w.x + 9, w.y - 1, 3, 3, '#3a3836'); cs.line(w.x - 11, w.y - 8, w.x - 19, w.y - 4, '#8a6a45', 1.6);
+      },
+      flood_meadows() {     // the Kupala bonfire with two wreaths on the grass beside it
+        cs.shadow(m.x, m.y, 18, 7);
+        for (const [dx, dy] of [[-9, 1], [8, 0], [0, 4], [-3, -3]]) cs.line(m.x + dx, m.y + dy, m.x - dx * .2, m.y - 16, '#7a5a3a', 2.4);
+        cs.ellipse(m.x, m.y - 9, 8, 10, '#f2b25a'); cs.ellipse(m.x, m.y - 13, 5, 8, '#fae39a'); cs.ellipse(m.x - 3, m.y - 20, 2.4, 4, '#f2b25a');
+        for (const [w, ph] of [[P(-.5, .8), 0], [P(.9, -.1), 2]]) {
+          ring(w.x, w.y - 1, 8, 3.2, 0, Math.PI * 2, '#6f9a58', 3);
+          for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + ph; cs.ellipse(w.x + Math.cos(a) * 8, w.y - 1 + Math.sin(a) * 3.2, 1.6, 1.6, ['#f2c46a', '#5b78b6', '#e0614f', '#ffffff'][k % 4]); }
+        }
+      },
+      sea_coast() {         // a board with the biggest catch of the day: a fish painted on it, a pennant on top
+        cs.shadow(m.x, m.y, 14, 5);
+        for (const d of [-9, 9]) cs.line(m.x + d, m.y, m.x + d, m.y - 22, '#8f7451', 2.2);
+        cs.poly([{x: m.x - 14, y: m.y - 20}, {x: m.x + 14, y: m.y - 20}, {x: m.x + 14, y: m.y - 40}, {x: m.x - 14, y: m.y - 40}], '#d9c8a0');
+        cs.poly([{x: m.x - 14, y: m.y - 40}, {x: m.x + 14, y: m.y - 40}, {x: m.x + 14, y: m.y - 37}, {x: m.x - 14, y: m.y - 37}], '#3f6f8a');
+        cs.ellipse(m.x - 1, m.y - 29, 9, 4.6, '#8fb3c4'); cs.poly([{x: m.x + 7, y: m.y - 29}, {x: m.x + 13, y: m.y - 34}, {x: m.x + 13, y: m.y - 24}], '#7fa3b6');
+        cs.ellipse(m.x - 6, m.y - 30, 1, 1, '#2d3a40'); cs.line(m.x - 3, m.y - 32, m.x - 3, m.y - 26, '#6f93a6', .8);
+        cs.line(m.x, m.y - 40, m.x, m.y - 50, '#6b5038', 1.2); cs.poly([{x: m.x, y: m.y - 50}, {x: m.x + 11, y: m.y - 47}, {x: m.x, y: m.y - 44}], '#d0453a');
+        const b = P(-.5, .8); cs.ellipse(b.x, b.y - 4, 7, 5, '#a98c63'); cs.ellipse(b.x, b.y - 8, 6, 2.2, '#c4ab80');
+      },
+      south_caravan() {     // a rug with honey pots, apples and nuts, a lantern on a stand
+        cs.poly([P(-.3, -.2), P(.9, -.2), P(.9, .9), P(-.3, .9)], '#b8574c');
+        cs.poly([P(-.15, -.05), P(.75, -.05), P(.75, .75), P(-.15, .75)], '#d9a24f'); cs.poly([P(0, .1), P(.6, .1), P(.6, .6), P(0, .6)], '#b8574c');
+        for (const [x, y, col] of [[.1, .2, '#e2a33a'], [.4, .15, '#c98a2e']]) { const q = P(x, y); cs.ellipse(q.x, q.y - 5, 5, 6, col); cs.ellipse(q.x, q.y - 11, 3.6, 1.4, '#a06a24'); }
+        for (const [x, y] of [[.65, .5], [.7, .35], [.55, .62]]) { const q = P(x, y); cs.ellipse(q.x, q.y - 3, 3, 3, '#cf4b3c'); }
+        for (const [x, y] of [[.2, .6], [.28, .7], [.12, .7]]) { const q = P(x, y); cs.ellipse(q.x, q.y - 2, 2, 1.6, '#8a5a32'); }
+        const l = P(-.55, .75); cs.line(l.x, l.y, l.x, l.y - 30, '#6b5038', 1.6); cs.line(l.x, l.y - 30, l.x + 8, l.y - 30, '#6b5038', 1.4);
+        cs.ellipse(l.x + 8, l.y - 24, 3.6, 5, '#e8b14a'); cs.ellipse(l.x + 8, l.y - 24, 2, 3, '#fae39a');
+      },
+      mountain_pasture() {  // a show pen with a prize rosette, a sheaf and a pumpkin
+        const pen = [P(-.2, -.2), P(.8, -.2), P(.8, .8), P(-.2, .8)];
+        for (const q of pen) cs.line(q.x, q.y, q.x, q.y - 14, '#8a6a45', 1.8);
+        for (const z of [5, 11]) for (let k = 0; k < 4; k++) { const a = pen[k], b = pen[(k + 1) % 4]; if (k === 3) continue; cs.line(a.x, a.y - z, b.x, b.y - z, '#a8875c', 1.4); }
+        const r = P(.8, .3); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; cs.ellipse(r.x - 2 + Math.cos(a) * 3.2, r.y - 14 + Math.sin(a) * 3.2, 2, 2, '#5b8fc9'); }
+        cs.ellipse(r.x - 2, r.y - 14, 2.4, 2.4, '#f2c46a'); cs.line(r.x - 3, r.y - 12, r.x - 4, r.y - 5, '#3f6f8a', 1.6); cs.line(r.x - 1, r.y - 12, r.x, r.y - 5, '#3f6f8a', 1.6);
+        const sh = P(-.55, .75); for (let k = -3; k <= 3; k++) cs.line(sh.x + k, sh.y, sh.x + k * 2.6, sh.y - 22, '#d9b45a', 1.6); cs.line(sh.x - 4, sh.y - 9, sh.x + 4, sh.y - 9, '#b88a3a', 2);
+        const pk = P(.95, 1); cs.ellipse(pk.x, pk.y - 5, 8, 6, '#e08a2e'); cs.ellipse(pk.x - 3, pk.y - 5, 3, 5.6, '#ee9c3e'); cs.line(pk.x, pk.y - 11, pk.x + 1, pk.y - 14, '#6b7a3a', 1.6);
+      },
+      steppe_kurgan() {     // a felt rug, a low round table with bowls, a lantern
+        cs.poly([P(-.3, -.2), P(.9, -.2), P(.9, .9), P(-.3, .9)], '#c4553f');
+        cs.poly([P(-.15, -.05), P(.75, -.05), P(.75, .75), P(-.15, .75)], '#3f6f8a'); cs.poly([P(0, .1), P(.6, .1), P(.6, .6), P(0, .6)], '#efe6cf');
+        const t = P(.3, .35); cs.ellipse(t.x, t.y - 3, 13, 5, '#7a4a2a'); cs.ellipse(t.x, t.y - 6, 13, 5, '#a8673a'); cs.ellipse(t.x, t.y - 6, 10, 3.6, '#b8774a');
+        for (const [dx, col] of [[-6, '#f3ead2'], [0, '#e6b23a'], [6, '#f3ead2']]) { cs.ellipse(t.x + dx, t.y - 8, 3, 1.6, col); cs.ellipse(t.x + dx, t.y - 9, 2, .8, '#7a4a2a'); }
+        const l = P(-.55, .75); cs.line(l.x, l.y, l.x, l.y - 30, '#6b5038', 1.6); cs.line(l.x, l.y - 30, l.x + 8, l.y - 30, '#6b5038', 1.4);
+        cs.ellipse(l.x + 8, l.y - 24, 3.6, 5, '#e8b14a'); cs.ellipse(l.x + 8, l.y - 24, 2, 3, '#fae39a');
+      },
+      north_taiga() {       // a decorated cedar with a star on top
+        cs.shadow(m.x, m.y, 14, 5); cs.line(m.x, m.y, m.x, m.y - 8, '#6b4f32', 3);
+        for (const [ty, w, h] of [[-6, 16, 18], [-17, 12, 16], [-28, 8, 14]]) {
+          cs.poly([{x: m.x - w, y: m.y + ty}, {x: m.x + w, y: m.y + ty}, {x: m.x, y: m.y + ty - h}], '#3f6f4e');
+          cs.poly([{x: m.x, y: m.y + ty}, {x: m.x + w, y: m.y + ty}, {x: m.x, y: m.y + ty - h}], '#355f43');
+          cs.ellipse(m.x - w + 2, m.y + ty - .6, 2.6, 1, '#f3f5f1'); cs.ellipse(m.x + w - 2, m.y + ty - .6, 2.6, 1, '#e6ebe8');
+        }
+        [[-10, -10], [-3, -8], [5, -9], [11, -11], [-7, -21], [1, -19], [7, -21], [-3, -31], [3, -32]].forEach(([dx, dy], k) => cs.ellipse(m.x + dx, m.y + dy, 1.6, 1.6, ['#f2c46a', '#e0614f', '#9fc6e8', '#f6f2e6'][k % 4]));
+        star(m.x, m.y - 44, 5, '#f2c46a');
+        for (const [x, y, col] of [[-.4, .8, '#d0453a'], [.9, .1, '#5b8fc9']]) { const q = P(x, y); cs.poly([{x: q.x - 5, y: q.y - 10}, {x: q.x + 5, y: q.y - 10}, {x: q.x + 5, y: q.y}, {x: q.x - 5, y: q.y}], col); cs.line(q.x, q.y - 10, q.x, q.y, '#f2c46a', 1.4); cs.line(q.x - 5, q.y - 5, q.x + 5, q.y - 5, '#f2c46a', 1.4); }
+      },
+    })[id]();
+  }
   // the road's site: the stages of the «Большой тракт» and, open, the striped verst post at the start of the road
   function tractDraw(cs, stage) {
     const p = P(0, 0); cs.shadow(p.x, p.y, 40, 14);
@@ -727,6 +832,7 @@ export async function render(opts = {}) {
   for (const [px, py] of BRIDGES_PX) bridge(px, py);
   village(); meadows(); kurgan(); quarry(); caravan(); coast(); pasture(); taiga(); observatory();
   for (const [px, py] of [...Object.values(CAMPS).map(c => c.at), TRACT_SITE]) claimPx(px, py, 1.5);   // live sprites stand on clear ground
+  for (const id of Object.keys(CAMPS)) claimPx(...festAt(id), 2);   // and the festival dressing too
   wilds();
   groundTiles(); shore(); riverDraw(); mountains(); beyondTrail(); roadsDraw();
   items.sort((a, b) => a.key - b.key); for (const it of items) it.fn();
@@ -751,6 +857,9 @@ export async function render(opts = {}) {
   { const box = [-80, -100, 170, 130], sprite = (id, draw) => { const c = new SvgCtx(id), cs = makeS(c); draw(cs); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(' ')}">${c.svg()}</svg>`; };
     meta.camps = {box, scale: K, sites: Object.fromEntries(Object.entries(CAMPS).map(([id, c], i) => [id, {at: c.at,
       frame: sprite(`fc${i}f`, cs => campDraw(id, cs, false)), built: sprite(`fc${i}b`, cs => campDraw(id, cs, true))}]))};
+    // the festival dressing per land (part 5), beside its camp; the game shows it while the land's festival goes
+    meta.fests = {box, scale: K, sites: Object.fromEntries(Object.entries(CAMPS).map(([id, c], i) => [id, {at: festAt(id),
+      svg: sprite(`ff${i}`, cs => festDraw(id, cs))}]))};
     meta.tract = {box, scale: K, at: TRACT_SITE, stages: [0, 1, 2, 3].map(k => sprite('ft' + k, cs => tractDraw(cs, k)))}; }
 
   for (const l of LANDS) {

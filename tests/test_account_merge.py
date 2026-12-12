@@ -502,3 +502,25 @@ def test_sessions_and_principal_follow_main(pg_url):
                                              mini_store=app.state.mini_store, identity=identity) as (_, principal):
                     assert principal.account_id == str(tid), identity
     run(case())
+
+
+def test_golden_feathers_follow_main_and_a_shared_key_counts_once(pg_url):
+    """«Золотые перья» (qw_farm/feathers.py): the journal rows move to main; the same chest earned on both stays once."""
+    async def case():
+        async with environment(pg_url) as env:
+            async with env.db.transaction() as session:
+                a, _ = await make_account(session, 'A', login='feathers-a')
+                b, _ = await make_account(session, 'B', telegram=True)
+                unit = Unit(session, env.schema)
+                await unit.feather_add(a.id, [('week:1', 'week', 3)], 1000)
+                await unit.feather_add(b.id, [('week:1', 'week', 3), ('level:5', 'level', 5)], 1000)
+                aid, bid = a.id, b.id
+            summary = await merge(env, aid, bid)
+            async with env.db.transaction() as session:
+                unit = Unit(session, env.schema)
+                main = await unit.feather_view(aid, 10)
+                left = await unit.feather_view(bid, 10)
+            assert main[0] == 8 and {k for k, _, _ in main[1]} == {'week:1', 'level:5'}
+            assert left[0] == 3   # the duplicate chest stays behind on the merged account, never paid twice
+            assert summary['moved']['feather_events'] == 1 and summary['left_on_secondary']['feather_events'] == 1
+    run(case())

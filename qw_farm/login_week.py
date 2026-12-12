@@ -65,7 +65,10 @@ def gift(farm, weekday, week):
         return dict(items={}, coins=_coins(farm, 4), decor=None)   # five free pieces already wait in the catalogue
     if weekday == 5:
         return dict(items=dict(FEATHERS), coins=0, decor=None)
-    return dict(items=dict(CHEST) if weekday == 7 else {}, coins=_coins(farm, COIN_PCT[weekday]), decor=None)
+    if weekday == 7:   # the chest; its golden feathers are granted by feathers.py (key ``week:N``) from the same claim
+        from . import feathers
+        return dict(items=dict(CHEST), coins=_coins(farm, COIN_PCT[7]), decor=None, feathers=feathers.CHEST)
+    return dict(items={}, coins=_coins(farm, COIN_PCT[weekday]), decor=None)
 
 
 def statue(total):
@@ -100,6 +103,9 @@ def _describe(g):
         parts.append(f'{_lower(BUILDINGS[g["decor"]]["name"])} (бесплатно в «Каталоге»)')
     if g['coins']:
         parts.append(f'{g["coins"]} монет')
+    if g.get('feathers'):
+        from .feathers import phrase
+        parts.append(phrase(g['feathers']))
     return ', '.join(parts)
 
 
@@ -120,7 +126,8 @@ def claim(farm, now):
     text = f'Неделя Филиныча, день {weekday} — {_describe(g)}.'
     tier, name, _, _ = statue(farm[KEY]['total'])
     if tier != before:
-        text += f' {farm[KEY]["total"]} дней на ферме — {name}!'
+        from . import feathers
+        text += f' {farm[KEY]["total"]} дней на ферме — {name}! +{feathers.phrase(feathers.STATUE[tier])}.'
         if before is None:
             text += ' Статуя ждёт тебя в «Каталоге», в разделе «Декор».'
     return text

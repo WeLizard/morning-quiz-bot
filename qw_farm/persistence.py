@@ -29,13 +29,14 @@ def tower_table(metadata: sa.MetaData):
 
 def tables(metadata: sa.MetaData):
     from .friend_requests import table as request_table
-    from . import construction
+    from . import construction, feathers
     if 'farm_states' in metadata.tables:
         result={name:metadata.tables['farm_'+name] for name in ['states','receipts','ledger','village','invites','neighbor_pairs','share_invites','share_invite_uses']}
         result['wagers']=metadata.tables.get('farm_wager_rounds')
         result['festival_towers']=tower_table(metadata)
         result['requests']=request_table(metadata)
         result.update(construction.tables(metadata))
+        result['feathers']=feathers.table(metadata)
         return result
     states=sa.Table('farm_states',metadata,
         sa.Column('id',sa.Uuid,primary_key=True),
@@ -120,7 +121,7 @@ def tables(metadata: sa.MetaData):
     sa.Index('uq_farm_wager_active_account',wagers.c.account_id,unique=True,
              postgresql_where=wagers.c.settled_at.is_(None),sqlite_where=wagers.c.settled_at.is_(None))
     sa.Index('ix_farm_wager_daily',wagers.c.account_id,wagers.c.created_at)
-    return dict(states=states,receipts=receipts,ledger=ledger,village=village,festival_towers=tower_table(metadata),invites=invites,neighbor_pairs=neighbor_pairs,share_invites=share_invites,share_invite_uses=share_invite_uses,wagers=wagers,requests=request_table(metadata),**construction.tables(metadata))
+    return dict(feathers=feathers.table(metadata),states=states,receipts=receipts,ledger=ledger,village=village,festival_towers=tower_table(metadata),invites=invites,neighbor_pairs=neighbor_pairs,share_invites=share_invites,share_invite_uses=share_invite_uses,wagers=wagers,requests=request_table(metadata),**construction.tables(metadata))
 
 
 def unpack(row):
@@ -311,6 +312,31 @@ class Unit:
             await self.execute(insert(t).values(season=season,total=0,goal=goal,created_at=now).on_conflict_do_nothing(index_elements=['season']))
         row=(await self.execute(sa.update(t).where(t.c.season==season).values(total=t.c.total+value).returning(t.c.total,t.c.goal))).first()
         return dict(season=season,total=row[0],goal=row[1])
+
+    # ---- «Золотые перья» (feathers.py): the account's journal, one row per grant or spend, idempotent by key.
+    async def feather_keys(self, account_id):
+        t=self.t['feathers']
+        rows=(await self.execute(sa.select(t.c.key).where(t.c.account_id==UUID(str(account_id))))).all()
+        return {r[0] for r in rows}
+
+    async def feather_add(self, account_id, rows, now):
+        """Rows ``(key, source, amount)``; a key the account already has is skipped (ON CONFLICT DO NOTHING)."""
+        t=self.t['feathers']
+        if self.dialect=='postgresql':
+            from sqlalchemy.dialects.postgresql import insert
+        else:
+            from sqlalchemy.dialects.sqlite import insert
+        aid=UUID(str(account_id))
+        await self.execute(insert(t).values([dict(account_id=aid,key=k,source=src,amount=a,created_at=now) for k,src,a in rows])
+                           .on_conflict_do_nothing(index_elements=['account_id','key']))
+
+    async def feather_view(self, account_id, limit):
+        """``(balance, [(key, amount, created_at)])``: the latest rows first."""
+        t=self.t['feathers'];aid=UUID(str(account_id))
+        balance=(await self.execute(sa.select(sa.func.coalesce(sa.func.sum(t.c.amount),0)).where(t.c.account_id==aid))).scalar()
+        rows=(await self.execute(sa.select(t.c.key,t.c.amount,t.c.created_at).where(t.c.account_id==aid)
+              .order_by(t.c.created_at.desc(),t.c.key.desc()).limit(limit))).all()
+        return int(balance),[(r[0],r[1],r[2]) for r in rows]
 
     # ---- the shared pie tower of a festival: one row per fair, added atomically; no farm locks.
     async def tower_peek(self, key):

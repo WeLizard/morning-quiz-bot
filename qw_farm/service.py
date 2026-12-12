@@ -12,7 +12,7 @@ from .expansion import upgrade_state, settle
 from . import economy, invites, undo, minigames, oleg, progression, trip_games, festivals
 from .sharing import (invite_digest, invite_secret, link_token, new_invite_nonce, MAX_ACTIVE_SHARE_INVITES_PER_FARM,
                       SHARE_INVITE_MAX_USES, SHARE_INVITE_TTL)
-from . import wagers, friend_requests, construction, tavern, daily_bonus, alchemy_notes
+from . import wagers, friend_requests, construction, tavern, daily_bonus, alchemy_notes, feathers
 from application import farm_village_games
 from .upkeep_config import effective_values as effective_upkeep_config
 
@@ -64,6 +64,7 @@ class FarmService:
         projection=project(farm,farm,now,upkeep_config,tower);projection['wager']=await wagers.projection(self.u,farm,self.p.account_id,now)
         projection['friend_requests']=requests
         projection['village_build']=await construction.projection(self.u,farm,self.p.account_id,self.clock())
+        await self._feathers(projection,farm,now)
         return dict(farm=projection,catalog=dict(public_catalog(upkeep_config),undo=undo.public_rules(),trip_games=trip_games.public_rules()),speed=self.speed,village=await self._village(farm),
                     invites=await self._invites(farm),address_form=self.p.address_form,**self._account_prefs())
 
@@ -383,10 +384,18 @@ class FarmService:
             projected['wager']=await wagers.projection(self.u,me,self.p.account_id,self.clock())
             projected['friend_requests']=requests
             projected['village_build']=await construction.projection(self.u,me,self.p.account_id,self.clock())
+            await self._feathers(projected,me,now)
         return dict(farm=projected,catalog=dict(public_catalog(upkeep_config),undo=undo.public_rules(),trip_games=trip_games.public_rules()),
                     speed=self.speed,village=await self._village(me) if farm is me else None,
                     invites=await self._invites(me) if farm is me else None,
                     address_form=self.p.address_form,**self._account_prefs())
+
+    async def _feathers(self, projection, farm, now):
+        """«Золотые перья»: grant what the farm has earned (also before feathers existed), show the account's wallet."""
+        granted=await feathers.sync(self.u,self.p.account_id,farm,now)
+        wallet=await feathers.view(self.u,self.p.account_id)
+        if wallet is not None:projection['golden_feathers']=wallet
+        return granted
 
     def _account_prefs(self):
         """Account display settings echoed to the client; the shell applies them over its device cache."""
@@ -616,7 +625,11 @@ class FarmService:
             other['revision']+=1;validate_state(other);await self.u.save(other)
             await self.u.record(self.p.account_id,key,kind,before_other,other,now)
         await wagers.claim_pending(self.u,me,self.p.account_id,now)
+        granted=await feathers.sync(self.u,self.p.account_id,me,now)   # a chest, a statue tier, a level, a land, a fair
+        notice+=feathers.notice(granted)
         result=dict(command_id=key,notice=notice,server_time=now,revision=me['revision'])
+        wallet=await feathers.view(self.u,self.p.account_id) if granted else None
+        if wallet is not None:result['golden_feathers']=wallet
         result['daily_cash_bonus']=daily_bonus.public(me,now)
         if mini_kind:result['minigames']=minigames.public(me,now)
         if oleg_kind:result['oleg_game']=oleg.public(me,now)

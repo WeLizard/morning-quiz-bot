@@ -74,6 +74,7 @@ MERGE_POLICY = {
     ('farm_requests', 'giver_account'): 'special',
     ('farm_village_contribs', 'account_id'): 'special',
     ('farm_village_stall_lots', 'seller_account'): 'special',
+    ('feather_events', 'account_id'): 'move_no_conflict',   # one chest or level on both accounts counts once
     ('problem_reports', 'account_id'): 'history',
     ('night_cases', 'registered_by'): 'history',
     ('night_lobby_commands', 'original_actor_account_id'): 'history',
@@ -337,6 +338,7 @@ class AccountMergeService:
         await self._merge_rooms(session, main, secondary, summary)
         await self._merge_games(session, main, secondary, summary)
         await self._merge_scores(session, main, secondary, summary)
+        await self._merge_feathers(session, main, secondary, summary)
         await self._merge_farm(session, unit, main, secondary, now, summary)
 
         if (main.display_name or '') == 'Гость' and secondary.display_name not in (None, '', 'Гость'):
@@ -425,6 +427,20 @@ class AccountMergeService:
             alchemy_total = (await RewardLedger.totals(session, main.id)).get('alchemy')
             if alchemy_total is not None:
                 progress.points_total = alchemy_total
+        await session.flush()
+
+    async def _merge_feathers(self, session, main, secondary, summary):
+        """«Золотые перья» (qw_farm/feathers.py): rows follow main unless main already has the key."""
+        schema = _farm_tables(session)
+        if schema is None or 'feathers' not in schema:
+            return
+        t = schema['feathers']
+        main_keys = select(t.c.key).where(t.c.account_id == main.id)
+        summary['moved']['feather_events'] = (await session.execute(
+            update(t).where(t.c.account_id == secondary.id, t.c.key.not_in(main_keys))
+            .values(account_id=main.id))).rowcount
+        summary['left_on_secondary']['feather_events'] = await session.scalar(
+            select(func.count()).select_from(t).where(t.c.account_id == secondary.id))
         await session.flush()
 
     async def _merge_rooms(self, session, main, secondary, summary):

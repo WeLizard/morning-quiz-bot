@@ -70,3 +70,13 @@ test('the scene draws the statue in the tier the server put on it',async()=>{
  assert.ok(draw(undefined).has('#c9c2a8'),'no tier on the object: the stone plaque');
  assert.match(fs.readFileSync(path.join(root,'qw_farm/api.py'),'utf8'),/'owl_statue_art\.js'/,'the server serves the art module');
 });
+
+test('«Золотые перья»: the week card shows the wallet and where the feathers came from',()=>{
+ assert.match(app,/renderFeathers\(S\.me\.golden_feathers,c\);/);
+ const fn=app.slice(app.indexOf('function renderFeathers'),app.indexOf('function syncWeekHint'));
+ assert.match(fn,/if\(!gf\)return;/,'no wallet (an old server, a guest) — no block');
+ assert.match(fn,/icon\('gold_feather'\)/);assert.match(fn,/`Золотые перья: \$\{gf\.balance\}`/);
+ assert.match(fn,/el\('summary','Откуда перья'\)/);
+ assert.match(icons,/<symbol id="gold_feather"/);
+ assert.match(fs.readFileSync(path.join(root,'qw_farm/static/style.css'),'utf8'),/\.week-feathers-journal summary\{[^}]*min-height:44px/,'a 44 px tap');
+});

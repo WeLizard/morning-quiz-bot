@@ -1172,6 +1172,12 @@ def scenario_week(page, tag, full):
     card = page.locator('#panel-content .card.login-week').first
     card.scroll_into_view_if_needed()
     shot(page, 'week-claimed', tag)
+    journal = card.locator('.week-feathers-journal summary')   # «Золотые перья»: where the feathers came from
+    if journal.count():
+        journal.first.click()
+        page.wait_for_timeout(300)
+        card.locator('.week-feathers').scroll_into_view_if_needed()
+        shot(page, 'week-feathers', tag)
 
 
 

@@ -13,7 +13,9 @@ Steps:
 5. Restarts the services when Python changed (static files are served with no-store), stamps the build and checks
    that the services are active and the farm page answers.
 
-Migrations (``alembic/versions``) stop the deploy: they need a database backup first, see docs/DEPLOYMENT.md.
+Migrations (``alembic/versions``) stop the deploy unless ``--migrate`` is given: then the tool first dumps the sandbox
+database (``backups/<tag>-db/before.dump``, docs/DEPLOYMENT.md), copies the files and runs ``alembic upgrade head`` with the
+services' environment before the restart. A failed dump or migration stops the deploy before any restart.
 Changes the Docker trial bot runs (bot handlers) are listed; scripts/deploy_rehearsal_bot.py rolls the bot (owner's yes).
 The tool never touches player data, .env, venv or git-ignored files: the Night City art goes with
 scripts/sync_night_assets.py.
@@ -35,6 +37,8 @@ DEFAULT_REMOTE = 'serverold:/home/lizard/mqb-rehearsal'
 SERVICES = ('mqb-mini-app', 'mqb-game-worker', 'mqb-rehearsal-admin')
 SITE_HOST = 'quiz.mr-lizard.ru'
 KEEP_BACKUPS = 3
+DB_CONTAINER, DB_NAME = 'morning-quiz-postgres', 'morning_quiz_rehearsal'   # the sandbox database (docs/DEPLOYMENT.md)
+ENV_FILE = '/etc/mqb/mini-app.env'
 # Code the Docker trial bot imports; the systemd services above do not run it.
 BOT_PATHS = ('bot.py', 'handlers/', 'modules/', 'app_config.py', 'data_manager.py', 'state.py', 'utils.py')
 SMOKE = r'''
@@ -75,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--also', action='append', default=[],
                         help='extra committed path the services read outside the runtime dirs (repeatable)')
     parser.add_argument('--dry-run', action='store_true', help='print the plan only')
+    parser.add_argument('--migrate', action='store_true',
+                        help='the diff has migrations: dump the database, then alembic upgrade head before the restart')
     args = parser.parse_args(argv)
     host, app_dir = stamp_build.split_remote(args.remote)
     q = stamp_build.quote
@@ -100,8 +106,8 @@ def main(argv: list[str] | None = None) -> int:
     if bot:
         print(f'note: {len(bot)} file(s) the Docker trial bot runs; roll the bot with scripts/deploy_rehearsal_bot.py '
               '(owner\'s yes).')
-    if migrations:
-        raise SystemExit('migrations changed: back up the database and run alembic first (docs/DEPLOYMENT.md)')
+    if migrations and not args.migrate:
+        raise SystemExit('migrations changed: run with --migrate (dumps the database first), see docs/DEPLOYMENT.md')
     if not copy and not delete:
         print('nothing to deploy')
         return 0
@@ -116,6 +122,12 @@ def main(argv: list[str] | None = None) -> int:
               f'while IFS= read -r f; do [ -e "$f" ] && printf "%s\\n" "$f"; done < backups/{tag}.files > backups/{tag}.existing; '
               f'while IFS= read -r f; do [ -e "$f" ] || printf "%s\\n" "$f"; done < backups/{tag}.files > backups/{tag}.added; '
               f'tar -czf {q(archive)} -T backups/{tag}.existing && rm backups/{tag}.files backups/{tag}.existing', data=listing)
+    dump = None
+    if migrations:   # the documented order: a fresh dump of the sandbox database, then the migration
+        dump = f'backups/{tag}-db/before.dump'
+        ssh(host, f'cd {q(app_dir)} && mkdir -p backups/{tag}-db && docker exec {DB_CONTAINER} sh -c '
+                  f'\'pg_dump -U "$POSTGRES_USER" -Fc {DB_NAME}\' > {q(dump)} && test -s {q(dump)}')
+        print(f'database dump: {dump} ({ssh(host, f"cd {q(app_dir)} && du -h {q(dump)} | cut -f1").strip()})')
     if copy:
         payload = subprocess.run(['git', 'archive', '--format=tar', 'HEAD', '--', *copy], cwd=stamp_build.ROOT,
                                  check=True, capture_output=True).stdout
@@ -125,6 +137,13 @@ def main(argv: list[str] | None = None) -> int:
     # Keep the three newest deploy archives (only this tool's own deploy-* files).
     ssh(host, f'cd {q(app_dir)}/backups && ls -1t deploy-*.tar.gz 2>/dev/null | tail -n +{KEEP_BACKUPS + 1} | '
               f'while IFS= read -r a; do rm -f -- "$a" "${{a%.tar.gz}}.added"; done')
+    if migrations:
+        out = ssh(host, f'cd {q(app_dir)} && sudo -n bash -c \'set -a; . {ENV_FILE} 2>/dev/null; set +a; '
+                        f'venv/bin/python -m alembic upgrade head && venv/bin/python -m alembic current\'', check=False)
+        print('alembic:', out.strip().splitlines()[-1] if out.strip() else 'no answer')
+        if 'head' not in out:
+            raise SystemExit(f'the migration failed; services were not restarted. Files: tar -xzf {archive}; '
+                             f'database: pg_restore from {dump}')
     if restart:
         ssh(host, 'sudo -n systemctl restart ' + ' '.join(SERVICES))
     stamp_build.main(['--remote', args.remote])
@@ -135,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f'rollback: ssh {host} "cd {app_dir} && tar -xzf {archive} && xargs -d \'\\n\' rm -f -- < backups/{tag}.added'
           + (f' && sudo -n systemctl restart {" ".join(SERVICES)}"' if restart else '"')
           + f' && python scripts/stamp_build.py --remote {args.remote}')
+    if dump:
+        print(f'database before the migration: {app_dir}/{dump} (restore with pg_restore into {DB_NAME} if needed)')
     ok = all(s == 'active' for s in states) and smoke.startswith('200 True')
     return 0 if ok else 1
 

@@ -84,6 +84,8 @@ dialog{border:0;border-radius:23px;max-width:440px;width:calc(100vw - 40px);padd
 .map-chip[aria-pressed="true"]{background:#e3edd2;border-color:#c6d6ad}
 .map-tools .minimap{display:block;width:172px;height:92px;border-radius:12px;background:#f9faedd8;border:1px solid #dfe6c9;box-shadow:0 4px 14px #45663a22;touch-action:none;cursor:crosshair}
 .map-tools .minimap[hidden]{display:none}
+/* night: the minimap is painted in day colours on a canvas; dim it like the scene (contrast mode keeps its own look) */
+:root[data-farm-theme=night]:not([data-qw-contrast="1"]) .map-tools .minimap{background:#26352ed8;border-color:#4d6152;filter:brightness(.68) saturate(.8)}
 @media(max-width:850px){.map-tools{top:58px;right:var(--qw-gutter,16px)}.map-tools .minimap{width:132px;height:72px}}
 @media(max-width:850px) and (max-height:520px) and (orientation:landscape){.map-tools{top:46px}.map-tools .minimap{width:120px;height:66px}}
 .immersive .map-tools{top:12px}.immersive #find-button{display:none}
@@ -177,6 +179,7 @@ body.fg-open{overflow:hidden}
 /* Филиныч's advice: his face and a speech bubble with a tail toward it (owner request 2026-12-11). */
 .owl-hints{--owl-gap:14px;position:absolute;z-index:70;top:var(--owl-gap);left:var(--owl-gap);display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:min(340px,calc(100% - 2*var(--owl-gap)));pointer-events:none}
 .owl-hints:empty{display:none}
+.owl-hints .owl-hint{pointer-events:auto;cursor:pointer}
 /* Phone: the destination cards and the map buttons cover the scene's top 52 px; the gap counts from their lower edge. */
 @media(max-width:850px){.owl-hints{top:calc(52px + var(--owl-gap));left:calc(var(--qw-safe-left,0px) + var(--owl-gap))}body.immersive .owl-hints{top:var(--owl-gap)}}
 .toast-item.owl-hint,.toast-item.owl-hint.has-action{--owl-tail-b:1px;--owl-edge:var(--line);width:100%;max-width:340px;background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:0;border-radius:0;gap:10px;align-items:flex-end;color:var(--ink)}
@@ -636,6 +639,8 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .vs-stars{position:absolute;inset:0;background:radial-gradient(1.6px 1.6px at 9% 30%,#fff,transparent),radial-gradient(1.2px 1.2px at 21% 62%,#fff,transparent),radial-gradient(1.8px 1.8px at 34% 22%,#fff6c8,transparent),radial-gradient(1.2px 1.2px at 47% 70%,#fff,transparent),radial-gradient(1.6px 1.6px at 58% 18%,#fff,transparent),radial-gradient(1.2px 1.2px at 69% 58%,#fff6c8,transparent),radial-gradient(1.6px 1.6px at 77% 34%,#fff,transparent),radial-gradient(1.2px 1.2px at 90% 66%,#fff,transparent),radial-gradient(1.2px 1.2px at 15% 82%,#fff,transparent),radial-gradient(1.2px 1.2px at 96% 14%,#fff,transparent);mask-image:linear-gradient(#000 40%,transparent)}
 .vs-moon{position:absolute;right:18px;top:12px;width:34px;height:34px;border-radius:50%;background:#f7f0c6;box-shadow:inset -7px -3px 0 #d8cf9f,0 0 16px 6px #f3e8a850}
 .village-minimap{position:absolute;right:10px;bottom:calc(10px + var(--qw-safe-bottom));width:150px;aspect-ratio:4/3;min-height:44px;padding:0;border:2px solid #fff9e5;border-radius:12px;background:url(/app/farm/assets/village.svg) center/100% 100% #bdd0a2;box-shadow:0 4px 14px #2d4f3744;overflow:hidden;cursor:pointer}
+/* night: the same blue tint as the village scene, so the map corner is not a bright day picture */
+:root[data-farm-theme=night] .village-minimap{background:linear-gradient(180deg,#16215ac2,#223a6cb0 55%,#1b2f5cb8),url(/app/farm/assets/village.svg) center/100% 100% #2f3f5c;border-color:#c9d3e6}
 .village-minimap:focus-visible{outline:3px solid #79975b;outline-offset:2px}
 .vm-mark{position:absolute;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;box-sizing:border-box}
 .vm-hall{width:9px;height:9px;background:#e9c25c;border:1.5px solid #fff;border-radius:3px}
@@ -864,7 +869,9 @@ body,.topbar,.rail,.side-panel,.card,dialog,.seedbar,.seedcard,.map-chip,.map-co
 @media(max-width:850px){.lighting-toggle{width:44px;min-width:44px;padding:4px;position:relative}.topbar,.compact .topbar{gap:5px}.header-actions,.hud{flex:0 0 auto}}
 @media(max-width:420px){.header-actions{gap:0}.header-actions button{width:36px;min-width:36px}.compact .hud{gap:6px}.compact .hud-token{font-size:12px!important}.compact .hud-token svg{width:17px!important;height:17px!important}.compact .brand-icon{width:26px;height:28px;font-size:19px}.topbar,.compact .topbar{gap:3px;padding-left:calc(7px + var(--qw-safe-left));padding-right:calc(5px + var(--qw-safe-right))}}
 @media(prefers-reduced-motion:reduce){body,.topbar,.rail,.side-panel,.card,dialog,.seedbar,.seedcard,.map-chip,.map-controls button,.lighting-toggle,.login-screen{transition:none}}
-:root[data-farm-theme=night] :is(.login-hero,.forest-door svg,.lake-door-art){filter:brightness(.78) saturate(.88)}
+:root[data-farm-theme=night] .login-hero{filter:brightness(.78) saturate(.88)}
+/* the place cards in the header are day pictures; at night they dim like the scene they lead to */
+:root[data-farm-theme=night] :is(.forest-door svg,.lake-door-art){filter:brightness(.6) saturate(.72)}
 
 :root[data-farm-theme=night] .brand-icon{color:var(--accent-ink)}
 :root[data-farm-theme=night] .fg-act.unload.hot{background:#74522a;color:#fff0c3;border-color:#b78f4c}

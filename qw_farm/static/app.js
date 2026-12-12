@@ -230,7 +230,9 @@ function renderToasts(){
  clearTimeout(toastTimer);expireToasts(toastList,Date.now());
  // Филиныч's advice sits in the scene's top-left corner with equal gaps (owner, 2026-12-12); the rest stays in the header.
  const nodes=toastList.map(t=>{const n=el('div',null,`toast-item${t.error?' error':''}${t.hint?' owl-hint':''}`);let body=n;
-  if(t.hint){const face=el('span',null,'owl-hint-face');face.append(icon('avatar_filinych'));face.setAttribute('aria-hidden','true');body=el('div',null,'owl-hint-bubble');n.append(face,body);}
+  if(t.hint){const face=el('span',null,'owl-hint-face');face.append(icon('avatar_filinych'));face.setAttribute('aria-hidden','true');body=el('div',null,'owl-hint-bubble');n.append(face,body);
+   // a tap on the bubble closes it, so it never keeps a sign or a building hidden (owner, 2026-12-12)
+   n.addEventListener('click',e=>{if(e.target.closest('.toast-action'))return;const i=toastList.indexOf(t);if(i>=0)toastList.splice(i,1);renderToasts();});}
   if(t.hint)body.append(el('span','Филиныч: ','sr-only'));body.append(el('span',toastText(t)));
   if(t.action){n.classList.add('has-action');body.append(button(t.action.label,()=>{toastList.splice(toastList.indexOf(t),1);renderToasts();t.action.fn();},'toast-action'));}return n;});
  const corner=$('owl-hints'),isHint=n=>corner&&n.classList.contains('owl-hint');

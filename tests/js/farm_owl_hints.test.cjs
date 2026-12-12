@@ -35,3 +35,10 @@ test('the ⚙ menu has the switch and the advice goes through owlHint',()=>{
   assert.match(source,new RegExp(`owlHint\\([^)]*${text.replace(/[.*+?^${}()|[\]\\!]/g,'\\$&')}`),text);
  assert.match(source,/icon\('avatar_filinych'\)/,'the bubble shows his face');
 });
+
+test('a tap on the bubble closes it, except on its action button',()=>{
+ const render=slice('function renderToasts(','\nconst rateUntil=');
+ assert.match(render,/n\.addEventListener\('click',e=>\{if\(e\.target\.closest\('\.toast-action'\)\)return;const i=toastList\.indexOf\(t\);if\(i>=0\)toastList\.splice\(i,1\);renderToasts\(\);\}\)/);
+ const css=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/style.css'),'utf8');
+ assert.match(css,/\.owl-hints \.owl-hint\{pointer-events:auto;cursor:pointer\}/,'the bubble takes taps; the empty corner does not');
+});

@@ -1,8 +1,9 @@
 /* Games of the far lands' work routes: «Плетёнка» (weave, «Отмели с вайдой»), «Корень марены» (root, «Склон кургана») and the
  * joint «Вьюк на двоих» (pack, «Шафрановая стоянка»: two neighbours take turns, see openPackGame), «Раскол», «Сеть у косяка» and
- * «Перегон» (herd, «Горное пастбище»: a live sim of the herd, the replay steps it the same way) and «Шишкобой» (cones, «Кедровник»:
- * a live sim of the swaying cedar and the cones in flight, stepped the same way).
- * Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2–§4а.7; server: qw_farm/land_games.py.
+ * «Перегон» (herd, «Горное пастбище»: a live sim of the herd, the replay steps it the same way), «Шишкобой» (cones, «Кедровник»:
+ * a live sim of the swaying cedar and the cones in flight, stepped the same way) and «Звёздная карта» (stars, «Купол»: the pen
+ * joins the stars of a folk figure on a turning sky; the replay works on star ids).
+ * Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2–§4а.8; server: qw_farm/land_games.py.
  *
  * The first half is a 1:1 port of the pure rules (integers only; the server ships the plan in trip.game.plan). The client runs the
  * same steps live, so what the player sees is what the server will count. tests/js/farm_land_games.test.cjs runs the pure part in a
@@ -26,8 +27,10 @@ export const CONES={v:1,w:1000,h:1400,fx:16,step_ms:50,limit_ms:45000,crown:45,c
  amp:[60,110],perfect:80,good:150,give:[3,1,0],rim:1270,ground:1340,half_w:70,box_speed:30,box0:500,box_x:[60,940],
  y0:[[600,640],[480,520],[360,400]],vy:[[-12,12],[-82,-60],[-154,-130]],vx:[18,90],back:25,g:28,branch:25,branch_vx:[0,40],
  branch_vy:30,hits_max:40,jit:50};
-export const LAND={weave:WEAVE,root:ROOT,split:SPLIT,shoal:SHOAL,herd:HERD,cones:CONES,pack:PACK,bonus:600};
-export const LAND_KINDS=['weave','root','split','shoal','herd','cones','pack'];
+export const STARS={v:1,sky:440,pole:80,gap:66,fill:26,rounds:3,scale:[90,110],move:[50,70],mirror_min:30,limit_ms:60000,
+ spin:15,tap_gap:150,swap_ms:600,blot:60,reach:60,max_taps:400};
+export const LAND={weave:WEAVE,root:ROOT,split:SPLIT,shoal:SHOAL,herd:HERD,cones:CONES,stars:STARS,pack:PACK,bonus:600};
+export const LAND_KINDS=['weave','root','split','shoal','herd','cones','stars','pack'];
 const DIRS=[[1,0,-1,4],[2,1,0,8],[4,0,1,1],[8,-1,0,2]];          // bit, dx, dy, opposite bit (N, E, S, W)
 const idiv=(a,b)=>(a-a%b)/b;
 const isInt=v=>Number.isInteger(v);
@@ -330,7 +333,39 @@ export function conesResult(plan,log,rules=LAND){
  if(hi<hits.length||mi<moves.length)return null;
  return {score:conesScore(st,rules),end:st.t,caught:st.caught,hits:hits.length,perfect:st.perfect,branches:st.branches};
 }
-const LAND_RESULT={weave:weaveResult,root:rootResult,split:splitResult,shoal:shoalResult,herd:herdResult,cones:conesResult,pack:(plan,log,rules)=>packState(plan,log,rules)?packFinish(plan,log,rules):null};
+/* ---- «Звёздная карта» (land_games.py STARS): the pen joins the stars of the figure; the sky's turn is only the look */
+const GS=rules=>LR(rules).stars||STARS;
+export const starsStart=()=>({found:0,pen:null,lit:[],drawn:[],lines:0,blots:0,done_at:null});
+export const starsOver=(plan,st)=>st.found>=plan.rounds.length;
+export function starsTap(plan,st,ms,star){
+ const r=plan.rounds[st.found];
+ if(st.pen===null){if(star!==r.start){st.blots++;return 'blot';}st.pen=star;st.lit=[star];return 'start';}
+ for(let i=0;i<r.edges.length;i++){const [a,b]=r.edges[i];
+  if(!st.drawn.includes(i)&&((a===st.pen&&b===star)||(b===st.pen&&a===star))){
+   st.drawn.push(i);st.lines++;st.pen=star;if(!st.lit.includes(star))st.lit.push(star);
+   if(st.drawn.length<r.edges.length)return 'line';
+   st.found++;st.pen=null;st.lit=[];st.drawn=[];st.done_at=ms;return 'done';}}
+ if(st.lit.includes(star)){st.pen=star;return 'move';}
+ st.blots++;return 'blot';
+}
+export const starsTotal=plan=>plan.rounds.reduce((a,r)=>a+r.edges.length,0);
+export const starsScore=(plan,st,rules=LAND)=>Math.max(0,idiv(1000*st.lines,starsTotal(plan))-GS(rules).blot*st.blots);
+export function starsResult(plan,log,rules=LAND){
+ const S=GS(rules);
+ if(!log||typeof log!=='object'||Array.isArray(log)||Object.keys(log).sort().join()!=='end,taps,v'||log.v!==S.v)return null;
+ const {taps,end}=log;
+ if(!Array.isArray(taps)||!isInt(end)||end<0||end>S.limit_ms||taps.length>S.max_taps)return null;
+ const st=starsStart();let prev=null;
+ for(const tap of taps){
+  if(!Array.isArray(tap)||tap.length!==3||!tap.every(isInt))return null;
+  const [ms,rd,star]=tap;
+  if(starsOver(plan,st)||rd!==st.found||!(ms>=0&&ms<=end&&star>=0&&star<plan.rounds[rd].stars.length))return null;
+  if((prev!==null&&ms-prev<S.tap_gap)||(st.done_at!==null&&ms-st.done_at<S.swap_ms))return null;
+  prev=ms;starsTap(plan,st,ms,star);
+ }
+ return {score:starsScore(plan,st,rules),end,found:st.found,lines:st.lines,total:starsTotal(plan),blots:st.blots};
+}
+const LAND_RESULT={weave:weaveResult,root:rootResult,split:splitResult,shoal:shoalResult,herd:herdResult,cones:conesResult,stars:starsResult,pack:(plan,log,rules)=>packState(plan,log,rules)?packFinish(plan,log,rules):null};
 export const landResult=(kind,plan,log,rules=LAND)=>LAND_RESULT[kind](plan,log,rules);
 export const landQuality=(score,rules=LAND)=>1000+idiv(LR(rules).bonus*score,1000);
 const scaled=(outputs,q)=>{const r={};for(const [k,v] of Object.entries(outputs))r[k]=Math.max(v,idiv(v*q+500,1000));return r;};
@@ -372,6 +407,11 @@ const CONES_HELP='Бей, когда стрелка метронома на зе
 LAND_TEXT.cones={title:'Шишкобой',aria:'Кедр в тайге: палец или стрелки ведут короб, пробел — удар колотом',help:CONES_HELP,
  act:'Хватит',heading:'Шишки собраны',intro:'Бью сам',time:'45 секунд',warn:10,begin:'Жми «Ударить», когда стрелка на зелёном краю, и лови шишки коробом.',
  rules:'Кедр качается из стороны в сторону. Бей колотом, когда он на краю качания: в такт падают три шишки, почти в такт — одна, мимо — только хвоя. Шишки летят туда, куда наклонена крона: веди короб пальцем и лови. Сухой сучок в коробе выбивает одну шишку. Больше шишек — больше орехов.'};
+const STARS_HELP='Найди на небе созвездие из записки: оно повёрнуто иначе, чем на рисунке, а рядом стоит обманка — зеркальная или с чужой звездой. Начни с обведённой звезды и веди по линиям. Не та звезда — клякса.';
+LAND_TEXT.stars={title:'Звёздная карта',aria:'Ночное небо с созвездиями: касайся звёзд по линиям записки; стрелки выбирают звезду, пробел касается',help:STARS_HELP,
+ act:'Хватит',heading:'Карта перерисована',intro:'Ищу сам',time:'минута',warn:10,begin:'Найди созвездие из записки и коснись обведённой звезды.',
+ rules:'В записке звездочёта три созвездия. Найди каждое на небе — оно медленно вращается — и соедини звёзды по линиям рисунка, начиная с обведённой. Рядом всегда стоит обманка: зеркальная копия или копия с чужой звездой. Касание не той звезды — клякса и минус к счёту. Больше линий без клякс — больше листов карты.'};
+const blotWord=n=>n%10===1&&n%100!==11?'клякса':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'кляксы':'клякс';
 const coneWord=n=>n%10===1&&n%100!==11?'шишка':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'шишки':'шишек';
 const runWord=n=>n%10===1&&n%100!==11?'заходе':'заходах';
 const yakWord=n=>n%10===1&&n%100!==11?'як':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'яка':'яков';
@@ -383,7 +423,7 @@ const wedgeWord=n=>n%10===1&&n%100!==11?'клин':n%10>=2&&n%10<=4&&(n%100<12||
  */
 export function openLandGame(opts){
  if(opts.trip.game.kind==='pack')return openPackGame(opts);
- const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave',split=kind==='split',shoal=kind==='shoal',herd=kind==='herd',cones=kind==='cones';
+ const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave',split=kind==='split',shoal=kind==='shoal',herd=kind==='herd',cones=kind==='cones',stars=kind==='stars';
  const R=lr[kind],TX=LAND_TEXT[kind];
  if(plan.v!==R.v)throw new Error('old land plan');
  const name=opts.itemName||(id=>id),prev=document.activeElement,inerted=[];
@@ -397,7 +437,7 @@ export function openLandGame(opts){
  const hud=node('div','fg-hud'),forecast=node('div','fg-forecast'),stat=node('div','fg-stat'),help=node('p','fg-help',TX.help),status=node('div','fg-status');
  status.setAttribute('role','status');hud.append(forecast,stat,help,status);
  const sr=node('div','fg-sr');sr.setAttribute('role','status');sr.setAttribute('aria-live','polite');
- const controls=node('div','fg-controls tg-controls'),act=btn(TX.act,herd||cones?'fg-act secondary':'fg-act secondary tg-big',()=>finish()),skip=btn('Без игры','fg-act',()=>requestClose());
+ const controls=node('div','fg-controls tg-controls'),act=btn(TX.act,herd||cones||stars?'fg-act secondary':'fg-act secondary tg-big',()=>finish()),skip=btn('Без игры','fg-act',()=>requestClose());
  skip.title='Закрыть игру: работа продолжится как обычно, без бонуса (можно вернуться к игре, пока не вышло время)';
  const whistleBtn=herd?btn('Свистнуть','fg-act primary tg-big',()=>herdWhistle()):null;
  if(whistleBtn){whistleBtn.title='Свист на полторы секунды сбивает стадо в кучу; не чаще раза в 5 секунд';controls.append(whistleBtn);}
@@ -435,9 +475,18 @@ export function openLandGame(opts){
  if(cones)root.qwCones=()=>({t:cst.t,box:cst.box/R.fx,target:cst.target,left:cst.left,caught:cst.caught,ready:conesReady(cst,rules),
   ext:plan.ext,air:cst.air.map(a=>a.slice())});
  let cwant=null,cwantHit=false,conesEnd=false,conesDown=false,csay=null;
+ /* ---- state: stars (the pen: a tap applies at once; the sky's turn is only the look) */
+ const sst=stars?starsStart():null,staps=[];
+ let sflash=null,ssay=null,skey=0,skeyOn=false,starsEnd=false;
+ const starsAng=t=>(plan.a0+R.spin*t/10000)*Math.PI/180;
+ const starsSwapping=t=>sst.done_at!==null&&t<sst.done_at+R.swap_ms;
+ const starsAt=t=>{const lay=starsLayout(size.w,size.h),a=starsAng(t),c=Math.cos(a),sn=Math.sin(a),r=plan.rounds[Math.min(sst.found,plan.rounds.length-1)];
+  return r.stars.map(([x,y])=>[lay.cx+(x*c-y*sn)*lay.k,lay.cy+(x*sn+y*c)*lay.k]);};
+ if(stars)root.qwStars=()=>({t:Math.round(tNow()),found:sst.found,pen:sst.pen,lines:sst.lines,blots:sst.blots,swapping:started&&starsSwapping(Math.round(tNow())),
+  at:starsAt(Math.round(tNow())),over:starsEnd});
  const shoalScore=()=>{const wt=plan.runs.reduce((a,r)=>a+r.w,0),c=landed();return idiv(plan.runs.reduce((a,r,i)=>a+r.w*c[i],0),wt);};
  const score=()=>weave?weaveScore(plan,taps.length,woven,matched(masks,W,H),start0,total,rules):split?splitScore(plan,pieces).score
-  :shoal?shoalScore():herd?herdScore(hst,rules):cones?conesScore(cst,rules):idiv((st.got.size-1)*1000,beadTotal);
+  :shoal?shoalScore():herd?herdScore(hst,rules):cones?conesScore(cst,rules):stars?starsScore(plan,sst,rules):idiv((st.got.size-1)*1000,beadTotal);
  function paint(){
   const s=score(),q=landQuality(s,rules);
   if(weave){
@@ -459,6 +508,9 @@ export function openLandGame(opts){
    setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
    setText(hitBtn,ready||conesEnd||done?'Ударить':'Замах…');
    hitBtn.disabled=!started||done||sending||conesEnd||!ready||cwantHit||cst.hits>=R.hits_max;
+  }else if(stars){
+   setText(stat,`Созвездий: ${Math.min(sst.found,plan.rounds.length)} из ${plan.rounds.length} · линий ${sst.lines} из ${starsTotal(plan)} · ${blotWord(sst.blots)}: ${sst.blots}`);
+   setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
   }else if(split){
    setText(stat,`Клиньев осталось: ${plan.wedges-spent} из ${plan.wedges} · блоков по заказу: ${splitScore(plan,pieces).blocks} из ${plan.order.length}`);
    setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
@@ -612,6 +664,27 @@ export function openLandGame(opts){
    announce(`В коробе ${cst.caught} из ${R.crown}.`);setTimeout(()=>finish(),reducedMotion()?200:800);}
   if(stepped)paint();
  }
+ /* ---- stars input: a tap goes to the nearest star of the sky as it stands now (none near — nothing happens) */
+ function starsPick(px,py){
+  if(!started||done||sending||confirming||starsEnd)return;
+  const t=Math.round(tNow());
+  if(t>R.limit_ms||starsSwapping(t)||(staps.length&&t-staps[staps.length-1][0]<R.tap_gap)||staps.length>=R.max_taps)return;
+  const P=starsAt(t),reach=Math.max(20,R.reach*starsLayout(size.w,size.h).k);let best=-1,bd=reach;
+  P.forEach(([x,y],i)=>{const d=Math.hypot(x-px,y-py);if(d<=bd){bd=d;best=i;}});
+  if(best>=0)starsDo(t,best);
+ }
+ function starsDo(t,star){
+  const r=plan.rounds[sst.found];staps.push([t,sst.found,star]);const res=starsTap(plan,sst,t,star);
+  sflash={i:star,ok:res!=='blot',at:t};
+  if(res==='blot'){ssay={i:star,text:'Клякса',kind:'miss',at:t};buzz([30,30,30]);
+   say(sst.pen===null?'Клякса: начинать надо с обведённой звезды. Сверься с рисунком.':'Клякса: эта звезда не на линии от пера. Сверь, куда смотрит фигура.',true);announce('Клякса.');}
+  else if(res==='done'){ssay={i:star,text:`${r.name} — есть!`,kind:'ok',at:t};buzz([16,30,16]);
+   if(starsOver(plan,sst)){starsEnd=true;say('Все три созвездия на карте!');announce('Все созвездия найдены.');setTimeout(()=>finish(),reducedMotion()?200:900);}
+   else{say(`${r.name} — есть! Следующая строка записки: ${plan.rounds[sst.found].name}.`);announce(`${r.name} найдено.`);}}
+  else if(res==='start'){buzz(6);say('Начало найдено — веди по линиям рисунка.');}
+  else if(res==='line')buzz(6);
+  paint();
+ }
  const shoalField=(px,py)=>{const lay=shoalLayout(size.w,size.h);return [(px-lay.x)/lay.k,(py-lay.y)/lay.k,lay];};
  function splitStep(dir){
   const cands=splitCands();if(!cands.length)return;
@@ -622,7 +695,7 @@ export function openLandGame(opts){
  canvas.addEventListener('pointerdown',e=>{if(e.button>0)return;e.preventDefault();try{canvas.setPointerCapture?.(e.pointerId);}catch{}canvas.focus({preventScroll:true});
   const [x,y]=pos(e);if(weave){const c=cellAt(x,y);if(c>=0)tapCell(c);}else if(split)splitTap(x,y);
   else if(shoal){const [fx,fy]=shoalField(x,y);if(fx>=-40&&fx<=R.size+40&&fy>=-40&&fy<=R.size+40){keyAim=false;shoalThrow(fx,fy);}}
-  else if(herd){herdDown=true;keyAim=false;herdAim(...herdField(x,y));}else if(cones){conesDown=true;conesAim(conesField(x));}else rootDown(x,y);});
+  else if(herd){herdDown=true;keyAim=false;herdAim(...herdField(x,y));}else if(cones){conesDown=true;conesAim(conesField(x));}else if(stars){skeyOn=false;starsPick(x,y);}else rootDown(x,y);});
  canvas.addEventListener('pointermove',e=>{const [x,y]=pos(e);if(herd){if(herdDown)herdAim(...herdField(x,y));return;}if(cones){if(conesDown)conesAim(conesField(x));return;}if(kind!=='root')return;rootMove(x,y);});
  for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,()=>{if(kind==='root')rootUp();herdDown=false;conesDown=false;});
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -649,6 +722,14 @@ export function openLandGame(opts){
    else if(e.code==='Enter'){e.preventDefault();if(!e.repeat)finish();}
    return;
   }
+  if(stars){
+   const d={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.code],r=plan.rounds[Math.min(sst.found,plan.rounds.length-1)],n=r.stars.length;
+   if(d){e.preventDefault();const P=starsAt(Math.round(tNow())),order=P.map((p,i)=>i).sort((a,b)=>P[a][0]-P[b][0]||P[a][1]-P[b][1]);
+    skeyOn=true;const k=order.indexOf(skey%n);skey=order[(k+d+n)%n];announce(`Звезда ${order.indexOf(skey)+1} из ${n}${sst.lit.includes(skey)?', зажжена':''}`);return;}
+   if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(!e.repeat){const t=Math.round(tNow());
+    if(!starsEnd&&!starsSwapping(t)&&t<=R.limit_ms&&!(staps.length&&t-staps[staps.length-1][0]<R.tap_gap))starsDo(t,skey%n);}}
+   return;
+  }
   if(shoal){
    const mv={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.code];
    if(mv){e.preventDefault();keyAim=true;aim.x=Math.max(0,Math.min(R.size,aim.x+mv[0]*40));aim.y=Math.max(0,Math.min(R.size,aim.y+mv[1]*40));return;}
@@ -673,7 +754,8 @@ export function openLandGame(opts){
   if(done||sending||closed||!started)return;
   live=null;sel=null;submit(weave?{v:R.v,taps:taps.slice()}:split?{v:R.v,cuts:cuts.map(c=>c.slice())}:shoal?{v:R.v,throws:throws.map(c=>c.slice())}
    :herd?{v:R.v,moves:hmoves.map(c=>c.slice()),whistles:hwhistles.slice(),end:hst.t}
-   :cones?{v:R.v,hits:chits.slice(),moves:cmoves.map(c=>c.slice()),end:cst.t}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
+   :cones?{v:R.v,hits:chits.slice(),moves:cmoves.map(c=>c.slice()),end:cst.t}
+   :stars?{v:R.v,taps:staps.map(c=>c.slice()),end:Math.max(staps.length?staps[staps.length-1][0]:0,Math.min(Math.round(tNow()),R.limit_ms))}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
  }
  async function submit(payload){
   sending=true;paint();
@@ -697,6 +779,7 @@ export function openLandGame(opts){
    :shoal?`Улов в ${local?local.caught:0} ${runWord(local?local.caught:0)} из ${plan.runs.length}${local&&local.caught===plan.runs.length?': ни один косяк не ушёл':''}.`
    :herd?`В загоне ${local?local.penned:0} ${yakWord(local?local.penned:0)} из ${plan.yaks.length}${local&&local.penned===plan.yaks.length?': всё стадо дома':''}.`
    :cones?`В коробе ${local?local.caught:0} ${coneWord(local?local.caught:0)} из ${R.crown}; ударов в такт: ${local?local.perfect:0} из ${local?local.hits:0}.`
+   :stars?`Созвездий на карте: ${local?local.found:0} из ${plan.rounds.length}; линий ${local?local.lines:0} из ${starsTotal(plan)}, ${blotWord(local?local.blots:0)}: ${local?local.blots:0}.`
    :split?`Годных блоков по заказу: ${local?local.blocks:0} из ${plan.order.length}; ушло ${local?local.wedges:0} ${wedgeWord(local?local.wedges:0)} из ${plan.wedges}.`
    :`Вынуто бусин корня: ${local?local.got:0} из ${beadTotal}${local&&local.lost?`, порвано и осталось в земле: ${local.lost}`:', ни одного разрыва'}.`;
   const better=q>1000;
@@ -710,7 +793,7 @@ export function openLandGame(opts){
  }
  function requestClose(){
   if(closed)return;
-  if(done||!started||!(weave?taps:split?cuts:shoal?throws:herd?hmoves:cones?chits:strokes).length){finishClose();return;}
+  if(done||!started||!(weave?taps:split?cuts:shoal?throws:herd?hmoves:cones?chits:stars?staps:strokes).length){finishClose();return;}
   if(confirming)return;
   live=null;confirming=true;
   const box=node('div','fg-confirm');box.setAttribute('role','alertdialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Выйти из игры?');
@@ -778,6 +861,17 @@ export function openLandGame(opts){
   return {t,ext:plan.ext,win:S.perfect,left:cst.left,total:S.crown,caught:cst.caught,basket:box,target:cwant,air,
    ground:cst.ground.map(([x,br])=>({x,br:!!br})),swing,shake:since<600?since/600:0,say:sayV,ready:started&&!conesEnd&&conesReady(cst,rules)};
  }
+ // The sky at game time t: the round under way, or the finished figure while the next sky comes (swap_ms), then the new one fading in.
+ function starsView(t){
+  const n=plan.rounds.length,swap=started&&starsSwapping(t),all=swap||sst.found>=n,k=all?sst.found-1:sst.found,r=plan.rounds[k];
+  const drawn=all?r.edges.map((e,i)=>i):sst.drawn,lit=all?[...new Set(r.edges.flat())]:sst.lit;
+  const since=sst.done_at===null?1e9:t-sst.done_at,fade=all?1:Math.min(1,Math.max(0,(since-R.swap_ms)/400));
+  const age=e=>e&&t-e.at<900?(t-e.at)/900:null,fresh=e=>e&&age(e)!==null&&e.at>(all||sst.done_at===null?-1:sst.done_at);
+  return {t,ang:starsAng(t),stars:r.stars.map(([x,y,m])=>({x,y,m})),links:drawn.map(i=>r.edges[i]),lit,cur:all?null:sst.pen,
+   flash:fresh(sflash)?{i:sflash.i,ok:sflash.ok,age:age(sflash)}:null,say:fresh(ssay)?{i:ssay.i,text:ssay.text,kind:ssay.kind,age:age(ssay)}:null,
+   found:Math.min(sst.found,n),total:n,blots:sst.blots,fade:Math.max(.15,fade),key:skeyOn&&started&&!all?skey%r.stars.length:null,
+   note:{k,names:plan.rounds.map(x=>x.name),pts:r.sketch,lines:r.lines,start:r.lines[0][0],ang:r.note*Math.PI/180}};
+ }
  /* ---- layout and the loop */
  function layout(){
   if(closed)return;
@@ -804,6 +898,7 @@ export function openLandGame(opts){
   else if(shoal){if(started&&!done&&!sending)shoalTick(Math.round(t));drawShoalScene(g,w,h,{...look,...shoalView(started?Math.round(t):0)});}
   else if(herd)drawHerdScene(g,w,h,{...look,...herdView(started?t:0)});
   else if(cones)drawConesScene(g,w,h,{...look,...conesView(started?t:0)});
+  else if(stars)drawStarsScene(g,w,h,{...look,...starsView(started?Math.round(t):0)});
   else drawRootScene(g,w,h,{...look,field:field(),plan,st,live:!!live,finger,strain,flash,started});
   raf=requestAnimationFrame(draw);
  }
@@ -2037,3 +2132,159 @@ export function drawConesScene(g,w,h,s){
  const nx=mx+b.p*span;g.fillStyle=b.near&&s.ready?L.ok:L.text;g.beginPath();g.arc(nx,my,b.near&&s.ready?7:5.5,0,TAU);g.fill();
  g.font='500 10px system-ui';g.fillStyle=L.text;g.globalAlpha=.75;g.textAlign='center';g.fillText(s.ready?'бей на краю':'замах…',mx,my+15);g.globalAlpha=1;
 }
+
+/* ---------------------------------------------------------------- «Звёздная карта»: a night on the hill by the old observatory.
+ * The note of the stargazer on top (the figures' folk names and the sketch of the one to find), under it the sky turning about
+ * the pole star «Прикол», the tower with its dome and telescope on the hill. Sky field: stars within 440 of the pole (STARS). */
+const STARS_LOOK={
+ day:{sky:['#22315f','#3d4a7e','#7b6a98'],glow:'rgba(255,190,150,.35)',hill:'#262c44',hill2:'#323a58',edge:'#1a1f33',tower:'#3b405c',towerEdge:'#1d2134',
+  dome:'#5a6286',domeHi:'#7a83a8',win:'#ffcf7a',paper:'#f1e4c2',paperEdge:'#b79e6c',ink:'#4a3524',inkSoft:'rgba(74,53,36,.45)',chip:'rgba(255,251,240,.92)',text:'#2f3326',
+  ring:'rgba(220,228,255,.10)',gold:'#ffd27a',goldGlow:'rgba(255,200,90,.75)',bad:'#ff7a6a',ok:'#2f7a4a',miss:'#b23a2a'},
+ night:{sky:['#070c1c','#0e1630','#1c2746'],glow:'rgba(120,140,220,.18)',hill:'#0c1020',hill2:'#121830',edge:'#05070f',tower:'#1c2136',towerEdge:'#070912',
+  dome:'#2c3352',domeHi:'#414a70',win:'#ffc861',paper:'#dccb9f',paperEdge:'#9c8458',ink:'#3c2a1c',inkSoft:'rgba(60,42,28,.45)',chip:'rgba(20,30,26,.88)',text:'#e3ece2',
+  ring:'rgba(200,210,255,.08)',gold:'#ffcf6a',goldGlow:'rgba(255,196,80,.8)',bad:'#ff6b5b',ok:'#9fe0a8',miss:'#ff9a8a'}};
+const SKY_R=470;                                   // the field: stars within 440 of the pole, plus a margin
+const STAR_DISC=440/470,STAR_PAD=8;   // the stars stay within the plan's sky radius; PAD covers a star's glow
+// Where the tower stands: its foot on the hill, the dome, and the box (with the telescope) it covers.
+function towerAt(lay,w,h){
+ const dr=lay.dr,dx=lay.wide?Math.min(w-dr*1.6,lay.cx+lay.R+dr*1.8):w-dr*1.6,base=skyHillY(lay,w,h,dx),dy=base-dr*(lay.wide?1.6:2.2);
+ return {dr,dx,base,dy,box:[dx-dr*1.08,dy-dr*1.75,dx+dr*1.08,base]};}
+// How far the front hill and the tower keep from the disc of stars (px; below zero one could hide a star).
+export function starsClear(lay,w,h){
+ const r=lay.R*STAR_DISC+STAR_PAD;let hill=1e9;
+ for(let x=Math.max(0,lay.cx-r);x<=Math.min(w,lay.cx+r);x+=2){const dx=x-lay.cx;
+  hill=Math.min(hill,skyHillY(lay,w,h,x)-lay.groundH*.21-(lay.cy+Math.sqrt(Math.max(0,r*r-dx*dx))));}
+ const [x0,y0,x1,y1]=towerAt(lay,w,h).box,bx=Math.max(x0-lay.cx,0,lay.cx-x1),by=Math.max(y0-lay.cy,0,lay.cy-y1);
+ return {hill,tower:Math.hypot(bx,by)-r};}
+export function starsLayout(w,h){
+ const wide=w>h*1.25,g0=Math.max(44,Math.min(90,h*.12));
+ const noteW=Math.min(300,w*.27),noteH=Math.max(96,Math.min(150,h*.23));
+ const place=(R,groundH,dr)=>{
+  if(wide)return {wide,R,cx:Math.max(noteW+24+R,w/2),cy:R+6,k:R/SKY_R,note:{x:12,y:12,w:noteW,h:Math.min(h-g0-24,300)},groundH,dr};
+  return {wide,R,cx:w/2,cy:noteH+8+R,k:R/SKY_R,note:{x:8,y:6,w:w-16,h:noteH-6},groundH,dr};};
+ let R=wide?Math.min((h-g0*.55)/2-6,(w-noteW-40)/2):Math.min(w*.47,(h-noteH-g0*.55)/2-6);
+ // a tall stage: the hill grows into the room under the sky
+ let gh=wide?g0:Math.max(g0,Math.min(h*.3,(h-(noteH+8+R)-R*STAR_DISC)/.32*.85));
+ let dr=wide?Math.min(70,R*.2):Math.max(18,R*.13),lay=place(R,gh,dr);
+ // neither the front hill nor the tower may cover a star: lower the hill, shrink the tower, then the sky
+ for(let i=0;i<60;i++){const c=starsClear(lay,w,h);if(c.hill>=0&&c.tower>=0)break;
+  if(c.hill<0&&gh>g0)gh=Math.max(g0,gh+c.hill*1.5-1);
+  else if(c.tower<0&&dr>16)dr=Math.max(16,dr-2);
+  else R*=.97;
+  lay=place(R,gh,dr);}
+ return lay;}
+function skyAt(lay,ang,x,y){const c=Math.cos(ang),s=Math.sin(ang);return [lay.cx+(x*c-y*s)*lay.k,lay.cy+(x*s+y*c)*lay.k];}
+function skyHillY(lay,w,h,x){const u=(x-lay.cx)/(w/2);return h-lay.groundH*(.32+.68*Math.min(1.4,u*u));}
+function skyBack(g,w,h,lay,L,s){
+ const gr=g.createLinearGradient(0,0,0,h);gr.addColorStop(0,L.sky[0]);gr.addColorStop(.6,L.sky[1]);gr.addColorStop(1,L.sky[2]);g.fillStyle=gr;g.fillRect(0,0,w,h);
+ const hz=g.createRadialGradient(w*.5,h,0,w*.5,h,h*.6);hz.addColorStop(0,L.glow);hz.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=hz;g.fillRect(0,0,w,h);
+ // dust: tiny stars that turn with the sky (not tappable)
+ for(let i=0;i<170;i++){const r=Math.sqrt(hash(i,1))*640,a=hash(i,2)*TAU,[x,y]=skyAt(lay,s.ang,r*Math.cos(a),r*Math.sin(a));
+  if(x<0||x>w||y<0||y>h)continue;g.globalAlpha=.25+.35*hash(i,3)*(s.night?1:.7);g.fillStyle='#dfe6ff';g.fillRect(x,y,1.1,1.1);}
+ g.globalAlpha=1;
+ // the turning: faint rings about the pole
+ g.strokeStyle=L.ring;g.lineWidth=1;g.setLineDash([2,6]);
+ for(const r of [150,300,440]){g.beginPath();g.arc(lay.cx,lay.cy,r*lay.k,0,TAU);g.stroke();}
+ g.setLineDash([]);
+ // the pole star «Прикол»
+ const zx=lay.cx,zy=lay.cy,zr=Math.max(3,5*lay.k*2);
+ g.strokeStyle='rgba(255,236,190,.55)';g.lineWidth=1;g.beginPath();g.moveTo(zx-zr*2.2,zy);g.lineTo(zx+zr*2.2,zy);g.moveTo(zx,zy-zr*2.2);g.lineTo(zx,zy+zr*2.2);g.stroke();
+ g.fillStyle='#fff3cf';g.beginPath();g.arc(zx,zy,zr*.55,0,TAU);g.fill();
+ g.font=`600 ${Math.max(9,Math.round(11*lay.k*2.2))}px system-ui`;g.textAlign='left';g.fillStyle='rgba(255,240,205,.55)';g.fillText('Прикол',zx+zr*1.6,zy-zr*1.2);}
+function starArt(g,x,y,m,z,tw,lit){
+ const r=(1.3+m*1.25)*z,col=m===3?'#fff2d0':m===2?'#eef2ff':'#c3cff0';
+ const gl=g.createRadialGradient(x,y,0,x,y,r*4.2);gl.addColorStop(0,lit?'rgba(255,210,120,.55)':'rgba(220,230,255,.32)');gl.addColorStop(1,'rgba(0,0,0,0)');
+ g.fillStyle=gl;g.beginPath();g.arc(x,y,r*4.2,0,TAU);g.fill();
+ g.globalAlpha=tw;g.fillStyle=lit?'#ffe2a0':col;g.beginPath();g.arc(x,y,r,0,TAU);g.fill();
+ if(m===3){g.strokeStyle=lit?'rgba(255,226,160,.7)':'rgba(240,244,255,.55)';g.lineWidth=1;g.beginPath();g.moveTo(x-r*2.6,y);g.lineTo(x+r*2.6,y);g.moveTo(x,y-r*2.6);g.lineTo(x,y+r*2.6);g.stroke();}
+ g.globalAlpha=1;}
+function skyTrail(g,lay,ang,x,y,m){
+ const d=Math.hypot(x,y);if(d<30)return;const a0=Math.atan2(y,x)+ang;
+ g.strokeStyle=`rgba(210,220,255,${.05+.03*m})`;g.lineWidth=Math.max(1,(m*.7)*lay.k*2);g.lineCap='round';
+ g.beginPath();g.arc(lay.cx,lay.cy,d*lay.k,a0-.16,a0-.02);g.stroke();}
+function observatoryArt(g,w,h,lay,L,s){
+ // hills: low in the middle under the sky, higher at the sides
+ g.fillStyle=L.hill2;g.beginPath();g.moveTo(0,h);
+ for(let x=0;x<=w;x+=6)g.lineTo(x,skyHillY(lay,w,h,x)-lay.groundH*.18*Math.sin(x/w*7+1)*.5-lay.groundH*.12);g.lineTo(w,h);g.closePath();g.fill();
+ // the tower and its dome, in the corner the sky leaves free
+ const {dr,dx,base,dy}=towerAt(lay,w,h),tw=dr*1.7;
+ g.lineWidth=Math.max(1.5,dr*.06);g.strokeStyle=L.towerEdge;
+ g.fillStyle=L.tower;g.beginPath();g.moveTo(dx-tw/2,base+4);g.lineTo(dx-tw/2*.92,dy);g.lineTo(dx+tw/2*.92,dy);g.lineTo(dx+tw/2,base+4);g.closePath();g.fill();g.stroke();
+ // stone courses
+ g.strokeStyle='rgba(0,0,0,.22)';g.lineWidth=1;for(let yy=dy+dr*.35;yy<base;yy+=dr*.32){g.beginPath();g.moveTo(dx-tw/2*.95,yy);g.lineTo(dx+tw/2*.95,yy);g.stroke();}
+ // a lit window and a door
+ g.fillStyle=L.win;g.globalAlpha=s.night?1:.85;rr(g,dx-dr*.18,dy+dr*.35,dr*.36,dr*.46,dr*.18);g.fill();
+ const wl=g.createRadialGradient(dx,dy+dr*.55,0,dx,dy+dr*.55,dr*1.3);wl.addColorStop(0,'rgba(255,200,100,.28)');wl.addColorStop(1,'rgba(255,200,100,0)');g.fillStyle=wl;g.beginPath();g.arc(dx,dy+dr*.55,dr*1.3,0,TAU);g.fill();g.globalAlpha=1;
+ g.fillStyle=L.towerEdge;rr(g,dx-dr*.2,base-dr*.55,dr*.4,dr*.6,dr*.2);g.fill();
+ // the dome with its slit
+ g.fillStyle=L.dome;g.strokeStyle=L.towerEdge;g.lineWidth=Math.max(1.5,dr*.06);g.beginPath();g.moveTo(dx-dr,dy);g.arc(dx,dy,dr,Math.PI,0);g.closePath();g.fill();g.stroke();
+ g.strokeStyle=L.domeHi;g.globalAlpha=.6;g.lineWidth=Math.max(1,dr*.05);g.beginPath();g.arc(dx,dy,dr*.78,Math.PI*1.12,Math.PI*1.4);g.stroke();g.globalAlpha=1;
+ g.fillStyle=L.towerEdge;g.beginPath();g.moveTo(dx-dr*.12,dy);g.lineTo(dx-dr*.05,dy-dr*.98);g.lineTo(dx+dr*.13,dy-dr*.97);g.lineTo(dx+dr*.12,dy);g.closePath();g.fill();
+ g.fillStyle=L.tower;g.strokeStyle=L.towerEdge;rr(g,dx-dr*1.06,dy-dr*.04,dr*2.12,dr*.16,3);g.fill();g.stroke();
+ // the telescope through the open slit, aimed up at the sky
+ const ta=-Math.PI*.5-.28,tl=dr*1.45,tx=dx+dr*.02,ty=dy-dr*.3;
+ g.save();g.translate(tx,ty);g.rotate(ta);
+ g.fillStyle='#8b6a3c';g.strokeStyle=L.towerEdge;g.lineWidth=Math.max(1.2,dr*.05);rr(g,0,-dr*.13,tl,dr*.26,dr*.08);g.fill();g.stroke();
+ g.fillStyle='#c9a35a';rr(g,tl*.62,-dr*.15,dr*.14,dr*.3,2);g.fill();g.fillStyle='#d8b46a';rr(g,tl-dr*.06,-dr*.16,dr*.12,dr*.32,2);g.fill();g.stroke();
+ g.restore();
+ // the near hill over the tower's foot
+ g.fillStyle=L.hill;g.beginPath();g.moveTo(0,h);for(let x=0;x<=w;x+=6)g.lineTo(x,skyHillY(lay,w,h,x)+lay.groundH*.08);g.lineTo(w,h);g.closePath();g.fill();
+ // a few firs on the near hill: three tiers each
+ for(const f of [.05,.13,.2,.7,.97]){const fx=f*w,fy=skyHillY(lay,w,h,fx)+lay.groundH*.12,fh=lay.groundH*(.55+.35*hash(f,4));
+  if(Math.abs(fx-dx)<tw*.9)continue;g.fillStyle=L.edge;
+  for(let t=0;t<3;t++){const top=fy-fh*(1-t*.27),bw=fh*(.16+t*.07),by=fy-fh*(.42-t*.2);
+   g.beginPath();g.moveTo(fx,top);g.lineTo(fx+bw,by);g.lineTo(fx-bw,by);g.closePath();g.fill();}
+  g.fillRect(fx-fh*.03,fy-fh*.05,fh*.06,fh*.1);}}
+function noteArt(g,lay,L,s){
+ const n=lay.note,{x,y}=n,w=n.w,h=n.h;
+ // torn parchment
+ g.fillStyle='rgba(0,0,0,.25)';g.beginPath();g.rect(x+2,y+3,w,h);g.fill();
+ g.fillStyle=L.paper;g.strokeStyle=L.paperEdge;g.lineWidth=1.2;g.beginPath();g.moveTo(x,y);
+ for(let i=0;i<=24;i++)g.lineTo(x+w*i/24,y+(i%2?1.5:0));
+ for(let i=0;i<=10;i++)g.lineTo(x+w-(i%2?2:0),y+h*i/10);
+ for(let i=24;i>=0;i--)g.lineTo(x+w*i/24,y+h-(i%2?2.5:0)-hash(i,9)*2);
+ for(let i=10;i>=0;i--)g.lineTo(x+(i%2?2:0),y+h*i/10);g.closePath();g.fill();g.stroke();
+  const sk=lay.wide?{x:x+14,y:y+h*.42,w:w-28,h:h*.54}:{x:x+w*.42,y:y+6,w:w*.56,h:h-12};
+ const lx=x+12;let ly=y+20,fs=Math.max(11,Math.min(14,h*.11));
+ g.textAlign='left';g.fillStyle=L.ink;g.font=`italic 600 ${fs-1}px Georgia,serif`;g.fillText('Записка звездочёта',lx,ly);
+ ly+=fs*.6;
+ s.note.names.forEach((nm,i)=>{ly+=fs*1.45;const cur=i===s.note.k,done=i<s.note.k;
+  g.font=`${cur?'700':'500'} ${fs}px Georgia,serif`;g.globalAlpha=cur?1:done?.55:.4;g.fillStyle=L.ink;
+  const t=`${i+1}. ${i>s.note.k?'…':nm}`;g.fillText(t,lx,ly);
+  if(done){const tw=g.measureText(t).width;g.strokeStyle=L.ink;g.lineWidth=1.2;g.beginPath();g.moveTo(lx,ly-fs*.32);g.lineTo(lx+tw,ly-fs*.32);g.stroke();}
+  g.globalAlpha=1;});
+ // the sketch of the current figure, drawn as the sky stood the night it was written
+ const P=s.note.pts,c=Math.cos(s.note.ang),sn=Math.sin(s.note.ang),R=P.map(([px,py,m])=>[px*c-py*sn,px*sn+py*c,m]);
+ const xs=R.map(p=>p[0]),ys=R.map(p=>p[1]),bw=Math.max(...xs)-Math.min(...xs),bh=Math.max(...ys)-Math.min(...ys);
+ const z=Math.min((sk.w-24)/bw,(sk.h-20)/bh),ox=sk.x+sk.w/2-(Math.max(...xs)+Math.min(...xs))/2*z,oy=sk.y+sk.h/2-(Math.max(...ys)+Math.min(...ys))/2*z;
+ const at=i=>[ox+R[i][0]*z,oy+R[i][1]*z],st0=s.note.start;
+ g.strokeStyle=L.ink;g.lineWidth=1.6;g.lineCap='round';g.globalAlpha=.85;
+ for(const [a,b] of s.note.lines){const [p,q]=[at(a),at(b)];g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke();}
+ g.globalAlpha=1;
+ // the line out of the start carries an arrow: the way to go first
+ {const first=s.note.lines.find(l=>l.includes(st0)),o=first[0]===st0?first[1]:first[0],[a,b]=[at(st0),at(o)];
+  const ang=Math.atan2(b[1]-a[1],b[0]-a[0]),mx=a[0]+(b[0]-a[0])*.55,my=a[1]+(b[1]-a[1])*.55;
+  g.fillStyle=L.ink;g.beginPath();g.moveTo(mx+Math.cos(ang)*6,my+Math.sin(ang)*6);g.lineTo(mx+Math.cos(ang+2.5)*6,my+Math.sin(ang+2.5)*6);g.lineTo(mx+Math.cos(ang-2.5)*6,my+Math.sin(ang-2.5)*6);g.closePath();g.fill();}
+ R.forEach((p,i)=>{const [px,py]=at(i),r=1.6+p[2]*1.3;g.fillStyle=L.ink;g.beginPath();g.arc(px,py,r,0,TAU);g.fill();});
+ const [sx,sy]=at(st0);g.strokeStyle='#a2382a';g.lineWidth=1.6;g.beginPath();g.ellipse(sx,sy,8,7,.3,0,TAU);g.stroke();}
+export function drawStarsScene(g,w,h,s){
+ const L=STARS_LOOK[s.night?'night':'day'],lay=starsLayout(w,h),z=Math.max(.95,Math.min(1.6,lay.k*2.4));
+ skyBack(g,w,h,lay,L,s);
+ g.globalAlpha=s.fade??1;for(const st of s.stars)skyTrail(g,lay,s.ang,st.x,st.y,st.m);g.globalAlpha=1;
+ // the links already drawn
+ const P=s.stars.map(st=>skyAt(lay,s.ang,st.x,st.y));
+ g.save();g.shadowColor=L.goldGlow;g.shadowBlur=8;g.strokeStyle=L.gold;g.lineWidth=Math.max(2,2.4*z);g.lineCap='round';
+ for(const [a,b] of s.links){g.beginPath();g.moveTo(P[a][0],P[a][1]);g.lineTo(P[b][0],P[b][1]);g.stroke();}g.restore();
+ s.stars.forEach((st,i)=>{const lit=s.lit.includes(i),tw=(s.calm?1:.82+.18*Math.sin(s.t/520+i*1.7))*(s.fade??1);starArt(g,P[i][0],P[i][1],st.m,z,tw,lit);});
+ if(s.cur!=null){const [x,y]=P[s.cur],r=(9+3*Math.sin(s.t/260))*z;g.strokeStyle=L.gold;g.lineWidth=1.6;g.globalAlpha=.8;g.beginPath();g.arc(x,y,r,0,TAU);g.stroke();g.globalAlpha=1;}
+ if(s.key!=null&&P[s.key]){const [x,y]=P[s.key];g.strokeStyle='#ffffff';g.lineWidth=2;g.setLineDash([4,3]);g.beginPath();g.arc(x,y,14*z,0,TAU);g.stroke();g.setLineDash([]);}
+ if(s.flash){const [x,y]=P[s.flash.i],a=s.flash.age;g.strokeStyle=s.flash.ok?L.gold:L.bad;g.lineWidth=2.4;g.globalAlpha=1-a;g.beginPath();g.arc(x,y,(8+22*a)*z,0,TAU);g.stroke();g.globalAlpha=1;}
+ observatoryArt(g,w,h,lay,L,s);
+ noteArt(g,lay,L,s);
+ // the count chip in the sky's free corner
+ const cx=lay.wide?lay.note.x:8,cy=lay.wide?lay.note.y+lay.note.h+10:lay.note.y+lay.note.h+8;
+ g.fillStyle=L.chip;rr(g,cx,cy,128,40,10);g.fill();g.textAlign='left';g.fillStyle=L.text;g.font='650 12px system-ui';g.fillText(`Созвездий ${s.found} из ${s.total}`,cx+9,cy+17);
+ g.font='500 11px system-ui';g.globalAlpha=.8;g.fillText(`клякс: ${s.blots}`,cx+9,cy+32);g.globalAlpha=1;
+ if(s.say){const [x,y]=P[s.say.i],fs=Math.max(13,Math.round(15*z));g.globalAlpha=s.say.age<.7?1:(1-s.say.age)/.3;
+  g.font=`700 ${fs}px system-ui`;g.textAlign='center';const tw=g.measureText(s.say.text).width,yy=y-18*z-s.say.age*14;
+  g.fillStyle=L.chip;rr(g,x-tw/2-8,yy-fs*.95,tw+16,fs*1.35,8);g.fill();g.fillStyle={ok:L.ok,miss:L.miss}[s.say.kind];g.fillText(s.say.text,x,yy);g.globalAlpha=1;}}

@@ -1,5 +1,5 @@
 import {shotResult} from './ballista-physics.js';
-import {cashBonusText} from './construction.js?v=20261212-cones';
+import {cashBonusText} from './construction.js?v=20261212-stars';
 
 const GAME='pukh_ballista',memory=new Map();
 export function ballistaResultText(result){

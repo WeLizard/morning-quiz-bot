@@ -1,8 +1,8 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
-// «Плетёнка», «Корень марены», «Раскол», «Сеть у косяка», «Перегон» and «Вьюк на двоих»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
+// «Плетёнка», «Корень марены», «Раскол», «Сеть у косяка», «Перегон», «Шишкобой», «Звёздная карта» and «Вьюк на двоих»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
 // (built by qw_farm/land_games.py in tests/test_farm_land_games.py).
 const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/land_games.js'),'utf8').replace(/^import .*$/mg,'').replace(/export (const|function|class) /g,'$1 ');
-const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality packState packScore packFinish masterMove packTilt splitResult splitCut splitCost splitScore splitUnits shoalResult shoalAt shoalCatch herdResult herdStart herdStep herdScore herdWhistleOk herdPenned conesResult conesStart conesStep conesHit conesReady conesOver conesScore conesBeat'.split(' ');
+const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality packState packScore packFinish masterMove packTilt splitResult splitCut splitCost splitScore splitUnits shoalResult shoalAt shoalCatch herdResult herdStart herdStep herdScore herdWhistleOk herdPenned conesResult conesStart conesStep conesHit conesReady conesOver conesScore conesBeat starsResult starsStart starsTap starsOver starsScore starsLayout starsClear'.split(' ');
 const ctx={Set,Map,Math,Object,String,Array,Number,JSON};
 vm.createContext(ctx);vm.runInContext(source+`\nglobalThis.api={${names.join(',')}};`,ctx);
 const api=ctx.api,data=JSON.parse(fs.readFileSync(path.join(__dirname,'../fixtures/farm_trip_games/land.json'),'utf8'));
@@ -109,5 +109,25 @@ test('cones: on the beat fills the box, off the beat and a still box do not, liv
    api.conesStep(plan,st,data.rules);
   }
   assert.equal(api.conesScore(st,data.rules),c.result.score,c.name);assert.equal(st.t,c.result.end,c.name);assert.equal(st.caught,c.result.caught,c.name);
+ }
+});
+
+test('stars: a sharp eye maps the sky, a masher gets nothing, the live pen equals the replay',()=>{
+ const sd=data.cases.filter(c=>c.kind==='stars');
+ assert.ok(sd.length>0);
+ assert.ok(sd.filter(c=>c.name.endsWith('/perfect')).every(c=>c.result.score===1000&&c.result.found===3));
+ assert.ok(sd.filter(c=>c.name.endsWith('/mash')).every(c=>c.result.score<=100));
+ assert.ok(sd.some(c=>c.result===null));
+ for(const c of sd.filter(c=>c.result)){            // the client's own pen: one tap at a time, the round from the state
+  const plan=data.plans[c.plan_ref],st=api.starsStart();
+  for(const [ms,rd,star] of c.log.taps){assert.equal(rd,st.found,c.name);api.starsTap(plan,st,ms,star);}
+  assert.equal(api.starsScore(plan,st,data.rules),c.result.score,c.name);assert.equal(st.found,c.result.found,c.name);assert.equal(st.blots,c.result.blots,c.name);
+ }
+});
+test('stars: neither the front hill nor the tower ever covers a star, on any stage',()=>{
+ for(let w=260;w<=1400;w+=20)for(let h=380;h<=900;h+=20){
+  const lay=api.starsLayout(w,h),c=api.starsClear(lay,w,h);
+  assert.ok(c.hill>=0&&c.tower>=0,`${w}x${h}: hill ${c.hill.toFixed(1)}, tower ${c.tower.toFixed(1)}`);
+  assert.ok(lay.R>=Math.min(w,h)*.2,`${w}x${h}: the sky shrank to ${lay.R.toFixed(0)}`);
  }
 });

@@ -92,7 +92,7 @@ TRAPS = {'night_glade': 0}
 DEFAULT_TRAPS = 3
 EXTRA_ITEMS = 3
 DIRS = {'U': (0, -1), 'D': (0, 1), 'L': (-1, 0), 'R': (1, 0)}
-TREK = dict(grid=7, budget={'flood_meadows': 18, 'steppe_kurgan': 20, 'stone_quarry': 19, 'south_caravan': 22, 'sea_coast': 21, 'mountain_pasture': 21, 'north_taiga': 21}, ravines=4, springs=2, spring_gain=3,
+TREK = dict(grid=7, budget={'flood_meadows': 18, 'steppe_kurgan': 20, 'stone_quarry': 19, 'south_caravan': 22, 'sea_coast': 21, 'mountain_pasture': 21, 'north_taiga': 21, 'old_observatory': 22}, ravines=4, springs=2, spring_gain=3,
             extra=4, sites=('kurgan', 'ford', 'camp'))
 # The choices of the trek sites: (steps used, finds, what the client lifts the fog from). The client shows the same table.
 TREK_CHOICES = {
@@ -745,7 +745,7 @@ def apply_play(farm, data, now):
     extra = {k: v - trip['outputs'][k] for k, v in final_outputs(trip).items() if v > trip['outputs'][k]}
     tail = {'fish': ' Добавка к улову: ', 'fell': ' Добавка к древесине: ', 'weave': ' Добавка к добыче: ',
             'root': ' Добавка к добыче: ', 'split': ' Добавка к добыче: ', 'shoal': ' Добавка к улову: ', 'herd': ' Добавка к удою: ',
-            'cones': ' Добавка к сбору: '}.get(game['kind'], ' Добавка к находкам: ')
+            'cones': ' Добавка к сбору: ', 'stars': ' Добавка к сбору: '}.get(game['kind'], ' Добавка к находкам: ')
     tail = tail + ', '.join(f'{ITEMS[k]["name"]} +{v}' for k, v in extra.items()) + '.' if extra else ' Сегодня как у автопилота.'
     return {'fish': 'Рыбалка сыграна.', 'fell': 'Валка сыграна.', 'trek': 'Переход пройден.',
             'weave': 'Корзина сплетена.' if game.get('woven') else 'Плетёнка сыграна.',
@@ -753,7 +753,8 @@ def apply_play(farm, data, now):
             'split': f'Глыба расколота: годных блоков {game.get("blocks", 0)} из {len(plan.get("order", ()))}.',
             'shoal': f'Сеть у косяка: улов в {game.get("caught", 0)} заходах из {len(plan.get("runs", ()))}.',
             'herd': f'Перегон: в загоне {game.get("penned", 0)} яков из {len(plan.get("yaks", ()))}.',
-            'cones': f'Шишкобой: в коробе {game.get("caught", 0)} шишек из {land_games.CONES["crown"]}.'}.get(
+            'cones': f'Шишкобой: в коробе {game.get("caught", 0)} шишек из {land_games.CONES["crown"]}.',
+            'stars': f'Звёздная карта: созвездий {game.get("found", 0)} из {land_games.STARS["rounds"]}, клякс {game.get("blots", 0)}.'}.get(
         game['kind'], 'Прогулка сыграна.') + caught + tail
 
 

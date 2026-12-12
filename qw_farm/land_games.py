@@ -1,5 +1,5 @@
 """Games of the far lands' short work routes: «Плетёнка» (weave), «Корень марены» (root), «Раскол» (split), «Сеть у косяка»
-(shoal), «Перегон» (herd), «Шишкобой» (cones) and «Вьюк на двоих» (pack).
+(shoal), «Перегон» (herd), «Шишкобой» (cones), «Звёздная карта» (stars) and «Вьюк на двоих» (pack).
 
 Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2.  They plug into ``trip_games`` like the felling game: the plan comes from
 sha256(seed) and is shipped to the client in ``trip.game.plan``; the server replays the log itself, integers only.  The client copy
@@ -50,6 +50,15 @@ box is caught (a branch knocks one cone out), else it lies on the moss at ``grou
 [[ms, x], ...], end: ms}`` (strictly increasing multiples of ``step_ms``).  The replay runs to ``end``, the limit, or until the
 cedar is bare and nothing flies.  ``score = 1000 * caught // crown``.
 
+STARS «Звёздная карта» (§4а.8), the work at the «Старая обсерватория».  Three rounds, one folk figure each (``STAR_FIGURES``:
+points and lines, drawn by hand).  A round's sky is a disc of ``sky`` about the pole: the true copy of the figure (scaled, turned,
+placed), a decoy (its mirror image, or a copy with one star moved or of another brightness) and filler stars, all at least ``gap``
+apart and ``pole`` off the pole.  The sky turns ``spin`` tenths of a degree a second from ``a0``; that is only the look, the replay
+works on star ids.  The pen: the first tap must be the round's ``start``; a tap on a star joined to the pen by an undrawn line of
+the figure draws it, a tap on a lit star moves the pen there, anything else is a blot.  A round is done when every line is drawn;
+the next round's taps come ``swap_ms`` later.  Log ``{v: 1, taps: [[ms, round, star], ...], end: ms}`` (taps at least ``tap_gap``
+apart).  ``score = 1000 * lines // all lines - blot * blots``, not below 0.
+
 PACK «Вьюк на двоих» (§4а.3), the joint work at the «Южный караван».  Not a ``trip_play`` game: two neighbours take turns, one
 move per command (``expeditions`` ``pack_move``), and both farms keep the same copy of the game.  The plan is a pile of 14 bundles
 (6 equal pairs and 2 spares, so a perfect load always exists).  A move ``[bundle, col]`` puts an untaken bundle into the lowest
@@ -67,7 +76,7 @@ WEAVE = dict(v=1, w=4, h=4, tap_gap=80, max_taps=200, limit_ms=90000, min_par=8,
 ROOT = dict(v=1, w=1000, h=1400, step=44, reach=44, stray=110, window_ms=100, soft=1500, hard=700, limit_ms=45000,
             sample_gap=15, max_strokes=20, max_points=2500, margin=200, tear_loss=4)
 BONUS = 600                    # permille over the autopilot at score 1000: x1.0 .. x1.6, like the felling game
-KINDS = ('weave', 'root', 'split', 'shoal', 'herd', 'cones')   # played alone through ``trip_play``
+KINDS = ('weave', 'root', 'split', 'shoal', 'herd', 'cones', 'stars')   # played alone through ``trip_play``
 # «Вьюк на двоих»: bundle kinds in a fixed order (the plan stores ids), weight and fragility; scoring parts in points
 PACK_KINDS = (('saffron', 1, 0), ('dishes', 2, 1), ('silk', 2, 0), ('carpet', 3, 0), ('spice', 3, 0), ('oil', 4, 1), ('pot', 5, 0))
 PACK = dict(v=1, cols=2, tiers=3, pairs=6, spares=2, tilt_span=12, even=600, low=250, low_pen=25, safe=150, crack_pen=75,
@@ -86,10 +95,32 @@ CONES = dict(v=1, w=1000, h=1400, fx=16, step_ms=50, limit_ms=45000, crown=45, c
              amp=[60, 110], perfect=80, good=150, give=[3, 1, 0], rim=1270, ground=1340, half_w=70, box_speed=30, box0=500,
              box_x=[60, 940], y0=[[600, 640], [480, 520], [360, 400]], vy=[[-12, 12], [-82, -60], [-154, -130]], vx=[18, 90],
              back=25, g=28, branch=25, branch_vx=[0, 40], branch_vy=30, hits_max=40, jit=50)
+STARS = dict(v=1, sky=440, pole=80, gap=66, fill=26, rounds=3, scale=[90, 110], move=[50, 70], mirror_min=30, limit_ms=60000,
+             spin=15, tap_gap=150, swap_ms=600, blot=60, reach=60, max_taps=400)
+# Folk figures of «Звёздная карта»: name, points [x, y, brightness 1..3] (neighbours at least 80 apart) and the lines between them.
+# Every figure looks different from its mirror image (``mirror_min`` and more at the smallest scale).
+STAR_FIGURES = {
+    'kovsh': ('Ковш', [[-242, -71, 2], [-163, -88, 2], [-82, -68, 3], [0, -40, 2], [17, 60, 2], [131, 80, 3], [148, -17, 2]],
+              [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 3]]),
+    'kosa': ('Коса', [[-212, 150, 2], [-112, 62, 2], [-12, -25, 2], [87, -112, 3], [187, -75, 1], [250, 0, 1], [-62, 125, 1]],
+             [[0, 1], [1, 6], [1, 2], [2, 3], [3, 4], [4, 5]]),
+    'serp': ('Серп', [[-38, 152, 2], [-13, 76, 1], [-76, 0, 2], [-89, -89, 3], [-25, -164, 2], [76, -177, 1]],
+             [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5]]),
+    'los': ('Лось', [[-190, -51, 2], [-114, -76, 3], [0, -63, 2], [101, -89, 2], [139, -164, 1], [-101, 63, 1], [51, 51, 2]],
+            [[4, 3], [3, 2], [2, 1], [1, 0], [1, 5], [2, 6]]),
+    'gnezdo': ('Утиное гнездо', [[0, -110, 3], [100, -50, 2], [80, 60, 2], [-60, 90, 1], [-90, -30, 2], [-150, -110, 1]],
+               [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [4, 5]]),
+    'kichigi': ('Кичиги', [[-90, -60, 3], [0, -40, 2], [90, -20, 3], [40, 50, 1], [80, 120, 2], [-30, 130, 1]],
+                [[0, 1], [1, 2], [2, 3], [3, 4], [3, 5]]),
+    'zhuravl': ('Журавль', [[-170, -100, 2], [-90, -60, 2], [0, 20, 3], [80, -20, 2], [160, -90, 1], [60, 140, 2]],
+                [[0, 1], [1, 2], [2, 3], [3, 4], [2, 5]]),
+    'sani': ('Сани', [[-144, -44, 2], [44, -44, 3], [67, 44, 2], [-122, 44, 2], [-166, 111, 1], [133, 111, 1], [211, 44, 1]],
+             [[0, 1], [1, 2], [2, 3], [3, 0], [3, 4], [4, 5], [5, 6], [6, 2]]),
+}
 
 
 def public_rules():
-    return dict(weave=dict(WEAVE), root=dict(ROOT), split=dict(SPLIT), shoal=dict(SHOAL), herd=dict(HERD), cones=dict(CONES), pack=dict(PACK), bonus=BONUS)
+    return dict(weave=dict(WEAVE), root=dict(ROOT), split=dict(SPLIT), shoal=dict(SHOAL), herd=dict(HERD), cones=dict(CONES), stars=dict(STARS), pack=dict(PACK), bonus=BONUS)
 
 
 def _stream(seed, label):
@@ -929,12 +960,160 @@ def cones_result(plan, log):
                 branches=st['branches'])
 
 
+# ------------------------------------------------------------------------------------------------ stars
+def _star_copy(points, deg, scale, mirror, cx, cy):
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    out = []
+    for x, y, m in points:
+        x, y = (-x if mirror else x) * scale / 100, y * scale / 100
+        out.append([round(cx + x * c - y * s), round(cy + x * s + y * c), m])
+    return out
+
+
+def _star_likeness(a, b):
+    """How far two copies are from looking alike: the least, over turns about their centres, of the worst distance from a star
+    of one to the nearest star of the other (so a symmetric figure is caught whatever its numbering)."""
+    def centred(p):
+        mx, my = sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p)
+        return [(q[0] - mx, q[1] - my) for q in p]
+    a, b, best = centred(a), centred(b), float('inf')
+    for d in range(0, 360, 2):
+        c, s = math.cos(math.radians(d)), math.sin(math.radians(d))
+        t = [(x * c - y * s, x * s + y * c) for x, y in a]
+        far = max(max(min(math.hypot(x - u, y - v) for u, v in b) for x, y in t), max(min(math.hypot(x - u, y - v) for x, y in t) for u, v in b))
+        best = min(best, far)
+    return best
+
+
+def make_stars_plan(seed):
+    """Three figures; for each a sky of the true copy, a decoy and filler stars (see the module notes)."""
+    S, rng = STARS, _stream(seed, 'stars')
+    keys, order = list(STAR_FIGURES), []
+    while len(order) < S['rounds']:
+        k = keys[_u16(rng) % len(keys)]
+        if k not in order:
+            order.append(k)
+    rounds = []
+    for key in order:
+        name, points, lines = STAR_FIGURES[key]
+        while True:
+            decoy = ('mirror', 'odd')[_u16(rng) % 2]
+            stars, copies = [], []
+            for role in ('true', decoy):
+                scale, deg = _pick(rng, *S['scale']), _pick(rng, 0, 359)
+                for _ in range(80):
+                    r, a = _pick(rng, 0, S['sky'] - 200), math.radians(_pick(rng, 0, 359))
+                    cp = _star_copy(points, deg, scale, role == 'mirror', round(r * math.cos(a)), round(r * math.sin(a)))
+                    if role == 'odd':
+                        j = 1 + _u16(rng) % (len(cp) - 1)
+                        if _u16(rng) % 2:
+                            d, b = _pick(rng, *S['move']), math.radians(_pick(rng, 0, 359))
+                            cp[j][0], cp[j][1] = round(cp[j][0] + d * math.cos(b)), round(cp[j][1] + d * math.sin(b))
+                        else:
+                            cp[j][2] = 1 if cp[j][2] == 3 else 3
+                    if all(S['pole'] <= math.hypot(x, y) <= S['sky'] for x, y, _ in cp) and \
+                            all(math.hypot(x - u, y - v) >= S['gap'] for x, y, _ in cp for u, v, _ in stars) and \
+                            all(math.hypot(a[0] - b[0], a[1] - b[1]) >= S['gap'] for i, a in enumerate(cp) for b in cp[i + 1:]):
+                        break
+                else:
+                    break
+                copies.append(len(stars))
+                stars += cp
+            if len(copies) < 2 or (decoy == 'mirror' and _star_likeness(stars[:len(points)], stars[len(points):]) < S['mirror_min']):
+                continue
+            want = len(stars) + S['fill']
+            for _ in range(600):
+                if len(stars) >= want:
+                    break
+                r, a = math.isqrt(_pick(rng, 0, 10000) * S['sky'] ** 2 // 10000), math.radians(_pick(rng, 0, 359))
+                x, y = round(r * math.cos(a)), round(r * math.sin(a))
+                if math.hypot(x, y) >= S['pole'] and all(math.hypot(x - u, y - v) >= S['gap'] for u, v, _ in stars):
+                    stars.append([x, y, 1 + (_u16(rng) % 10 > 6)])
+            # shuffle the order so a star's index tells nothing
+            idx = list(range(len(stars)))
+            for i in range(len(idx) - 1, 0, -1):
+                j = _u16(rng) % (i + 1)
+                idx[i], idx[j] = idx[j], idx[i]
+            where = {old: new for new, old in enumerate(idx)}
+            rounds.append(dict(figure=key, name=name, decoy=decoy, note=_pick(rng, 0, 359), sketch=[list(p) for p in points],
+                               lines=[list(l) for l in lines], stars=[stars[old] for old in idx],
+                               edges=[[where[a], where[b]] for a, b in lines], start=where[lines[0][0]],
+                               decoy_stars=sorted(where[copies[1] + i] for i in range(len(points)))))
+            break
+    return dict(v=S['v'], a0=_pick(rng, 0, 359), rounds=rounds)
+
+
+def stars_start(plan):
+    """``found`` is the round under way (all of them when the map is done); ``done_at`` is when the last figure was finished."""
+    return dict(found=0, pen=None, lit=[], drawn=[], lines=0, blots=0, done_at=None)
+
+
+def stars_over(plan, st):
+    return st['found'] >= len(plan['rounds'])
+
+
+def stars_tap(plan, st, ms, star):
+    """One tap at ``ms`` on a star of the current round: 'start', 'line', 'move', 'blot', or 'done' when the line finishes the figure
+    (the next round begins)."""
+    r = plan['rounds'][st['found']]
+    if st['pen'] is None:
+        if star != r['start']:
+            st['blots'] += 1
+            return 'blot'
+        st['pen'], st['lit'] = star, [star]
+        return 'start'
+    for i, (a, b) in enumerate(r['edges']):
+        if i not in st['drawn'] and {a, b} == {st['pen'], star}:
+            st['drawn'].append(i)
+            st['lines'] += 1
+            st['pen'] = star
+            if star not in st['lit']:
+                st['lit'].append(star)
+            if len(st['drawn']) < len(r['edges']):
+                return 'line'
+            st.update(found=st['found'] + 1, pen=None, lit=[], drawn=[], done_at=ms)
+            return 'done'
+    if star in st['lit']:
+        st['pen'] = star
+        return 'move'
+    st['blots'] += 1
+    return 'blot'
+
+
+def stars_score(plan, st):
+    total = sum(len(r['edges']) for r in plan['rounds'])
+    return max(0, 1000 * st['lines'] // total - STARS['blot'] * st['blots'])
+
+
+def stars_result(plan, log):
+    """Server replay -> {score, end, found, lines, total, blots} or None when the log breaks the rules."""
+    S = STARS
+    if not (isinstance(log, dict) and set(log) == {'v', 'taps', 'end'} and type(log['v']) is int and log['v'] == S['v']):
+        return None
+    taps, end = log['taps'], log['end']
+    if not (isinstance(taps, list) and type(end) is int and 0 <= end <= S['limit_ms'] and len(taps) <= S['max_taps']):
+        return None
+    st, prev, rounds = stars_start(plan), None, plan['rounds']
+    for tap in taps:
+        if not (isinstance(tap, list) and len(tap) == 3 and all(type(x) is int for x in tap)):
+            return None
+        ms, rd, star = tap
+        if stars_over(plan, st) or rd != st['found'] or not (0 <= ms <= end and 0 <= star < len(rounds[rd]['stars'])):
+            return None
+        if prev is not None and ms - prev < S['tap_gap'] or st['done_at'] is not None and ms - st['done_at'] < S['swap_ms']:
+            return None
+        prev = ms
+        stars_tap(plan, st, ms, star)
+    return dict(score=stars_score(plan, st), end=end, found=st['found'], lines=st['lines'], total=sum(len(r['edges']) for r in rounds),
+                blots=st['blots'])
+
 # ------------------------------------------------------------------------------------------------ hooks for trip_games
 MAKERS = dict(weave=lambda s: make_weave_plan(s), root=lambda s: make_root_plan(s), split=lambda s: make_split_plan(s),
-              shoal=lambda s: make_shoal_plan(s), herd=lambda s: make_herd_plan(s), cones=lambda s: make_cones_plan(s))
+              shoal=lambda s: make_shoal_plan(s), herd=lambda s: make_herd_plan(s), cones=lambda s: make_cones_plan(s),
+              stars=lambda s: make_stars_plan(s))
 RESULTS = dict(weave=lambda p, l: weave_result(p, l), root=lambda p, l: root_result(p, l), split=lambda p, l: split_result(p, l),
                shoal=lambda p, l: shoal_result(p, l), herd=lambda p, l: herd_result(p, l),
-               cones=lambda p, l: cones_result(p, l))
+               cones=lambda p, l: cones_result(p, l), stars=lambda p, l: stars_result(p, l))
 
 
 def make_plan(kind, seed):
@@ -957,4 +1136,6 @@ def summary(kind, res):
         return dict(penned=res['penned'], whistles=res['whistles'])
     if kind == 'cones':
         return dict(caught=res['caught'], hits=res['hits'], perfect=res['perfect'])
+    if kind == 'stars':
+        return dict(found=res['found'], lines=res['lines'], blots=res['blots'])
     return dict(got=res['got'], lost=res['lost'], total=res['total'])

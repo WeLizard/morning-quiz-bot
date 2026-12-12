@@ -635,7 +635,7 @@ def validate():
         assert all(type(q) is int and q>0 for q in r['outputs'].values())
         assert r['kind'] in {'forest', 'fishing', 'expedition', 'land'} and r['category'] == r['kind']
         assert (r['kind'] == 'land') == bool(r.get('land')) and (r['kind'] != 'land' or (
-            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack', 'split', 'shoal', 'herd', 'cones'}))
+            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack', 'split', 'shoal', 'herd', 'cones', 'stars'}))
         assert (r['kind'] == 'expedition') == (r.get('game') == 'trek') and bool(r.get('joint')) >= (r.get('game') == 'pack')
         assert not r.get('joint') or (r['kind'] == 'expedition' or r.get('game') == 'pack') and all(
             q % 2 == 0 for q in [*r['inputs'].values(), *r['outputs'].values(), r['cost']])           # halves
@@ -1358,6 +1358,16 @@ for _id, _n, _b, _inp, _out, _t, _p, _lv, _col in (
         ('pine_soap', 'Хвойное мыло', 'soapery', {'resin': 2, 'oil': 1}, 3, 900, 65, 38, '#6f9a6a')):
     ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='product')
     RECIPES[_id] = dict(id=_id, name=_n, building=_b, inputs=_inp, outputs={_id: _out}, seconds=_t, level=_lv, xp=_xp_r9(_b, _t))
+# The observatory's raw (§4а.8): meteor dust and star chart sheets from the «Старая обсерватория». Product prices by the workshop
+# law; the sky shawl takes the star yarn made just before it.
+for _id, _n, _p, _col in (('meteor_dust', 'Метеоритная пыль', 28, '#7d7f9c'), ('star_sheet', 'Лист звёздной карты', 36, '#e7d9b0')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='expedition', level=38)
+for _id, _n, _b, _inp, _out, _t, _p, _lv, _col in (
+        ('star_yarn', 'Звёздная пряжа', 'dyeworks', {'yarn': 2, 'meteor_dust': 1}, 2, 1200, 145, 38, '#4b5a9c'),
+        ('star_candle', 'Звёздная свеча', 'soapery', {'honey': 2, 'meteor_dust': 1}, 2, 1200, 124, 38, '#e9d27a'),
+        ('sky_shawl', 'Небесный платок', 'tailor', {'star_yarn': 2, 'star_sheet': 1}, 1, 1800, 516, 39, '#34407a')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='product')
+    RECIPES[_id] = dict(id=_id, name=_n, building=_b, inputs=_inp, outputs={_id: _out}, seconds=_t, level=_lv, xp=_xp_r9(_b, _t))
 
 # Dye consumers (FARM_DYEWORKS_AND_ENDGAME.md §3.4): dyed yarn in the dyeworks (open from its level, the dye may come from
 # Сорока), festive flags, ribbons and costumes in the tailor's shop. Prices follow the workshop law (value in + AV) / qty.
@@ -1388,7 +1398,7 @@ EXPEDITION_LEVEL = 30
 for _id, _n, _p, _col in (('river_pearl', 'Речная жемчужина', 1500, '#e6e2f0'), ('kurgan_bead', 'Бусина из кургана', 2400, '#4f9e9a'),
                           ('silk_skein', 'Моток шёлка-сырца', 3200, '#efe3c2'), ('ammonite', 'Аммонит', 2000, '#c9a77c'),
                           ('amber', 'Янтарь', 2600, '#e9a23b'), ('edelweiss', 'Эдельвейс', 2800, '#eef0e6'),
-                          ('birch_letter', 'Берестяная грамота', 3000, '#e6cf9c')):
+                          ('birch_letter', 'Берестяная грамота', 3000, '#e6cf9c'), ('astrolabe', 'Астролябия', 3200, '#c9a35a')):
     ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='find', level=EXPEDITION_LEVEL)
 ROUTES.update({
  'flood_meadows': dict(id='flood_meadows', name='Заливные луга', kind='expedition', category='expedition', level=30, seconds=8 * 3600, cost=400,
@@ -1424,6 +1434,10 @@ ROUTES.update({
     seconds=12 * 3600, cost=900, description='За болотами — тайга. Кедры роняют шишки, на мху горит морошка, со стволов течёт смола.',
     inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'cedar_nuts': 6, 'cloudberry': 6, 'resin': 4}, xp=240,
     specialty='expedition', icon='cedar_nuts', game='trek', rare='birch_letter'),
+ 'old_observatory': dict(id='old_observatory', name='Старая обсерватория', kind='expedition', category='expedition', level=38,
+    seconds=12 * 3600, cost=950, description='На голом холме — башня со ржавым куполом. Звездочёт ушёл, а записки и телескоп остались.',
+    inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'meteor_dust': 6, 'star_sheet': 5}, xp=250,
+    specialty='expedition', icon='star_sheet', game='trek', rare='astrolabe'),
  'meadow_weaving': dict(id='meadow_weaving', name='Отмели с вайдой', kind='land', category='land', land='flood_meadows', level=30,
     seconds=2 * 3600, cost=30, inputs={'bread': 1}, outputs={'woad': 4, 'herbs': 2}, xp=30, specialty='land', icon='woad',
     description='Знакомые отмели Заливных лугов. Вайду носят в плетёных корзинах: сплетёшь крепкую — унесёшь больше.', game='weave'),
@@ -1451,6 +1465,10 @@ ROUTES.update({
     seconds=3 * 3600, cost=55, inputs={'bread': 1, 'tea': 1}, outputs={'cedar_nuts': 4, 'resin': 1}, xp=55, specialty='land',
     icon='cedar_nuts', description='Шишки бьют колотом по стволу. Ударишь в такт качанию — посыплются, только успевай ловить коробом.',
     game='cones'),
+ 'observatory_stars': dict(id='observatory_stars', name='Купол', kind='land', category='land', land='old_observatory', level=38,
+    seconds=3 * 3600, cost=60, inputs={'bread': 1, 'tea': 1}, outputs={'star_sheet': 2, 'meteor_dust': 2}, xp=60, specialty='land',
+    icon='star_sheet', description='Под куполом лежит записка звездочёта. Найди её созвездия на вращающемся небе — и перерисуй карту.',
+    game='stars'),
 })
 
 

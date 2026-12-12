@@ -277,6 +277,15 @@ def fixture_data():
                           ('still', cones_play(kp, on_beat(9), still=True)), ('early', cones_play(kp, on_beat(), end=8_000)),
                           ('none', cones_play(kp)), ('late', dict(best, end=1000)), ('soon', dict(v=1, hits=[1000, 2000], moves=[], end=5000))):
             cases.append(dict(name=f'{seed}/cones/{name}', kind='cones', plan_ref=f'cones/{seed}', log=log, result=lg.result('cones', kp, log)))
+        # «Звёздная карта»: a sharp eye, an average one, a masher, an early hand-in, nobody, broken logs
+        from tests.test_farm_stars_game import masher, perfect, person
+        sp = plans['stars/' + seed] = lg.make_stars_plan(seed)
+        best = perfect(sp)
+        for name, log in (('perfect', best), ('sharp', person(sp, 4, .6, .9, .03, 1)), ('average', person(sp, 7, .9, .7, .08, 2)),
+                          ('mash', masher(sp, 3)), ('early', dict(v=1, taps=[t for t in best['taps'] if t[0] < 3000], end=3000)),
+                          ('none', dict(v=1, taps=[], end=60_000)), ('late', dict(best, end=1000)),
+                          ('soon', dict(v=1, taps=[[0, 0, 0], [100, 0, 1]], end=1000))):
+            cases.append(dict(name=f'{seed}/stars/{name}', kind='stars', plan_ref=f'stars/{seed}', log=log, result=lg.result('stars', sp, log)))
     return dict(rules=lg.public_rules(), plans=plans, cases=cases)
 
 

@@ -5,6 +5,8 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots pack      # «Вьюк на двоих» with a guest
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots split     # «Раскол» at the «Каменный карьер»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots shoal     # «Сеть у косяка» at the «Морское побережье»
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots cones     # «Шишкобой» at the «Северная тайга»
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots stars     # «Звёздная карта» at the «Старая обсерватория»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots sources   # «где взять» from a needed good
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots project   # a home project on the barn shelf and in the house
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hints     # Филиныч's advice bubble and its ⚙ switch
@@ -214,8 +216,8 @@ def _land_trip(page, route):
     return next(t for t in farm['trips'] if t['route'] == route and not t['guide'])
 
 
-def _start(page, name):
-    card = page.locator('.card', has_text=name).first
+def _start(page, name, exact=False):
+    card = (page.locator('.card').filter(has=page.get_by_text(name, exact=True)) if exact else page.locator('.card', has_text=name)).first
     card.scroll_into_view_if_needed()
     card.get_by_role('button', name='С мини-игрой').click()
     page.wait_for_timeout(1500)
@@ -629,7 +631,7 @@ def scenario_herd(page, tag, full):
     for name, building, text in (('pasture-dairy', 'Сыроварня', 'Высокогорный сыр'), ('pasture-teahouse', 'Чайная', 'Горный чай')):
         reload(page)
         open_tab(page, 'production')
-        page.locator('button', has_text=building).first.click()
+        page.locator('button.object-card:visible', has_text=building).first.click()
         page.wait_for_timeout(800)
         page.get_by_text(text).first.scroll_into_view_if_needed()
         page.wait_for_timeout(300)
@@ -728,7 +730,7 @@ def scenario_cones(page, tag, full):
                                  ('taiga-soapery', 'Мыловарня', 'Хвойное мыло')):
         reload(page)
         open_tab(page, 'production')
-        page.locator('button', has_text=building).first.click()
+        page.locator('button.object-card:visible', has_text=building).first.click()
         page.wait_for_timeout(800)
         page.get_by_text(text, exact=True).first.scroll_into_view_if_needed()   # the recipe title, not the workshop's description
         page.wait_for_timeout(300)
@@ -737,6 +739,93 @@ def scenario_cones(page, tag, full):
 
 # ------------------------------------------------------------------------------------------------ «Вьюк на двоих»
 GUEST = {}
+
+
+STARS_READY = []
+# Taps a list of star ids of the current sky one by one (``gap`` ms apart), reading where each star stands now from the overlay's
+# read-only ``qwStars``; waits for the next sky after a figure is done.  ``stop`` taps at most that many and returns.
+STARS_DRIVER = """async ([rounds, gap, stop]) => {
+  const root = document.querySelector('.land-game'), c = root.querySelector('.fg-canvas'), sleep = ms => new Promise(f => setTimeout(f, ms));
+  let n = 0;
+  for (const [k, taps] of rounds) {
+    if (n >= stop) return n;
+    for (let w = 0; w < 400; w++) { const s = root.qwStars(); if (s.found === k && !s.swapping) break; await sleep(20); }
+    for (const i of taps) {
+      if (n >= stop) return n;
+      if (n) await sleep(gap);                // no wait after the last tap: the caller shoots at once
+      const s = root.qwStars(), [x, y] = s.at[i], r = c.getBoundingClientRect();
+      c.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: r.left + x, clientY: r.top + y}));
+      c.dispatchEvent(new PointerEvent('pointerup', {bubbles: true, pointerId: 1}));
+      n++;
+    }
+  }
+  return n;
+}"""
+
+
+def _stars_taps(plan, blot=True):
+    """The pen's way through each figure (tests/test_farm_stars_game.walk); one blot on a decoy star in the second figure."""
+    sys.path.insert(0, str(ROOT))
+    from tests.test_farm_stars_game import walk
+    out = []
+    for k, r in enumerate(plan['rounds']):
+        taps = walk(r)
+        if blot and k == 1:
+            taps = taps[:3] + [r['decoy_stars'][-1]] + taps[3:]
+        out.append([k, taps])
+    return out
+
+
+def scenario_stars(page, tag, full):
+    if not STARS_READY:
+        _stand_state('--level', '39', '--trips', 'flood_meadows=1,steppe_kurgan=1,south_caravan=1,stone_quarry=1,sea_coast=1,mountain_pasture=1,north_taiga=1,old_observatory=1',
+                     '--item', 'bread=20', '--item', 'tea=20', '--item', 'cheese=20', '--item', 'meteor_dust=10', '--item', 'star_sheet=6',
+                     '--item', 'yarn=8', '--item', 'honey=8', '--item', 'star_yarn=4', '--coins', '50000', '--build', 'dyeworks,soapery,tailor')
+        STARS_READY.append(1)
+    _clear_trips(page)
+    reload(page)
+    open_tab(page, 'expeditions')
+    page.locator('.card', has_text='Старая обсерватория').first.scroll_into_view_if_needed()
+    shot(page, 'observatory-expedition', tag)
+    page.locator('.card').filter(has=page.get_by_text('Купол', exact=True)).first.scroll_into_view_if_needed()   # not «…куполом» of the trip
+    shot(page, 'observatory-lands', tag)
+    _start(page, 'Купол', exact=True)
+    shot(page, 'stars-intro', tag)
+    plan = _land_trip(page, 'observatory_stars')['game']['plan']
+    rounds = _stars_taps(plan)
+    _shoal_go(page)
+    page.wait_for_timeout(1200)
+    page.screenshot(path=str(OUT / f'stars-start-{tag}.png'))
+    if not full:
+        _leave(page)
+        page.wait_for_timeout(800)
+        _clear_trips(page)
+        return
+    first = len(rounds[0][1])
+    page.evaluate(STARS_DRIVER, [rounds, 450, first])
+    page.screenshot(path=str(OUT / f'stars-done-{tag}.png'))             # at once: the figure glows while the next sky comes
+    page.evaluate(STARS_DRIVER, [rounds[1:], 450, 4])
+    page.screenshot(path=str(OUT / f'stars-blot-{tag}.png'))             # the blot on the decoy star, just tapped
+    page.wait_for_timeout(450)                                            # the next tap after the game's tap gap
+    rest = [[1, rounds[1][1][4:]], rounds[2]]
+    page.evaluate(STARS_DRIVER, [rest, 450, 99])
+    page.locator('.land-game .fg-result button', has_text='Готово').wait_for(timeout=15_000)
+    page.wait_for_timeout(400)
+    shot(page, 'stars-result', tag)
+    g = _land_trip(page, 'observatory_stars')['game']
+    print('stars', tag, g.get('found'), 'found', g.get('blots'), 'blots')
+    page.get_by_role('button', name='Готово').click()
+    page.wait_for_timeout(800)
+    _clear_trips(page)
+    for name, building, text in (('observatory-dyeworks', 'Красильня', 'Звёздная пряжа'), ('observatory-soapery', 'Мыловарня', 'Звёздная свеча'),
+                                 ('observatory-tailor', 'Швейная мастерская', 'Небесный платок')):
+        reload(page)
+        open_tab(page, 'production')
+        page.locator('button.object-card:visible', has_text=building).first.click()
+        page.wait_for_timeout(800)
+        page.get_by_text(text, exact=True).first.scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        shot(page, name, tag)
 
 
 def _stand_state(*args):

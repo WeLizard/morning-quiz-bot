@@ -109,15 +109,8 @@ def test_farm_production_order_neighbors_and_new_session_preserve_progress(farm_
             assert plot['revision'] == 4
             assert (await view(neighbor))['stats']['helps'] == 1
 
-            rejected = await command(neighbor, 'prank', {}, target=owner.farm_id, key='journey-no-consent')
-            assert rejected.status_code == 403
-            assert not await receipts(env, neighbor.account_id, 'journey-no-consent')
-            for p in (owner, neighbor):
-                farm = await view(p)
-                await accepted(p, 'settings', {'name': farm['name'], **farm['settings'], 'allow_pranks': True})
-                if p is owner:
-                    rejected = await command(neighbor, 'prank', {}, target=owner.farm_id, key='journey-one-consent')
-                    assert rejected.status_code == 403 and rejected.json()['code'] == 'mutual_consent'
+            # Owner, 2026-12-12: pranks between neighbours need no consent; the old switch is ignored.
+            assert (await view(owner))['settings']['allow_pranks'] is False
             await accepted(neighbor, 'prank', {}, target=owner.farm_id, key='journey-goose')
             pranked = await view(owner)
             assert len(pranked['pranks']) == 1 and pranked['pranks'][0]['kind'] == 'goose'

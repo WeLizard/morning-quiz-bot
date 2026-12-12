@@ -702,7 +702,11 @@ function renderRail(){
  const close=button(null,closeFarmMenu,'farm-menu-close');close.setAttribute('aria-label','Закрыть меню');close.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>';head.append(close);
  const list=el('div',null,'farm-menu-list'),away=!own();
  // At a neighbour's: every place of the menu is the player's own, so it says so instead of silently taking them home.
- const visitNote=away?el('p','Ты в гостях. Пункты меню — твоей фермы: выбор вернёт тебя домой.','farm-menu-visit'):null;
+ let visitNote=null;
+ if(away){   // the visit's own actions (help, pranks, gifts, shop) stay one tap away on a phone too
+  visitNote=el('div',null,'farm-menu-visit');
+  visitNote.append(button(`У соседа: ${S.farm?.name||'ферма'}`,()=>{closeFarmMenu();S.tab='neighbors';renderPanel();showPanel();},'primary wide'),el('p','Остальные пункты меню — твоей фермы: выбор вернёт тебя домой.'));
+ }
  for(const s of sections){
   const sec=el('section',null,`farm-menu-section${s.art?' is-art':''}`),grid=el('div',null,'farm-menu-items');if(!s.art)grid.dataset.qwGroup='list';sec.dataset.section=s.id;sec.setAttribute('aria-label',s.title);
   if(s.art)grid.dataset.count=String(s.items.length);
@@ -852,7 +856,7 @@ function clickObject(o,cell){hideStoneSpeech();
  farmViewEpoch++;S.selected=o.id;S.tab='object';scene.focus(o);showPanel();renderRail();renderPanel();
 }
 function renderPanel(){
- syncVillageScene();syncLandsScene();if(typeof syncFestivalWorld==='function')syncFestivalWorld();if(!S.me)return;let p=$('panel-content');const villageFocus=S.tab==='village'?document.activeElement?.dataset?.villageFocus:null;const villageServices=S.tab==='village'?[...p.querySelectorAll('.village-services[open]')].map(n=>n.dataset.villageService):[];const villagePanelKey=S.tab==='village'?JSON.stringify([villageSheet,villageResident]):null;const oldScroll=S.lastRenderedTab===S.tab&&(S.tab!=='village'||S.lastRenderedVillageSheet===villagePanelKey)?p.scrollTop:0;S.lastRenderedTab=S.tab;S.lastRenderedVillageSheet=villagePanelKey;p.replaceChildren();
+ syncVillageScene();syncLandsScene();if(typeof syncFestivalWorld==='function')syncFestivalWorld();if(typeof syncPrankHint==='function')syncPrankHint();if(!S.me)return;let p=$('panel-content');const villageFocus=S.tab==='village'?document.activeElement?.dataset?.villageFocus:null;const villageServices=S.tab==='village'?[...p.querySelectorAll('.village-services[open]')].map(n=>n.dataset.villageService):[];const villagePanelKey=S.tab==='village'?JSON.stringify([villageSheet,villageResident]):null;const oldScroll=S.lastRenderedTab===S.tab&&(S.tab!=='village'||S.lastRenderedVillageSheet===villagePanelKey)?p.scrollTop:0;S.lastRenderedTab=S.tab;S.lastRenderedVillageSheet=villagePanelKey;p.replaceChildren();
  if(!own()&&S.tab!=='object'&&S.tab!=='neighbors'){renderVisit(p);panelRenderSignature=panelSnapshot();return;}
  scene.zones=null;scene.areaPreview=null;scene.dirty=true;
  if(S.tab==='lake')renderLake(p);else if(S.tab==='arbor')renderArbor(p);else if(S.tab==='plantations')renderPlantations(p);else{const fn={orders:renderOrders,inventory:renderInventory,land:renderLand,catalog:renderCatalog,production:renderProduction,neighbors:renderNeighbors,journal:renderJournal,settings:renderSettings,object:renderObject,objects:renderObjects,team:renderTeam,forest:renderForest,expeditions:typeof renderExpeditions==='function'?renderExpeditions:undefined,secrets:renderSecrets,village:renderVillage,fields:renderFields,orchard:typeof renderOrchard==='function'?renderOrchard:undefined,dyeworks:typeof renderDyeworks==='function'?renderDyeworks:undefined,festival:typeof renderFestivalTab==='function'?renderFestivalTab:undefined}[S.tab]||renderOrders;fn(p);}if(S.tab==='orders'&&typeof festivalBanner==='function')festivalBanner(p);for(const n of p.querySelectorAll('.village-services'))n.open=villageServices.includes(n.dataset.villageService);document.body.classList.toggle('catalog-open',S.tab==='catalog');p.scrollTop=oldScroll;if(villageFocus){const target=[...p.querySelectorAll('[data-village-focus]')].find(n=>n.dataset.villageFocus===villageFocus)||p.querySelector('[data-village-focus=resident]');target?.focus({preventScroll:true});}panelRenderSignature=panelSnapshot();
@@ -1437,7 +1441,8 @@ function renderWineAgingOrders(p){
 }
 function renderObject(p){let o=S.farm.objects.find(o=>o.id===S.selected);if(!o){S.tab='orders';renderPanel();return;}heading(objName(o),own()?'ТВОЁ ХОЗЯЙСТВО':'В ГОСТЯХ У СОСЕДА');
  if(o.type==='plot'){
-  let c=o.crop;if(c){let box=card(itemName(c.id),`Урожай ×${c.yield_qty}`,c.id);box.append(timer(c.ready_at));box.append(growthMeter(c.planted_at,c.ready_at));if(c.fert===1)note('Грядка подкормлена: урожай будет больше на четверть.',box);if(own()){const acts=el('div',null,'qw-btn-row plot-actions');acts.append(button('Выкопать',()=>confirmDigUp(o),'secondary',c.ready_at<=now()),button('Собрать',()=>command('harvest',{object:o.id,revision:o.revision}),'primary',c.ready_at>now()));box.append(acts);}else if(S.farm.permissions.allow_help)box.append(button(c.helped?'Сосед уже помог':'Полить грядку',()=>command('help',{object:o.id,revision:o.revision},S.farm.id),'primary wide',c.helped||c.ready_at<=now()));p.append(box);}else if(own()){note('Выбери семена внизу и нажми грядку — или посади выбранную культуру здесь.',p);p.append(button(`Посадить: ${itemName(S.seed)}`,()=>command('plant',{object:o.id,crop:S.seed,revision:o.revision}),'primary wide'));}else note('Грядка отдыхает до следующего посева.',p);
+  let c=o.crop;if(c){let box=card(itemName(c.id),`Урожай ×${c.yield_qty}`,c.id);box.append(timer(c.ready_at));box.append(growthMeter(c.planted_at,c.ready_at));if(c.fert===1)note('Грядка подкормлена: урожай будет больше на четверть.',box);if(own()){const acts=el('div',null,'qw-btn-row plot-actions');acts.append(button('Выкопать',()=>confirmDigUp(o),'secondary',c.ready_at<=now()),button('Собрать',()=>command('harvest',{object:o.id,revision:o.revision}),'primary',c.ready_at>now()));box.append(acts);}else if(c.ready_at<=now()&&S.farm.permissions.mischief)box.append(button(c.stolen?'С грядки уже стащили':c.yield_qty<2?'Тут всего одна штука':'Стащить пару штук',()=>command('steal',{object:o.id,revision:o.revision},S.farm.id),'primary wide',!!c.stolen||c.yield_qty<2));
+  else if(S.farm.permissions.allow_help)box.append(button(c.helped?'Сосед уже помог':'Полить грядку',()=>command('help',{object:o.id,revision:o.revision},S.farm.id),'primary wide',c.helped||c.ready_at<=now()));p.append(box);}else if(own()){note('Выбери семена внизу и нажми грядку — или посади выбранную культуру здесь.',p);p.append(button(`Посадить: ${itemName(S.seed)}`,()=>command('plant',{object:o.id,crop:S.seed,revision:o.revision}),'primary wide'));}else note('Грядка отдыхает до следующего посева.',p);
  }else if(o.type==='tree'){renderTree(o,p);return;
  }else if(o.type==='house'){note('Дом Филиныча — место, где урожай становится частью фермы.',p);renderMinigame('house',p);renderProjectHouse(p);if(own())p.append(button('Открыть заказы',()=>selectTab('orders'),'primary wide'));}
  else if(!own()){note('Владелец занимается производством сам. Найди растущую грядку, чтобы помочь.',p);renderVisitActions(p);return;}
@@ -1506,12 +1511,20 @@ function confirmDemolish(o){
   }}),'primary')
  ]);
 }
-async function visit(id){const epoch=++farmViewEpoch,identity=S.me?.id,tab=S.tab;try{let r=await request(API+'/farms/'+id);if(epoch!==farmViewEpoch||S.me?.id!==identity||S.tab!==tab)return;S.farm=r.farm;S.selected=null;S.tab='neighbors';scene.set(S.farm,S.catalog);scene.fit();updateHUD();renderSeeds();renderPanel();renderRail();document.body.classList.remove('panel-open');}catch(e){if(epoch===farmViewEpoch)toast(e.message,true);}}
+async function visit(id){const epoch=++farmViewEpoch,identity=S.me?.id,tab=S.tab;try{let r=await request(API+'/farms/'+id);if(epoch!==farmViewEpoch||S.me?.id!==identity||S.tab!==tab)return;S.farm=r.farm;S.selected=null;S.tab='neighbors';scene.set(S.farm,S.catalog);scene.fit();updateHUD();renderSeeds();renderPanel();renderRail();showPanel();}catch(e){if(epoch===farmViewEpoch)toast(e.message,true);}}
 function backHome(){farmViewEpoch++;S.farm=S.me;S.selected=null;S.tab='orders';scene.set(S.me,S.catalog);scene.fit();updateHUD();renderSeeds();renderRail();renderPanel();}
-function renderVisit(p){heading('В гостях','У СОСЕДА ВСЕГДА ЧТО-ТО РАСТЁТ');note('Можно посмотреть ферму и помочь с растущими грядками. Монеты и склад хозяина остаются приватными.',p);renderVisitActions(p);}
+function renderVisit(p){heading('В гостях','У СОСЕДА ВСЕГДА ЧТО-ТО РАСТЁТ');note('Можно помочь с растущими грядками, а с созревшей — стащить пару штук. Монеты и склад хозяина остаются приватными.',p);renderVisitActions(p);}
+// Owner, 2026-12-12: neighbours' mischief needs no consent; the owner's only protection is the guard dog.
+function renderMischief(p,f){
+ const c=card('Шалости',f.guarded?'У соседа Пёс Дружок: иногда ловит, штраф 20 монет хозяину':'Пса у соседа нет','helper_dog');
+ note('Подпусти безвредного гостя: хозяин прогонит его одним нажатием.',c);
+ const row=el('div',null,'qw-btn-row mischief-pranks');row.setAttribute('role','group');row.setAttribute('aria-label','Кого подпустить к соседу');
+ for(const [kind,label]of [['goose','Гусь'],['raccoon','Енот'],['goat','Коза']])row.append(button(label,()=>command('prank',{kind},f.id),'secondary'));
+ const stack=el('div',null,'qw-btn-stack');stack.append(row,button('Стащить мелочь со склада',()=>command('pinch',{},f.id),'secondary wide'));c.append(stack);
+ note('Со склада берётся одна штука того, чего у соседа больше двадцати. С созревшей грядки — пара штук: нажми на неё.',c);p.append(c);
+}
 function renderVisitActions(p){const f=S.farm;let row=el('div',null,'pill-row');row.append(button('На свою ферму',backHome,'secondary'));p.append(row);
- if(f.permissions.allow_pranks)p.append(button('Отправить весёлого гуся',()=>command('prank',{},f.id),'secondary wide',!S.me.settings.allow_pranks));
- if(!S.me.settings.allow_pranks)note('Проделки работают только когда оба соседа добровольно их включили.',p);
+ if(f.permissions.mischief)renderMischief(p,f);
  if(f.permissions.allow_gifts){let c=card('Посылка соседу','Открывается после заказа и четырёх сборов','friends');let [iw,i]=field('Товар','select');for(let [id,q]of Object.entries(S.me.inventory).filter(([id,q])=>q>0&&!MERCH.isBound(S.catalog,id))){let op=el('option',`${itemName(id)} · ${q}`);op.value=id;i.append(op);}let[qw,q]=field('Количество','number',1);q.min=1;q.max=10;c.append(iw,qw,button('Подарить',()=>command('gift',{item:i.value,qty:Number(q.value)},f.id),'primary wide',S.me.stats.orders<1||S.me.stats.harvests<4));p.append(c);}
  p.append(el('h3','Лавка соседа','subheading'));
  if(!f.listings.length)note('Сегодня лавка пуста. Загляни позже.',p);
@@ -1566,8 +1579,10 @@ function renderJournal(p){
  }
  p.append(button('Показать движения ресурсов',safe(async()=>{let r=await request(API+'/ledger'),wrap=el('div');for(let x of r.entries.slice(0,25)){let n=el('div',`${x.kind} · ${x.coins_delta>=0?'+':''}${x.coins_delta} мон. · ${x.xp_delta>=0?'+':''}${x.xp_delta} XP`,'event');n.append(el('small',Object.entries(x.inventory_delta).map(([id,q])=>`${itemName(id)} ${q>0?'+':''}${q}`).join(', ')||'Без изменения склада'));wrap.append(n);}modal('Последние операции',wrap);}),'secondary wide'));
 }
-function renderSettings(p){heading('Твоя ферма','НАЗВАНИЕ И СОСЕДИ');renderViewSettings(p);const form=el('form'),[nw,name]=field('Название фермы','text',S.me.name);name.minLength=2;name.maxLength=24;name.required=true;let[vw,v]=field('Кто может смотреть','select');for(let [id,title]of [['friends','Только принятые соседи'],['private','Только я'],['public','Все игроки этого сервера']]){let o=el('option',title);o.value=id;v.append(o);}v.value=S.me.settings.visibility;form.append(nw,vw);let flags={};for(let [id,title]of [['allow_help','Соседи могут помогать с урожаем'],['allow_gifts','Принимать подарки от соседей'],['allow_requests','Просьбы соседей'],['allow_trade','Показывать лавку и принимать покупки'],['allow_pranks','Разрешить безвредные гусиные проделки']]){let[w,input]=checkbox(title,S.me.settings[id]);flags[id]=input;form.append(w);}let b=button('Сохранить настройки',()=>{},'primary wide');b.type='submit';form.append(b);form.onsubmit=async e=>{e.preventDefault();await command('settings',{name:name.value,visibility:v.value,...Object.fromEntries(Object.entries(flags).map(([k,i])=>[k,i.checked]))});};p.append(form);
- if(S.me.pranks.some(g=>g.until>now()))p.append(button('Проводить гуся за калитку',()=>command('clear_prank'),'secondary wide'));
+function renderSettings(p){heading('Твоя ферма','НАЗВАНИЕ И СОСЕДИ');renderViewSettings(p);const form=el('form'),[nw,name]=field('Название фермы','text',S.me.name);name.minLength=2;name.maxLength=24;name.required=true;let[vw,v]=field('Кто может смотреть','select');for(let [id,title]of [['friends','Только принятые соседи'],['private','Только я'],['public','Все игроки этого сервера']]){let o=el('option',title);o.value=id;v.append(o);}v.value=S.me.settings.visibility;form.append(nw,vw);// Owner, 2026-12-12: one switch for everything friendly; pranks and theft need no switch (the guard dog protects).
+ const friendly=['allow_help','allow_gifts','allow_requests','allow_trade'];let[sw,share]=checkbox('Соседи могут помогать, дарить, просить и покупать в лавке',friendly.every(k=>S.me.settings[k]!==false));form.append(sw);
+ note('Шалости соседей и «стырить» с созревших грядок работают всегда. Защита — Пёс Дружок в команде.',form);
+ let b=button('Сохранить настройки',()=>{},'primary wide');b.type='submit';form.append(b);form.onsubmit=async e=>{e.preventDefault();await command('settings',{name:name.value,visibility:v.value,...Object.fromEntries(friendly.map(k=>[k,share.checked]))});};p.append(form);
  if(S.config.demo){note(`Локальная альфа · темп роста ×${S.speed}. Сохранения: файл на сервере. После выхода можно вернуться по сохранённому секретному ключу.`,p);p.append(button('Выйти из локального профиля',()=>modal('Закрыть калитку?','Ферма останется на сервере. Для возвращения после выхода понадобится сохранённый секретный код.',[button('Выйти',safe(async()=>{await request('/api/farm-demo/logout',{method:'POST'});$('dialog').close();S.me=S.farm=null;S.pending=null;showLogin();}),'primary')]),'text-button'));}
 }
 // --- Equipment, helpers and exploration -------------------------------------
@@ -1771,6 +1786,7 @@ function renderTeam(p){
    if(!owned&&AVATARS[spec.name]){const pt=el('div',null,'hire-portrait');pt.setAttribute('role','img');pt.setAttribute('aria-label',spec.name);pt.append(icon(AVATARS[spec.name]));c.append(pt);}
    if(!owned)c.append(button(`Нанять за ${spec.cost}`,()=>command('hire_helper',{helper:spec.id}),'primary wide',spec.level>S.me.level||spec.cost>S.me.coins));
    else if(spec.role==='guide'){let trip=S.me.trips.find(t=>t.guide===spec.id||t.helper===spec.id);if(trip){c.append(el('p',tripCategory(trip)==='fishing'?'Сейчас на рыбалке':trip.helper===spec.id?'Сейчас на делянке: пила у тебя':'Сейчас в вылазке','note'),timer(trip.ready_at));}else c.append(button('Выбрать лесную тропу',()=>selectTab('forest'),'secondary wide'),button('Пойти на рыбалку',()=>selectTab('lake'),'secondary wide'));}
+   else if(spec.role==='guard')note('Сторожит ферму всегда, смены не нужны.',c);
    else shiftControls(c,spec.id,owned,spec);
    p.append(c);
   }
@@ -2198,6 +2214,14 @@ function renderDyeworks(p){
 // Festivals: the server sends the calendar and the fair (S.me.festival); the device only keeps the show/hide switches.
 const festivalView=()=>S.me?.festival||null;
 const festivalTab=()=>FEST.tabVisible(festivalView());
+let prankHinted='';
+const PRANK_TEXT={goose:'По ферме гуляет гусь соседа',raccoon:'Енот соседа опрокинул ведро у амбара',goat:'Коза соседа бродит по огороду'};
+function syncPrankHint(){
+ if(!own())return;const p=(S.me.pranks||[]).find(g=>g.until>now());if(!p){prankHinted='';return;}
+ const key=`${p.kind}:${p.until}`;if(prankHinted===key)return;prankHinted=key;
+ const text=`${PRANK_TEXT[p.kind]||PRANK_TEXT.goose}. Ничего не пропало.`,action={label:'Прогнать',fn:()=>command('clear_prank')};
+ if(!owlHint(text,action,20000))toast(text,false,action,20000);
+}
 function syncFestivalWorld(){
  const view=festivalView(),flags=FEST.applyWorld(view);syncVillageFest();
  const cur=view?.current;if(!cur||!own())return;

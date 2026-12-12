@@ -122,12 +122,12 @@ def can_visit(me, other):
         other['neighbors'].get(me['id'],{}).get('status') == 'accepted')
 
 
-def social_allowed(me, other, permission):
+def social_allowed(me, other, permission=None):
     need(me['id'] != other['id'], 'own_farm', 'Это действие предназначено для соседа.', 422)
     need(can_visit(me,other), 'private_farm', 'Ферма недоступна.', 404)
     need(me['neighbors'].get(other['id'],{}).get('status') == 'accepted' and
          other['neighbors'].get(me['id'],{}).get('status') == 'accepted', 'not_neighbor', 'Сначала нужно стать соседями.', 403)
-    need(other['settings'][permission], 'permission_denied', 'Хозяин отключил это действие.', 403)
+    need(permission is None or other['settings'][permission], 'permission_denied', 'Хозяин отключил это действие.', 403)
 
 
 def daily(farm, key, now, limit):
@@ -298,15 +298,15 @@ SCHEMAS={
  'build':{'type','x','y'},'move':{'object','x','y','revision'},'rotate':{'object','revision'},'demolish':{'object','revision'},'upgrade':{'object','revision'},
  'rescue':set(),'expand':set(),'sell':{'item','qty'},'order':{'order'},'skip_order':{'order'},'quest':{'quest'},
  'village_quest':{'npc','action'},
- 'settings':{'name','visibility','allow_help','allow_gifts','allow_pranks','allow_trade'},
+ 'settings':{'name','visibility','allow_help','allow_gifts','allow_trade'},
  'request_neighbor':set(),'accept_neighbor':set(),'claim_neighbor_reward':set(),'remove_neighbor':set(),'block':set(),'unblock':set(),
- 'help':{'object','revision'},'prank':set(),'clear_prank':set(),'gift':{'item','qty'},
+ 'help':{'object','revision'},'prank':set(),'clear_prank':set(),'steal':{'object','revision'},'pinch':set(),'gift':{'item','qty'},
  'list':{'item','qty','unit_price'},'buy':{'listing'},'cancel_listing':{'listing'},
  'pay_upkeep':set(),'fund_contribute':{'coins','items'},
 }
 SCHEMAS.update(caravan_invite=set(),caravan_join=set(),caravan_cancel=set(),pack_move={'trip','bundle','col'})
-OPTIONAL_KEYS={'caravan_invite':{'route','play'},'build':{'gift'},'forget_recipe':{'recipe'},'settings':{'allow_requests','notify_requests'}}
-SOCIAL={'request_neighbor','accept_neighbor','claim_neighbor_reward','remove_neighbor','block','unblock','help','prank','gift','buy',
+OPTIONAL_KEYS={'caravan_invite':{'route','play'},'build':{'gift'},'forget_recipe':{'recipe'},'settings':{'allow_pranks','allow_requests','notify_requests'},'prank':{'kind'}}
+SOCIAL={'request_neighbor','accept_neighbor','claim_neighbor_reward','remove_neighbor','block','unblock','help','prank','steal','pinch','gift','buy',
         'caravan_invite','caravan_join','caravan_cancel','pack_move'}  # the last four: joint caravan work of neighbours (expeditions.py)
 
 
@@ -328,11 +328,13 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
     need(kind in SCHEMAS, 'unknown_command', 'Неизвестное действие.', 422)
     need(isinstance(data,dict) and SCHEMAS[kind]<=set(data)<=SCHEMAS[kind]|OPTIONAL_KEYS.get(kind,set()), 'invalid_command', 'Некорректные параметры действия.',422)
     need(kind in SOCIAL or me['id']==other['id'], 'not_owner', 'Это не твоя ферма.',403)
-    if kind in {'help','prank','gift','buy'}:
-        social_allowed(me, other, {'help':'allow_help','prank':'allow_pranks','gift':'allow_gifts','buy':'allow_trade'}[kind])
+    if kind in {'help','gift','buy'}:
+        social_allowed(me, other, {'help':'allow_help','gift':'allow_gifts','buy':'allow_trade'}[kind])
+    elif kind in {'prank','steal','pinch'}:
+        social_allowed(me, other)   # owner 2026-12-12: mischief needs no consent; the guard dog is the only protection
     obj=None
     if 'object' in data:
-        obj=find((other if kind=='help' else me)['objects'],data['object'])
+        obj=find((other if kind in {'help','steal'} else me)['objects'],data['object'])
         if 'revision' in data:
             need(type(data['revision']) is int and obj['revision']==data['revision'], 'stale_object','Объект изменился. Попробуй ещё раз.')
     lv=level(me['xp']); text='Готово.'
@@ -595,9 +597,9 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
     elif kind=='settings':
         name=data['name'];need(isinstance(name,str) and 2<=len(name.strip())<=28 and not any(ord(c)<32 for c in name),'invalid_name','Название: от 2 до 28 символов.',422)
         need(isinstance(data['visibility'],str) and data['visibility'] in {'private','friends','public'},'invalid_privacy','Недопустимая приватность.',422)
-        for k in ['allow_help','allow_gifts','allow_pranks','allow_trade']:
+        for k in ['allow_help','allow_gifts','allow_trade']:
             need(type(data[k]) is bool,'invalid_flag','Настройка должна быть логической.',422)
-        for k in ['allow_requests','notify_requests']:
+        for k in ['allow_pranks','allow_requests','notify_requests']:
             need(k not in data or type(data[k]) is bool,'invalid_flag','Настройка должна быть логической.',422)
         me['name']=name.strip();me['settings']={k:data.get(k,me['settings'][k]) for k in me['settings']};text='Настройки сохранены.'
     elif kind=='claim_neighbor_reward':
@@ -644,15 +646,14 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
             daily(me,f'help:{other["id"]}',now,3);daily(me,'help_total',now,10)
             c['ready_at']=max(now,c['ready_at']-max(1,math.ceil((c['ready_at']-c['planted_at'])*0.2)));c['helped']=True;obj['revision']+=1
             me['stats']['helps']+=1;event(other,now,f'{me["name"]} поливает грядку. Урожай созреет раньше.','social');text='Грядка полита. Спасибо за помощь!'
-    elif kind=='prank':
-        social_allowed(me,other,'allow_pranks')
-        need(me['settings']['allow_pranks'],'mutual_consent','Включи проделки и на своей ферме.',403)
-        need(not any(p['until']>now for p in other['pranks']),'prank_active','На ферме уже гуляет гусь.')
-        daily(me,f'prank:{other["id"]}',now,2);daily(me,'prank_total',now,5)
-        other['pranks']=[dict(kind='goose',from_name=me['name'],until=now+1200)]
-        event(other,now,f'{me["name"]} присылает гуся. Ущерб: ноль. Самоуверенность гуся: огромная.','goose');text='Гусь отправился на разведку. Урожай в безопасности.'
+    elif kind in {'prank','steal','pinch'}:
+        from . import mischief
+        if kind=='prank':text=mischief.prank(me,other,data.get('kind','goose'),now)
+        elif kind=='steal':text=mischief.steal(me,other,obj,now)
+        else:text=mischief.pinch(me,other,now)
     elif kind=='clear_prank':
-        me['pranks']=[];text='Гусь проводил сам себя за калитку.'
+        gone={'raccoon':'Енот убежал в лес.','goat':'Коза вернулась к себе домой.'}
+        text=gone.get(next((p['kind'] for p in me['pranks'] if p['until']>now),'goose'),'Гусь проводил сам себя за калитку.');me['pranks']=[]
     elif kind=='gift':
         social_allowed(me,other,'allow_gifts')
         item=named(ITEMS,data['item']);qty=number(data['qty'],1,10);unbound([item['id']])
@@ -817,5 +818,9 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
     if own:result.setdefault('fields',[]);result.setdefault('field_machines',{})
     if own:result['xp_bonus']=progression.status(farm,now);result['economy_status']=economy.status(farm,now,upkeep_config)
     accepted=visitor['neighbors'].get(farm['id'],{}).get('status')=='accepted'
-    result['permissions']={p:own or (accepted and farm['settings'][p]) for p in ['allow_help','allow_gifts','allow_pranks','allow_trade']}
+    result['permissions']={p:own or (accepted and farm['settings'][p]) for p in ['allow_help','allow_gifts','allow_trade']}
+    result['permissions']['mischief']=accepted and not own   # pranks and theft need no consent (owner, 2026-12-12)
+    if not own:
+        from .mischief import guarded
+        result['guarded']=guarded(farm)
     return result

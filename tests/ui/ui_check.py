@@ -566,6 +566,10 @@ def gap_scenarios(base):
         ('farm-lake-door', farm, "document.getElementById('lake-door')?.click()"),
         ('farm-fields-door', farm, "document.getElementById('fields-door')?.click()"),
         ('farm-seedcard', farm, "document.querySelector('.seedbar .seed')?.click()"),
+        # A visit to the first neighbour: the «Шалости» card, a gift and the shop (owner's bad example 2026-12-12: the pranks row
+        # glued to «Стащить мелочь»). Needs a neighbour on the dev player: `farm_shots.py mischief` makes one.
+        ('farm-visit', farm, "document.querySelector('#rail [data-tab=neighbors]')?.click(); await wait(1200); "
+                             "click(/^\\s*В гости\\s*$/); await wait(2500)"),
         ('alchemy', base + '/app/alchemy', None),
         ('alchemy-menu', base + '/app/alchemy', "document.querySelector('[data-qw-gear]')?.click()"),
     ]

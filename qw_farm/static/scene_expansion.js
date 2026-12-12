@@ -65,7 +65,7 @@ function helper(s,x,y,id,working){
  // Lumberjack Stepan is a person, not a forest animal: the approved figure from lumberjack_art.js, saw on the shoulder,
  // a little smaller than in the mini-game so he stands with the other helpers by the barn.
  if(id==='lumberjack'){drawFigure(c,0,0,'stepan','stand',{scale:.8,shadow:false});c.restore();return;}
- const visualId={beaver_artisan_2:'beaver_artisan',badger_artisan_2:'badger_artisan'}[id]||id;
+ const visualId={beaver_artisan_2:'beaver_artisan',badger_artisan_2:'badger_artisan',watchdog:'shepherd'}[id]||id;
  let col={rabbit_gardener:'#d5bb94',mole_gardener:'#a79786',raccoon:'#a8afa4',shepherd:'#bb9d72',hedgehog:'#ad9073',squirrel:'#c2966d',fox_picker:'#e0955a',hamster_reaper:'#e3c9a2',cat_keeper:'#c5bdb0',beaver_artisan:'#a37c58',badger_artisan:'#8f9388'}[visualId]||'#c4b79a';
  if(visualId==='beaver_artisan')s.ellipse(-10,-4,9,4,'#6f5a46');
  if(visualId==='fox_picker')s.ellipse(-9,-9,8,5,'#f0f0e2');
@@ -429,6 +429,12 @@ function arborArt(s,at,stage,K){
   glow(hx,hy+43);
  }
 }
+// A neighbour's harmless guest (owner, 2026-12-12), drawn with the farm's own creature functions.
+function prankGuest(s,kind,p){
+ if(kind==='raccoon'){const c=s.c;c.save();c.translate(p.x+16,p.y-2);c.rotate(-1.2);rect(s,-6,-12,12,13,'#9aa7a3',2);s.ellipse(0,-12,6,2,'#6f7d78');c.restore();s.ellipse(p.x+26,p.y+2,10,3,'#b6d3cfcc');helper(s,p.x,p.y,'raccoon',false);}
+ else if(kind==='goat')smallAnimal(s,p.x,p.y,'goat');
+ else s.goose(p.x,p.y,s.time);
+}
 // Ground overlays (helper zones, the bulk-action area): translucent, painted over the finished scene.
 export function drawTeamZones(s){
  if(!s.farm)return;
@@ -443,7 +449,8 @@ export function teamSprites(s){
  if(!s.farm)return out;
  const add=(q,draw,machine)=>{const c=isoInverse(q.x,q.y);out.push({x:c.x,y:c.y,w:0,h:0,draw,machine,wx:q.x,wy:q.y});};
  for(const sprite of crewSprites(s,true))if(seen(s,{x:sprite.wx,y:sprite.wy}))out.push(sprite);
- if(s.farm.pranks?.some(p=>p.until>s.now())){const p=P(2.3,3.6+Math.sin(s.time*.35)*.7);if(seen(s,p))add(p,()=>s.goose(p.x,p.y,s.time));}
+ const prank=s.farm.pranks?.find(p=>p.until>s.now());
+ if(prank){const p=P(2.3,3.6+Math.sin(s.time*.35)*.7);if(seen(s,p))add(p,()=>prankGuest(s,prank.kind,p));}
  const now=performance.now()/1000,night=nightState(s),snap=!!s.nightSnap;s.nightSnap=false;
  for(const g of s.walkingGeese||[]){
   updateGoose(s,g,now,night,snap);

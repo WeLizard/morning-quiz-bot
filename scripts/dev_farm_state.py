@@ -12,6 +12,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --farm <farm id> --level 34 --trips south_caravan=1   # a guest neighbour
     python scripts/dev_farm_state.py --level 36 --build dairy,teahouse,smokehouse,cannery      # workshops for new recipes
     python scripts/dev_farm_state.py --trip-age steppe_kurgan=0.3     # the cart of a trip under way a third of the road out
+    python scripts/dev_farm_state.py --farm <neighbour> --ripe-beds --reset-daily --item wheat=40    # a neighbour to steal from
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
@@ -150,6 +151,16 @@ async def main(args):
                 span = t['ready_at'] - t['started_at']
                 t['started_at'] = now - span * float(share)
                 t['ready_at'] = t['started_at'] + span
+        if args.harvests is not None:
+            farm.setdefault('stats', {})['harvests'] = args.harvests
+        if args.ripe_beds:                 # a neighbour's beds to steal from in a frame check
+            for obj in farm.get('objects', []):
+                if obj.get('type') == 'plot':
+                    obj['crop'] = dict(id='wheat', planted_at=now - 60, ready_at=now - 1, yield_qty=3, xp=2, helped=False,
+                                       version=catalog.VERSION, cost=0, gift=0)
+                    obj['revision'] = obj.get('revision', 0) + 1
+        if args.reset_daily:
+            farm['daily'] = {'day': now // 86400, 'counts': {}}
         if args.build:                     # through the game's command, on the farm as the app sees it (persistence.unpack)
             cols = dict(id=str(row['id']), coins=coins, xp=xp, revision=row['revision'], name=row['name'])
             keep = {k: farm[k] for k in cols if k in farm}
@@ -185,4 +196,7 @@ if __name__ == '__main__':
     parser.add_argument('--trips', metavar='ROUTE=N,...', help='expeditions per land, e.g. flood_meadows=1,steppe_kurgan=1')
     parser.add_argument('--trip-age', action='append', default=[], metavar='ROUTE=SHARE',
                         help='an active trip as if SHARE of its time had passed, e.g. steppe_kurgan=0.3 (1 = back, waiting to be unloaded)')
+    parser.add_argument('--harvests', type=int, metavar='N', help='harvests counted on the farm (mischief opens after 4)')
+    parser.add_argument('--ripe-beds', action='store_true', help='every bed gets ripe wheat (3 pieces), nothing stolen from it yet')
+    parser.add_argument('--reset-daily', action='store_true', help='forget today\'s per-day limits (theft, pranks, help, gifts)')
     asyncio.run(main(parser.parse_args()))

@@ -11,6 +11,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots project   # a home project on the barn shelf and in the house
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hints     # Филиныч's advice bubble and its ⚙ switch
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots map       # the «Дальние земли» map, a cart, a land's sheet, close-ups
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots mischief  # theft, pranks and the guard dog (needs guests, as ``pack``)
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -898,6 +899,81 @@ def _guest(page):
     GUEST.update(page=g, id=mate['id'])
     return g
 
+
+
+def _tap_bed(page):
+    """At a neighbour's the finder is hidden: tap the scene on a coarse grid until a bed's panel opens."""
+    close = page.locator('#panel-head .panel-close:visible, .panel-close:visible')
+    if close.count():
+        close.first.click()
+        page.wait_for_timeout(500)
+    box = page.locator('canvas').first.bounding_box()
+    for fy in (.45, .5, .4, .55, .35, .6, .3):
+        for fx in (.5, .6, .4, .7, .3, .55, .45, .65, .35):
+            page.mouse.click(box['x'] + box['width'] * fx, box['y'] + box['height'] * fy)
+            page.wait_for_timeout(350)
+            if page.locator('#panel-content', has_text='Урожай ×').count():
+                return True
+            if page.locator('#panel-content', has_text='В гостях').count() and page.locator('body.panel-open').count():
+                page.locator('.panel-close:visible').first.click()   # a tap on a house or tree opened another sheet
+                page.wait_for_timeout(300)
+    return False
+
+def scenario_mischief(page, tag, full):
+    """Neighbours' mischief without consent (owner, 2026-12-12): the visit card (pranks, «Стащить мелочь»), a ripe bed with
+    «Стащить пару штук», the guard dog in the team, and a prank on the own farm that one tap («Прогнать») clears."""
+    g = _guest(page)
+    _stand_state('--harvests', '4', '--reset-daily')
+    _stand_state('--farm', GUEST['id'], '--ripe-beds', '--reset-daily', '--item', 'wheat=40')
+    print(tag, 'mischief: dog', command(g, 'hire_helper', {'helper': 'watchdog'})[0])
+    reload(page)
+    open_tab(page, 'neighbors')
+    code = GUEST['id'].replace('-', '')[:8].upper()             # earlier runs left other guests in the list: visit this one
+    page.locator('.card', has_text=f'{code[:4]}-{code[4:]}').get_by_role('button', name='В гости').first.click()
+    page.wait_for_timeout(2500)
+    card = page.locator('#panel-content .card', has_text='Шалости').first   # the visit opens its sheet
+    card.scroll_into_view_if_needed()
+    shot(page, 'mischief-visit', tag)
+    if page.locator('#farm-menu-button:visible').count():         # a phone: the sheet closed, «Меню» brings the visit back
+        page.locator('.panel-close:visible').first.click()
+        page.wait_for_timeout(500)
+        page.locator('#farm-menu-button').click()
+        page.wait_for_timeout(600)
+        shot(page, 'mischief-menu', tag)
+        page.get_by_role('button', name='У соседа:').first.click()
+        page.wait_for_timeout(600)
+    if not _tap_bed(page):
+        print(tag, 'mischief: no ripe bed found on the canvas')
+        return
+    shot(page, 'mischief-bed', tag)
+    if full:
+        take = page.get_by_role('button', name='Стащить пару штук')
+        if not take.count() or not take.first.is_enabled():
+            print(tag, 'mischief: the bed has nothing to steal')
+            return
+        take.first.click()
+        page.wait_for_timeout(1500)
+        shot(page, 'mischief-stolen', tag)
+        owner_log = farm_state(g)['events'][:2]
+        print(tag, 'mischief: owner sees', [e['text'] for e in owner_log])
+    kind = {'360x780': 'goat', '384x832': 'goose'}.get(tag.split('-')[0], 'raccoon')   # every guest gets its frames
+    print(tag, 'mischief: prank', kind, command(g, 'prank', {'kind': kind}, farm_state(page)['id'])[0])
+    page.evaluate("() => localStorage.removeItem('qw-farm.hints')")
+    open_farm(page, BASE, *page.viewport_size.values(), page.evaluate("localStorage.getItem('qw-farm.lighting')") or 'day', bool(INSET['top']))
+    page.wait_for_timeout(1500)
+    shot(page, 'mischief-prank', tag)
+    chase = page.get_by_role('button', name='Прогнать')
+    print(tag, 'mischief: «Прогнать» shown', chase.count())
+    if chase.count():
+        chase.first.click()
+        page.wait_for_timeout(1200)
+        print(tag, 'mischief: pranks after the tap', farm_state(page)['pranks'])
+    if full:
+        open_tab(page, 'team')
+        page.get_by_role('button', name='Помощники', exact=True).first.click()
+        page.wait_for_timeout(600)
+        page.locator('.card', has_text='Пёс Дружок').first.scroll_into_view_if_needed()
+        shot(page, 'mischief-dog', tag)
 
 def _pack_perfect(pile):
     weight = dict(saffron=1, dishes=2, silk=2, carpet=3, spice=3, oil=4, pot=5)

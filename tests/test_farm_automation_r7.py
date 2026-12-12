@@ -608,7 +608,7 @@ def test_big_farm_with_every_worker_on_a_long_shift_settles_quickly_and_consiste
         cmd(st, 'buy_equipment', {'equipment': 'robot'})
         cmd(st, 'start_shift', {'worker': 'robot', 'shift': 'manor'})
         for hid, h in HELPERS.items():
-            if h['role'] != 'guide':
+            if h['role'] not in {'guide', 'guard'}:   # guides go on trips, the guard dog has no shifts
                 hire_and_start(st, hid, 'manor')
         return st
     st = build()

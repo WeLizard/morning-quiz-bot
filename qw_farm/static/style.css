@@ -1277,7 +1277,7 @@ html .scene-area .map-controls{display:flex;flex-direction:column;border:1px sol
 .farm-menu-art>.tab-badge{position:absolute!important;top:2px;right:2px}
 .farm-menu-head{display:none}
 .farm-menu-foot{margin:14px 8px 0;font-size:12px;line-height:1.4;color:var(--muted)}
-.farm-menu-visit{margin:4px 4px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;line-height:1.35;color:var(--text)}
+.farm-menu-visit{margin:4px 4px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;line-height:1.35;color:var(--text)}.rail .farm-menu-visit>button.primary{display:flex;flex-direction:row;flex:none;width:100%;max-width:none;min-height:44px;margin:0;justify-content:center;align-items:center;text-align:center;background:var(--green);color:#fffcec;font-size:14px;border-radius:10px}:root[data-farm-theme=night] .rail .farm-menu-visit>button.primary{color:var(--accent-ink)}.farm-menu-visit p{margin:8px 0 0}.mischief-pranks{justify-content:stretch}.mischief-pranks>button{flex:1 1 0;min-width:0}
 :root[data-qw-contrast="1"] .farm-menu-visit{border-width:2px;font-size:15px}
 /* Guest view: no «Найти» chip, so the picture-card row may use its place; the «Ферма» card (the same one that brings you
    back from the village) leads the row and takes you home — it replaces the old ↶ button. */

@@ -316,6 +316,8 @@ HELPERS={
    description='Забирает готовые партии из мастерских и освобождает очереди.'),
  'shepherd':dict(id='shepherd',name='Пёс Пастушок',cost=110,level=3,role='animals',icon='helper_dog',
    description='Собирает продукцию животных и кормит их из твоего склада. При нехватке корма спокойно ждёт.'),
+ 'watchdog':dict(id='watchdog',name='Пёс Дружок',cost=120,level=2,role='guard',icon='helper_dog',
+   description='Сторожит ферму без смен. Иногда ловит соседа, который тащит урожай или мелочь со склада: пойманный платит тебе 20 монет.'),
  'hedgehog':dict(id='hedgehog',name='Ёж Лесовичок',cost=60,level=2,role='guide',icon='helper_hedgehog',specialty='mushrooms',
    description='Проводник по грибным тропам: вылазка быстрее на 20%, грибов в корзине немного больше.'),
  'squirrel':dict(id='squirrel',name='Белка Орешка',cost=80,level=2,role='guide',icon='helper_squirrel',specialty='berries',
@@ -540,7 +542,7 @@ SHIFTS.update({
 MAX_SHIFT_ACTIONS=max(p['actions'] for p in SHIFTS.values())
 SHIFT_INTERVAL=30  # seconds between two actions of one worker
 ROLE_LABELS={'water':'поливает','roots':'корнеплоды','production':'забирает из мастерских','animals':'кормит и собирает',
-             'harvest':'собирает урожай','craft':'мастерские: забрать и повторить'}
+             'harvest':'собирает урожай','craft':'мастерские: забрать и повторить','guard':'сторожит ферму'}
 GROUPS=('plots','animals','workshops')
 # Bigger land earns more beds and objects. The old fixed caps (24 beds / 80 objects) fit the 8 x 8 start only.
 PLOT_LIMITS={8:24,10:32,12:42,14:54,16:68,18:84,20:120}

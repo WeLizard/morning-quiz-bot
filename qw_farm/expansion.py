@@ -905,6 +905,7 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
     elif kind == 'start_shift':
         val, spec = owned_worker(farm, data['worker'])
         need(spec['role'] != 'guide', 'guide', 'Проводника выбирают при отправке в лес.')
+        need(spec['role'] != 'guard', 'guard', 'Пёс Дружок сторожит ферму без смен.')
         plan = named(SHIFTS, data['shift'])
         need(lv >= plan.get('level', 1), 'locked', f'Такая смена открывается с {plan.get("level", 1)} уровня фермы.')
         need(not val.get('shift') or val['shift']['status'] != 'working', 'shift_active', 'Смена уже идёт.')

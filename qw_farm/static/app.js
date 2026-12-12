@@ -20,7 +20,7 @@ import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261211-sources2';
 import {drawPlotCard} from './lumberjack_art.js';
-import {createFarLands,landOf,FAR_LANDS} from './far_lands_map.js?v=20261212-lands';
+import {createFarLands,landOf,FAR_LANDS} from './far_lands_map.js?v=20261212-lands2';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261212-stars';
 import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';

@@ -6,7 +6,7 @@
 // - chimney smoke, the windmill's sails, gulls over the sea, clouds, the fog breathing;
 // - at night the village's tint, lit windows, a flickering campfire and the lighthouse beam.
 // Motion is CSS only (transform/opacity) and off for reduced motion, as in the village.
-import {FAR_LANDS} from './far_lands_manifest.js?v=20261212-lands';
+import {FAR_LANDS} from './far_lands_manifest.js?v=20261212-lands2';
 
 export {FAR_LANDS};
 export const LAND_ICONS = {flood_meadows: 'woad', steppe_kurgan: 'madder_root', stone_quarry: 'alum', south_caravan: 'saffron_stigma',
@@ -72,6 +72,8 @@ export function createFarLands({icon, onLand, onCart, now}) {
     // the sprite's size and its wheel point come with the art (far_lands_manifest.js)
     const cart = FAR_LANDS.cart;
     for (const [k, v] of Object.entries({'--cw': `${(cart.width / W * 100).toFixed(3)}%`, '--ca': `${cart.width} / ${cart.height}`,
+      // A tap target never shrinks below 44 px tall (UI_RULES): on a narrow phone the world is small, the cart grows a little.
+      '--cmin': `${(44 * cart.width / cart.height).toFixed(1)}px`,
       '--cx': `${(-cart.anchor[0] * 100).toFixed(2)}%`, '--cy': `${(-cart.anchor[1] * 100).toFixed(2)}%`})) cartLayer.style.setProperty(k, v);
     const plateLayer = el('div', 'lands-plates');
     for (const [id, land] of Object.entries(FAR_LANDS.lands)) {

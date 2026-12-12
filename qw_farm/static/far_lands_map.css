@@ -24,7 +24,7 @@
 :root[data-farm-theme=night] .lands-plate.is-locked{background:#2a3442e6;border-color:#7d8894;color:#c9d2cf}
 
 /* carts: the sprite's wheel point sits on the road; mirrored for leftwards, a gentle jolt while it drives */
-.lands-cart{position:absolute;width:var(--cw);aspect-ratio:var(--ca);translate:var(--cx) var(--cy);padding:0;border:0;background:none;cursor:pointer;transition:left 4s linear,top 4s linear}
+.lands-cart{position:absolute;width:max(var(--cw),var(--cmin,0px));aspect-ratio:var(--ca);translate:var(--cx) var(--cy);padding:0;border:0;background:none;cursor:pointer;transition:left 4s linear,top 4s linear}
 .lands-cart-sprite{position:absolute;inset:0;display:block}
 .lands-cart-sprite>span{position:absolute;inset:0;display:none}
 .lands-cart-sprite svg{display:block;width:100%;height:100%}

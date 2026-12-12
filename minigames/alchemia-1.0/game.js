@@ -171,6 +171,13 @@ let particles=[],fxFrame=0,fxLast=0;
 const canvas=$('fxCanvas'),ctx=canvas.getContext('2d');
 function sizeCanvas(){const dpr=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(board.clientWidth*dpr));canvas.height=Math.max(1,Math.round(board.clientHeight*dpr));canvas.style.width=board.clientWidth+'px';canvas.style.height=board.clientHeight+'px';ctx?.setTransform(dpr,0,0,dpr,0,0);}
 function stopParticles(){if(fxFrame)cancelAnimationFrame(fxFrame);fxFrame=0;particles=[];ctx?.clearRect(0,0,board.clientWidth,board.clientHeight);}
+// A card leaving the table melts where it stood; the real card is gone on the next render.
+function melt(t){
+ if(!board.clientWidth)return;const p=xy(t),g=document.createElement('div');
+ g.className='token melting';g.setAttribute('aria-hidden','true');g.style.left=p.x+'px';g.style.top=p.y+'px';
+ g.innerHTML=art(t.id)+`<span class="element-name">${name(t.id)}</span>`;board.appendChild(g);
+ const done=()=>g.remove();g.addEventListener('animationend',done,{once:true});setTimeout(done,800);
+}
 function burst(x,y,isNew){
  if(!ctx||!alchemyAnimationsEnabled()||document.hidden)return;
  const count=isNew?28:10;
@@ -252,8 +259,10 @@ function measureTokens(){
  }
 }
 // The compact phone table keeps a slightly taller free strip at the bottom for its «Materia prima» signature.
-function padBottom(){return phone.matches?24:16;}
-function xy(t){return {x:clamp(t.u*Math.max(1,board.clientWidth-tokenSize.w),8,board.clientWidth-tokenSize.w-8),y:clamp(t.v*Math.max(1,board.clientHeight-tokenSize.h),26,board.clientHeight-tokenSize.h-padBottom())};}
+// Cards keep clear of the caption at the top and the «N элементов на столе» line at the bottom; a full table is normal now.
+function padTop(){return phone.matches?26:36;}
+function padBottom(){return phone.matches?24:32;}
+function xy(t){return {x:clamp(t.u*Math.max(1,board.clientWidth-tokenSize.w),8,board.clientWidth-tokenSize.w-8),y:clamp(t.v*Math.max(1,board.clientHeight-tokenSize.h),padTop(),board.clientHeight-tokenSize.h-padBottom())};}
 function uv(x,y){return {u:clamp((x-tokenSize.w/2)/Math.max(1,board.clientWidth-tokenSize.w),0,1),v:clamp((y-tokenSize.h/2)/Math.max(1,board.clientHeight-tokenSize.h),0,1)};}
 function updateTokenPositions(){
  measureTokens();state.bench.forEach(t=>{const el=tokens.querySelector(`[data-token="${t.uid}"]`);if(el){const p=xy(t);el.style.left=p.x+'px';el.style.top=p.y+'px';}});
@@ -280,7 +289,7 @@ function tokenOverlaps(t){
 }
 function freePosition(except=null){
  measureTokens();
- const others=state.bench.filter(t=>t!==except),xs=[8],ys=[26];
+ const others=state.bench.filter(t=>t!==except),xs=[8],ys=[padTop()];
  for(const t of others){const p=xy(t);xs.push(p.x+tokenSize.w+8);ys.push(p.y+tokenSize.h+8);}
  // For axis-aligned cards a free rectangle can be slid left/up until it touches an edge or another card.
  for(const y of ys)for(const x of xs){
@@ -298,13 +307,19 @@ function placeToken(t,pos=null){
  if(!benchCrowded())return true;
  state.bench.forEach((x,i)=>{[x.u,x.v]=saved[i];});return false;
 }
-function tableFull(){showToast('На столе слишком тесно','Удали лишнее или очисти стол — открытия останутся.',null,'failure');}
+// «Бесконечный стол» (owner, 2026-12-12): the table never blocks an experiment. The bench keeps the order of last
+// touch, so its first card is the one nobody has touched the longest; when there is no room, that card melts back
+// into the collection (the collection never runs out). A failed pair returns the brought card the same way.
+function returnToCollection(uid){const t=state.bench.find(x=>x.uid===uid);if(!t)return false;state.bench=state.bench.filter(x=>x!==t);if(selected===uid)selected=null;melt(t);return true;}
+function evictOldest(keep){const old=state.bench.find(x=>x!==keep&&x.uid!==selected);return !!old&&returnToCollection(old.uid);}
+function touchToken(t){const i=state.bench.indexOf(t);if(i>=0&&i<state.bench.length-1){state.bench.splice(i,1);state.bench.push(t);}}
 function addToken(id,pos=null,mixing=false){
  if(!found.has(id))return null;
- if(!mixing&&state.bench.length>=MAX_TOKENS){tableFull();return null;}
- const t={uid:uid(),id,u:.5,v:.5};state.bench.push(t);
- if(mixing){Object.assign(t,pos);return t;} // Explicit drop onto a target is consumed by mix immediately.
- if(!placeToken(t,pos)){state.bench.pop();tableFull();return null;}
+ const t={uid:uid(),id,u:.5,v:.5};
+ if(mixing){state.bench.push(t);Object.assign(t,pos);return t;} // Explicit drop onto a target is consumed by mix immediately.
+ while(state.bench.length>=MAX_TOKENS&&evictOldest(t));
+ state.bench.push(t);
+ while(!placeToken(t,pos))if(!evictOldest(t)){state.bench.pop();return null;}
  return t;
 }
 function chooseFromCollection(id){
@@ -313,11 +328,7 @@ function chooseFromCollection(id){
  const previousUndo=undoStack.slice();pushUndo();const t=addToken(id,first?{u:first.u,v:first.v}:null,!!first);
  if(!t){undoStack=previousUndo;return;}
  if(first){
-  const mixed=mix(first.uid,t.uid,false);
-  if(!mixed){
-   if(state.bench.length>MAX_TOKENS||!placeToken(t)){state.bench=undoStack.at(-1);undoStack=previousUndo;tableFull();}
-   renderBoard();persist();
-  }
+  mix(first.uid,t.uid,false,t.uid);
   return;
  }
  selected=t.uid;renderBoard();persist();playSound('select');
@@ -326,13 +337,15 @@ function chooseToken(id){
  const t=state.bench.find(t=>t.uid===id);if(!t)return;
  if(selected===id){selected=null;renderSelection();return;}
  if(selected&&state.bench.some(t=>t.uid===selected)){mix(selected,id,true);return;}
- selected=id;renderSelection();playSound('select');
+ selected=id;touchToken(t);renderSelection();playSound('select');
 }
 function achievementEligible(a){return a.type==='count'?found.size>=a.value:a.type==='elements'?a.elements.every(x=>found.has(x)):a.type==='tried'?tried.size>=a.value:knownRecipes.size>=a.value;}
 function updateAchievements(){const newly=[];for(const a of DATA.achievements)if(!badges.has(a.id)&&achievementEligible(a)){badges.add(a.id);newly.push(a);}return newly;}
-function mix(id1,id2,snapshot=true){
+// `brought` is the card moved onto the other one; a failed pair sends it back to the collection.
+function mix(id1,id2,snapshot=true,brought=id1){
  if(id1===id2)return false;
  const t1=state.bench.find(t=>t.uid===id1),t2=state.bench.find(t=>t.uid===id2);if(!t1||!t2)return false;
+ const back=brought===id2?t2:t1,kept=back===t1?t2:t1;
  if(snapshot)pushUndo();
  const key=pairKey(t1.id,t2.id),r=R.get(key),alreadyTried=tried.has(key),oldChapter=currentChapter();
  tried.add(key);state.attempts++;selected=null;
@@ -346,8 +359,9 @@ function mix(id1,id2,snapshot=true){
   newToken=addToken(r.result,{u:t1.u,v:t1.v});
   if(isNew){newThisSession.add(r.result);state.latest=r.result;if(state.pinned===r.result)state.pinned=null;if(hint?.recipe?.result===r.result)hint=null;}
  }
+ if(!r){returnToCollection(back.uid);touchToken(kept);}
  const awards=updateAchievements();
- renderAll(newToken?.uid,r?[]:[id1,id2]);persist();
+ renderAll(newToken?.uid,r?[]:[kept.uid]);persist();
  if(r){
   if(newToken){const pos=xy(newToken);burst(pos.x+tokenSize.w/2,pos.y+tokenSize.h/2,isNew);}playSound(isNew?'discovery':'success');
   let message=`${name(t1.id)} + ${name(t2.id)} · ${found.size} / ${E.size}`;
@@ -359,7 +373,7 @@ function mix(id1,id2,snapshot=true){
  }
  playSound('failure');
  if(countDry(false)){nudgeHint();return false;}
- showToast(alreadyTried?'Это сочетание уже проверено':'Пока без превращения',`${name(t1.id)} + ${name(t2.id)}. Элементы остаются на столе.`,null,'failure',2300);return false;
+ showToast(alreadyTried?'Это сочетание уже проверено':'Пока без превращения',`${name(t1.id)} + ${name(t2.id)}. Карточка «${name(back.id)}» вернулась в коллекцию.`,null,'failure',2300);return false;
 }
 // After this many experiments in a row without a new element the game offers a nearby hint once.
 const DRY_NUDGE=30;let dryStreak=0;
@@ -375,7 +389,7 @@ function arrangeBench(snapshot=true){
  if(!state.bench.length)return;
  const previousUndo=undoStack.slice();if(snapshot)pushUndo();
  const saved=state.bench.map(t=>[t.u,t.v]);layoutBench();
- if(benchCrowded()){state.bench.forEach((t,i)=>{[t.u,t.v]=saved[i];});if(snapshot){undoStack=previousUndo;tableFull();}return;}
+ if(benchCrowded()){state.bench.forEach((t,i)=>{[t.u,t.v]=saved[i];});if(snapshot)undoStack=previousUndo;return;}
  selected=null;renderBoard();if(snapshot)persist();
 }
 // Grid positions only (u/v of every token), no render: shared by «Расставить» and by addToken when the table is full.
@@ -383,14 +397,14 @@ function layoutBench(){
  measureTokens();const n=state.bench.length,w=board.clientWidth,h=board.clientHeight,gap=18;
  const maxCols=Math.max(1,Math.floor((w-16+8)/(tokenSize.w+8)));
  let cols=Math.min(maxCols,Math.ceil(Math.sqrt(n)));
- const free=h-26-padBottom();
+ const free=h-padTop()-padBottom();
  while(Math.ceil(n/cols)*(tokenSize.h+10)>free+5&&cols<maxCols)cols++;
  const rows=Math.ceil(n/cols);
  const stepX=Math.min(tokenSize.w+gap,(w-tokenSize.w-20)/Math.max(1,cols-1));
  const stepY=Math.min(tokenSize.h+gap,(free-tokenSize.h)/Math.max(1,rows-1));
  const startX=(w-((cols-1)*stepX+tokenSize.w))/2;
  // Centred (+5px for the caption), but never so low that xy() clamps the last row up into the one above it.
- const startY=Math.max(26,Math.min((h-((rows-1)*stepY+tokenSize.h))/2+5,h-padBottom()-(rows-1)*stepY-tokenSize.h));
+ const startY=Math.max(padTop(),Math.min((h-((rows-1)*stepY+tokenSize.h))/2+5,h-padBottom()-(rows-1)*stepY-tokenSize.h));
  state.bench.forEach((t,i)=>{const lastCount=n-(rows-1)*cols,lastRow=Math.floor(i/cols)===rows-1,offset=lastRow?(cols-lastCount)*stepX/2:0;Object.assign(t,uv(startX+(i%cols)*stepX+offset+tokenSize.w/2,startY+Math.floor(i/cols)*stepY+tokenSize.h/2));});
 }
 function benchCrowded(){
@@ -453,7 +467,7 @@ function pointerMove(e){
  const onBoard=inRect(e.clientX,e.clientY,board.getBoundingClientRect());board.classList.toggle('drop-ready',onBoard);
  const target=onBoard?tokenAt(e.clientX,e.clientY,d.uid):null;
  if(d.target!==target){d.target?.classList.remove('target','known');d.target=target;if(target){target.classList.add('target');target.classList.toggle('known',knownRecipes.has(pairKey(d.id,target.dataset.element)));}}
- if(d.source==='bench')$('trashTarget').classList.toggle('over',inRect(e.clientX,e.clientY,$('trashTarget').getBoundingClientRect()));
+ if(d.source==='bench'){const over=inRect(e.clientX,e.clientY,$('trashTarget').getBoundingClientRect());$('trashTarget').classList.toggle('over',over);d.ghost.classList.toggle('returning',over||!onBoard);} // the card under the finger must not hide the target
 }
 function cleanupDrag(){
  clearLift();
@@ -470,21 +484,19 @@ function pointerUp(e){
  const rect=board.getBoundingClientRect(),inBoard=inRect(e.clientX,e.clientY,rect),inTrash=d.source==='bench'&&inRect(e.clientX,e.clientY,$('trashTarget').getBoundingClientRect());
  const target=tokenAt(e.clientX,e.clientY,d.uid),targetId=target?.dataset.token;
  cleanupDrag();selected=null;
- if(inTrash){pushUndo();state.bench=state.bench.filter(t=>t.uid!==d.uid);renderBoard();persist();return;}
+ // A card swept off the table (or onto the return target) goes back to the collection.
+ if(d.source==='bench'&&(inTrash||!inBoard)){pushUndo();returnToCollection(d.uid);renderBoard();persist();return;}
  if(!inBoard){renderSelection();return;}
  const previousUndo=undoStack.slice();pushUndo();let moving;
  const pos=uv(e.clientX-rect.left-d.offsetX+tokenSize.w/2,e.clientY-rect.top-d.offsetY+tokenSize.h/2);
  if(d.source==='bench'){
   moving=state.bench.find(t=>t.uid===d.uid);
-  if(moving&&!targetId){const previous={u:moving.u,v:moving.v};if(!placeToken(moving,pos)){Object.assign(moving,previous);undoStack=previousUndo;renderBoard();tableFull();return;}}
+  if(moving&&targetId)Object.assign(moving,pos); // the pair happens where it was dropped
+  if(moving&&!targetId){const previous={u:moving.u,v:moving.v};if(!placeToken(moving,pos)){Object.assign(moving,previous);undoStack=previousUndo;renderBoard();return;}touchToken(moving);}
  }else moving=addToken(d.id,pos,!!targetId);
  if(!moving){undoStack=previousUndo;renderBoard();return;}
  if(targetId&&targetId!==moving.uid){
-  const mixed=mix(moving.uid,targetId,false);
-  if(!mixed&&d.source==='shelf'){
-   if(state.bench.length>MAX_TOKENS||!placeToken(moving)){state.bench=undoStack.at(-1);undoStack=previousUndo;tableFull();}
-   renderBoard();persist();
-  }
+  mix(moving.uid,targetId,false);
   return;
  }
  renderBoard();persist();playSound('select');
@@ -558,7 +570,7 @@ function showSettings(keepScroll=false){
  openModal('Настройки','Настрой уют, не отвлекаясь от чудес',content,'settings');if(keepScroll)$('modalBody').scrollTop=scroll;
 }
 function showHelp(){
- const content=`<div class="help-grid"><div class="help-card">${icon('hand')}<h3>Два нажатия — один опыт</h3><p>Нажми на элемент в коллекции: он появится на столе и получит метку «1». Нажми на второй элемент в коллекции или на столе — они смешаются. Для сочетания с самим собой дважды выбери одну карточку в коллекции.</p></div><div class="help-card">${icon('lab')}<h3>Двигай и соединяй</h3><p>На столе элементы можно перетаскивать мышью или пальцем. Положи один поверх другого для смешивания. На телефоне коллекция прокручивается обычным жестом: перетаскивать из неё не обязательно.</p></div><div class="help-card">${icon('book')}<h3>Мир остаётся с тобой</h3><p>Открытые элементы навсегда остаются в коллекции и не заканчиваются. Неудачный опыт ничего не уничтожает. «Очистить стол» убирает только карточки со стола. В атласе есть описания, избранное и найденные рецепты.</p></div><div class="help-card">${icon('hint')}<h3>Подсказка, а не спойлер</h3><p>«Нужна искра?» сначала покажет направление, затем второй ингредиент и только потом ответ. Подсказки бесплатны и не имеют таймера. В заданиях можно выбрать конкретное открытие своей целью.</p></div></div><div class="detail-note" style="margin-top:20px">На компьютере: <span class="key">/</span> — поиск, <span class="key">Esc</span> — отменить выбор или закрыть окно, <span class="key">Ctrl+Z</span> — отменить изменение стола, <span class="key">Delete</span> — убрать выбранную карточку. <span class="key">Shift+клик</span>, <span class="key">Shift+Enter</span> или правая кнопка на элементе — сведения. Все элементы управления доступны через <span class="key">Tab</span>.</div><p style="margin-top:16px;font-size:var(--a-fs-min,12px)">Начни, например, с воды и огня. Но помни: это сказочная алхимия, а не инструкция по смешиванию настоящих веществ.</p><div class="button-row"><button class="primary" data-action="home">${icon('lab')} В лабораторию</button></div>`;
+ const content=`<div class="help-grid"><div class="help-card">${icon('hand')}<h3>Два нажатия — один опыт</h3><p>Нажми на элемент в коллекции: он появится на столе и получит метку «1». Нажми на второй элемент в коллекции или на столе — они смешаются. Для сочетания с самим собой дважды выбери одну карточку в коллекции.</p></div><div class="help-card">${icon('lab')}<h3>Двигай и соединяй</h3><p>На столе элементы можно перетаскивать мышью или пальцем. Положи один поверх другого для смешивания. На телефоне коллекция прокручивается обычным жестом: перетаскивать из неё не обязательно.</p></div><div class="help-card">${icon('book')}<h3>Мир остаётся с тобой</h3><p>Открытые элементы навсегда остаются в коллекции и не заканчиваются. Стол не переполняется: после неудачного опыта принесённая карточка возвращается в коллекцию, а когда места мало, уходит карточка, которую дольше всех не трогали. Смахни карточку со стола — она тоже вернётся в коллекцию. В атласе есть описания, избранное и найденные рецепты.</p></div><div class="help-card">${icon('hint')}<h3>Подсказка, а не спойлер</h3><p>«Нужна искра?» сначала покажет направление, затем второй ингредиент и только потом ответ. Подсказки бесплатны и не имеют таймера. В заданиях можно выбрать конкретное открытие своей целью.</p></div></div><div class="detail-note" style="margin-top:20px">На компьютере: <span class="key">/</span> — поиск, <span class="key">Esc</span> — отменить выбор или закрыть окно, <span class="key">Ctrl+Z</span> — отменить изменение стола, <span class="key">Delete</span> — убрать выбранную карточку. <span class="key">Shift+клик</span>, <span class="key">Shift+Enter</span> или правая кнопка на элементе — сведения. Все элементы управления доступны через <span class="key">Tab</span>.</div><p style="margin-top:16px;font-size:var(--a-fs-min,12px)">Начни, например, с воды и огня. Но помни: это сказочная алхимия, а не инструкция по смешиванию настоящих веществ.</p><div class="button-row"><button class="primary" data-action="home">${icon('lab')} В лабораторию</button></div>`;
  openModal('Как рождаются чудеса','Четыре стихии. Никакой спешки.',content,'help');
 }
 
@@ -608,8 +620,7 @@ function showKeyHint(){
 function loadPair(key){
  if(!validPair(key))return;
  const [a,b]=key.split('+');if(!found.has(a)||!found.has(b)){showToast('Ингредиенты ещё не открыты','Подсказка подберёт доступное сейчас сочетание.',null,'failure');return;}
- if(state.bench.length>MAX_TOKENS-2){showToast('Сначала освободи место','Удали две карточки или очисти рабочий стол.',null,'failure');return;}
- closeModal();const previousUndo=undoStack.slice();pushUndo();const t1=addToken(a,{u:.3,v:.43});const t2=t1&&addToken(b,{u:.7,v:.43});
+ closeModal();const previousUndo=undoStack.slice();pushUndo();const t1=addToken(a,{u:.3,v:.43});if(t1)selected=t1.uid;const t2=t1&&addToken(b,{u:.7,v:.43});
  if(!t2){state.bench=undoStack.at(-1);undoStack=previousUndo;renderBoard();return;}
  selected=t1.uid;renderBoard();persist();announce('Ингредиенты на столе. Нажми на второй, чтобы смешать.');
 }
@@ -797,7 +808,7 @@ listen(document,'keydown',e=>{
  if(modal.open)return;
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo();return;}
  if(e.key==='/'){e.preventDefault();$('collectionSearch').focus();return;}
- if((e.key==='Delete'||e.key==='Backspace')&&selected){e.preventDefault();pushUndo();state.bench=state.bench.filter(t=>t.uid!==selected);selected=null;renderBoard();persist();}
+ if((e.key==='Delete'||e.key==='Backspace')&&selected){e.preventDefault();pushUndo();returnToCollection(selected);renderBoard();persist();}
 });
 function scheduleRelayout(){
  if(resizeFrame)cancelAnimationFrame(resizeFrame);

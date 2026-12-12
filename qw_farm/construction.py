@@ -779,6 +779,8 @@ def merge_effect_state(main, secondary, now=None):
     if now is not None:
         daily_bonus.merge(main,secondary,now)
     alchemy_notes.merge(main,secondary)
+    from . import login_week
+    login_week.merge(main,secondary)
     left, right = main.setdefault('tavern', {}), secondary.get('tavern') or {}
     orders = left.setdefault('orders', {})
     for state in (left, right):

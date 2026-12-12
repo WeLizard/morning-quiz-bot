@@ -202,7 +202,7 @@ const own=()=>S.farm?.is_owner;
 const plantationLevel=()=>S.catalog?.plantations?.steps?.[1]?.level;
 const now=()=>Date.now()/1000+(S.offset||0);
 const el=(tag,txt,cls)=>{let n=document.createElement(tag);if(txt!==undefined&&txt!==null)n.textContent=txt;if(cls)n.className=cls;return n;};
-const icon=id=>{const n=document.createElementNS('http://www.w3.org/2000/svg','svg'),u=document.createElementNS(n.namespaceURI,'use');n.setAttribute('viewBox','0 0 48 48');n.setAttribute('aria-hidden','true');u.setAttribute('href',`/app/farm/assets/icons.svg?v=20261212-stars#${FEST.iconId(id)}`);n.append(u);return n;};
+const icon=id=>{const n=document.createElementNS('http://www.w3.org/2000/svg','svg'),u=document.createElementNS(n.namespaceURI,'use');n.setAttribute('viewBox','0 0 48 48');n.setAttribute('aria-hidden','true');u.setAttribute('href',`/app/farm/assets/icons.svg?v=20261212-week#${FEST.iconId(id)}`);n.append(u);return n;};
 const displayDate=(date,options)=>globalThis.QW?.prefs?.formatDate?.(date,'ru-RU',options)??date.toLocaleString('ru-RU',options);
 function lakeDoorArt(){const n=document.createElementNS('http://www.w3.org/2000/svg','svg');n.setAttribute('class','lake-door-art');n.setAttribute('viewBox','0 0 160 68');n.setAttribute('preserveAspectRatio','xMidYMid slice');n.setAttribute('aria-hidden','true');n.setAttribute('focusable','false');n.innerHTML='<defs><clipPath id="lake-card-clip"><rect width="160" height="68" rx="13"/></clipPath><linearGradient id="lake-sky" x2="0" y2="1"><stop stop-color="#dcebd1"/><stop offset="1" stop-color="#f3eacb"/></linearGradient><linearGradient id="lake-water" x2="0" y2="1"><stop stop-color="#8ec7c1"/><stop offset="1" stop-color="#5d9d9c"/></linearGradient></defs><g clip-path="url(#lake-card-clip)"><rect width="160" height="68" fill="url(#lake-sky)"/><circle cx="125" cy="15" r="8" fill="#f6d47d" opacity=".82"/><path d="M0 34 24 16l25 19 28-22 34 24 23-15 26 17v29H0Z" fill="#9bb68b"/><path d="M0 43q25-11 48 0t47 0 65 0v34H0Z" fill="#6f966d"/><path d="M0 47q25-9 49 0t47 0 64 0v25H0Z" fill="url(#lake-water)"/><path d="M8 52q12-4 23 0t23 0m18 0q12-4 23 0t23 0m-73 9q11-3 22 0t22 0m36-7q10-3 20 0" fill="none" stroke="#d4ebe1" stroke-width="1.7" stroke-linecap="round" opacity=".85"/><path d="M8 45V29m0 11-5-7m5 4 5-7m-1 15V33m0 8 5-7m-5 4-4-6m135 12V28m0 13-5-7m5 4 5-7m-1 11V34m0 8 5-7m-5 4-4-6" fill="none" stroke="#547952" stroke-width="2" stroke-linecap="round"/><path d="M65 45q10-7 20 0-10 7-20 0Z" fill="#f0d39a" stroke="#7c795a" stroke-width="1.2"/><path d="m82 44 5-4v10l-5-4" fill="#e7c27a"/><circle cx="72" cy="45" r="1" fill="#365b4c"/><path d="M73 23q5-5 10 0m-7 5q4-4 8 0" fill="none" stroke="#fff8df" stroke-width="1.5" stroke-linecap="round" opacity=".9"/></g>';return n;}
 const button=(text,fn,cls='primary',disabled=false)=>{let b=el('button',text,cls);b.type='button';b.disabled=disabled;b.onclick=fn;return b;};
@@ -1009,6 +1009,7 @@ function renderProjectBarnShelf(p){
  if(actions.childElementCount)shelf.append(actions);note('Отложенное нельзя продать. Когда этап готов, оно уходит мастерам.',shelf);p.append(shelf);
 }
 function renderOrders(p){heading('Доска заказов','ДЕЛА НА СЕГОДНЯ');let call=el('div',null,'callout owl-note'),t=el('div');t.append(el('strong','Филиныч уже ждёт урожай'),el('span','Заказы не пропадают. Мельница и курочки готовы к работе — загляни к ним после первого сбора.'));call.append(icon('owl'),t);p.append(call);
+ renderLoginWeek(p);
  marketCards(p);FRIEND_REQUESTS.boardCards(p);
  for(let o of S.me.orders){let r=repInfo(o.npc),coins=Math.floor(o.coins*(100+r.bonus)/100),xp=Math.floor(o.xp*(100+r.bonus)/100),c=card(o.npc,o.special?`Особая просьба · ${o.title.replace(/^Особая просьба: /,'')}`:o.title),g=goods(o.needs);if(o.special)c.classList.add('special');c.append(repBar(o.npc));
   // E11: the action never covers the text — goods and reward take the free width and wrap, the button keeps its own column.
@@ -2293,6 +2294,36 @@ function syncFindsHint(){
  try{localStorage.setItem('qw-farm.finds-seen','1');}catch{}
  owlHint('Под деревьями, в кустах и у камней блестят находки. Нажми на искорку — заберёшь. Завтра будут новые.');
 }
+// «Неделя Филиныча» (qw_farm/login_week.py): one gift a Moscow day, a missed day never resets the week, day 7 is the chest.
+// The statue counts every claimed day. The card leads the order board; once a day Филиныч offers the gift in his corner.
+const DAYS=n=>`${n} ${n%10===1&&n%100!==11?'день':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'дня':'дней'}`;
+const WEEK_ICONS=['wheat','wildberry','coin','star','feather','coin','gift'];
+// The gift may be taken from the card while Филиныч's bubble still offers it: the bubble goes with the claim.
+function claimLogin(){const i=toastList.findIndex(t=>t.hint&&t.action?.fn===claimLogin);if(i>=0){toastList.splice(i,1);renderToasts();}return command('claim_login',{});}
+function renderLoginWeek(p){
+ const w=S.me?.login_week;if(!w||!own())return;
+ const c=card('Неделя Филиныча',w.today?'Сегодняшний подарок у тебя':`День ${w.next_day} — подарок ждёт`,'owl');c.classList.add('login-week');
+ const days=el('ol',null,'week-days');days.setAttribute('aria-label','Подарки недели');
+ for(const g of w.gifts){const li=el('li',null,`week-day${g.taken?' taken':''}${g.day===w.next_day?' next':''}`);li.append(icon(WEEK_ICONS[g.day-1]),el('span',g.taken?'✓':String(g.day)));
+  li.title=`День ${g.day}: ${g.text}`;li.setAttribute('aria-label',`День ${g.day}, ${g.title}${g.taken?', получен':''}`);days.append(li);}
+ c.append(days);
+ const next=w.gifts.find(g=>g.day===w.next_day)||w.gifts.find(g=>!g.taken);
+ if(next)note(`${w.today?'Завтра':'Сегодня'}: ${next.day===7?'сундук — ':''}${next.text}.`,c);
+ else note('Неделя собрана. Завтра начнётся новая.',c);
+ if(!w.today){const stack=el('div',null,'qw-btn-stack');stack.append(button('Забрать подарок',claimLogin,'primary',S.busy));c.append(stack);}
+ const st=w.statue,line=st.next?`${st.name?st.name+'. ':''}До ${st.goal} — ${DAYS(st.left)}.`:`${st.name} — все ступени пройдены.`;
+ const sp=el('p',null,'week-statue');sp.append(el('strong',`Статуя Филиныча: ${DAYS(w.total)} на ферме. `),el('span',line));c.append(sp);
+ note('Пропущенный день не сбрасывает неделю: подарок дождётся тебя.',c);
+ p.append(c);
+}
+// Once a Moscow day per device Филиныч offers the gift in his corner, with a button to take it.
+let weekHintDay=null;
+function syncWeekHint(){
+ const w=S.me?.login_week;if(!w||!own()||weekHintDay===w.day)return;weekHintDay=w.day;if(w.today)return;
+ let seen=null;try{seen=localStorage.getItem('qw-farm.week-hint');}catch{}if(seen===String(w.day))return;
+ try{localStorage.setItem('qw-farm.week-hint',String(w.day));}catch{}
+ owlHint(`Неделя Филиныча, день ${w.next_day}: подарок ждёт.`,{label:'Забрать',fn:claimLogin},12000);
+}
 const PRANK_TEXT={goose:'По ферме гуляет гусь соседа',raccoon:'Енот соседа опрокинул ведро у амбара',goat:'Коза соседа бродит по огороду'};
 function syncPrankHint(){
  if(!own())return;const p=(S.me.pranks||[]).find(g=>g.until>now());if(!p){prankHinted='';return;}
@@ -2534,7 +2565,7 @@ async function toggleFullscreen(){
  }catch{toast('Полный экран недоступен в этом окне. Кнопка H скроет панели.',true);}
 }
 
-const scene=new FarmScene($('farm-canvas'),{iconId:FEST.iconId,click:clickObject,cancel:cancelPlacement,minimap:$('minimap'),frame:()=>{if(!findsHinted)syncFindsHint();if(S.stoneSpeech&&!S.stoneSpeech.hidden)placeStoneSpeech()}});
+const scene=new FarmScene($('farm-canvas'),{iconId:FEST.iconId,click:clickObject,cancel:cancelPlacement,minimap:$('minimap'),frame:()=>{if(!findsHinted)syncFindsHint();if(weekHintDay!==S.me?.login_week?.day)syncWeekHint();if(S.stoneSpeech&&!S.stoneSpeech.hidden)placeStoneSpeech()}});
 try{globalThis.addEventListener?.('qw:game-preferences',syncFarmMotion)}catch{}
 syncFarmMotion();
 updateFarmLighting();

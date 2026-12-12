@@ -179,6 +179,9 @@ body.fg-open{overflow:hidden}
 /* Филиныч's advice: his face and a speech bubble with a tail toward it (owner request 2026-12-11). */
 .owl-hints{--owl-gap:14px;position:absolute;z-index:70;top:var(--owl-gap);left:var(--owl-gap);display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:min(340px,calc(100% - 2*var(--owl-gap)));pointer-events:none}
 .owl-hints:empty{display:none}.owl-hints>.toast-item:not(.owl-hint){box-sizing:border-box;max-width:calc(100% - 48px);margin-left:48px}.owl-hints>.toast-item:not(.owl-hint)>span{min-width:0;overflow-wrap:anywhere}
+/* «Неделя Филиныча» on the order board: seven days in one row, the next gift framed in gold, claimed days ticked */
+.login-week .week-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;list-style:none;margin:4px 0 12px;padding:0}.week-day{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;padding:6px 0 5px;border-radius:10px;background:#f1f4e8;border:1px solid transparent;font-size:12px;font-weight:700;color:#5f6c58}.week-day svg{width:26px;height:26px}.week-day.taken{background:#e3ecd4;color:#41664b}.week-day.taken svg{opacity:.55}.week-day.next{border-color:#c99a32;background:#fbf2d6;color:#6f5114;box-shadow:0 0 0 1px #c99a32}.week-statue{font-size:12px;line-height:1.6;color:#5f6c58;margin:12px 0 4px}.week-statue strong{color:#41664b}
+:root[data-farm-theme=night] .week-day{background:var(--surface-soft);color:var(--ink)}:root[data-farm-theme=night] .week-day.taken{background:#33503c}:root[data-farm-theme=night] .week-day.next{background:#4d4120;color:#f2d68a}:root[data-farm-theme=night] .week-statue,:root[data-farm-theme=night] .week-statue strong{color:var(--ink)}
 .owl-hints .owl-hint{pointer-events:auto;cursor:pointer}
 /* Phone: the destination cards and the map buttons cover the scene's top 52 px; the gap counts from their lower edge. */
 @media(max-width:850px){.owl-hints{top:calc(52px + var(--owl-gap));left:calc(var(--qw-safe-left,0px) + var(--owl-gap))}body.immersive .owl-hints{top:var(--owl-gap)}}
@@ -1728,3 +1731,4 @@ dialog.entry-info-dialog{max-width:520px}
 :root[data-qw-contrast="1"] .toast-item.owl-hint{--owl-tail-b:var(--qw-outline-w);--owl-edge:var(--ink)}
 :root[data-qw-contrast="1"] :is(.owl-hint-bubble,.owl-hint-face){background:var(--surface);color:var(--ink);border:var(--qw-outline-w) solid var(--ink);box-shadow:none}
 :root[data-qw-contrast="1"] .owl-hint .toast-action{background:var(--hc-pick);color:var(--hc-pick-ink);border:2px solid var(--hc-pick-ink)}
+:root[data-qw-contrast="1"] .week-day,:root[data-qw-contrast="1"][data-farm-theme=night] .week-day{background:var(--surface);border:var(--qw-outline-w) solid var(--line);color:var(--ink);box-shadow:none}:root[data-qw-contrast="1"] .week-day.next{border-color:var(--ink)}:root[data-qw-contrast="1"] .week-day.taken svg{opacity:1}

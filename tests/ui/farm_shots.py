@@ -1052,6 +1052,26 @@ def scenario_finds(page, tag, full):
     shot(page, 'finds-ducklings', tag)
 
 
+def scenario_week(page, tag, full):
+    """«Неделя Филиныча» (owner 2026-12-12): Филиныч offers today's gift in his corner, the card on the order board shows
+    the week and the statue; the claim from the bubble pays day 2 and, on the 30th day, brings the plaque."""
+    _stand_state('--level', '10', '--login-days', '29')
+    page.evaluate("() => localStorage.removeItem('qw-farm.week-hint')")
+    reload(page)
+    print(tag, 'week: hint', page.locator('.owl-hint', has_text='Неделя Филиныча').count())
+    shot(page, 'week-hint', tag)
+    open_tab(page, 'orders')
+    card = page.locator('#panel-content .card.login-week').first
+    card.scroll_into_view_if_needed()
+    shot(page, 'week-card', tag)
+    card.locator('button', has_text='Забрать подарок').click()
+    page.wait_for_timeout(1500)
+    print(tag, 'week: state', farm_state(page).get('login_week'))
+    card = page.locator('#panel-content .card.login-week').first
+    card.scroll_into_view_if_needed()
+    shot(page, 'week-claimed', tag)
+
+
 def _pack_perfect(pile):
     weight = dict(saffron=1, dishes=2, silk=2, carpet=3, spice=3, oil=4, pot=5)
     idx = {}

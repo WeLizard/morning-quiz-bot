@@ -770,6 +770,8 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['swans']=swans.public(farm,now)
         from . import finds
         result['finds']=finds.public(farm,now)
+        from . import login_week
+        result['login_week']=login_week.public(farm,now)
         from . import festivals
         result['festival']=festivals.owner_view(farm,now,tower=tower)
         from . import horseman

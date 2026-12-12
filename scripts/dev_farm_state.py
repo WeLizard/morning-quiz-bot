@@ -14,6 +14,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --trip-age steppe_kurgan=0.3     # the cart of a trip under way a third of the road out
     python scripts/dev_farm_state.py --farm <neighbour> --ripe-beds --reset-daily --item wheat=40    # a neighbour to steal from
     python scripts/dev_farm_state.py --reset-finds --duck 6 --item bread=3   # sparkles back, one feeding before the ducklings
+    python scripts/dev_farm_state.py --login-days 29             # today's gift waits; the claim brings the plaque
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--notes`` takes Alchemy bridge keys (``dyeworks``, ``glasshouse``), ``all``
@@ -168,6 +169,8 @@ async def main(args):
                 farm['duck']['day'] = -1
         if args.duck is not None:          # the duck fed this many times in all (7 brings the ducklings)
             farm['duck'] = {'day': (farm.get('duck') or {}).get('day', -1), 'total': args.duck}
+        if args.login_days is not None:    # «Неделя Филиныча»: N days claimed, today's gift not yet (29 shows the plaque next)
+            farm['login_week'] = {'day': -1, 'total': args.login_days}
         if args.build:                     # through the game's command, on the farm as the app sees it (persistence.unpack)
             cols = dict(id=str(row['id']), coins=coins, xp=xp, revision=row['revision'], name=row['name'])
             keep = {k: farm[k] for k in cols if k in farm}
@@ -207,5 +210,6 @@ if __name__ == '__main__':
     parser.add_argument('--ripe-beds', action='store_true', help='every bed gets ripe wheat (3 pieces), nothing stolen from it yet')
     parser.add_argument('--reset-daily', action='store_true', help='forget today\'s per-day limits (theft, pranks, help, gifts)')
     parser.add_argument('--reset-finds', action='store_true', help='forget today\'s finds and the duck\'s meal (sparkles and feeding come back)')
+    parser.add_argument('--login-days', type=int, metavar='N', help='«Неделя Филиныча»: N gift days claimed, today\'s gift waiting')
     parser.add_argument('--duck', type=int, metavar='N', help='the duck fed N times in all (7 or more: ducklings on the pond)')
     asyncio.run(main(parser.parse_args()))

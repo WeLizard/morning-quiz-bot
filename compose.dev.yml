@@ -67,7 +67,9 @@ services:
     volumes:
       - dev-postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mqb_dev -d morning_quiz_dev"]
+      # over TCP: during the first init the image runs a socket-only temporary server and then restarts it, so a
+      # socket check reported «ready» too early and the migration hit the restart (review stand, 2026-12-12)
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U mqb_dev -d morning_quiz_dev"]
       interval: 2s
       timeout: 3s
       retries: 20

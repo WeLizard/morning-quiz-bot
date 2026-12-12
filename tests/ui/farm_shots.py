@@ -636,6 +636,105 @@ def scenario_herd(page, tag, full):
         shot(page, name, tag)
 
 
+# ------------------------------------------------------------------------------------------------ «Шишкобой»
+CONES_READY = []
+
+
+def _cones_layout(w, h):
+    """conesLayout of land_games.js (JS Math.round: half up)."""
+    k = min(w / 1040, (h - 4) / 1400)
+    return dict(k=k, x=math.floor((w - 1000 * k) / 2 + .5))
+
+
+# The catcher of tests/test_farm_cones_game.py, run in the page against the live cedar (the overlay's read-only ``qwCones``):
+# it strikes at an extreme of the sway when the колот is up and at most one cone flies, and moves the box under the soonest cone.
+CONES_DRIVER = """async ([until, rules, lay, volley]) => {
+  const root = document.querySelector('.land-game'), c = root.querySelector('.fg-canvas'), F = rules.fx, R = rules;
+  const sleep = ms => new Promise(f => setTimeout(f, ms));
+  const landX = ([x, y, vx, vy]) => { let k = 0; while (y < R.rim * F) { k++; vy += R.g; x += vx; y += vy; } return [x / F, k]; };
+  let lastAim = -1;
+  for (;;) {
+    const s = root.qwCones && root.qwCones();
+    if (!s || s.t >= until || !document.querySelector('.land-game') || root.querySelector('.fg-result')) return s && s.t;
+    if (volley && s.air.length >= 2) return s.t;
+    if (Math.floor(s.t / 50) > lastAim) {
+      lastAim = Math.floor(s.t / 50);
+      const goals = s.air.filter(a => a[1] < R.rim * F).map(a => [...landX(a), a[4]]).sort((a, b) => a[1] - b[1]);
+      let best = null;
+      for (const [x, k, br] of goals) if (!br && Math.abs(x - s.box) <= R.box_speed * k + R.half_w - 10) { best = x; break; }
+      if (best !== null) {
+        for (const [x, , br] of goals) if (br && Math.abs(x - best) < R.half_w + 8) best += (R.half_w + 10) * (best < x ? 1 : -1);
+        best = Math.max(R.box_x[0], Math.min(R.box_x[1], Math.round(best)));
+        const r = c.getBoundingClientRect();
+        c.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0, pointerId: 1,
+          clientX: r.left + lay.x + best * lay.k, clientY: r.top + r.height * .8}));
+        c.dispatchEvent(new PointerEvent('pointerup', {bubbles: true, pointerId: 1}));
+      }
+    }
+    const next = s.ext.find(e => e[0] >= s.t), flying = s.air.filter(a => !a[4]).length;
+    if (s.ready && next && next[0] - s.t <= 40 && flying <= 1) {
+      const b = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Ударить');
+      if (b && !b.disabled) b.click();
+    }
+    await sleep(8);
+  }
+}"""
+
+
+def _cones_drive(page, lay, until, volley=False):
+    """Play until the cedar's clock reaches ``until`` ms (or, with ``volley``, until a strike's cones are in the air)."""
+    sys.path.insert(0, str(ROOT))
+    from qw_farm import land_games as lg
+    return page.evaluate(CONES_DRIVER, [until, lg.CONES, lay, volley])
+
+
+def scenario_cones(page, tag, full):
+    if not CONES_READY:
+        _stand_state('--level', '38', '--trips', 'flood_meadows=1,steppe_kurgan=1,south_caravan=1,stone_quarry=1,sea_coast=1,mountain_pasture=1,north_taiga=1',
+                     '--item', 'bread=20', '--item', 'tea=20', '--item', 'cheese=20', '--item', 'cedar_nuts=12', '--item', 'cloudberry=9',
+                     '--item', 'resin=6', '--item', 'honey=6', '--item', 'oil=4', '--coins', '50000', '--build', 'oil_press,kitchen,soapery')
+        CONES_READY.append(1)
+    _clear_trips(page)
+    reload(page)
+    open_tab(page, 'expeditions')
+    page.locator('.card', has_text='Северная тайга').first.scroll_into_view_if_needed()
+    shot(page, 'taiga-expedition', tag)
+    page.locator('.card', has_text='Кедровник').first.scroll_into_view_if_needed()
+    shot(page, 'taiga-lands', tag)
+    _start(page, 'Кедровник')
+    shot(page, 'cones-intro', tag)
+    left, top, w, h = _canvas(page)
+    lay = _cones_layout(w, h)
+    _shoal_go(page)
+    shot(page, 'cones-start', tag)                                     # before the first extreme (600 ms): nothing struck yet
+    _cones_drive(page, lay, 10_000, volley=True)
+    page.screenshot(path=str(OUT / f'cones-volley-{tag}.png'))         # at once: the word over the колот lasts under a second
+    if not full:
+        _leave(page)
+        page.wait_for_timeout(800)
+        _clear_trips(page)
+        return
+    _cones_drive(page, lay, 14_000)
+    shot(page, 'cones-mid', tag)
+    _cones_drive(page, lay, 46_000)
+    page.locator('.land-game .fg-result button', has_text='Готово').wait_for(timeout=15_000)
+    page.wait_for_timeout(400)
+    shot(page, 'cones-result', tag)
+    print('cones', tag, _land_trip(page, 'taiga_cones')['game'].get('caught'), 'caught')
+    page.get_by_role('button', name='Готово').click()
+    page.wait_for_timeout(800)
+    _clear_trips(page)
+    for name, building, text in (('taiga-oil', 'Маслобойня', 'Кедровое масло'), ('taiga-kitchen', 'Летняя кухня', 'Морошковое варенье'),
+                                 ('taiga-soapery', 'Мыловарня', 'Хвойное мыло')):
+        reload(page)
+        open_tab(page, 'production')
+        page.locator('button', has_text=building).first.click()
+        page.wait_for_timeout(800)
+        page.get_by_text(text, exact=True).first.scroll_into_view_if_needed()   # the recipe title, not the workshop's description
+        page.wait_for_timeout(300)
+        shot(page, name, tag)
+
+
 # ------------------------------------------------------------------------------------------------ «Вьюк на двоих»
 GUEST = {}
 

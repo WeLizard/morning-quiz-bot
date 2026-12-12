@@ -1,5 +1,5 @@
 """Games of the far lands' short work routes: «Плетёнка» (weave), «Корень марены» (root), «Раскол» (split), «Сеть у косяка»
-(shoal), «Перегон» (herd) and «Вьюк на двоих» (pack).
+(shoal), «Перегон» (herd), «Шишкобой» (cones) and «Вьюк на двоих» (pack).
 
 Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2.  They plug into ``trip_games`` like the felling game: the plan comes from
 sha256(seed) and is shipped to the client in ``trip.game.plan``; the server replays the log itself, integers only.  The client copy
@@ -40,6 +40,16 @@ increasing multiples of ``step_ms``), the whistles (at least ``whistle_gap`` apa
 The replay runs to ``end``, the limit, or until every yak is penned.  A yak scores a quarter per wall behind it and the whole in
 the pen: ``score = 1000 * sum(stages) // (4 * yaks)``.
 
+CONES «Шишкобой» (§4а.7), the work at the «Северная тайга».  A side view of 1000 x 1400: a cedar at x = 500 sways between the
+plan's extremes ``ext`` ([ms, side, amp]); the колот strikes the trunk on a hit, at most every ``cool_ms``.  A hit within ``perfect``
+ms of the nearest extreme knocks ``give[0]`` cones, within ``good`` ``give[1]``, else ``give[2]`` (needles only), never more than
+are left of ``crown``.  Hit k launches the first n cones of ``hits[k]`` from the leaning crown ((500 + side * amp, y0) + jitter)
+with speeds signed by the side; a hit that knocks cones also drops the plan's dry branch, if any.  One step every ``step_ms``;
+positions in 1/``fx``.  The box runs to the finger at ``box_speed`` per step; a thing crossing ``rim`` within ``half_w`` of the
+box is caught (a branch knocks one cone out), else it lies on the moss at ``ground``.  Log ``{v: 1, hits: [ms, ...], moves:
+[[ms, x], ...], end: ms}`` (strictly increasing multiples of ``step_ms``).  The replay runs to ``end``, the limit, or until the
+cedar is bare and nothing flies.  ``score = 1000 * caught // crown``.
+
 PACK «Вьюк на двоих» (§4а.3), the joint work at the «Южный караван».  Not a ``trip_play`` game: two neighbours take turns, one
 move per command (``expeditions`` ``pack_move``), and both farms keep the same copy of the game.  The plan is a pile of 14 bundles
 (6 equal pairs and 2 spares, so a perfect load always exists).  A move ``[bundle, col]`` puts an untaken bundle into the lowest
@@ -57,7 +67,7 @@ WEAVE = dict(v=1, w=4, h=4, tap_gap=80, max_taps=200, limit_ms=90000, min_par=8,
 ROOT = dict(v=1, w=1000, h=1400, step=44, reach=44, stray=110, window_ms=100, soft=1500, hard=700, limit_ms=45000,
             sample_gap=15, max_strokes=20, max_points=2500, margin=200, tear_loss=4)
 BONUS = 600                    # permille over the autopilot at score 1000: x1.0 .. x1.6, like the felling game
-KINDS = ('weave', 'root', 'split', 'shoal', 'herd')   # played alone through ``trip_play``
+KINDS = ('weave', 'root', 'split', 'shoal', 'herd', 'cones')   # played alone through ``trip_play``
 # «Вьюк на двоих»: bundle kinds in a fixed order (the plan stores ids), weight and fragility; scoring parts in points
 PACK_KINDS = (('saffron', 1, 0), ('dishes', 2, 1), ('silk', 2, 0), ('carpet', 3, 0), ('spice', 3, 0), ('oil', 4, 1), ('pot', 5, 0))
 PACK = dict(v=1, cols=2, tiers=3, pairs=6, spares=2, tilt_span=12, even=600, low=250, low_pen=25, safe=150, crack_pen=75,
@@ -72,10 +82,14 @@ HERD = dict(v=1, size=1000, yaks=7, fences=[290, 480, 670, 840], gap=220, gap_mi
             fx=16, step_ms=50, limit_ms=60000, yak_r=30, fear=240, flee=40, coh=5, coh_far=70, whistle_coh=26, whistle_ms=1500,
             whistle_gap=5000, sep=36, wander=9, wander_ms=1000, downhill=1, damp=[7, 8], yak_max=11, dog_max=24, stubborn=[3, 5],
             stubborn_ms=[1500, 3000], fence_pad=24, dog0=[500, 20])
+CONES = dict(v=1, w=1000, h=1400, fx=16, step_ms=50, limit_ms=45000, crown=45, cool_ms=1200, ext0=600, half=[650, 1000],
+             amp=[60, 110], perfect=80, good=150, give=[3, 1, 0], rim=1270, ground=1340, half_w=70, box_speed=30, box0=500,
+             box_x=[60, 940], y0=[[600, 640], [480, 520], [360, 400]], vy=[[-12, 12], [-82, -60], [-154, -130]], vx=[18, 90],
+             back=25, g=28, branch=25, branch_vx=[0, 40], branch_vy=30, hits_max=40, jit=50)
 
 
 def public_rules():
-    return dict(weave=dict(WEAVE), root=dict(ROOT), split=dict(SPLIT), shoal=dict(SHOAL), herd=dict(HERD), pack=dict(PACK), bonus=BONUS)
+    return dict(weave=dict(WEAVE), root=dict(ROOT), split=dict(SPLIT), shoal=dict(SHOAL), herd=dict(HERD), cones=dict(CONES), pack=dict(PACK), bonus=BONUS)
 
 
 def _stream(seed, label):
@@ -788,11 +802,139 @@ def herd_result(plan, log):
     return dict(score=herd_score(st), end=st['t'], penned=sum(st['pen']), moves=len(moves), whistles=len(whistles))
 
 
+# ------------------------------------------------------------------------------------------------ cones
+def _pick(rng, lo, hi, step=1):
+    return lo + _u16(rng) % ((hi - lo) // step + 1) * step
+
+
+def make_cones_plan(seed):
+    """The sway (extremes on alternate sides, ``half`` apart, each with its amplitude) and, for every possible hit, three cones
+    (one per tier of the crown: [jitter x, y0, vx, vy], a quarter fly back slower) and maybe a dry branch."""
+    C, rng = CONES, _stream(seed, 'cones')
+    side, ext, t = (1 if next(rng) % 2 else -1), [], C['ext0']
+    while t <= C['limit_ms'] + C['half'][1]:
+        ext.append([t, side, _pick(rng, *C['amp'])])
+        side, t = -side, t + _pick(rng, *C['half'], C['step_ms'])
+    hits = []
+    for _ in range(C['hits_max']):
+        cones = []
+        for tier in range(3):
+            back = _pick(rng, 0, 99) < C['back']
+            jx, y0, vx, vy = _pick(rng, -C['jit'], C['jit']), _pick(rng, *C['y0'][tier]), _pick(rng, *C['vx']), _pick(rng, *C['vy'][tier])
+            cones.append([jx, y0, -(vx // 3) if back else vx, vy])
+        branch = None
+        if _pick(rng, 0, 99) < C['branch']:
+            branch = [_pick(rng, -C['jit'], C['jit']), _pick(rng, *C['y0'][0]), _pick(rng, *C['branch_vx']), C['branch_vy']]
+        hits.append(dict(cones=cones, branch=branch))
+    return dict(v=C['v'], w=C['w'], h=C['h'], ext=ext, hits=hits)
+
+
+def cones_start(plan):
+    return dict(t=0, box=CONES['box0'] * CONES['fx'], target=CONES['box0'], left=CONES['crown'], air=[], ground=[], caught=0,
+                branches=0, last_hit=None, hits=0, perfect=0)
+
+
+def cones_beat(plan, t):
+    """The extreme nearest to ``t`` (the first of two equally near) and the hit's grade: 0 in time, 1 near, 2 off."""
+    best = min(plan['ext'], key=lambda e: abs(e[0] - t))
+    d = abs(best[0] - t)
+    return best, (0 if d <= CONES['perfect'] else 1 if d <= CONES['good'] else 2)
+
+
+def cones_ready(st):
+    return st['last_hit'] is None or st['t'] - st['last_hit'] >= CONES['cool_ms']
+
+
+def cones_hit(plan, st):
+    """Strike at the current step; returns [grade, cones knocked]."""
+    C, F = CONES, CONES['fx']
+    (_, side, amp), grade = cones_beat(plan, st['t'])
+    n = min(C['give'][grade], st['left'])
+    h = plan['hits'][st['hits']]
+    st['hits'] += 1
+    st['last_hit'] = st['t']
+    st['perfect'] += grade == 0
+    x0 = (500 + side * amp) * F
+    for jx, y0, vx, vy in h['cones'][:n]:
+        st['air'].append([x0 + jx * F, y0 * F, vx * side, vy, 0])
+    st['left'] -= n
+    if n and h['branch']:
+        jx, y0, vx, vy = h['branch']
+        st['air'].append([x0 + jx * F, y0 * F, vx * side, vy, 1])
+    return [grade, n]
+
+
+def cones_step(plan, st):
+    C, F = CONES, CONES['fx']
+    d, m = st['target'] * F - st['box'], C['box_speed'] * F
+    st['box'] += max(-m, min(m, d))
+    keep, rim, ground = [], C['rim'] * F, C['ground'] * F
+    for thing in st['air']:
+        x, y, vx, vy, br = thing
+        vy += C['g']
+        x, ny = x + vx, y + vy
+        if y < rim <= ny and abs(x - st['box']) <= C['half_w'] * F:
+            if br:
+                st['branches'] += 1
+                st['caught'] = max(0, st['caught'] - 1)
+            else:
+                st['caught'] += 1
+            continue
+        if ny >= ground:
+            st['ground'].append([x // F, br])
+            continue
+        keep.append([x, ny, vx, vy, br])
+    st['air'] = keep
+    st['t'] += C['step_ms']
+
+
+def cones_over(st):
+    return st['t'] >= CONES['limit_ms'] or (st['left'] == 0 and not st['air'])
+
+
+def cones_result(plan, log):
+    """Server replay -> {score, end, caught, hits, perfect, branches} or None when the log breaks the rules."""
+    C = CONES
+    if not (isinstance(log, dict) and set(log) == {'v', 'hits', 'moves', 'end'} and type(log['v']) is int and log['v'] == C['v']):
+        return None
+    hits, moves, end = log['hits'], log['moves'], log['end']
+    if not (isinstance(hits, list) and isinstance(moves, list) and type(end) is int and 0 <= end <= C['limit_ms']
+            and end % C['step_ms'] == 0 and len(hits) <= C['hits_max']):
+        return None
+    prev = None
+    for ms in hits:
+        if not (type(ms) is int and 0 <= ms < end and ms % C['step_ms'] == 0 and (prev is None or ms - prev >= C['cool_ms'])):
+            return None
+        prev = ms
+    prev = -1
+    for mv in moves:
+        if not (isinstance(mv, list) and len(mv) == 2 and all(type(x) is int for x in mv)):
+            return None
+        ms, x = mv
+        if not (prev < ms < end and ms % C['step_ms'] == 0 and C['box_x'][0] <= x <= C['box_x'][1]):
+            return None
+        prev = ms
+    st, hi, mi = cones_start(plan), 0, 0
+    while st['t'] < end and not cones_over(st):
+        if mi < len(moves) and moves[mi][0] == st['t']:
+            st['target'] = moves[mi][1]
+            mi += 1
+        if hi < len(hits) and hits[hi] == st['t']:
+            cones_hit(plan, st)
+            hi += 1
+        cones_step(plan, st)
+    if hi < len(hits) or mi < len(moves):              # input after the cedar was bare: the client stops there too
+        return None
+    return dict(score=1000 * st['caught'] // C['crown'], end=st['t'], caught=st['caught'], hits=len(hits), perfect=st['perfect'],
+                branches=st['branches'])
+
+
 # ------------------------------------------------------------------------------------------------ hooks for trip_games
 MAKERS = dict(weave=lambda s: make_weave_plan(s), root=lambda s: make_root_plan(s), split=lambda s: make_split_plan(s),
-              shoal=lambda s: make_shoal_plan(s), herd=lambda s: make_herd_plan(s))
+              shoal=lambda s: make_shoal_plan(s), herd=lambda s: make_herd_plan(s), cones=lambda s: make_cones_plan(s))
 RESULTS = dict(weave=lambda p, l: weave_result(p, l), root=lambda p, l: root_result(p, l), split=lambda p, l: split_result(p, l),
-               shoal=lambda p, l: shoal_result(p, l), herd=lambda p, l: herd_result(p, l))
+               shoal=lambda p, l: shoal_result(p, l), herd=lambda p, l: herd_result(p, l),
+               cones=lambda p, l: cones_result(p, l))
 
 
 def make_plan(kind, seed):
@@ -813,4 +955,6 @@ def summary(kind, res):
         return dict(caught=res['caught'], throws=res['throws'])
     if kind == 'herd':
         return dict(penned=res['penned'], whistles=res['whistles'])
+    if kind == 'cones':
+        return dict(caught=res['caught'], hits=res['hits'], perfect=res['perfect'])
     return dict(got=res['got'], lost=res['lost'], total=res['total'])

@@ -269,6 +269,14 @@ def fixture_data():
                           ('early', play(hp, shepherd, end=12_000)), ('none', play(hp)),
                           ('late', dict(best, end=1000)), ('soon', dict(v=1, moves=[], whistles=[1000, 2000], end=5000))):
             cases.append(dict(name=f'{seed}/herd/{name}', kind='herd', plan_ref=f'herd/{seed}', log=log, result=lg.result('herd', hp, log)))
+        # «Шишкобой»: on the beat, sloppy, off the beat, a box that stands still, an early hand-in, nobody, broken logs
+        from tests.test_farm_cones_game import mash, on_beat, play as cones_play
+        kp = plans['cones/' + seed] = lg.make_cones_plan(seed)
+        best = cones_play(kp, on_beat())
+        for name, log in (('perfect', best), ('sloppy', cones_play(kp, on_beat(2, 90), 250, 40, 1)), ('mash', cones_play(kp, mash)),
+                          ('still', cones_play(kp, on_beat(9), still=True)), ('early', cones_play(kp, on_beat(), end=8_000)),
+                          ('none', cones_play(kp)), ('late', dict(best, end=1000)), ('soon', dict(v=1, hits=[1000, 2000], moves=[], end=5000))):
+            cases.append(dict(name=f'{seed}/cones/{name}', kind='cones', plan_ref=f'cones/{seed}', log=log, result=lg.result('cones', kp, log)))
     return dict(rules=lg.public_rules(), plans=plans, cases=cases)
 
 

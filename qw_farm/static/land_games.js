@@ -1,7 +1,8 @@
 /* Games of the far lands' work routes: «Плетёнка» (weave, «Отмели с вайдой»), «Корень марены» (root, «Склон кургана») and the
  * joint «Вьюк на двоих» (pack, «Шафрановая стоянка»: two neighbours take turns, see openPackGame), «Раскол», «Сеть у косяка» and
- * «Перегон» (herd, «Горное пастбище»: a live sim of the herd, the replay steps it the same way).
- * Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2–§4а.6; server: qw_farm/land_games.py.
+ * «Перегон» (herd, «Горное пастбище»: a live sim of the herd, the replay steps it the same way) and «Шишкобой» (cones, «Кедровник»:
+ * a live sim of the swaying cedar and the cones in flight, stepped the same way).
+ * Rules: docs/tasks/FARM_DYEWORKS_AND_ENDGAME.md §4а.2–§4а.7; server: qw_farm/land_games.py.
  *
  * The first half is a 1:1 port of the pure rules (integers only; the server ships the plan in trip.game.plan). The client runs the
  * same steps live, so what the player sees is what the server will count. tests/js/farm_land_games.test.cjs runs the pure part in a
@@ -21,8 +22,12 @@ export const HERD={v:1,size:1000,yaks:7,fences:[290,480,670,840],gap:220,gap_min
  fx:16,step_ms:50,limit_ms:60000,yak_r:30,fear:240,flee:40,coh:5,coh_far:70,whistle_coh:26,whistle_ms:1500,
  whistle_gap:5000,sep:36,wander:9,wander_ms:1000,downhill:1,damp:[7,8],yak_max:11,dog_max:24,stubborn:[3,5],
  stubborn_ms:[1500,3000],fence_pad:24,dog0:[500,20]};
-export const LAND={weave:WEAVE,root:ROOT,split:SPLIT,shoal:SHOAL,herd:HERD,pack:PACK,bonus:600};
-export const LAND_KINDS=['weave','root','split','shoal','herd','pack'];
+export const CONES={v:1,w:1000,h:1400,fx:16,step_ms:50,limit_ms:45000,crown:45,cool_ms:1200,ext0:600,half:[650,1000],
+ amp:[60,110],perfect:80,good:150,give:[3,1,0],rim:1270,ground:1340,half_w:70,box_speed:30,box0:500,box_x:[60,940],
+ y0:[[600,640],[480,520],[360,400]],vy:[[-12,12],[-82,-60],[-154,-130]],vx:[18,90],back:25,g:28,branch:25,branch_vx:[0,40],
+ branch_vy:30,hits_max:40,jit:50};
+export const LAND={weave:WEAVE,root:ROOT,split:SPLIT,shoal:SHOAL,herd:HERD,cones:CONES,pack:PACK,bonus:600};
+export const LAND_KINDS=['weave','root','split','shoal','herd','cones','pack'];
 const DIRS=[[1,0,-1,4],[2,1,0,8],[4,0,1,1],[8,-1,0,2]];          // bit, dx, dy, opposite bit (N, E, S, W)
 const idiv=(a,b)=>(a-a%b)/b;
 const isInt=v=>Number.isInteger(v);
@@ -278,7 +283,54 @@ export function herdResult(plan,log,rules=LAND){
  if(mi<moves.length||wi<whistles.length)return null;
  return {score:herdScore(st,rules),end:st.t,penned:herdPenned(st),moves:moves.length,whistles:whistles.length};
 }
-const LAND_RESULT={weave:weaveResult,root:rootResult,split:splitResult,shoal:shoalResult,herd:herdResult,pack:(plan,log,rules)=>packState(plan,log,rules)?packFinish(plan,log,rules):null};
+/* ---- «Шишкобой» (land_games.py CONES): the колот strikes in time with the sway, the cones fly along arcs, the box catches them */
+const GC=rules=>LR(rules).cones||CONES;
+export function conesStart(plan,rules=LAND){const C=GC(rules);
+ return {t:0,box:C.box0*C.fx,target:C.box0,left:C.crown,air:[],ground:[],caught:0,branches:0,last_hit:null,hits:0,perfect:0};}
+export function conesBeat(plan,t,rules=LAND){const C=GC(rules);let best=plan.ext[0];
+ for(const e of plan.ext)if(Math.abs(e[0]-t)<Math.abs(best[0]-t))best=e;
+ const d=Math.abs(best[0]-t);return [best,d<=C.perfect?0:d<=C.good?1:2];}
+export const conesReady=(st,rules=LAND)=>st.last_hit===null||st.t-st.last_hit>=GC(rules).cool_ms;
+export function conesHit(plan,st,rules=LAND){
+ const C=GC(rules),F=C.fx,[[,side,amp],grade]=conesBeat(plan,st.t,rules),n=Math.min(C.give[grade],st.left),h=plan.hits[st.hits];
+ st.hits++;st.last_hit=st.t;if(grade===0)st.perfect++;
+ const x0=(500+side*amp)*F;
+ for(const [jx,y0,vx,vy] of h.cones.slice(0,n))st.air.push([x0+jx*F,y0*F,vx*side,vy,0]);
+ st.left-=n;
+ if(n&&h.branch){const [jx,y0,vx,vy]=h.branch;st.air.push([x0+jx*F,y0*F,vx*side,vy,1]);}
+ return [grade,n];
+}
+export function conesStep(plan,st,rules=LAND){
+ const C=GC(rules),F=C.fx,d=st.target*F-st.box,m=C.box_speed*F;st.box+=Math.max(-m,Math.min(m,d));
+ const keep=[],rim=C.rim*F,ground=C.ground*F;
+ for(const [x0,y,vx,vy0,br] of st.air){const vy=vy0+C.g,x=x0+vx,ny=y+vy;
+  if(y<rim&&rim<=ny&&Math.abs(x-st.box)<=C.half_w*F){if(br){st.branches++;st.caught=Math.max(0,st.caught-1);}else st.caught++;continue;}
+  if(ny>=ground){st.ground.push([fdiv(x,F),br]);continue;}
+  keep.push([x,ny,vx,vy,br]);}
+ st.air=keep;st.t+=C.step_ms;
+}
+export const conesOver=(st,rules=LAND)=>st.t>=GC(rules).limit_ms||(st.left===0&&!st.air.length);
+export const conesScore=(st,rules=LAND)=>fdiv(1000*st.caught,GC(rules).crown);
+export function conesResult(plan,log,rules=LAND){
+ const C=GC(rules);
+ if(!log||typeof log!=='object'||Array.isArray(log)||Object.keys(log).sort().join()!=='end,hits,moves,v'||log.v!==C.v)return null;
+ const {hits,moves,end}=log;
+ if(!Array.isArray(hits)||!Array.isArray(moves)||!isInt(end)||end<0||end>C.limit_ms||end%C.step_ms||hits.length>C.hits_max)return null;
+ let prev=null;
+ for(const ms of hits){if(!isInt(ms)||ms<0||ms>=end||ms%C.step_ms||(prev!==null&&ms-prev<C.cool_ms))return null;prev=ms;}
+ prev=-1;
+ for(const mv of moves){if(!Array.isArray(mv)||mv.length!==2||!mv.every(isInt))return null;const [ms,x]=mv;
+  if(!(prev<ms&&ms<end&&ms%C.step_ms===0&&C.box_x[0]<=x&&x<=C.box_x[1]))return null;prev=ms;}
+ const st=conesStart(plan,rules);let hi=0,mi=0;
+ while(st.t<end&&!conesOver(st,rules)){
+  if(mi<moves.length&&moves[mi][0]===st.t){st.target=moves[mi][1];mi++;}
+  if(hi<hits.length&&hits[hi]===st.t){conesHit(plan,st,rules);hi++;}
+  conesStep(plan,st,rules);
+ }
+ if(hi<hits.length||mi<moves.length)return null;
+ return {score:conesScore(st,rules),end:st.t,caught:st.caught,hits:hits.length,perfect:st.perfect,branches:st.branches};
+}
+const LAND_RESULT={weave:weaveResult,root:rootResult,split:splitResult,shoal:shoalResult,herd:herdResult,cones:conesResult,pack:(plan,log,rules)=>packState(plan,log,rules)?packFinish(plan,log,rules):null};
 export const landResult=(kind,plan,log,rules=LAND)=>LAND_RESULT[kind](plan,log,rules);
 export const landQuality=(score,rules=LAND)=>1000+idiv(LR(rules).bonus*score,1000);
 const scaled=(outputs,q)=>{const r={};for(const [k,v] of Object.entries(outputs))r[k]=Math.max(v,idiv(v*q+500,1000));return r;};
@@ -316,6 +368,11 @@ const HERD_HELP='Собака бежит за пальцем, яки уходя�
 LAND_TEXT.herd={title:'Перегон',aria:'Склон с яками: веди пальцем, собака бежит за ним; стрелки двигают собаку, пробел — свист',help:HERD_HELP,
  act:'Загнать',heading:'Перегон окончен',intro:'Гоню сам',time:'минута',warn:10,begin:'Веди пальцем: собака бежит за ним, а яки уходят от собаки.',
  rules:'Семь яков на склоне, внизу — загон. Собака бежит за пальцем, яки уходят от неё. Ворота в оградах стоят вразнобой: заходи стаду за спину и гони его к ним. Свист сбивает стадо в кучу. Больше яков в загоне — больше молока.'};
+const CONES_HELP='Бей, когда стрелка метронома на зелёном краю: так кедр отдаёт три шишки. Шишки летят в сторону наклона кроны — короб едет за пальцем. Сухие сучки пропускай.';
+LAND_TEXT.cones={title:'Шишкобой',aria:'Кедр в тайге: палец или стрелки ведут короб, пробел — удар колотом',help:CONES_HELP,
+ act:'Хватит',heading:'Шишки собраны',intro:'Бью сам',time:'45 секунд',warn:10,begin:'Жми «Ударить», когда стрелка на зелёном краю, и лови шишки коробом.',
+ rules:'Кедр качается из стороны в сторону. Бей колотом, когда он на краю качания: в такт падают три шишки, почти в такт — одна, мимо — только хвоя. Шишки летят туда, куда наклонена крона: веди короб пальцем и лови. Сухой сучок в коробе выбивает одну шишку. Больше шишек — больше орехов.'};
+const coneWord=n=>n%10===1&&n%100!==11?'шишка':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'шишки':'шишек';
 const runWord=n=>n%10===1&&n%100!==11?'заходе':'заходах';
 const yakWord=n=>n%10===1&&n%100!==11?'як':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'яка':'яков';
 const wedgeWord=n=>n%10===1&&n%100!==11?'клин':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'клина':'клиньев';
@@ -326,7 +383,7 @@ const wedgeWord=n=>n%10===1&&n%100!==11?'клин':n%10>=2&&n%10<=4&&(n%100<12||
  */
 export function openLandGame(opts){
  if(opts.trip.game.kind==='pack')return openPackGame(opts);
- const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave',split=kind==='split',shoal=kind==='shoal',herd=kind==='herd';
+ const trip=opts.trip,game=trip.game,kind=game.kind,plan=game.plan,rules={land:LAND,...(opts.rules||{})},lr=LR(rules),weave=kind==='weave',split=kind==='split',shoal=kind==='shoal',herd=kind==='herd',cones=kind==='cones';
  const R=lr[kind],TX=LAND_TEXT[kind];
  if(plan.v!==R.v)throw new Error('old land plan');
  const name=opts.itemName||(id=>id),prev=document.activeElement,inerted=[];
@@ -340,10 +397,12 @@ export function openLandGame(opts){
  const hud=node('div','fg-hud'),forecast=node('div','fg-forecast'),stat=node('div','fg-stat'),help=node('p','fg-help',TX.help),status=node('div','fg-status');
  status.setAttribute('role','status');hud.append(forecast,stat,help,status);
  const sr=node('div','fg-sr');sr.setAttribute('role','status');sr.setAttribute('aria-live','polite');
- const controls=node('div','fg-controls tg-controls'),act=btn(TX.act,herd?'fg-act secondary':'fg-act secondary tg-big',()=>finish()),skip=btn('Без игры','fg-act',()=>requestClose());
+ const controls=node('div','fg-controls tg-controls'),act=btn(TX.act,herd||cones?'fg-act secondary':'fg-act secondary tg-big',()=>finish()),skip=btn('Без игры','fg-act',()=>requestClose());
  skip.title='Закрыть игру: работа продолжится как обычно, без бонуса (можно вернуться к игре, пока не вышло время)';
  const whistleBtn=herd?btn('Свистнуть','fg-act primary tg-big',()=>herdWhistle()):null;
  if(whistleBtn){whistleBtn.title='Свист на полторы секунды сбивает стадо в кучу; не чаще раза в 5 секунд';controls.append(whistleBtn);}
+ const hitBtn=cones?btn('Ударить','fg-act primary tg-big',()=>conesStrike()):null;
+ if(hitBtn){hitBtn.title='Удар колотом по кедру; бей, когда кедр на краю качания';controls.append(hitBtn);}
  controls.append(act,skip);root.append(top,stage,hud,controls,sr);document.body.append(root);document.body.classList.add('fg-open');
  for(const el of [...document.body.children])if(el!==root&&!el.inert){el.inert=true;inerted.push(el);}
  let size={w:300,h:300,dpr:1};
@@ -371,9 +430,14 @@ export function openLandGame(opts){
  const hst=herd?herdStart(plan,rules):null,hmoves=[],hwhistles=[],hlook=herd?plan.yaks.map(()=>Math.PI/2):[];
  if(herd)root.qwHerd=()=>({t:hst.t,p:hst.p.map(q=>q.slice()),pen:hst.pen.slice(),target:hst.target&&hst.target.slice(),whistle:hst.whistle});
  let hprev=null,hwant=null,hwantWhistle=false,herdOver=false,herdDown=false,hdogA=Math.PI/2,hkey=herd?{x:500,y:120}:null;
+ /* ---- state: cones (a live sim like the herd: the box goes to the finger, a hit applies at the next step) */
+ const cst=cones?conesStart(plan,rules):null,chits=[],cmoves=[];
+ if(cones)root.qwCones=()=>({t:cst.t,box:cst.box/R.fx,target:cst.target,left:cst.left,caught:cst.caught,ready:conesReady(cst,rules),
+  ext:plan.ext,air:cst.air.map(a=>a.slice())});
+ let cwant=null,cwantHit=false,conesEnd=false,conesDown=false,csay=null;
  const shoalScore=()=>{const wt=plan.runs.reduce((a,r)=>a+r.w,0),c=landed();return idiv(plan.runs.reduce((a,r,i)=>a+r.w*c[i],0),wt);};
  const score=()=>weave?weaveScore(plan,taps.length,woven,matched(masks,W,H),start0,total,rules):split?splitScore(plan,pieces).score
-  :shoal?shoalScore():herd?herdScore(hst,rules):idiv((st.got.size-1)*1000,beadTotal);
+  :shoal?shoalScore():herd?herdScore(hst,rules):cones?conesScore(cst,rules):idiv((st.got.size-1)*1000,beadTotal);
  function paint(){
   const s=score(),q=landQuality(s,rules);
   if(weave){
@@ -389,6 +453,12 @@ export function openLandGame(opts){
    setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
    setText(whistleBtn,ok||herdOver||done?'Свистнуть':`Свист через ${wait} с`);
    whistleBtn.disabled=!started||done||sending||herdOver||!ok||hwantWhistle;
+  }else if(cones){
+   const ready=conesReady(cst,rules);
+   setText(stat,`В коробе: ${cst.caught} из ${R.crown} · на кедре ещё ${cst.left}`);
+   setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
+   setText(hitBtn,ready||conesEnd||done?'Ударить':'Замах…');
+   hitBtn.disabled=!started||done||sending||conesEnd||!ready||cwantHit||cst.hits>=R.hits_max;
   }else if(split){
    setText(stat,`Клиньев осталось: ${plan.wedges-spent} из ${plan.wedges} · блоков по заказу: ${splitScore(plan,pieces).blocks} из ${plan.order.length}`);
    setText(forecast,started?`Прогноз: ${times(q)} добычи`:`Бонус до ${times(landQuality(1000,rules))} к добыче`);
@@ -523,6 +593,25 @@ export function openLandGame(opts){
   else if(hst.t>=S.limit_ms){herdOver=true;say('Минута вышла — считаем, кто куда дошёл.');setTimeout(()=>finish(),reducedMotion()?200:700);}
   if(stepped)paint();
  }
+ /* ---- cones input: the finger (or the arrows) is where the box goes; «Ударить» strikes at the next step (conesTick) */
+ const conesField=px=>{const lay=conesLayout(size.w,size.h);return Math.max(R.box_x[0],Math.min(R.box_x[1],Math.round((px-lay.x)/lay.k)));};
+ function conesAim(x){if(!started||done||sending||conesEnd)return;cwant=x;}
+ function conesStrike(){if(!started||done||sending||conesEnd||!conesReady(cst,rules)||cst.hits>=R.hits_max)return;cwantHit=true;paint();}
+ function conesTick(t){
+  if(!started||conesEnd||done||sending)return;
+  const S=R;let stepped=false;
+  while(cst.t+S.step_ms<=t&&!conesOver(cst,rules)){
+   if(cwant!==null&&cwant!==cst.target){cst.target=cwant;cmoves.push([cst.t,cwant]);}
+   if(cwantHit){cwantHit=false;
+    if(conesReady(cst,rules)&&cst.hits<S.hits_max){const [grade,n]=conesHit(plan,cst,rules);chits.push(cst.t);csay={grade,n,at:cst.t};buzz(grade?[8]:[18,20,18]);
+     say(grade===0?`В такт! Падают ${n} ${coneWord(n)}.`:grade===1?(n?'Почти в такт: одна шишка.':'Почти в такт, но кедр уже пуст.'):'Мимо такта — только хвоя.',grade===2);}}
+   const before=cst.caught;conesStep(plan,cst,rules);stepped=true;
+   if(cst.caught>before)buzz([10]);
+  }
+  if(conesOver(cst,rules)){conesEnd=true;say(cst.left===0?'Кедр пуст — считаем, что в коробе.':'Время вышло — считаем, что в коробе.');
+   announce(`В коробе ${cst.caught} из ${R.crown}.`);setTimeout(()=>finish(),reducedMotion()?200:800);}
+  if(stepped)paint();
+ }
  const shoalField=(px,py)=>{const lay=shoalLayout(size.w,size.h);return [(px-lay.x)/lay.k,(py-lay.y)/lay.k,lay];};
  function splitStep(dir){
   const cands=splitCands();if(!cands.length)return;
@@ -533,9 +622,9 @@ export function openLandGame(opts){
  canvas.addEventListener('pointerdown',e=>{if(e.button>0)return;e.preventDefault();try{canvas.setPointerCapture?.(e.pointerId);}catch{}canvas.focus({preventScroll:true});
   const [x,y]=pos(e);if(weave){const c=cellAt(x,y);if(c>=0)tapCell(c);}else if(split)splitTap(x,y);
   else if(shoal){const [fx,fy]=shoalField(x,y);if(fx>=-40&&fx<=R.size+40&&fy>=-40&&fy<=R.size+40){keyAim=false;shoalThrow(fx,fy);}}
-  else if(herd){herdDown=true;keyAim=false;herdAim(...herdField(x,y));}else rootDown(x,y);});
- canvas.addEventListener('pointermove',e=>{const [x,y]=pos(e);if(herd){if(herdDown)herdAim(...herdField(x,y));return;}if(kind!=='root')return;rootMove(x,y);});
- for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,()=>{if(kind==='root')rootUp();herdDown=false;});
+  else if(herd){herdDown=true;keyAim=false;herdAim(...herdField(x,y));}else if(cones){conesDown=true;conesAim(conesField(x));}else rootDown(x,y);});
+ canvas.addEventListener('pointermove',e=>{const [x,y]=pos(e);if(herd){if(herdDown)herdAim(...herdField(x,y));return;}if(cones){if(conesDown)conesAim(conesField(x));return;}if(kind!=='root')return;rootMove(x,y);});
+ for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,()=>{if(kind==='root')rootUp();herdDown=false;conesDown=false;});
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
 
  function onKey(e){
@@ -550,6 +639,13 @@ export function openLandGame(opts){
    if(mv){e.preventDefault();keyAim=true;const b=hwant||hst.target||[hkey.x,hkey.y];
     hkey.x=Math.max(0,Math.min(R.size,b[0]+mv[0]*50));hkey.y=Math.max(0,Math.min(R.size,b[1]+mv[1]*50));herdAim(hkey.x,hkey.y);return;}
    if(e.code==='Space'||e.code==='KeyW'){e.preventDefault();if(!e.repeat)herdWhistle();}
+   else if(e.code==='Enter'){e.preventDefault();if(!e.repeat)finish();}
+   return;
+  }
+  if(cones){
+   const d={ArrowLeft:-1,ArrowRight:1}[e.code];
+   if(d){e.preventDefault();conesAim(Math.max(R.box_x[0],Math.min(R.box_x[1],(cwant??cst.target)+d*60)));return;}
+   if(e.code==='Space'||e.code==='KeyW'||e.code==='ArrowUp'){e.preventDefault();if(!e.repeat)conesStrike();}
    else if(e.code==='Enter'){e.preventDefault();if(!e.repeat)finish();}
    return;
   }
@@ -576,7 +672,8 @@ export function openLandGame(opts){
  function finish(){
   if(done||sending||closed||!started)return;
   live=null;sel=null;submit(weave?{v:R.v,taps:taps.slice()}:split?{v:R.v,cuts:cuts.map(c=>c.slice())}:shoal?{v:R.v,throws:throws.map(c=>c.slice())}
-   :herd?{v:R.v,moves:hmoves.map(c=>c.slice()),whistles:hwhistles.slice(),end:hst.t}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
+   :herd?{v:R.v,moves:hmoves.map(c=>c.slice()),whistles:hwhistles.slice(),end:hst.t}
+   :cones?{v:R.v,hits:chits.slice(),moves:cmoves.map(c=>c.slice()),end:cst.t}:{v:R.v,strokes:strokes.map(s=>s.map(p=>p.slice()))});
  }
  async function submit(payload){
   sending=true;paint();
@@ -599,6 +696,7 @@ export function openLandGame(opts){
   const line=weave?(local&&local.woven?`Корзина сплетена за ${local.taps} поворот${local.taps%10===1&&local.taps%100!==11?'':local.taps%10>=2&&local.taps%10<=4&&(local.taps%100<12||local.taps%100>14)?'а':'ов'} (без лишних хватило бы ${plan.par}).`:`Корзина не сошлась: сошлось концов ${local?local.matched:0} из ${total}.`)
    :shoal?`Улов в ${local?local.caught:0} ${runWord(local?local.caught:0)} из ${plan.runs.length}${local&&local.caught===plan.runs.length?': ни один косяк не ушёл':''}.`
    :herd?`В загоне ${local?local.penned:0} ${yakWord(local?local.penned:0)} из ${plan.yaks.length}${local&&local.penned===plan.yaks.length?': всё стадо дома':''}.`
+   :cones?`В коробе ${local?local.caught:0} ${coneWord(local?local.caught:0)} из ${R.crown}; ударов в такт: ${local?local.perfect:0} из ${local?local.hits:0}.`
    :split?`Годных блоков по заказу: ${local?local.blocks:0} из ${plan.order.length}; ушло ${local?local.wedges:0} ${wedgeWord(local?local.wedges:0)} из ${plan.wedges}.`
    :`Вынуто бусин корня: ${local?local.got:0} из ${beadTotal}${local&&local.lost?`, порвано и осталось в земле: ${local.lost}`:', ни одного разрыва'}.`;
   const better=q>1000;
@@ -612,7 +710,7 @@ export function openLandGame(opts){
  }
  function requestClose(){
   if(closed)return;
-  if(done||!started||!(weave?taps:split?cuts:shoal?throws:herd?hmoves:strokes).length){finishClose();return;}
+  if(done||!started||!(weave?taps:split?cuts:shoal?throws:herd?hmoves:cones?chits:strokes).length){finishClose();return;}
   if(confirming)return;
   live=null;confirming=true;
   const box=node('div','fg-confirm');box.setAttribute('role','alertdialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Выйти из игры?');
@@ -669,6 +767,17 @@ export function openLandGame(opts){
   const target=hwant?{x:hwant[0],y:hwant[1]}:null,whistle=hst.whistle!==null&&hst.t-hst.whistle<S.whistle_ms?((t-hst.whistle)/600)%1:null;
   return {plan,fences:S.fences,half:fdiv(S.gap,2),yaks,dog,target,whistle,penned:herdPenned(hst),total:plan.yaks.length};
  }
+ // The cedar at game time t: things in flight move on from the last step by their speed, the box toward its target.
+ function conesView(t){
+  const S=R,F=S.fx,f=Math.max(0,Math.min(1,(t-cst.t)/S.step_ms)),m=S.box_speed*F;
+  const box=(cst.box+Math.max(-m,Math.min(m,cst.target*F-cst.box))*f)/F;
+  const air=cst.air.map(([x,y,vx,vy,br])=>({x:(x+vx*f)/F,y:(y+(vy+S.g)*f)/F,vx,vy,br:!!br}));
+  const since=cst.last_hit===null?1e9:t-cst.last_hit;
+  const swing=cst.last_hit===null?1:since<100?Math.max(0,1-since/100):Math.min(1,Math.max(0,(since-200)/800));
+  const sayV=csay&&t-csay.at<900?{text:csay.grade===0?`В такт! +${csay.n}`:csay.grade===1?`Почти · +${csay.n}`:'Мимо такта',kind:['hit','near','miss'][csay.grade],age:(t-csay.at)/900}:null;
+  return {t,ext:plan.ext,win:S.perfect,left:cst.left,total:S.crown,caught:cst.caught,basket:box,target:cwant,air,
+   ground:cst.ground.map(([x,br])=>({x,br:!!br})),swing,shake:since<600?since/600:0,say:sayV,ready:started&&!conesEnd&&conesReady(cst,rules)};
+ }
  /* ---- layout and the loop */
  function layout(){
   if(closed)return;
@@ -681,10 +790,11 @@ export function openLandGame(opts){
   if(closed)return;
   const now=performance.now(),t=started?tNow():0;
   if(herd&&started&&!done&&!sending)herdTick(Math.min(Math.round(t),R.limit_ms));
+  if(cones&&started&&!done&&!sending)conesTick(Math.min(Math.round(t),R.limit_ms));
   const lf=Math.max(0,(deadline-now)/1000),gameLeft=started?Math.max(0,(R.limit_ms-t)/1000):R.limit_ms/1000,shown=Math.min(lf,gameLeft);
   timer.textContent=`Осталось ${mmss(shown)}`;timer.classList.toggle('warn',shown<=TX.warn);
   if(lf<=0&&!done&&!sending&&started){done=true;showNote('Время вышло','Окно мини-игры закрылось. Работа идёт как обычно, без бонуса.');}
-  else if(started&&!done&&!sending&&!confirming&&t>R.limit_ms&&!herd)finish();
+  else if(started&&!done&&!sending&&!confirming&&t>R.limit_ms&&!herd&&!cones)finish();
   const g=canvas.getContext('2d'),{w,h,dpr}=size;
   g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
   const look={night:isNight(),contrast:isContrast(),calm:reducedMotion(),now};
@@ -693,6 +803,7 @@ export function openLandGame(opts){
    wedges:{left:plan.wedges-spent,total:plan.wedges},over:done||sending||splitOver,focus:document.activeElement===canvas&&started});}
   else if(shoal){if(started&&!done&&!sending)shoalTick(Math.round(t));drawShoalScene(g,w,h,{...look,...shoalView(started?Math.round(t):0)});}
   else if(herd)drawHerdScene(g,w,h,{...look,...herdView(started?t:0)});
+  else if(cones)drawConesScene(g,w,h,{...look,...conesView(started?t:0)});
   else drawRootScene(g,w,h,{...look,field:field(),plan,st,live:!!live,finger,strain,flash,started});
   raf=requestAnimationFrame(draw);
  }
@@ -1700,4 +1811,229 @@ export function drawHerdScene(g,w,h,s){
  for(let i=0;i<n;i++){const x=22+i*24,y=35;g.globalAlpha=i<s.penned?1:.38;g.fillStyle=i<s.penned?L.ok:L.text;
   g.beginPath();g.ellipse(x,y,7,4.4,0,0,TAU);g.fill();g.beginPath();g.ellipse(x+7.5,y-.5,3,2.8,0,0,TAU);g.fill();
   g.strokeStyle=g.fillStyle;g.lineWidth=1.3;g.beginPath();g.moveTo(x+7,y-2.5);g.quadraticCurveTo(x+7,y-5.5,x+10,y-5);g.stroke();g.globalAlpha=1;}
+}
+
+/* ---------------------------------------------------------------- «Шишкобой»: an autumn taiga from the side, a Siberian cedar that
+ * sways, the man with the колот at its foot, the birch-bark box on the moss. Field 1000 x 1400 (CONES), ground at 1340. */
+
+export const CONES_LOOK={
+ day:{sky:['#c9dfe9','#f4ead0'],sun:'#fff3cc',ridgeFar:'#a9bfb2',ridgeMid:'#7b9a86',ridgeNear:'#55765f',larch:'#d9a93c',larchDark:'#b4842a',
+  moss:['#8aa862','#6f8e4c'],mossDark:'#5a7a3f',lichen:'#d3dbab',berry:'#f39a3a',berryRed:'#c8343d',leaf:'#3f6a3a',
+  trunk:'#80604a',trunkDark:'#5b4130',bark:'#9c7a62',crown:['#2c5443','#3a6a52','#4d8164'],needle:'#24473a',
+  cone:'#7d5140',coneDark:'#4d3026',coneLight:'#b08064',twig:'#9a927f',twigDark:'#615a4c',
+  birch:'#ecd09a',birchDark:'#3b2a1e',birchEdge:'#c4954f',strap:'#7a5a3c',heap:'#8a5a44',
+  coat:'#55667c',coatDark:'#3c4a5c',hat:'#6a4a32',fur:'#c9a77c',face:'#e9c39d',pole:'#a47d55',poleDark:'#6e5036',mallet:'#8c6848',malletEnd:'#d2b088',
+  shadow:'#22301c',rim:'#fbf4e2',rimA:.8,chip:'#ffffffcc',text:'#22333a',ok:'#3f8f4e',good:'#b87a12',miss:'#6d6d6d',
+  ring:'#fff3c4',ringEdge:'#5b4a1e',track:'#22333a',fire:'#f6a43a',glow:'#ffcf7a',stump:'#a3876b'},
+ night:{sky:['#122038','#2b4060'],sun:'#f3edc8',ridgeFar:'#2e4252',ridgeMid:'#243747',ridgeNear:'#1b2c37',larch:'#8a7038',larchDark:'#6c5629',
+  moss:['#33482f','#283c27'],mossDark:'#203220',lichen:'#6f7a5a',berry:'#d0853a',berryRed:'#a33a40',leaf:'#24402a',
+  trunk:'#5e4838',trunkDark:'#43322a',bark:'#73594a',crown:['#1d3a31','#27493c','#33594a'],needle:'#152d24',
+  cone:'#8f6250',coneDark:'#5e3d30',coneLight:'#c09276',twig:'#a8a08e',twigDark:'#6f685a',
+  birch:'#b99c6c',birchDark:'#24190f',birchEdge:'#8c6a3a',strap:'#6a4e34',heap:'#9a6a52',
+  coat:'#47566a',coatDark:'#323e4e',hat:'#5a3f2b',fur:'#9c805e',face:'#cfa985',pole:'#8a6948',poleDark:'#5c432e',mallet:'#79593d',malletEnd:'#b8987a',
+  shadow:'#050d0a',rim:'#efe3c6',rimA:.6,chip:'#0b1a26cc',text:'#e8f1f2',ok:'#7fd18e',good:'#f0c05a',miss:'#a9b2b6',
+  ring:'#fff3c4',ringEdge:'#3a2b1b',track:'#e8f1f2',fire:'#ffb24a',glow:'#ffcf7a',stump:'#6d5a48'}
+};
+const CN_GROUND=1340,CN_RIM=1270;
+export function conesLayout(w,h){
+ const k=Math.min(w/1040,(h-4)/1400);
+ return {k,x:Math.round((w-1000*k)/2),y:Math.round(h-1400*k)};
+}
+const cnAt=(lay,x,y)=>[lay.x+x*lay.k,lay.y+y*lay.k];
+
+/* the cedar's lean (field units, + to the right) at time t from the plan's swing extremes [[t, side, amp], ...] */
+export function conesLean(ext,t){
+ if(!ext.length)return 0;
+ if(t<=ext[0][0]){const u=t/ext[0][0];return ext[0][1]*ext[0][2]*(1-Math.cos(Math.PI*u))/2;}
+ for(let i=0;i<ext.length-1;i++){const [a,s,am]=ext[i],[b,,bm]=ext[i+1];
+  if(t<=b){const u=(t-a)/(b-a),c=(1+Math.cos(Math.PI*u))/2;return s*(am*c-bm*(1-c));}}
+ const e=ext[ext.length-1];return e[1]*e[2];
+}
+/* the metronome: where the needle is (-1 left .. 1 right, linear in time) and how wide the beat zone is on that swing */
+export function conesMeter(ext,t,win){
+ for(let i=0;i<ext.length-1;i++){const [a,s]=ext[i],[b]=ext[i+1];
+  if(t<=b){const u=t<a?0:(t-a)/(b-a);return {p:s*(1-2*u),zone:Math.min(.45,2*win/(b-a)),near:Math.min(Math.abs(t-a),Math.abs(b-t))<=win};}}
+ return {p:0,zone:.1,near:false};
+}
+
+function taigaRidge(g,w,base,hgt,col,seed,teeth){
+ g.fillStyle=col;g.beginPath();g.moveTo(-4,base+hgt*2);
+ const n=Math.ceil(w/teeth)+2;
+ for(let i=0;i<=n;i++){const x=i*teeth-teeth*hash(seed,7),hh=hgt*(.55+hash(i,seed)*.6),y=base-hh;
+  g.lineTo(x-teeth*.45,base-hh*.25);g.lineTo(x,y);g.lineTo(x+teeth*.45,base-hh*.25);}
+ g.lineTo(w+4,base+hgt*2);g.fill();
+}
+function taigaFir(g,x,y,t,c1,c2){
+ g.fillStyle=c2;g.fillRect(x-t*.06,y-t*.25,t*.12,t*.3);
+ for(let l=0;l<4;l++){g.fillStyle=l%2?c1:c2;g.beginPath();g.moveTo(x-t*(.42-l*.08),y-t*(.18+l*.26));g.lineTo(x,y-t*(.62+l*.26));g.lineTo(x+t*(.42-l*.08),y-t*(.18+l*.26));g.fill();}
+}
+function taigaLarch(g,x,y,t,L){            // a narrow golden spire, the shaded side darker
+ g.fillStyle=L.trunkDark;g.fillRect(x-t*.04,y-t*.2,t*.08,t*.22);
+ g.fillStyle=L.larch;g.beginPath();g.moveTo(x-t*.3,y-t*.12);g.quadraticCurveTo(x-t*.16,y-t*.7,x,y-t*1.25);g.quadraticCurveTo(x+t*.16,y-t*.7,x+t*.3,y-t*.12);g.fill();
+ g.fillStyle=L.larchDark;g.beginPath();g.moveTo(x,y-t*1.25);g.quadraticCurveTo(x+t*.16,y-t*.7,x+t*.3,y-t*.12);g.lineTo(x+t*.05,y-t*.14);g.fill();
+}
+function conesBackdrop(g,w,h,lay,L,s){
+ const k=lay.k,[,gy]=cnAt(lay,0,CN_GROUND);
+ const sky=g.createLinearGradient(0,0,0,gy);sky.addColorStop(0,L.sky[0]);sky.addColorStop(1,L.sky[1]);g.fillStyle=sky;g.fillRect(0,0,w,gy+2);
+ const sx=w*.8,sy=Math.max(70,lay.y+150*k);
+ if(s.night){g.fillStyle=L.sun;for(let i=0;i<34;i++){g.globalAlpha=.35+hash(i,4)*.55;g.fillRect(hash(i,1)*w,hash(i,2)*(gy*.55),1.6,1.6);}g.globalAlpha=1;
+  g.beginPath();g.arc(sx,sy,12,0,TAU);g.fill();g.fillStyle=L.sky[0];g.beginPath();g.arc(sx+6,sy-3,11,0,TAU);g.fill();}
+ else{g.fillStyle=L.sun;g.globalAlpha=.55;g.beginPath();g.arc(sx,sy,24,0,TAU);g.fill();g.globalAlpha=1;g.beginPath();g.arc(sx,sy,14,0,TAU);g.fill();}
+ // three bands of taiga on the hills, the far one pale; golden larches in the middle band
+ const t=Math.max(14,46*k);
+ taigaRidge(g,w,gy-300*k,120*k+10,L.ridgeFar,3,t*1.1);
+ taigaRidge(g,w,gy-170*k,110*k+8,L.ridgeMid,5,t*.9);
+  taigaRidge(g,w,gy-70*k,90*k+6,L.ridgeNear,9,t*.8);
+ for(let i=0;i<Math.ceil(w/(t*1.3));i++){const x=(i+hash(i,51)*.6)*t*1.3,y=gy-30*k+hash(i,52)*24*k;
+  if(Math.abs(x-lay.x-500*k)<260*k)continue;
+  if(hash(i,53)<.3)taigaLarch(g,x,y,t*(1.2+hash(i,54)*.5),L);else taigaFir(g,x,y,t*(1.6+hash(i,55)*.8),L.crown[1],L.crown[0]);}
+ // the moss floor: lichen, cloudberries (orange), lingonberries (red), a stump
+ const m=g.createLinearGradient(0,gy,0,h);m.addColorStop(0,L.moss[0]);m.addColorStop(1,L.moss[1]);g.fillStyle=m;g.fillRect(0,gy,w,h-gy);
+ g.fillStyle=L.mossDark;g.globalAlpha=.6;for(let i=0;i<40;i++){g.beginPath();g.ellipse(hash(i,61)*w,gy+6+hash(i,62)*(h-gy-6),6+hash(i,63)*14,2.4,0,0,TAU);g.fill();}g.globalAlpha=1;
+ for(let i=0;i<26;i++){const x=hash(i,71)*w,y=gy+4+hash(i,72)*Math.max(4,h-gy-8),c=hash(i,73);
+  if(c<.4){g.fillStyle=L.lichen;g.globalAlpha=.8;for(let p=0;p<4;p++){g.beginPath();g.arc(x+p*2.4-3,y-(p%2)*1.6,1.8,0,TAU);g.fill();}g.globalAlpha=1;}
+  else{g.strokeStyle=L.leaf;g.lineWidth=1.2;g.beginPath();g.moveTo(x,y);g.lineTo(x,y-5);g.stroke();
+   g.fillStyle=c<.7?L.berry:L.berryRed;g.beginPath();g.arc(x,y-6,c<.7?2.6:1.9,0,TAU);g.fill();}}
+ const [stx]=cnAt(lay,900,0),sr=Math.max(9,34*k);g.fillStyle=L.trunkDark;rr(g,stx-sr,gy-sr*.8,sr*2,sr*.95,3);g.fill();
+ g.fillStyle=L.stump;g.beginPath();g.ellipse(stx,gy-sr*.8,sr,sr*.3,0,0,TAU);g.fill();
+ g.strokeStyle=L.trunkDark;g.lineWidth=1;g.beginPath();g.ellipse(stx,gy-sr*.8,sr*.55,sr*.16,0,0,TAU);g.stroke();
+ if(s.night){// a small campfire by the stump lights the floor
+  const fx=stx-sr*2.2,fy=gy+4,gl=g.createRadialGradient(fx,fy,2,fx,fy,120*k+30);gl.addColorStop(0,L.glow+'88');gl.addColorStop(1,L.glow+'00');
+  g.fillStyle=gl;g.fillRect(fx-200,fy-200,400,400);
+  g.fillStyle=L.trunkDark;g.fillRect(fx-9,fy-2,18,4);g.fillStyle=L.fire;g.beginPath();g.moveTo(fx-6,fy-1);g.quadraticCurveTo(fx-4,fy-14,fx,fy-18);g.quadraticCurveTo(fx+4,fy-12,fx+6,fy-1);g.fill();}
+}
+// The cedar: the trunk bends with the lean; heavy tiers of boughs follow it by their height.
+// Tiers [x offset, y, half-width, half-height]: the crown of a Siberian cedar is broad and rounded, dense to the top.
+const CEDAR_TIERS=[[0,200,70,46],[-20,265,118,54],[25,335,160,60],[-15,410,190,64],[20,485,205,66],[-10,560,195,62],[15,630,165,52]];
+const CONE_SPOTS=[];
+// cones sit near the tips of the boughs, in ones and twos, never in rows
+CEDAR_TIERS.forEach(([cx,cy,rw,rh],ti)=>{const n=ti?3:1;for(let i=0;i<n;i++){const id=ti*3+i,f=(hash(id,81)*2-1)*.82;
+ CONE_SPOTS.push([cx+f*rw,cy-rh*(.15+hash(id,84)*.45)*(1-f*f*.5),id]);
+ if(hash(id,88)<.3)CONE_SPOTS.push([cx+f*rw+(f<0?16:-16),cy-rh*(.05+hash(id,84)*.4),id+100]);}});
+CONE_SPOTS.sort((a,b)=>hash(a[2],83)-hash(b[2],83));
+const cedarLeanAt=(lean,y)=>lean*Math.max(0,(CN_GROUND-y)/(CN_GROUND-420));
+function cedarBough(g,x,y,rw,rh,col,edge,i){
+ g.fillStyle=col;g.beginPath();const n=18;
+ for(let a=0;a<=n;a++){const an=Math.PI+a/n*Math.PI,q=.9+hash(i*31+a,85)*.14;g.lineTo(x+Math.cos(an)*rw*q,y+Math.sin(an)*rh*q);}
+ for(let a=0;a<=n;a++){const f=1-a/n*2,q=a%2?1:.7;g.lineTo(x+f*rw,y+rh*.38*q+(1-f*f)*rh*.25);}   // the needle fringe underneath
+ g.fill();
+ g.strokeStyle=edge;g.lineWidth=1;g.globalAlpha=.5;
+ for(let t=0;t<7;t++){const f=(hash(i*7+t,86)*2-1)*.85,px=x+f*rw,py=y-rh*.2+hash(i*7+t,87)*rh*.5;g.beginPath();g.moveTo(px-rw*.08,py);g.lineTo(px,py-rh*.22);g.lineTo(px+rw*.08,py);g.stroke();}
+ g.globalAlpha=1;
+}
+function cedarArt(g,lay,L,lean,left,total,shake){
+ const k=lay.k,[bx,by]=cnAt(lay,500,CN_GROUND),jig=shake?Math.sin(shake*40)*(1-shake)*5*k:0;
+ const X=(x,y)=>cnAt(lay,500+x+cedarLeanAt(lean,y),y)[0]+jig*(CN_GROUND-y)/900,Y=y=>cnAt(lay,0,y)[1];
+ g.fillStyle=L.shadow;g.globalAlpha=.25;g.beginPath();g.ellipse(bx,by+3,110*k,16*k,0,0,TAU);g.fill();g.globalAlpha=1;
+ // roots and trunk up to the top tier
+ 
+ const ty=170,mid=720;
+ // the root flare goes over the foot of the trunk, outlined on the sides only
+ const flare=()=>{g.fillStyle=L.trunk;g.beginPath();g.moveTo(bx-58*k,by+2);g.quadraticCurveTo(bx-32*k,by-40*k,X(-25,CN_GROUND-110),Y(CN_GROUND-110));g.lineTo(X(25,CN_GROUND-110),Y(CN_GROUND-110));g.quadraticCurveTo(bx+32*k,by-40*k,bx+58*k,by+2);g.fill();
+  g.strokeStyle=L.trunkDark;g.lineWidth=Math.max(1,2*k);g.beginPath();g.moveTo(bx-58*k,by+2);g.quadraticCurveTo(bx-32*k,by-40*k,X(-25,CN_GROUND-110),Y(CN_GROUND-110));g.moveTo(X(25,CN_GROUND-110),Y(CN_GROUND-110));g.quadraticCurveTo(bx+32*k,by-40*k,bx+58*k,by+2);g.stroke();};
+ g.fillStyle=L.trunk;g.beginPath();g.moveTo(bx-28*k,by);g.quadraticCurveTo(X(-26,mid),Y(mid),X(-7,ty),Y(ty));g.lineTo(X(7,ty),Y(ty));g.quadraticCurveTo(X(26,mid),Y(mid),bx+28*k,by);g.fill();
+ flare();
+ g.strokeStyle=L.trunkDark;g.lineWidth=Math.max(1,2.4*k);
+ for(let i=0;i<12;i++){const y=CN_GROUND-90-i*58,x=X((hash(i,91)-.5)*26,y);g.beginPath();g.moveTo(x,Y(y));g.lineTo(x+(hash(i,92)-.5)*5*k,Y(y)-24*k);g.stroke();}
+ // tiers back to front: the shaded underside first, then the lit top
+ CEDAR_TIERS.forEach(([cx,cy,rw,rh],i)=>{const x=X(cx,cy),y=Y(cy);
+  g.strokeStyle=L.trunkDark;g.lineWidth=Math.max(1.5,8*k);g.beginPath();g.moveTo(X(0,cy+20),Y(cy+20));g.lineTo(x+(cx>=0?1:-1)*rw*.5*k,y);g.stroke();
+  cedarBough(g,x,y+rh*.25*k,rw*k,rh*k,L.crown[0],L.needle,i);});
+ CEDAR_TIERS.forEach(([cx,cy,rw,rh],i)=>{cedarBough(g,X(cx,cy)-rw*.06*k,Y(cy)-rh*.12*k,rw*.86*k,rh*.78*k,L.crown[1],L.needle,i+20);
+  cedarBough(g,X(cx,cy)-rw*.18*k,Y(cy)-rh*.32*k,rw*.5*k,rh*.46*k,L.crown[2],L.needle,i+40);});
+ // the cones still on the tree sit on the tiers: one spot per cone left, up to all spots
+ const shown=Math.min(CONE_SPOTS.length,Math.ceil(left*CONE_SPOTS.length/Math.max(1,total)));
+ for(let i=0;i<shown;i++){const [cx,cy]=CONE_SPOTS[i];coneArt(g,X(cx,cy),Y(cy),Math.max(4,14*k),0,L,true,true);}
+}
+export function coneArt(g,x,y,s,ang,L,upright,onTree){         // s: half-length in px
+ g.save();g.translate(x,y);g.rotate(upright?0:ang);
+ g.fillStyle=L.coneDark;g.beginPath();g.ellipse(0,0,s*.62,s,0,0,TAU);g.fill();
+ if(!onTree){g.strokeStyle=L.rim;g.globalAlpha=L.rimA*.7;g.lineWidth=1.2;g.stroke();g.globalAlpha=1;}
+ g.fillStyle=L.cone;g.beginPath();g.ellipse(0,-s*.06,s*.52,s*.86,0,0,TAU);g.fill();
+ g.strokeStyle=L.coneDark;g.lineWidth=Math.max(.8,s*.1);
+ for(let r=-2;r<=2;r++){g.beginPath();g.moveTo(-s*.5,r*s*.32);g.quadraticCurveTo(0,r*s*.32+s*.16,s*.5,r*s*.32);g.stroke();}
+ g.fillStyle=L.coneLight;g.beginPath();g.ellipse(-s*.18,-s*.38,s*.12,s*.22,-.3,0,TAU);g.fill();
+ g.restore();
+}
+function twigArt(g,x,y,s,ang,L){
+ g.save();g.translate(x,y);g.rotate(ang);g.lineCap='round';
+ g.strokeStyle=L.rim;g.globalAlpha=L.rimA*.6;g.lineWidth=Math.max(3,s*.3);g.beginPath();g.moveTo(-s,0);g.lineTo(s,0);g.stroke();g.globalAlpha=1;
+ g.strokeStyle=L.twigDark;g.lineWidth=Math.max(2,s*.2);g.beginPath();g.moveTo(-s,0);g.lineTo(s,0);g.moveTo(-s*.2,0);g.lineTo(s*.2,-s*.5);g.moveTo(s*.4,0);g.lineTo(s*.75,s*.4);g.stroke();
+ g.strokeStyle=L.twig;g.lineWidth=Math.max(1,s*.09);g.beginPath();g.moveTo(-s*.95,-s*.04);g.lineTo(s*.95,-s*.04);g.stroke();
+ g.restore();
+}
+// The колот: a log mallet on a long handle; its foot rests on the moss left of the trunk, the man pulls it back and lets it strike.
+function kolotArt(g,lay,L,swing){               // swing: 0 at rest against the trunk, 1 pulled fully back
+ const k=lay.k,[fx,fy]=cnAt(lay,255,CN_GROUND-4),len=Math.hypot(500-30-255,CN_GROUND-4-1050)*k,a0=-Math.atan2(CN_GROUND-4-1050,500-30-255),a=a0-swing*.42;
+ const hx=fx+Math.cos(a)*len,hy=fy+Math.sin(a)*len;
+ // the man: boots, coat, cap with ear flaps; hands on the handle
+ const [mx,my]=cnAt(lay,190,CN_GROUND),s=Math.max(12,52*k);
+ const hand=(f)=>[fx+Math.cos(a)*len*f,fy+Math.sin(a)*len*f];
+ const [h1x,h1y]=hand(.3),[h2x,h2y]=hand(.46);
+ g.fillStyle=L.shadow;g.globalAlpha=.25;g.beginPath();g.ellipse(mx,my+2,s*1.1,s*.25,0,0,TAU);g.fill();g.globalAlpha=1;
+ g.fillStyle=L.coatDark;rr(g,mx-s*.42,my-s*1.3,s*.3,s*1.3,s*.1);g.fill();rr(g,mx+s*.06,my-s*1.3,s*.3,s*1.3,s*.1);g.fill();
+ g.fillStyle=L.coat;rr(g,mx-s*.55,my-s*2.75,s*1.1,s*1.6,s*.3);g.fill();
+ g.strokeStyle=L.rim;g.globalAlpha=L.rimA*.6;g.lineWidth=1.2;g.stroke();g.globalAlpha=1;
+ g.strokeStyle=L.coatDark;g.lineWidth=Math.max(3,s*.22);g.lineCap='round';
+ g.beginPath();g.moveTo(mx+s*.2,my-s*2.45);g.lineTo(h1x,h1y);g.moveTo(mx+s*.3,my-s*2.2);g.lineTo(h2x,h2y);g.stroke();
+ g.fillStyle=L.face;g.beginPath();g.arc(mx+s*.05,my-s*3.05,s*.34,0,TAU);g.fill();
+ g.fillStyle=L.hat;g.beginPath();g.ellipse(mx+s*.05,my-s*3.3,s*.42,s*.3,0,Math.PI,TAU);g.fill();rr(g,mx-s*.36,my-s*3.32,s*.2,s*.5,s*.08);g.fill();g.fillStyle=L.fur;rr(g,mx-s*.4,my-s*3.4,s*.9,s*.14,s*.07);g.fill();g.fillStyle=L.text;g.fillRect(mx+s*.2,my-s*3.12,s*.07,s*.07);
+ // handle and head
+ g.strokeStyle=L.poleDark;g.lineWidth=Math.max(3,9*k);g.beginPath();g.moveTo(fx,fy);g.lineTo(hx,hy);g.stroke();
+ g.strokeStyle=L.pole;g.lineWidth=Math.max(1.5,5*k);g.beginPath();g.moveTo(fx,fy);g.lineTo(hx,hy);g.stroke();
+ g.save();g.translate(hx,hy);g.rotate(a+Math.PI/2);
+ const hw=Math.max(9,34*k),hl=Math.max(20,78*k);
+ g.fillStyle=L.mallet;rr(g,-hl*.5,-hw*.5,hl,hw,hw*.25);g.fill();g.strokeStyle=L.rim;g.globalAlpha=L.rimA*.6;g.lineWidth=1.2;g.stroke();g.globalAlpha=1;
+ g.fillStyle=L.malletEnd;g.beginPath();g.ellipse(hl*.5,0,hw*.18,hw*.5,0,0,TAU);g.fill();g.beginPath();g.ellipse(-hl*.5,0,hw*.18,hw*.5,0,0,TAU);g.fill();
+ g.restore();
+}
+// The birch-bark basket: woven strips, a dark mouth with the heap of caught cones, loop handles at the sides.
+function korobArt(g,lay,L,x,caught){
+ const k=lay.k,[cx,rim]=cnAt(lay,x,CN_RIM),[,bot]=cnAt(lay,0,CN_GROUND+6),hw=64*k,mh=Math.max(3,12*k);
+ g.fillStyle=L.shadow;g.globalAlpha=.3;g.beginPath();g.ellipse(cx,bot+1,hw*1.2,Math.max(3,10*k),0,0,TAU);g.fill();g.globalAlpha=1;
+ for(const d of [-1,1]){g.strokeStyle=L.strap;g.lineWidth=Math.max(2.5,7*k);g.beginPath();g.ellipse(cx+d*hw*1.02,rim+(bot-rim)*.3,hw*.22,(bot-rim)*.22,0,d<0?Math.PI*.5:-Math.PI*.5,d<0?Math.PI*1.5:Math.PI*.5);g.stroke();}
+ g.fillStyle=L.birch;g.beginPath();g.moveTo(cx-hw,rim);g.lineTo(cx-hw*.86,bot);g.quadraticCurveTo(cx,bot+mh*.5,cx+hw*.86,bot);g.lineTo(cx+hw,rim);g.closePath();g.fill();
+ g.save();g.clip();
+ const cell=Math.max(6,18*k);g.fillStyle=L.birchEdge;
+ for(let r=0;r*cell<bot-rim+cell;r++)for(let c=-6;c<=6;c++)if((r+c)%2===0)g.fillRect(cx+c*cell-cell/2,rim+r*cell,cell,cell);
+ g.strokeStyle=L.birchDark;g.globalAlpha=.25;g.lineWidth=1;for(let c=-6;c<=6;c++){g.beginPath();g.moveTo(cx+c*cell-cell/2,rim);g.lineTo(cx+c*cell-cell/2,bot+mh);g.stroke();}g.globalAlpha=1;
+ g.restore();
+ g.strokeStyle=L.rim;g.globalAlpha=L.rimA;g.lineWidth=1.4;g.beginPath();g.moveTo(cx-hw,rim);g.lineTo(cx-hw*.86,bot);g.quadraticCurveTo(cx,bot+mh*.5,cx+hw*.86,bot);g.lineTo(cx+hw,rim);g.stroke();g.globalAlpha=1;
+ // the mouth: dark inside, the heap of cones rises with the catch
+ g.fillStyle=L.birchDark;g.beginPath();g.ellipse(cx,rim,hw,mh,0,0,TAU);g.fill();
+ if(caught>0){const heap=Math.min(1,caught/30);
+  for(let i=0;i<Math.min(12,2+Math.ceil(caught/3));i++){const f=hash(i,101)*2-1,px=cx+f*hw*.75,py=rim-(1-f*f)*heap*16*k-hash(i,102)*4*k;coneArt(g,px,py,Math.max(3.5,10*k),(hash(i,103)-.5)*2.4,L,false,true);}}
+ g.strokeStyle=L.strap;g.lineWidth=Math.max(2,5*k);g.beginPath();g.ellipse(cx,rim,hw,mh,0,0,TAU);g.stroke();
+}
+/* s: {night, t, ext, win, left, total, caught, basket, target, air [{x,y,vx,vy,br}], ground [{x,br}],
+ *     swing 0..1 (the колот), shake 0..1|0, say {text, kind, age 0..1}|null, ready} */
+export function drawConesScene(g,w,h,s){
+ const L=CONES_LOOK[s.night?'night':'day'],lay=conesLayout(w,h),k=lay.k,lean=conesLean(s.ext,s.t);
+ conesBackdrop(g,w,h,lay,L,s);
+ for(const c of s.ground){const [x,y]=cnAt(lay,c.x,CN_GROUND+10);if(c.br)twigArt(g,x,y,Math.max(8,26*k),.1,L);else coneArt(g,x,y,Math.max(4,11*k),1.4+hash(c.x,7),L);}
+ cedarArt(g,lay,L,lean,s.left,s.total,s.shake);
+ kolotArt(g,lay,L,s.swing);
+ if(s.target!=null&&Math.abs(s.target-s.basket)>24){const [x,y]=cnAt(lay,s.target,CN_GROUND+10),r=Math.max(9,30*k);
+  for(const [c,lw] of [[L.ringEdge,3.6],[L.ring,2]]){g.strokeStyle=c;g.lineWidth=lw;g.setLineDash([5,4]);g.beginPath();g.ellipse(x,y,r*1.4,r*.45,0,0,TAU);g.stroke();}g.setLineDash([]);}
+ korobArt(g,lay,L,s.basket,s.caught);
+ for(const c of s.air){const [x,y]=cnAt(lay,c.x,c.y),ang=Math.atan2(c.vy,c.vx*1.6)+Math.PI/2;
+  g.strokeStyle=L.rim;g.globalAlpha=.3;g.lineWidth=Math.max(2,6*k);g.lineCap='round';g.beginPath();g.moveTo(x,y);g.lineTo(x-c.vx/16*3*k,y-c.vy/16*3*k);g.stroke();g.globalAlpha=1;
+  if(c.br)twigArt(g,x,y,Math.max(9,30*k),ang*1.7,L);else coneArt(g,x,y,Math.max(5,15*k),ang,L);}
+ if(s.say){const [x,y]=cnAt(lay,300,980-s.say.age*70),fs=Math.max(13,Math.round(30*k));g.globalAlpha=s.say.age<.7?1:(1-s.say.age)/.3;
+  g.font=`700 ${fs}px system-ui`;g.textAlign='center';const tw=g.measureText(s.say.text).width;
+  g.fillStyle=L.chip;rr(g,x-tw/2-8,y-fs*.95,tw+16,fs*1.35,8);g.fill();
+  g.fillStyle={hit:L.ok,near:L.good,miss:L.miss}[s.say.kind];g.fillText(s.say.text,x,y);g.globalAlpha=1;}
+ // the chip: cones in the box and on the tree
+ g.fillStyle=L.chip;rr(g,6,6,168,44,10);g.fill();
+ g.font='650 12px system-ui';g.fillStyle=L.text;g.textAlign='left';g.fillText(`В коробе ${s.caught} из ${s.total}`,14,22);
+ g.font='500 11px system-ui';g.globalAlpha=.8;g.fillText(`на кедре ещё ${s.left}`,14,39);g.globalAlpha=1;
+ coneArt(g,156,28,9,0,L,true);
+ // the metronome: the needle runs side to side with the cedar; its ends are the beat zones
+ const b=conesMeter(s.ext,s.t,s.win),mw=Math.min(150,w*.36),mx=w-mw/2-10,my=30;
+ g.fillStyle=L.chip;rr(g,mx-mw/2-4,6,mw+8,44,10);g.fill();
+ g.strokeStyle=L.track;g.globalAlpha=.25;g.lineWidth=6;g.lineCap='round';g.beginPath();g.moveTo(mx-mw/2+8,my);g.lineTo(mx+mw/2-8,my);g.stroke();g.globalAlpha=1;
+ const span=mw/2-8;
+ for(const d of [-1,1]){g.strokeStyle=L.ok;g.lineWidth=6;g.globalAlpha=b.near&&Math.sign(b.p)===d?1:.55;g.beginPath();g.moveTo(mx+d*span,my);g.lineTo(mx+d*span*(1-b.zone),my);g.stroke();}g.globalAlpha=1;
+ const nx=mx+b.p*span;g.fillStyle=b.near&&s.ready?L.ok:L.text;g.beginPath();g.arc(nx,my,b.near&&s.ready?7:5.5,0,TAU);g.fill();
+ g.font='500 10px system-ui';g.fillStyle=L.text;g.globalAlpha=.75;g.textAlign='center';g.fillText(s.ready?'бей на краю':'замах…',mx,my+15);g.globalAlpha=1;
 }

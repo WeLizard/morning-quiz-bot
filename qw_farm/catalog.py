@@ -635,7 +635,7 @@ def validate():
         assert all(type(q) is int and q>0 for q in r['outputs'].values())
         assert r['kind'] in {'forest', 'fishing', 'expedition', 'land'} and r['category'] == r['kind']
         assert (r['kind'] == 'land') == bool(r.get('land')) and (r['kind'] != 'land' or (
-            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack', 'split', 'shoal', 'herd'}))
+            ROUTES[r['land']]['kind'] == 'expedition' and r['level'] >= ROUTES[r['land']]['level'] and r.get('game') in {'weave', 'root', 'pack', 'split', 'shoal', 'herd', 'cones'}))
         assert (r['kind'] == 'expedition') == (r.get('game') == 'trek') and bool(r.get('joint')) >= (r.get('game') == 'pack')
         assert not r.get('joint') or (r['kind'] == 'expedition' or r.get('game') == 'pack') and all(
             q % 2 == 0 for q in [*r['inputs'].values(), *r['outputs'].values(), r['cost']])           # halves
@@ -1347,6 +1347,17 @@ for _id, _n, _b, _inp, _out, _t, _p, _col in (
         ('salt_tea', 'Чай по-горному', 'teahouse', {'tea': 1, 'yak_milk': 2, 'salt': 1}, 2, 600, 87, '#d9b98a')):
     ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='product')
     RECIPES[_id] = dict(id=_id, name=_n, building=_b, inputs=_inp, outputs={_id: _out}, seconds=_t, level=36, xp=_xp_r9(_b, _t))
+# The taiga's raw (§4а.7): cedar nuts, cloudberries and resin from the «Северная тайга». Product prices by the workshop law;
+# the pine soap waits for the soap works (L38).
+for _id, _n, _p, _col in (('cedar_nuts', 'Кедровые орехи', 24, '#8a5a3c'), ('cloudberry', 'Морошка', 22, '#f2a03a'),
+                          ('resin', 'Смола', 18, '#d99a2b')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='expedition', level=37)
+for _id, _n, _b, _inp, _out, _t, _p, _lv, _col in (
+        ('cedar_oil', 'Кедровое масло', 'oil_press', {'cedar_nuts': 4}, 1, 1200, 220, 37, '#d8b24a'),
+        ('cloudberry_jam', 'Морошковое варенье', 'kitchen', {'cloudberry': 3, 'honey': 1}, 2, 1200, 118, 37, '#f0a03c'),
+        ('pine_soap', 'Хвойное мыло', 'soapery', {'resin': 2, 'oil': 1}, 3, 900, 65, 38, '#6f9a6a')):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='product')
+    RECIPES[_id] = dict(id=_id, name=_n, building=_b, inputs=_inp, outputs={_id: _out}, seconds=_t, level=_lv, xp=_xp_r9(_b, _t))
 
 # Dye consumers (FARM_DYEWORKS_AND_ENDGAME.md §3.4): dyed yarn in the dyeworks (open from its level, the dye may come from
 # Сорока), festive flags, ribbons and costumes in the tailor's shop. Prices follow the workshop law (value in + AV) / qty.
@@ -1376,7 +1387,8 @@ DYE_GOODS = ('indigo_linen', 'madder_linen', 'saffron_linen', 'indigo_yarn', 'ma
 EXPEDITION_LEVEL = 30
 for _id, _n, _p, _col in (('river_pearl', 'Речная жемчужина', 1500, '#e6e2f0'), ('kurgan_bead', 'Бусина из кургана', 2400, '#4f9e9a'),
                           ('silk_skein', 'Моток шёлка-сырца', 3200, '#efe3c2'), ('ammonite', 'Аммонит', 2000, '#c9a77c'),
-                          ('amber', 'Янтарь', 2600, '#e9a23b'), ('edelweiss', 'Эдельвейс', 2800, '#eef0e6')):
+                          ('amber', 'Янтарь', 2600, '#e9a23b'), ('edelweiss', 'Эдельвейс', 2800, '#eef0e6'),
+                          ('birch_letter', 'Берестяная грамота', 3000, '#e6cf9c')):
     ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='find', level=EXPEDITION_LEVEL)
 ROUTES.update({
  'flood_meadows': dict(id='flood_meadows', name='Заливные луга', kind='expedition', category='expedition', level=30, seconds=8 * 3600, cost=400,
@@ -1408,6 +1420,10 @@ ROUTES.update({
     seconds=12 * 3600, cost=800, description='Над перевалом — летние пастбища. Яков доят прямо на склоне, а травы там пахнут сильнее, чем в долине.',
     inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'mountain_herbs': 8, 'yak_milk': 6}, xp=230, specialty='expedition',
     icon='yak_milk', game='trek', rare='edelweiss'),
+ 'north_taiga': dict(id='north_taiga', name='Северная тайга', kind='expedition', category='expedition', level=37,
+    seconds=12 * 3600, cost=900, description='За болотами — тайга. Кедры роняют шишки, на мху горит морошка, со стволов течёт смола.',
+    inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'cedar_nuts': 6, 'cloudberry': 6, 'resin': 4}, xp=240,
+    specialty='expedition', icon='cedar_nuts', game='trek', rare='birch_letter'),
  'meadow_weaving': dict(id='meadow_weaving', name='Отмели с вайдой', kind='land', category='land', land='flood_meadows', level=30,
     seconds=2 * 3600, cost=30, inputs={'bread': 1}, outputs={'woad': 4, 'herbs': 2}, xp=30, specialty='land', icon='woad',
     description='Знакомые отмели Заливных лугов. Вайду носят в плетёных корзинах: сплетёшь крепкую — унесёшь больше.', game='weave'),
@@ -1431,6 +1447,10 @@ ROUTES.update({
     seconds=3 * 3600, cost=50, inputs={'bread': 1, 'tea': 1}, outputs={'yak_milk': 4, 'mountain_herbs': 2}, xp=50, specialty='land',
     icon='yak_milk', description='Яков сводят со склона на дойку. Собака гонит стадо, а ворота в каменных оградах стоят вразнобой.',
     game='herd'),
+ 'taiga_cones': dict(id='taiga_cones', name='Кедровник', kind='land', category='land', land='north_taiga', level=37,
+    seconds=3 * 3600, cost=55, inputs={'bread': 1, 'tea': 1}, outputs={'cedar_nuts': 4, 'resin': 1}, xp=55, specialty='land',
+    icon='cedar_nuts', description='Шишки бьют колотом по стволу. Ударишь в такт качанию — посыплются, только успевай ловить коробом.',
+    game='cones'),
 })
 
 

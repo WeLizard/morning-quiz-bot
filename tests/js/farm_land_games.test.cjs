@@ -2,7 +2,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 // «Плетёнка», «Корень марены», «Раскол», «Сеть у косяка», «Перегон» and «Вьюк на двоих»: the client replay must equal the server replay on tests/fixtures/farm_trip_games/land.json
 // (built by qw_farm/land_games.py in tests/test_farm_land_games.py).
 const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/land_games.js'),'utf8').replace(/^import .*$/mg,'').replace(/export (const|function|class) /g,'$1 ');
-const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality packState packScore packFinish masterMove packTilt splitResult splitCut splitCost splitScore splitUnits shoalResult shoalAt shoalCatch herdResult herdStart herdStep herdScore herdWhistleOk herdPenned'.split(' ');
+const names='LAND WEAVE ROOT turn matched ends weaveResult rootResult rootStart rootStarts rootStep openBeads landResult landQuality packState packScore packFinish masterMove packTilt splitResult splitCut splitCost splitScore splitUnits shoalResult shoalAt shoalCatch herdResult herdStart herdStep herdScore herdWhistleOk herdPenned conesResult conesStart conesStep conesHit conesReady conesOver conesScore conesBeat'.split(' ');
 const ctx={Set,Map,Math,Object,String,Array,Number,JSON};
 vm.createContext(ctx);vm.runInContext(source+`\nglobalThis.api={${names.join(',')}};`,ctx);
 const api=ctx.api,data=JSON.parse(fs.readFileSync(path.join(__dirname,'../fixtures/farm_trip_games/land.json'),'utf8'));
@@ -91,5 +91,23 @@ test('herd: the shepherd pens all, the straight push jams, live stepping equals 
    api.herdStep(plan,st,data.rules);
   }
   assert.equal(api.herdScore(st,data.rules),c.result.score,c.name);assert.equal(st.t,c.result.end,c.name);
+ }
+});
+
+test('cones: on the beat fills the box, off the beat and a still box do not, live stepping equals the replay',()=>{
+ const cd=data.cases.filter(c=>c.kind==='cones');
+ assert.ok(cd.length>0);
+ const best=cd.filter(c=>c.name.endsWith('/perfect')).map(c=>c.result.score);
+ assert.ok(best.every(s=>s>=700),String(best));
+ assert.ok(cd.some(c=>c.name.endsWith('/still')&&c.result.score<400));
+ assert.ok(cd.some(c=>c.result===null));
+ for(const c of cd.filter(c=>c.result)){            // the client's own loop: the move and the hit apply at their step
+  const plan=data.plans[c.plan_ref],st=api.conesStart(plan,data.rules);let mi=0,hi=0;
+  while(st.t<c.log.end&&!api.conesOver(st,data.rules)){
+   if(mi<c.log.moves.length&&c.log.moves[mi][0]===st.t)st.target=c.log.moves[mi++][1];
+   if(hi<c.log.hits.length&&c.log.hits[hi]===st.t){assert.ok(api.conesReady(st,data.rules),c.name);api.conesHit(plan,st,data.rules);hi++;}
+   api.conesStep(plan,st,data.rules);
+  }
+  assert.equal(api.conesScore(st,data.rules),c.result.score,c.name);assert.equal(st.t,c.result.end,c.name);assert.equal(st.caught,c.result.caught,c.name);
  }
 });

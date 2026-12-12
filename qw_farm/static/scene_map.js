@@ -277,3 +277,18 @@ export class Minimap{
 // Swan feedings left today. The server's `left` is valid only for the Moscow day it was projected on (`day`); after midnight
 // a new day starts with the full limit, without waiting for the next projection.
 export function swansLeft(w,t){return w.day!==undefined&&w.day!==Math.floor((t+10800)/86400)?w.daily_limit:w.left;}
+// Finds around the farm (owner's choice 2026-12-12, «Утка и находки» option 1). Of the trees, bushes, flower patches and
+// stones the scene draws outside the fence, a few per kind carry a find today: the ones with the lowest hash of farm,
+// Moscow day and spot, so the choice stays put across reloads and devices. Taken spots drop out and the next one does
+// not appear: a kind shows only what is left of its daily count. The server counts the kind and never repeats a spot.
+export function findHash(text){let h=2166136261;for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h;}
+export function todayFinds(spots,farmId,day,daily,taken=[]){
+ const done=new Set(taken),used={},byKind={},out=[];
+ for(const id of taken){const k=id.split(':')[0];used[k]=(used[k]||0)+1;}
+ for(const s of spots)(byKind[s.kind]||=[]).push(s);
+ for(const [kind,list] of Object.entries(byKind)){
+  const rank=s=>findHash(`${farmId}:${day}:${s.id}`),ranked=[...list].sort((a,b)=>rank(a)-rank(b)||(a.id<b.id?-1:a.id>b.id?1:0));
+  out.push(...ranked.slice(0,daily?.[kind]||0).filter(s=>!done.has(s.id)));
+ }
+ return out;
+}

@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261211-solid-flock';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261212-finds';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -238,7 +238,10 @@ function renderToasts(){
   if(t.hint)body.append(el('span','Филиныч: ','sr-only'));body.append(el('span',toastText(t)));
   if(t.action){n.classList.add('has-action');body.append(button(t.action.label,()=>{toastList.splice(toastList.indexOf(t),1);renderToasts();t.action.fn();},'toast-action'));}return n;});
  const corner=$('owl-hints'),isHint=n=>corner&&n.classList.contains('owl-hint');
- $('toasts').replaceChildren(...nodes.filter(n=>!isHint(n)));if(corner)corner.replaceChildren(...nodes.filter(isHint));
+ // While a bubble is up, the other lines queue under it in the same corner: in the header they ran under the bubble (2026-12-12).
+ const hints=nodes.filter(isHint),rest=nodes.filter(n=>!isHint(n));
+ if(corner&&hints.length){$('toasts').replaceChildren();corner.replaceChildren(...hints,...rest);}
+ else{$('toasts').replaceChildren(...rest);if(corner)corner.replaceChildren();}
  if(toastList.length)toastTimer=setTimeout(renderToasts,Math.max(60,Math.min(...toastList.map(t=>t.until))-Date.now()+30));
 }
 const rateUntil={read:0,write:0};
@@ -847,6 +850,7 @@ function clickObject(o,cell){hideStoneSpeech();
  if(o.type==='lake'){selectTab('lake');return;}
  if(o.type==='arbor'){selectTab('arbor');return;}
  if(o.type==='stone'){showStoneSpeech();return;}
+ if(o.type==='find'){if(own())command('forage',{spot:o.spot}).then(ok=>{if(ok)scene.burst(o,'#e8c25a');});return;}
  if(o.type==='machine'){if(own())tapMachine(o.machine);return;}
  if(o.type==='tree'&&own()&&ORCH.ripe(o,now())){command('harvest',{object:o.id,revision:o.revision}).then(ok=>{if(ok)scene.burst(o);});return;}
  if(o.type==='plot'&&own()){
@@ -1518,7 +1522,7 @@ function renderVisit(p){heading('В гостях','У СОСЕДА ВСЕГДА 
 function renderMischief(p,f){
  const c=card('Шалости',f.guarded?'У соседа Пёс Дружок: иногда ловит, штраф 20 монет хозяину':'Пса у соседа нет','helper_dog');
  note('Подпусти безвредного гостя: хозяин прогонит его одним нажатием.',c);
- const row=el('div',null,'qw-btn-row mischief-pranks');row.setAttribute('role','group');row.setAttribute('aria-label','Кого подпустить к соседу');
+ const row=el('div',null,'qw-btn-row qw-equal');row.setAttribute('role','group');row.setAttribute('aria-label','Кого подпустить к соседу');
  for(const [kind,label]of [['goose','Гусь'],['raccoon','Енот'],['goat','Коза']])row.append(button(label,()=>command('prank',{kind},f.id),'secondary'));
  const stack=el('div',null,'qw-btn-stack');stack.append(row,button('Стащить мелочь со склада',()=>command('pinch',{},f.id),'secondary wide'));c.append(stack);
  note('Со склада берётся одна штука того, чего у соседа больше двадцати. С созревшей грядки — пара штук: нажми на неё.',c);p.append(c);
@@ -1883,6 +1887,7 @@ function renderLake(p){
  heading('Озеро','ТИХАЯ ВОДА, ХОРОШИЙ УЛОВ');
  note('Рыбачить можно прямо с берега. Причал строится у Филиныча: собери материалы проекта в складе и заверши этап в доме.',p);
  renderSwans(p);
+ renderDuck(p);
  renderTrips(p,'fishing');
  renderFishJournal(p);
 }
@@ -2215,6 +2220,31 @@ function renderDyeworks(p){
 const festivalView=()=>S.me?.festival||null;
 const festivalTab=()=>FEST.tabVisible(festivalView());
 let prankHinted='';
+// The wild duck (owner 2026-12-12, «Утка и находки»): fed once a Moscow day with bread or grain, she leaves a feather; seven
+// feedings bring ducklings to the pond. The server owns the day, the food and the count (S.me.finds.duck).
+const FEEDINGS=n=>`${n} ${n%10===1&&n%100!==11?'кормление':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'кормления':'кормлений'}`;
+function renderDuck(p){
+ const d=S.me?.finds?.duck;if(!d)return;
+ const c=card('Дикая утка',d.ducklings?'За ней плавают утята':`До утят: ${FEEDINGS(d.to_ducklings)}`,'feather');
+ c.append(el('p','Раз в день утка ест хлеб или зерно и оставляет перо: оно идёт в подушки и одеяла.','note'));
+ const why=!d.unlocked?`Откроется с ${d.level} уровня`:d.fed_today?'Сегодня утка сыта. Приходи завтра.':'';
+ const row=el('div',null,'qw-btn-row qw-equal');row.setAttribute('role','group');row.setAttribute('aria-label','Чем покормить утку');
+ for(const [food,label] of [['bread','Хлебом'],['wheat','Зерном']]){const qty=d.food[food];
+  row.append(button(`${label} · ${qty}`,()=>command('feed_duck',{food}),'secondary',!!why||S.busy||stock(food)<qty));}
+ const stack=el('div',null,'qw-btn-stack');stack.append(row);
+ if(why)stack.append(el('p',why,'qw-btn-hint'));
+ else if(!['bread','wheat'].some(f=>stock(f)>=d.food[f]))stack.append(el('p','Нужен хлеб из пекарни или пшеница с грядок.','qw-btn-hint'));
+ c.append(stack);p.append(c);
+}
+// Finds around the farm: a sparkle under a tree, in a bush, among flowers or by a stone (scene.findsToday). Once per device
+// Филиныч says what the sparkles are, the first day there are any.
+let findsHinted=false;
+function syncFindsHint(){
+ if(findsHinted||!S.me||!own()||!scene.findsToday?.().length)return;findsHinted=true;
+ let seen=null;try{seen=localStorage.getItem('qw-farm.finds-seen');}catch{}if(seen)return;
+ try{localStorage.setItem('qw-farm.finds-seen','1');}catch{}
+ owlHint('Под деревьями, в кустах и у камней блестят находки. Нажми на искорку — заберёшь. Завтра будут новые.');
+}
 const PRANK_TEXT={goose:'По ферме гуляет гусь соседа',raccoon:'Енот соседа опрокинул ведро у амбара',goat:'Коза соседа бродит по огороду'};
 function syncPrankHint(){
  if(!own())return;const p=(S.me.pranks||[]).find(g=>g.until>now());if(!p){prankHinted='';return;}
@@ -2456,7 +2486,7 @@ async function toggleFullscreen(){
  }catch{toast('Полный экран недоступен в этом окне. Кнопка H скроет панели.',true);}
 }
 
-const scene=new FarmScene($('farm-canvas'),{iconId:FEST.iconId,click:clickObject,cancel:cancelPlacement,minimap:$('minimap'),frame:()=>{if(S.stoneSpeech&&!S.stoneSpeech.hidden)placeStoneSpeech()}});
+const scene=new FarmScene($('farm-canvas'),{iconId:FEST.iconId,click:clickObject,cancel:cancelPlacement,minimap:$('minimap'),frame:()=>{if(!findsHinted)syncFindsHint();if(S.stoneSpeech&&!S.stoneSpeech.hidden)placeStoneSpeech()}});
 try{globalThis.addEventListener?.('qw:game-preferences',syncFarmMotion)}catch{}
 syncFarmMotion();
 updateFarmLighting();

@@ -57,7 +57,7 @@ test('the swan card has its own icon in the farm sprite sheet',()=>{
 test('the lake panel wires feed_swans through the server command and shows server numbers only',()=>{
  const app=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/app.js'),'utf8');
  assert.match(app,/function renderSwans\(p\)/);
- assert.match(app,/renderSwans\(p\);\s*renderTrips\(p,'fishing'\)/);
+ assert.match(app,/renderSwans\(p\);\s*renderDuck\(p\);\s*renderTrips\(p,'fishing'\)/);
  assert.match(app,/command\('feed_swans'\)\.then\(ok=>\{if\(ok\)scene\.feedSwans/);
  assert.match(app,/due\(S\.me\?\.swans\?\.next_at\)/);
  assert.doesNotMatch(app,/feed_swans',\{[^}]/,'the client sends no numbers');

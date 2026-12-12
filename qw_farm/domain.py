@@ -766,6 +766,8 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['village_games']=farm_village_games.public(farm,now)
         from . import swans
         result['swans']=swans.public(farm,now)
+        from . import finds
+        result['finds']=finds.public(farm,now)
         from . import festivals
         result['festival']=festivals.owner_view(farm,now,tower=tower)
         from . import horseman

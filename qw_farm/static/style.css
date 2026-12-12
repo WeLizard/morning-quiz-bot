@@ -178,7 +178,7 @@ body.fg-open{overflow:hidden}
 .toast-item.has-action{padding:4px 4px 4px 14px;border-radius:24px}
 /* Филиныч's advice: his face and a speech bubble with a tail toward it (owner request 2026-12-11). */
 .owl-hints{--owl-gap:14px;position:absolute;z-index:70;top:var(--owl-gap);left:var(--owl-gap);display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:min(340px,calc(100% - 2*var(--owl-gap)));pointer-events:none}
-.owl-hints:empty{display:none}
+.owl-hints:empty{display:none}.owl-hints>.toast-item:not(.owl-hint){box-sizing:border-box;max-width:calc(100% - 48px);margin-left:48px}.owl-hints>.toast-item:not(.owl-hint)>span{min-width:0;overflow-wrap:anywhere}
 .owl-hints .owl-hint{pointer-events:auto;cursor:pointer}
 /* Phone: the destination cards and the map buttons cover the scene's top 52 px; the gap counts from their lower edge. */
 @media(max-width:850px){.owl-hints{top:calc(52px + var(--owl-gap));left:calc(var(--qw-safe-left,0px) + var(--owl-gap))}body.immersive .owl-hints{top:var(--owl-gap)}}
@@ -1277,7 +1277,7 @@ html .scene-area .map-controls{display:flex;flex-direction:column;border:1px sol
 .farm-menu-art>.tab-badge{position:absolute!important;top:2px;right:2px}
 .farm-menu-head{display:none}
 .farm-menu-foot{margin:14px 8px 0;font-size:12px;line-height:1.4;color:var(--muted)}
-.farm-menu-visit{margin:4px 4px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;line-height:1.35;color:var(--text)}.rail .farm-menu-visit>button.primary{display:flex;flex-direction:row;flex:none;width:100%;max-width:none;min-height:44px;margin:0;justify-content:center;align-items:center;text-align:center;background:var(--green);color:#fffcec;font-size:14px;border-radius:10px}:root[data-farm-theme=night] .rail .farm-menu-visit>button.primary{color:var(--accent-ink)}.farm-menu-visit p{margin:8px 0 0}.mischief-pranks{justify-content:stretch}.mischief-pranks>button{flex:1 1 0;min-width:0}
+.farm-menu-visit{margin:4px 4px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px;line-height:1.35;color:var(--text)}.rail .farm-menu-visit>button.primary{display:flex;flex-direction:row;flex:none;width:100%;max-width:none;min-height:44px;margin:0;justify-content:center;align-items:center;text-align:center;background:var(--green);color:#fffcec;font-size:14px;border-radius:10px}:root[data-farm-theme=night] .rail .farm-menu-visit>button.primary{color:var(--accent-ink)}.farm-menu-visit p{margin:8px 0 0}
 :root[data-qw-contrast="1"] .farm-menu-visit{border-width:2px;font-size:15px}
 /* Guest view: no «Найти» chip, so the picture-card row may use its place; the «Ферма» card (the same one that brings you
    back from the village) leads the row and takes you home — it replaces the old ↶ button. */

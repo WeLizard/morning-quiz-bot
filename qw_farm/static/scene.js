@@ -1,7 +1,7 @@
 import {drawTeamZones,teamSprites,smallAnimal,specialDecor,machineAt,resetWalkingGeese,reactWalkingGeese,releaseWalkingGeese,drawTeaArbor,resetLivestock,livestockMoves} from './scene_expansion.js';
 import {drawBuilding,drawUpgrade,drawBadge,drawRoad,drawBirdhouse} from './scene_buildings.js?v=20261124-coffee-cotton';
 import {drawTree} from './scene_orchard.js';
-import {Minimap,viewRect,overlaps,objectBounds,panToCenter,clampWorldPoint,sortByDepth,spriteSlots,compareDepth,isoInverse} from './scene_map.js';
+import {Minimap,viewRect,overlaps,objectBounds,panToCenter,clampWorldPoint,sortByDepth,spriteSlots,compareDepth,isoInverse,todayFinds} from './scene_map.js';
 const LATE_CROPS={zucchini:['leaf','#8fb86a'],beans:['pod','#a9c079'],currant:['berry','#4b3f6b'],ginger:['root','#d9b87a'],broccoli:['leaf','#6fa65a'],turnip:['root','#e6d9a8'],gooseberry:['berry','#a8c96a'],barley:['grain','#d7bf74'],celery:['stalk','#8fc07a'],apple:['tree','#d9534f'],cherry:['tree','#b3263e'],millet:['grain','#e2c35a'],leek:['stalk','#a7cf8a'],pear:['tree','#c6cf5a'],rosehip:['berry','#d0453c'],chickpea:['pod','#d8b878'],kohlrabi:['root','#b7d68a'],plum:['tree','#6b4a8c'],sea_buckthorn:['berry','#f09a2a'],ginseng:['root','#d8c49a'],asparagus:['stalk','#9bc872'],apricot:['tree','#f0a64a'],viburnum:['berry','#c4232f'],pomegranate:['tree','#b3262f'],artichoke:['leaf','#8fae6a'],peach:['tree','#f2a07a']};
 /* Original procedural farm artwork + isometric renderer. No third-party assets.
    Scene is a view only: it cannot change goods, timestamps or balances.
@@ -186,7 +186,7 @@ export class FarmScene {
  pinchState(){const [a,b]=[...this.pointers.values()];if(!a||!b)return null;return {dist:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),mx:(a.x+b.x)/2,my:(a.y+b.y)/2}}
  pinchMove(r){const next=this.pinchState(),prev=this.pinch;if(!next||!prev){this.pinch=next;return}
   this.zoomAt(prev.mx-r.left,prev.my-r.top,next.dist/prev.dist);this.pan.x+=next.mx-prev.mx;this.pan.y+=next.my-prev.my;this.dirty=true;this.pinch=next}
- pick(x,y){if(!this.farm)return null;let cell=this.cell(x,y),q=this.world(x,y);const mid=this.farm.is_owner?machineAt(this,q.x,q.y):null;if(mid&&mid!=='robot')return {type:'machine',machine:mid,id:'machine:'+mid,x:0,y:0,w:0,h:0};const lake=this.pondCenter(),dx=(q.x-lake.x)/this.lakeSize().rx,dy=(q.y-lake.y)/this.lakeSize().ry,pier=isoInverse(q.x,q.y),G=this.grid(),dock=this.projectStage('lake_pier')>=1&&pier.x>=2&&pier.x<=3&&pier.y>=G-.65&&pier.y<=G+2.2;const ap=this.arborPos();if(this.projectStage('tea_arbor')>=1&&q.x>ap.x-48&&q.x<ap.x+48&&q.y>ap.y-86&&q.y<ap.y+24)return {type:'arbor',id:'arbor'};{const st=this.stonePos();if(q.x>st.x-24&&q.x<st.x+26&&q.y>st.y-58&&q.y<st.y+10)return {type:'stone',id:'stone'}}if(this.inLake(dx,dy)||dock)return {type:'lake',id:'lake'};let objs=[...this.sortedObjects().list].reverse(); // front-most first: the reverse of the paint order
+ pick(x,y){if(!this.farm)return null;let cell=this.cell(x,y),q=this.world(x,y);{const f=this.findAt(q.x,q.y);if(f)return {type:'find',id:'find:'+f.id,spot:f.id,x:f.cx-.5,y:f.cy-.5}}const mid=this.farm.is_owner?machineAt(this,q.x,q.y):null;if(mid&&mid!=='robot')return {type:'machine',machine:mid,id:'machine:'+mid,x:0,y:0,w:0,h:0};const lake=this.pondCenter(),dx=(q.x-lake.x)/this.lakeSize().rx,dy=(q.y-lake.y)/this.lakeSize().ry,pier=isoInverse(q.x,q.y),G=this.grid(),dock=this.projectStage('lake_pier')>=1&&pier.x>=2&&pier.x<=3&&pier.y>=G-.65&&pier.y<=G+2.2;const ap=this.arborPos();if(this.projectStage('tea_arbor')>=1&&q.x>ap.x-48&&q.x<ap.x+48&&q.y>ap.y-86&&q.y<ap.y+24)return {type:'arbor',id:'arbor'};{const st=this.stonePos();if(q.x>st.x-24&&q.x<st.x+26&&q.y>st.y-58&&q.y<st.y+10)return {type:'stone',id:'stone'}}if(this.inLake(dx,dy)||dock)return {type:'lake',id:'lake'};let objs=[...this.sortedObjects().list].reverse(); // front-most first: the reverse of the paint order
   const exact=objs.find(o=>cell.x>=o.x&&cell.x<o.x+o.w&&cell.y>=o.y&&cell.y<o.y+o.h);
   if(exact)return exact;
   for(let o of objs){if(o.type==='plot'||o.type==='road')continue;let p=P(o.x+o.w/2,o.y+o.h/2);const hw=o.type==='mill'?MILL_HIT.hw:43,top=o.type==='mill'?MILL_HIT.top:90;if(q.x>p.x-hw&&q.x<p.x+hw&&q.y>p.y-top&&q.y<p.y+10)return o}
@@ -262,7 +262,12 @@ export class FarmScene {
   if(area>=G){for(let i=0,n=Math.round((G-3)/1.6);i<n;i++)add(after,G+3+Math.floor(rs(i,3)*3)*.8,2.4+i*1.6,.85+rs(i,9)*.25,5);for(let i=0,n=Math.round((G-5.5)/1.12);i<n;i++)add(after,5.2+i*1.12,G+3+Math.floor(rs(i,6)*3)*.8,.7+rs(i,7)*.35,6)}
   const k=G/12,pond=this.pondCenter();
   const fog=[{x:0,y:-34,rx:116*k,ry:32*k,phase:0},{x:36*G+38,y:18*G,rx:96*k,ry:43*k,phase:1.7},{x:0,y:36*G+36,rx:118*k,ry:36*k,phase:3.1},{x:-36*G-38,y:18*G,rx:96*k,ry:43*k,phase:4.6}];
-  this.layout={key:this.layoutKey(),G,area,tiles,before,after,fog,pond};
+  // Where finds can lie (owner 2026-12-12): the wild bushes, flowers and stones and every tree outside the fence. Ids are what
+  // the server checks (`tree:x10:y10`, `bush:x:y`); `m` is the point the sparkle and the tap target sit on.
+  const spots=[],seen=new Set();
+  for(const t of tiles)if(t.wild){const jx=(t.wr-.5)*.5,cx=t.x+.5+jx,cy=t.y+.5-jx*.7,q=P(cx,cy);spots.push({id:`${t.wild}:${t.x}:${t.y}`,kind:t.wild,cx,cy,m:{x:q.x,y:q.y-(t.wild==='flowers'?16:t.wild==='bush'?18:13)}})}
+  for(const t of [...before,...after]){const id=`tree:${Math.round(t.x*10)}:${Math.round(t.y*10)}`;if(seen.has(id))continue;seen.add(id);spots.push({id,kind:'tree',cx:t.x,cy:t.y,m:{x:t.p.x+11*t.s,y:t.p.y-5}})}
+  this.layout={key:this.layoutKey(),G,area,tiles,before,after,fog,pond,spots};
  }
  paintStatic(c,v){
   const L=this.layout,G=L.G,area=L.area,vis=(x0,y0,x1,y1)=>x0<v.x1&&x1>v.x0&&y0<v.y1&&y1>v.y0;
@@ -492,7 +497,7 @@ export class FarmScene {
   // Text and ready badges retain contrast above the ambient tint. Collect only
   // during this frame; all world sprites keep their existing depth order.
   this.lightMarkers=(this.lighting?.darkness||this.lighting?.warmth)?[]:null;
-  this.lanternLights=[];this.view=this.viewRect(0);this.paintDynamic(c,this.view);
+  this.lanternLights=[];this.view=this.viewRect(0);this.paintDynamic(c,this.view);this.paintFinds();
   const markers=this.lightMarkers;this.lightMarkers=null;this.paintLighting();
   c.setTransform(this.dpr,0,0,this.dpr,0,0);c.translate(origin.x,origin.y);c.scale(this.scale,this.scale);
   this.paintLanternLights();
@@ -766,7 +771,10 @@ export class FarmScene {
   {const u=t*.13,dx=-Math.sin(u)*70,x=p.x-42+Math.cos(u)*70,y=p.y+8+Math.sin(u*2)*16,dive=this.motion&&Math.sin(t*.55)>.93;
    // Tipping over to feed: only the tail end shows, in the same ripple as the swimming pose (duck_swim draws its own ripple).
    if(dive){this.ellipse(x,y,11,2.8,'#b6d3cf');this.ellipse(x,y-2.6,6,4,'#ada186');this.poly([{x:x-2.4,y:y-4.6},{x:x+2.4,y:y-4.6},{x:x+.6,y:y-11}],'#3f4a40');this.ellipse(x,y-.5,7.6,1.5,'#c3dcd7');this.ellipse(x,y+.6,9,1.2,'#eef7f080')}
-   else sprite('duck_swim',x,y,face(dx));}
+   else sprite('duck_swim',x,y,face(dx));
+   // Seven feedings (farm.finds.duck, server): three downy ducklings paddle behind her along the same loop.
+   if(this.farm?.finds?.duck?.ducklings)for(let k=1;k<=3;k++){const v=u-k*.17,bx=p.x-42+Math.cos(v)*70,by=p.y+8+Math.sin(v*2)*16;
+    c.save();c.translate(bx,by);c.scale(face(-Math.sin(v))*.62,.62);smallAnimal(this,0,0,'duckling');c.restore()}}
   const feeding=this.swanFeedState(t),fed=!feeding&&this.swansFed();
   if(feeding||fed||((t%120)+120)%120<80){const u=t*.07+2;let x=p.x+70+Math.cos(u)*50,y=p.y-8+Math.sin(u)*14,dir=face(-Math.sin(u)),near=0;
    // Fed by the player: the pair swims to the bank nearest the farm, dips for the grain, then drifts back into its lap.
@@ -826,6 +834,26 @@ export class FarmScene {
    if(e<1.2){c.save();c.globalAlpha=Math.max(0,1-e/1.2)*.8;c.strokeStyle='#eef7f0';c.lineWidth=.8;c.beginPath();c.ellipse(x,y+.6,2+e*5,.8+e*1.8,0,0,Math.PI*2);c.stroke();c.restore()}
    this.ellipse(x,y+1.2,3.4,1,'#8fb8b080');c.save();c.translate(x,y);c.rotate(r);this.ellipse(0,0,3,1.6,i%3?'#e4b746':'#cf9a35');this.line(-2.4,0,2.4,0,'#b8862f',.6);this.ellipse(.9,-.5,1.1,.6,'#f8e29a');c.restore()}}
  // A swan dabbling: same body, wing and tail as the swimming sprite, the neck arched forward with the head under water.
+ // ---- finds around the farm: today's spots (scene_map.todayFinds), a sparkle on each, a finger-sized tap target ----
+ findsToday(){const f=this.farm,L=this.layout;if(!f?.is_owner||!f.finds||!L?.spots)return [];
+  const key=`${L.key}|${f.finds.day}|${f.finds.taken.join(',')}`;
+  if(this.findsKey!==key){this.findsKey=key;this.findsList=todayFinds(L.spots,f.id,f.finds.day,f.finds.daily,f.finds.taken)}
+  return this.findsList}
+ findAt(wx,wy){let best=null,d0=Math.max(20,24/(this.scale||1));for(const s of this.findsToday()){const d=Math.hypot(wx-s.m.x,wy-s.m.y+3);if(d<d0){d0=d;best=s}}return best}
+ paintFinds(){const list=this.findsToday();if(!list.length)return;const paint=()=>{for(const s of list)this.findSparkle(s)};
+  if(this.lightMarkers)this.lightMarkers.push({kind:'fn',fn:paint});else paint()}
+ // A golden four-point glint with a soft halo; it bobs and twinkles a little, still when motion is off. Night: a warmer halo.
+ findSparkle(s){const t=this.time||0,ph=(s.m.x*.13+s.m.y*.07)%6.28,bob=this.motion?Math.sin(t*2.2+ph)*1.6:0,tw=this.motion?.9+.1*Math.sin(t*3.1+ph):1;
+  const c=this.c,dark=(this.lighting?.darkness||0)>.25,hi=this.contrast,z=Math.max(1,.85/(this.scale||1));
+  // Big enough to notice on a whole-farm view (owner's players with weak sight): a halo, a gold ring and a fat star, kept at
+  // the phone's on-screen size when the farm is zoomed out (a desktop fit is about .6).
+  c.save();c.translate(s.m.x,s.m.y+bob*z);c.scale(z,z);
+  this.ellipse(0,0,13,13,hi?'#10231ae0':dark?'#ffe39070':'#fff6d2b0');
+  c.lineWidth=hi?2:1.4;c.strokeStyle=hi?'#ffd23f':dark?'#f2c24acc':'#d9a63a';c.beginPath();c.ellipse(0,0,12,12,0,0,Math.PI*2);c.stroke();
+  const r=(hi?10:9.5)*tw,k=3.4,pts=[];for(let i=0;i<8;i++){const a=i*Math.PI/4-Math.PI/2,rr=i%2?k:r;pts.push({x:Math.cos(a)*rr,y:Math.sin(a)*rr})}
+  this.poly(pts,hi?'#ffd23f':'#f2c24a',hi?'#ffffff':'#9a6a14',hi?1.4:1);this.ellipse(0,0,2.2,2.2,'#fffbe8');
+  if(this.motion&&!hi){const q=((t*.7+ph)%3)/3;if(q<.25){c.globalAlpha=1-q/.25;this.ellipse(7,-7,1.5,1.5,'#ffffff')}}
+  c.restore()}
  swanDip(x,y,dir){const c=this.c;c.save();c.translate(x,y);c.scale(dir,1);
   this.ellipse(0,1,20,6,'#b6d3cf');this.ellipse(0,0,15,4.5,'#d4e6e2');
   this.ellipse(-3,-6.5,14,7.6,'#f5f3ee');this.poly([{x:-15,y:-9},{x:-21,y:-15},{x:-13,y:-5}],'#ece9e2');

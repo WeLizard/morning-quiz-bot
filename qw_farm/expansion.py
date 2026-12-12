@@ -11,7 +11,7 @@ from .catalog import (tick, VERSION, CROPS, ITEMS, RECIPES, ANIMALS, EQUIPMENT, 
                       level, animal_batch, animal_xp, ANIMAL_XP_LEGACY, queue_slots, effective_level, RECIPE_SPEED, land_bound, GROUPS,
                       MAX_SHIFT_ACTIONS, SHIFT_INTERVAL, route_level, trip_kind)
 from .domain import need, named, find, number, duration, inventory, pay, event, need_crop_open
-from . import catalog, market, progression, economy, fields, projects, trip_games, swans, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions
+from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions
 
 GRAINS = frozenset({'wheat', 'corn', 'oat', 'rye', 'rice', 'buckwheat'})
 ROOTS = frozenset({'carrot', 'beet', 'potato'})
@@ -42,6 +42,7 @@ SCHEMAS.update(fields.SCHEMAS)  # r9 stage 15: buy_field, buy_machine, upgrade_m
 SCHEMAS.update(projects.SCHEMAS)
 SCHEMAS.update(trip_games.SCHEMAS)  # trip minigames: trip_play
 SCHEMAS.update(swans.SCHEMAS)  # lake swans: feed_swans
+SCHEMAS.update(finds.SCHEMAS)  # finds around the farm and the wild duck: forage, feed_duck
 SCHEMAS.update(festivals.SCHEMAS)  # festivals: festival_task, festival_buy
 SCHEMAS.update(horseman.SCHEMAS)
 SCHEMAS.update(farm_rewards.SCHEMAS)
@@ -1006,6 +1007,10 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
             text += expeditions.on_collect(farm, trip, now)
     elif kind == 'feed_swans':
         text = swans.feed(farm, now)
+    elif kind == 'forage':
+        text = finds.forage(farm, data['spot'], now)
+    elif kind == 'feed_duck':
+        text = finds.feed_duck(farm, data['food'], now)
     elif kind == 'trip_play':
         text = trip_games.apply_play(farm, data, now)
     elif kind == 'abort_trip':
@@ -1043,6 +1048,7 @@ def validate_expansion(farm):
     fields.validate(farm)
     trip_games.validate(farm)
     swans.validate(farm)
+    finds.validate(farm)
     festivals.validate(farm)
     horseman.validate(farm)
     textile.validate(farm)

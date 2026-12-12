@@ -12,6 +12,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hints     # Филиныч's advice bubble and its ⚙ switch
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots map       # the «Дальние земли» map, a cart, a land's sheet, close-ups
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots mischief  # theft, pranks and the guard dog (needs guests, as ``pack``)
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots finds     # sparkles around the farm, a find taken, the duck and ducklings
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -25,6 +26,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -974,6 +976,65 @@ def scenario_mischief(page, tag, full):
         page.wait_for_timeout(600)
         page.locator('.card', has_text='Пёс Дружок').first.scroll_into_view_if_needed()
         shot(page, 'mischief-dog', tag)
+
+def _sparkles(page):
+    """Screen points of the find sparkles: clusters of their golden fill (#f2c24a, painted after the night tint) on the canvas.
+    The app has no debug hook for the scene, so the frame check looks for them the way a player does."""
+    from io import BytesIO
+    from PIL import Image
+    img = Image.open(BytesIO(page.screenshot())).convert('RGB')
+    k = img.size[0] / page.viewport_size['width']
+    px, clusters = img.load(), []
+    for y in range(0, img.size[1], 2):
+        for x in range(0, img.size[0], 2):
+            r, g, b = px[x, y]
+            if abs(r - 242) <= 14 and abs(g - 194) <= 16 and abs(b - 74) <= 22:
+                near = next((c for c in clusters if abs(c[0] - x) < 14 * k and abs(c[1] - y) < 14 * k), None)
+                if near:
+                    near[2].append((x, y))
+                else:
+                    clusters.append([x, y, [(x, y)]])
+    points = [(sum(q[0] for q in c[2]) / len(c[2]) / k, sum(q[1] for q in c[2]) / len(c[2]) / k) for c in clusters if len(c[2]) >= 4]
+    return [q for q in points if page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS'", list(q))]
+
+
+def scenario_finds(page, tag, full):
+    """Finds around the farm and the wild duck (owner 2026-12-12, «Утка и находки» option 1): the sparkles and Филиныч's first
+    hint, a tap that takes a find, the duck card in «Озеро» and its feeding, the ducklings after the seventh feeding."""
+    _stand_state('--level', '10', '--reset-finds', '--duck', '6', '--item', 'bread=3', '--item', 'wheat=20')
+    page.evaluate("() => localStorage.removeItem('qw-farm.finds-seen')")
+    reload(page)
+    print(tag, 'finds: hint', page.locator('.owl-hint', has_text='находки').count())
+    shot(page, 'finds-scene', tag)
+    points = _sparkles(page)
+    print(tag, 'finds: sparkles on screen', len(points))
+    found = page.locator('.toast-item').filter(has_text=re.compile('Под деревом|В кустах|Среди цветов|Под камнем'))
+    for x, y in points:
+        page.mouse.click(x, y)
+        page.wait_for_timeout(1000)
+        if found.count():
+            break
+        close = page.locator('.panel-close:visible')
+        if close.count():
+            close.first.click()
+            page.wait_for_timeout(300)
+    print(tag, 'finds: took', (farm_state(page).get('finds') or {}).get('taken'), found.first.inner_text() if found.count() else None)
+    shot(page, 'finds-taken', tag)
+    open_tab(page, 'lake')
+    card = page.locator('#panel-content .card', has_text='Дикая утка').first
+    card.scroll_into_view_if_needed()
+    shot(page, 'finds-duck', tag)
+    page.locator('#panel-content button', has_text='Хлебом').first.click()
+    page.wait_for_timeout(1500)
+    print(tag, 'finds: duck', (farm_state(page).get('finds') or {}).get('duck'))
+    card.scroll_into_view_if_needed()
+    shot(page, 'finds-duck-fed', tag)
+    close = page.locator('.panel-close:visible')
+    if close.count():
+        close.first.click()
+        page.wait_for_timeout(1200)
+    shot(page, 'finds-ducklings', tag)
+
 
 def _pack_perfect(pile):
     weight = dict(saffron=1, dishes=2, silk=2, carpet=3, spice=3, oil=4, pot=5)

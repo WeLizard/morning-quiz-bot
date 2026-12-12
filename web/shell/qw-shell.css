@@ -60,6 +60,8 @@
 .qw-btn-stack>.qw-btn{width:100%}
 /* One group — one height: a row stretches its buttons to the tallest one, a stack with a full-size primary lifts the rest to it. */
 .qw-btn-row{display:flex;flex-wrap:wrap;gap:var(--qw-btn-gap);align-items:stretch;justify-content:flex-end}
+/* Buttons of one action share the row equally (UI_RULES §9): «Гусь / Енот / Коза», «Хлебом / Зерном». */
+.qw-btn-row.qw-equal{justify-content:stretch}.qw-btn-row.qw-equal>*{flex:1 1 0;min-width:0}
 .qw-btn-stack:has(>.qw-btn.primary:not(.compact))>.qw-btn:not(.text,.danger,.compact){min-height:var(--qw-btn-h-primary)}
 @media (max-width:319px){.qw-btn-row{flex-direction:column;align-items:stretch}}
 .qw-btn-stack>.danger,.qw-btn-stack>.qw-danger-zone{margin-top:calc(var(--qw-danger-gap) - var(--qw-btn-gap))}

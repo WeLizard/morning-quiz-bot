@@ -29,6 +29,16 @@ export function smallAnimal(s,x,y,id){
  else if(id==='duck'){s.shadow(0,1,13,5);s.ellipse(0,-7,13,8,'#b0a485');s.ellipse(-1,-8,9,4,'#a39372');s.ellipse(10,-17,6,6,'#789a7d');s.ellipse(14,-18,1,1,'#455f4b');s.ellipse(17,-15,4,2,'#d6b363');s.line(-4,0,-5,4,'#bd965a',2);s.line(5,0,6,4,'#bd965a',2);}
  // Swimming duck (mallard drake, about 0.7 of the swan): a boat-shaped hull with an upturned tail, short neck and a flat waterline.
  // Like the swan it sits in its own ripple; the hull below the waterline is hidden by a water lip, never drawn as legs.
+ // A duckling (seven feedings of the wild duck, owner 2026-12-12): the swimming duck's ripple and outline, round and downy,
+ // pale yellow with a buff back, a dark eye and a stubby beak; drawn at half the duck's size by the caller.
+ else if(id==='duckling'){const b=Math.sin(s.time*2.6)*.6;s.ellipse(0,0,13,3.2,'#b6d3cf');s.ellipse(0,-.2,10,2.1,'#d4e6e2');
+  c.save();c.translate(0,b);
+  c.beginPath();c.moveTo(-10,-6);c.quadraticCurveTo(-6,-11.5,2,-10.5);c.quadraticCurveTo(9,-9.4,9.5,-3.6);c.quadraticCurveTo(9,-1,6,-1);c.lineTo(-7,-1);c.quadraticCurveTo(-10.5,-2.4,-10,-6);c.closePath();c.fillStyle='#ecd683';c.fill();
+  c.beginPath();c.moveTo(-8,-6.4);c.quadraticCurveTo(-2,-10,4,-7.6);c.quadraticCurveTo(-1,-5,-8,-6.4);c.closePath();c.fillStyle='#c9ab63';c.fill();
+  s.ellipse(8.4,-11.2,5,4.6,'#f1de92');s.ellipse(7.4,-13,2,1.2,'#f8ecb4');s.ellipse(10.2,-11.8,1,1,'#2e332b');
+  s.poly([{x:12.6,y:-11.2},{x:15.8,y:-10},{x:12.6,y:-8.8}],'#dc9a46');
+  c.restore();
+  s.ellipse(-.5,-.6,10.6,1.4,'#c3dcd7');s.line(-14.5,.4,-11,.8,'#eef7f0b0',1);}
  else if(id==='duck_swim'){const b=Math.sin(s.time*1.9)*.5;s.ellipse(0,0,15,3.6,'#b6d3cf');s.ellipse(0,-.2,11.5,2.4,'#d4e6e2');
   c.save();c.translate(0,b);
   c.beginPath();c.moveTo(-13,-8.5);c.quadraticCurveTo(-9,-6,-4,-9.5);c.quadraticCurveTo(4,-12.2,9,-8.4);c.quadraticCurveTo(12.8,-5.2,11,-1);c.lineTo(-9,-1);c.quadraticCurveTo(-12,-3,-13,-8.5);c.closePath();c.fillStyle='#ada186';c.fill();

@@ -553,6 +553,10 @@ def gap_scenarios(base):
                                               "document.querySelector('#panel-content .object-card')?.click()"),
         ('farm-expeditions', farm, "document.querySelector('#farm-menu-button')?.click(); await wait(800); "
                                                  "document.querySelector('[data-tab=expeditions]')?.click()"),
+        # A far land's sheet: the resident's order and, in a festival, the «События земель» chain (dev farm: dev_farm_state.py --fest).
+        ('farm-land-sheet', farm, "document.querySelector('#farm-menu-button')?.click(); await wait(800); "
+                                                "document.querySelector('[data-tab=expeditions]')?.click(); await wait(1200); "
+                                                "document.querySelector('.lands-plate[data-land=flood_meadows]')?.click(); await wait(1200)"),
         ('farm-catalog', farm, "document.querySelector('#catalog-button')?.click()"),
         # Plantation hectares: harvest, humate, dome and uproot buttons in one card (the dev farm needs hectares: scripts/dev_farm_state.py).
         ('farm-plantations', farm, "document.getElementById('plantations-door')?.click()"),

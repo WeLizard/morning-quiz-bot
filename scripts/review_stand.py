@@ -5,9 +5,12 @@ that needs its own code on screen starts this copy instead.  It has its own data
 publishes the app on ``--port`` and puts a small proxy on ``--proxy``: the dev app only accepts the origin
 http://127.0.0.1:4185, so the proxy rewrites the request head to that address.  Open the proxy port in the browser.
 
-    python scripts/review_stand.py up [--port 4187] [--proxy 4188]
+    python scripts/review_stand.py up [--port 4187] [--proxy 4188] [--date 2027-07-06]
     python scripts/review_stand.py state --level 33 --trips flood_meadows=1,steppe_kurgan=1   # scripts/dev_farm_state.py
     python scripts/review_stand.py down
+
+``--date`` shows the farm on another Moscow day (a festival out of season): the dev container's QW_FARM_DEV_DATE.
+To change the date, run ``down`` and ``up --date ...`` again.
 
 A worktree's stand is a compose project of its own (mqb-review-<worktree>); give it ports the main checkout's stand
 (4187/4188) does not use, e.g. --port 4189 --proxy 4190.
@@ -54,6 +57,7 @@ def main_checkout():
 def up(args):
     WORK.mkdir(parents=True, exist_ok=True)
     meta = dict(port=args.port, proxy=args.proxy, copied=False)
+    os.environ['QW_FARM_DEV_DATE'] = args.date or ''      # compose.dev.yml passes it to the app (qw_farm/integration.py)
     if not (ROOT / CATEGORIES).exists():          # the stack mounts it read-only; it is untracked, so a worktree lacks it
         source = main_checkout() / CATEGORIES
         if not source.exists():
@@ -161,6 +165,7 @@ if __name__ == '__main__':
     p = sub.add_parser('up')
     p.add_argument('--port', type=int, default=4187)
     p.add_argument('--proxy', type=int, default=4188)
+    p.add_argument('--date', help='YYYY-MM-DD: the farm shows this Moscow day (dev container only)')
     sub.add_parser('state', help='arguments go to scripts/dev_farm_state.py')
     sub.add_parser('down')
     p = sub.add_parser('proxy')

@@ -18,7 +18,8 @@
 .lands-plate.is-locked svg{opacity:.45;filter:grayscale(1)}
 .lands-plate[aria-pressed=true]{border-color:#7da66a;box-shadow:0 0 0 3px #b9d9a6,0 3px 8px #5a4a2a33;z-index:3}
 .lands-plate-badge{position:absolute;right:-8px;top:-11px;display:none;padding:2px 7px;border-radius:10px;background:#aedb94;border:2px solid #f3fbe0;color:#2f5a27;font:800 12px/1.2 system-ui,sans-serif;font-style:normal}
-.lands-plate[data-ready=true] .lands-plate-badge,.lands-plate[data-story=true] .lands-plate-badge{display:block}
+.lands-plate[data-ready=true] .lands-plate-badge,.lands-plate[data-story=true] .lands-plate-badge,.lands-plate[data-fest=true] .lands-plate-badge{display:block}
+.lands-plate[data-fest=true] .lands-plate-badge{background:#f6c0b0;border-color:#fff1ea;color:#6a2f22}
 .lands-plate[data-story=true] .lands-plate-badge{background:#f3d79f;border-color:#fff6dc;color:#5a4424}
 .lands-plate:focus-visible{outline:3px solid #446c50;outline-offset:2px}
 :root[data-farm-theme=night] .lands-plate{background:#24364c;border-color:#4f6a86;color:#eef2e6}
@@ -76,6 +77,7 @@
 .lands-ground>i[hidden]{display:none}
 .lands-ground svg{display:block;width:100%;height:100%;overflow:visible}
 .lands-camp{width:var(--kw);aspect-ratio:var(--ka);translate:var(--kx) var(--ky)}
+.lands-fest{width:var(--fw);aspect-ratio:var(--fa);translate:var(--fx) var(--fy)}
 .lands-tract{width:var(--tw);aspect-ratio:var(--ta);translate:var(--tx) var(--ty)}
 .lands-guide{width:var(--gw);aspect-ratio:var(--ga);translate:var(--gx) var(--gy);transform-origin:50% 92%}
 .lands-tract-plate{transform:translate(0,-50%)}
@@ -124,3 +126,19 @@ button.star-slot:focus-visible{outline:3px solid #446c50;outline-offset:2px}
 :root[data-farm-theme=night] .star-gift>div{border-color:#3c4d60}
 :root[data-farm-theme=night] .star-slot.is-empty .star-parch{opacity:.25}
 .lands-star{width:3.2%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle closest-side,#fff6d6 0 12%,#ffe39acc 28%,#ffd36a44 58%,#ffd36a00 100%)}
+/* «События земель» (part 5): the festival block in the resident's card */
+.land-fest{margin:12px 0 0;padding:10px 0 0;border-top:1px dashed #e3c9b8}
+.land-fest-steps{margin:4px 0 8px;padding:0;list-style:none;display:grid;gap:4px}
+.land-fest-steps li{position:relative;padding:4px 8px 4px 30px;border-radius:8px;font-size:13px;color:#66705e}
+.land-fest-steps li::before{content:'';position:absolute;left:8px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;border:2px solid #c9cdb8;box-sizing:border-box}
+.land-fest-steps li.is-done{color:#3f6a3a}
+.land-fest-steps li.is-done::before{border-color:#6f9a58;background:#6f9a58 radial-gradient(circle,#fff 2px,transparent 2.5px)}
+.land-fest-steps li.is-now{background:#fdeee6;color:#6a2f22;font-weight:650}
+.land-fest-steps li.is-now::before{border-color:#d0715a}
+.land-fest-gift{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:6px 8px;border:1px solid #e3e7d6;border-radius:12px;font-size:13px}
+.land-fest-gift .star-thumb{width:84px;flex:none;margin:0}
+:root[data-farm-theme=night] .land-fest{border-top-color:#4a5a6e}
+:root[data-farm-theme=night] .land-fest-steps li{color:#b8c4bd}
+:root[data-farm-theme=night] .land-fest-steps li.is-done{color:#cfe0c6}
+:root[data-farm-theme=night] .land-fest-steps li.is-now{background:#3a3340;color:#f6d6c8}
+:root[data-farm-theme=night] .land-fest-gift{border-color:#3c4d60}

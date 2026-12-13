@@ -17,6 +17,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --login-days 29             # today's gift waits; the claim brings the plaque
     python scripts/dev_farm_state.py --camps flood_meadows=2:9 --star flood_meadows=4/1   # «Карта звездочёта»: chapters 2-4 to read
     python scripts/dev_farm_state.py --star all=4/4 --star-finale   # every sheet given, the finale read (the globe, the trail)
+    python scripts/dev_farm_state.py --fest flood_meadows=2      # «События земель» (stand up with --date 2027-07-06): third task
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--camps`` sets a resident's camp stage and friendship points (``LAND=CAMP:REP``); ``--star`` the chapters open and
@@ -38,7 +39,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import asyncpg  # noqa: E402
 
-from qw_farm import alchemy_notes, catalog, expeditions, land_guides, plantations, star_map  # noqa: E402
+from qw_farm import alchemy_notes, catalog, expeditions, festivals, land_fests, land_guides, plantations, star_map  # noqa: E402
+from qw_farm.integration import dev_clock  # noqa: E402
 from qw_farm.domain import FarmError, apply, validate_state  # noqa: E402
 
 DSN = 'postgresql://mqb_dev:local-development-only@127.0.0.1:55433/morning_quiz_dev'
@@ -113,7 +115,7 @@ async def main(args):
     url = urlsplit(args.dsn)
     if (url.hostname, url.port, url.path) not in {('127.0.0.1', 55433, '/morning_quiz_dev'), ('postgres', 5432, '/morning_quiz_dev')}:
         raise SystemExit('only the dev database of the Docker stack (127.0.0.1:55433 or postgres:5432, morning_quiz_dev) is allowed')
-    now = int(time.time())
+    now = int(dev_clock(time.time)())   # the stand's day (QW_FARM_DEV_DATE inside the dev container)
     conn = await asyncpg.connect(args.dsn)
     try:
         if args.farm:                      # any farm of the dev database, e.g. a guest neighbour for a joint check
@@ -174,6 +176,15 @@ async def main(args):
                 st = farm.setdefault(star_map.KEY, dict(lands={}, finale=False))
                 st['lands'][one] = dict(ch=int(ch), read=int(read or 0))
                 farm.setdefault('expeditions', expeditions.blank())['trips'].setdefault(one, 1)   # the resident is met
+        for pair in args.fest:             # «События земель»: the chain of the land's festival going on the stand's day
+            land, _, spec = pair.partition('=')
+            step, _, gift = spec.partition(':')
+            cur = festivals.current(now)
+            if land not in land_fests.FESTS or not cur or cur['id'] != land_fests.FESTS[land]:
+                raise SystemExit(f'the festival of {land} does not go on this day; start the stand with --date in its window')
+            farm.setdefault(land_guides.KEY, {}).setdefault(land, dict(camp=0, rep=0, day=None))['camp'] = 2
+            farm.setdefault('expeditions', expeditions.blank())['trips'].setdefault(land, 1)
+            farm.setdefault(land_fests.KEY, {})[land] = dict(key=cur['key'], step=int(step), gift=gift == 'gift')
         if args.star_finale is not None:
             farm.setdefault(star_map.KEY, dict(lands={}, finale=False))['finale'] = args.star_finale
         if args.harvests is not None:
@@ -237,5 +248,7 @@ if __name__ == '__main__':
     parser.add_argument('--duck', type=int, metavar='N', help='the duck fed N times in all (7 or more: ducklings on the pond)')
     parser.add_argument('--camps', action='append', default=[], metavar='LAND=CAMP:REP', help='a resident\'s camp stage 0-2 and friendship points')
     parser.add_argument('--star', action='append', default=[], metavar='LAND=CH/READ', help='«Карта звездочёта»: chapters open / read (LAND may be all)')
+    parser.add_argument('--fest', action='append', default=[], metavar='LAND=STEP[:gift]',
+                        help='«События земель»: the chain step 0-3 of the land whose festival goes now (:gift = the gift owned)')
     parser.add_argument('--star-finale', action=argparse.BooleanOptionalAction, default=None, help='the finale read (or --no-star-finale)')
     asyncio.run(main(parser.parse_args()))

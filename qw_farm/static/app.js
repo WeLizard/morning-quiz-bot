@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261212-starmap-statue';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261213-landfest';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -18,9 +18,9 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261212-road';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261212-starmap-statue';
+import * as NAV from './farm_nav.js?v=20261213-landfest';
 import {drawPlotCard} from './lumberjack_art.js';
-import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261212-starmap';
+import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261213-landfest';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261212-stars';
 import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
@@ -1318,8 +1318,8 @@ const decorGiftQty=id=>S.me?.farm_reward_decor?.[id]||0;
 function beginPlacement(spec,obj=null){if(villageVisible())exitVillage();S.placing={spec,obj,cell:null,gift:!obj&&decorGiftQty(spec.id)>0};scene.placement={spec,ignore:obj?.id};closePanel();renderPlacement();}
 function cancelPlacement(){S.placing=null;scene.placement=null;$('placement').hidden=true;}
 // Beds and decor can be placed one after another: the mode stays open until «Готово», Esc, or the money/limit runs out.
-// A curio, a keepsake and Филиныч's statue stand once per farm: after placing one the mode closes.
-const repeatable=spec=>{const b=spec&&S.catalog.buildings[spec.id];return !!spec&&!spec.obj&&(spec.id==='plot'||!!b?.decor&&!b.curio&&!b.keepsake&&!b.statue);};
+// A curio, a keepsake, a festival gift and Филиныч's statue stand once per farm: after placing one the mode closes.
+const repeatable=spec=>{const b=spec&&S.catalog.buildings[spec.id];return !!spec&&!spec.obj&&(spec.id==='plot'||!!b?.decor&&!b.curio&&!b.keepsake&&!b.land_fest&&!b.statue);};
 function renderPlacement(){let n=$('placement'),p=S.placing;if(!p){n.hidden=true;return;}n.hidden=false;const again=repeatable(p.spec);
  const hint=(p.committing?'Сохраняем размещение…':p.cell?`Клетка ${p.cell.x+1}, ${p.cell.y+1} · нажми ещё раз или «Поставить»`:'Нажми на свободную клетку карты')+(p.count?` · поставлено: ${p.count}`:again?' · можно ставить подряд':'');
  const tree=p.spec.tree?ORCH.saplingRows(S.catalog,S.me,ORCH.view(S.me)).find(r=>r.id===p.spec.tree.species):null;
@@ -2081,8 +2081,8 @@ function landsState(){
   const r=S.catalog.routes[id];if(!r)continue;
   const open=S.me.level>=r.level,mine=trips.filter(x=>x.land===id),ready=mine.some(x=>x.ready<=t);
   const work=Object.values(S.catalog.routes).some(w=>w.kind==='land'&&w.land===id)&&(S.me.expeditions?.trips?.[id]||0)>=1;
-  const sm=S.me.star_map?.lands?.[id];
-  lands[id]={open,ready,story:open&&!!sm&&sm.read<sm.ch,status:!open?`с ${r.level} ур.`:mine.length?(ready?'обоз вернулся':mine.some(x=>x.kind==='land')?'идёт работа':'обоз в пути'):work?'экспедиция · работа':'экспедиция'};
+  const sm=S.me.star_map?.lands?.[id],lf=S.me.land_fests?.now,fest=open&&lf?.land===id;
+  lands[id]={open,ready,story:open&&!!sm&&sm.read<sm.ch,fest,festTask:fest&&lf.camp&&lf.step<lf.steps,status:!open?`с ${r.level} ур.`:mine.length?(ready?'обоз вернулся':mine.some(x=>x.kind==='land')?'идёт работа':'обоз в пути'):work?'экспедиция · работа':'экспедиция'};
  }
  // part 2-3: the residents met (camp stage, qw_farm/land_guides.py) and the «Большой тракт» site (construction.py)
  const road=(S.me.village_build?.projects||[]).find(x=>x.id==='road'),stage=tractStage(road);
@@ -2181,7 +2181,35 @@ function renderLandResident(p,id){
   if(o.done)c.append(el('p','Заказ на сегодня выполнен. Новый будет завтра.','note lands-done'));
   else{const why=stock(o.item)<o.qty?`Не хватает: ${itemName(o.item)}.`:'';c.append(button('Отдать',()=>command('land_order',{land:id,day:o.day,item:o.item}),'qw-btn primary wide',!!why));if(why)c.append(el('p',why,'qw-btn-hint'));}
  }
+ renderLandFest(c,id);
  p.append(c);
+}
+// «События земель» (qw_farm/land_fests.py, §4а.9 part 5): while the land's festival goes, the resident gives a chain of three
+// tasks (goods, a work on the land, goods); the chain gives the festival decor once and ×1,5 haul until the festival ends.
+function renderLandFest(c,id){
+ const f=S.me.land_fests?.now;if(!f||f.land!==id)return;
+ const box=el('div',null,'land-fest'),gift=S.catalog.buildings[f.gift],done=f.step>=f.steps;
+ box.append(el('h3',`Праздник: ${f.fest} · до ${new Date(f.ends_at*1000-1).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})}`,'subheading'));
+ box.append(el('p',done?f.done:f.text,'lands-says'));
+ const steps=el('ol',null,'land-fest-steps');
+ ['Угощение к празднику','Работа на этой земле','Ещё угощение'].forEach((n,i)=>steps.append(el('li',n,i<f.step?'is-done':i===f.step&&f.camp?'is-now':'')));
+ box.append(steps);
+ const prize=el('div',null,'land-fest-gift');
+ prize.append(thumbCanvas({type:f.gift,w:1,h:1},'star-thumb',120,90),el('span',!f.owned||done?`Подарок за праздник: ${gift?.name}`:'Подарок у тебя уже есть — за повтор житель даст монеты.'));
+ box.append(prize);
+ if(!f.camp)note('Чтобы участвовать в празднике, дострой стоянку на этой земле.',box);
+ else if(f.task){
+  const t=f.task;box.append(goods({[t.item]:t.qty}));
+  note(`Награда: ${fmt(t.coins)} мон., ${fmt(t.xp)} опыта.`,box);
+  const why=stock(t.item)<t.qty?`Не хватает: ${itemName(t.item)}.`:'';
+  box.append(button('Отдать к празднику',()=>command('land_fest',{land:id,step:f.step,item:t.item}),'qw-btn primary wide',!!why));
+  if(why)box.append(el('p',why,'qw-btn-hint'));
+ }else if(!done){box.append(el('p',f.work,'lands-says'));note('Начни работу на этой земле и собери её до конца праздника.',box);}
+ else{
+  note('До конца праздника добыча экспедиций и работ на этой земле ×1,5.',box);
+  if(f.owned&&!starPlaced(f.gift))box.append(button(`Поставить на ферму: ${gift?.name}`,()=>starPlace(f.gift),'qw-btn primary wide'));
+ }
+ c.append(box);
 }
 // «Карта звездочёта» (qw_farm/star_map.py, §4а.9 part 4): each resident tells four chapters about the star-gazer Аверьян;
 // the fourth gives a sheet of his map and a keepsake for the farm. Луня keeps the journal and tells the finale.

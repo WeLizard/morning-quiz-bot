@@ -491,6 +491,10 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
             from . import login_week
             need(login_week.statue_tier(me),'statue_locked','Статуя Филиныча откроется на 30-й день недели Филиныча.')
             need(not any(o['type']==typ for o in me['objects']),'statue_placed','Статуя Филиныча уже стоит на ферме.')
+        if c.get('land_fest'):
+            from . import land_fests
+            need(land_fests.owns(me,typ),'land_fest_locked','Эту вещь дарят жители дальних земель за праздник своей земли.')
+            need(not any(o['type']==typ for o in me['objects']),'land_fest_placed','Эта вещь уже стоит на ферме.')
         need(len(me['objects'])<object_limit(me['size']),'object_limit','Достигнут лимит объектов для этого участка.')
         place(me,data['x'],data['y'],c['w'],c['h'])
         free_caravan = not gift_credit and c.get('decor') and not c.get('secret') and expansion.market.free_decor(me,typ)
@@ -764,6 +768,8 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['land_guides']=land_guides.public(farm,now)   # residents of the far lands met so far
         from . import star_map
         result['star_map']=star_map.public(farm)            # «Карта звездочёта»: the chapters opened so far
+        from . import land_fests
+        result['land_fests']=land_fests.public(farm,now)    # «События земель»: the festival of a far land going now
         result.pop(winter_dome.KEY,None)  # partial blueprint progress stays hidden
         dome=winter_dome.public(farm)
         if dome is not None:

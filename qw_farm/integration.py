@@ -86,10 +86,26 @@ def register_models():
     return tables(Base.metadata)
 
 
+def dev_clock(clock, environ=os.environ, docker=None):
+    """The farm's clock on a local dev stand: ``QW_FARM_DEV_DATE=YYYY-MM-DD`` moves it to that Moscow day at the same time of
+    day, so a festival can be seen out of season (land festivals, fairs). Only inside the dev container
+    (``MQB_DEV_CONTAINER=1`` and /.dockerenv, as the dev scripts check); anywhere else the clock is returned unchanged."""
+    raw = (environ.get('QW_FARM_DEV_DATE') or '').strip()
+    inside = environ.get('MQB_DEV_CONTAINER') == '1' and (os.path.isfile('/.dockerenv') if docker is None else docker)
+    if not raw or not inside:
+        return clock
+    from datetime import date
+    from .economy import moscow_day
+    from .festivals import day_number
+    shift = (day_number(date.fromisoformat(raw)) - moscow_day(clock())) * 86400
+    return lambda: clock() + shift
+
+
 def install_farm(app, database, settings, *, allowed_user_ids=None, clock=time.time, guest_access=None):
     """Preserve host auth, same transaction, moderation and private-test boundary."""
     if os.getenv('QW_FARM_ENABLED') != '1':
         return
+    clock = dev_clock(clock)       # a dev stand may show another day (QW_FARM_DEV_DATE); never outside the dev container
     schema=register_models()
     from storage.admin_actions import operation_fence, access_allowed_in
     guest_store=app.state.guest_store

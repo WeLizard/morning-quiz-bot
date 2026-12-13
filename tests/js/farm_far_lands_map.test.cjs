@@ -122,6 +122,28 @@ test('«Карта звездочёта»: every keepsake of the catalog has its
 
 test('the plate says «Глава» when a resident has a new chapter, and the finale lifts the fog beyond the pass',async()=>{
  const src=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/far_lands_map.js'),'utf8');
- assert.match(src,/land\.ready \? 'Готово' : land\.story \? 'Глава' : ''/);
+ assert.match(src,/land\.ready \? 'Готово' : land\.story \? 'Глава' : land\.festTask \? 'Праздник' : ''/);
  assert.match(src,/if \(fog\.beyond\) fog\.beyond\.style\.display = next\.beyond \? 'none' : ''/);
+});
+
+test('«События земель»: every festival gift is drawn and wired, the map dresses the land and its plate says «Праздник»',async()=>{
+ const root=path.join(__dirname,'../..'),read=f=>fs.readFileSync(path.join(root,f),'utf8');
+ const {LAND_FEST_ART,LAND_FESTS}=await import(pathToFileURL(path.join(root,'qw_farm/static/land_fest_art.js')).href),{FAR_LANDS}=await load();
+ const ids=[...read('qw_farm/catalog.py').matchAll(/\('(lf_[a-z_]+)', '/g)].map(m=>m[1]);
+ assert.equal(ids.length,8);
+ for(const id of ids)assert.equal(typeof LAND_FEST_ART[id],'function',id);
+ assert.deepEqual(Object.keys(LAND_FESTS).sort(),[...LANDS].sort());
+ assert.deepEqual(Object.values(LAND_FESTS).sort(),[...ids].sort());
+ const c=new Proxy({},{get:(t,k)=>k in t?t[k]:()=>{},set:(t,k,v)=>(t[k]=v,true)});
+ for(const motion of [false,true]){const s={c,motion,time:1.5,shadow(){},ellipse(){},line(){},poly(){}};for(const id of ids)LAND_FEST_ART[id](s,{x:0,y:0});}
+ assert.match(read('qw_farm/static/scene_expansion.js'),/KEEPSAKE_ART\[o\.type\]\|\|LAND_FEST_ART\[o\.type\]/);
+ assert.ok(read('qw_farm/api.py').includes("'land_fest_art.js'"));
+ // the dressing of every land is in the manifest, beside its camp
+ assert.deepEqual(Object.keys(FAR_LANDS.fests.sites).sort(),[...LANDS].sort());
+ for(const [id,f] of Object.entries(FAR_LANDS.fests.sites)){assert.match(f.svg,/^<svg /,id);assert.ok(Math.hypot(f.at[0]-FAR_LANDS.camps.sites[id].at[0],f.at[1]-FAR_LANDS.camps.sites[id].at[1])<200,id);}
+ const src=read('qw_farm/static/far_lands_map.js');
+ assert.match(src,/land\.story \? 'Глава' : land\.festTask \? 'Праздник' : ''/);
+ assert.match(src,/fests\[id\]\.hidden = !\(land\.open && land\.fest\)/);
+ const app=read('qw_farm/static/app.js');
+ for(const f of ['function renderLandFest(',"command('land_fest',{land:id,step:f.step,item:t.item})",'renderLandFest(c,id);'])assert.ok(app.includes(f),f);
 });

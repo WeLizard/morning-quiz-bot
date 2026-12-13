@@ -18,7 +18,8 @@ const catalog={
   night_lantern:{id:'night_lantern',name:'Фонарь',level:1,cost:65,w:1,h:1,decor:true,secret:'night'},
   fd_cup:{id:'fd_cup',name:'Кубок',level:8,cost:0,w:1,h:1,decor:true,reward:true,source:'фонд деревни'},
   curio_a:{id:'curio_a',name:'Диковина',level:8,cost:0,w:1,h:1,decor:true,curio:true},
-  ks_basket:{id:'ks_basket',name:'Корзина Варвары',level:1,cost:0,w:1,h:1,decor:true,keepsake:true}},
+  ks_basket:{id:'ks_basket',name:'Корзина Варвары',level:1,cost:0,w:1,h:1,decor:true,keepsake:true},
+  lf_wreath:{id:'lf_wreath',name:'Купальский венок на шесте',level:1,cost:0,w:1,h:1,decor:true,land_fest:true}},
  animals:{hens:{id:'hens',building:'coop',inputs:{feed:1},outputs:{egg:1}}},
  recipes:{pie:{building:'bakery',inputs:{apple:2,flour:1},outputs:{pie:1}},flour:{building:'mill',inputs:{wheat:3},outputs:{flour:1}}},
  items:{apple:{name:'Яблоко'},flour:{name:'Мука'},wheat:{name:'Пшеница'},pie:{name:'Яблочный пирог'},feed:{name:'Корм'},egg:{name:'Яйцо'}}
@@ -145,6 +146,8 @@ test('catalogue: crops, a new bed, buildings by section, trees; gating of the fo
  assert.ok(N.catalogEntries(catalog,{...me,merchant:{curios:['curio_a']}},[],rows).some(x=>x.key==='b:curio_a'));
  assert.equal(by('b:ks_basket'),undefined,'a keepsake of «Карта звездочёта» shows once the resident gave it');
  assert.ok(N.catalogEntries(catalog,{...me,star_map:{keepsakes:['ks_basket']}},[],rows).some(x=>x.key==='b:ks_basket'));
+ assert.equal(by('b:lf_wreath'),undefined,'a festival gift of «События земель» shows once the resident gave it');
+ assert.ok(N.catalogEntries(catalog,{...me,land_fests:{gifts:['lf_wreath']}},[],rows).some(x=>x.key==='b:lf_wreath'));
  assert.equal(by('b:bakery').poor,true,'not enough coins');assert.equal(by('b:mill').poor,false);
  assert.equal(by('t:cherry').locked,true);
  const firstLocked=e.findIndex(x=>x.locked);assert.ok(e.slice(firstLocked).every(x=>x.locked),'open first, locked after');

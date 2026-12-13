@@ -205,17 +205,23 @@ def haul_bonus(farm, land):
     return rep_info(e['rep'])['bonus'] if e else 0
 
 
-def boost(farm, route, outputs, seed):
-    """More haul for the reputation of the land: the whole part of ``q * bonus %`` and the remainder by a fixed roll, so a
-    small haul gets the promised share on average and a retry of the command cannot reroll it."""
+def boost(farm, route, outputs, seed, now=None):
+    """More haul for the reputation of the land, times ``land_fests.BOOST`` after the chain of the land's festival going
+    now: the whole part of the extra and the remainder by a fixed roll, so a small haul gets the promised share on average
+    and a retry of the command cannot reroll it."""
     land = land_of(route)
     bonus = haul_bonus(farm, land) if land else 0
-    if not bonus:
+    from . import land_fests
+    fest = land_fests.boost(farm, land, now) if land and now is not None else 0
+    if not bonus and not fest:
         return outputs
     for k, q in outputs.items():
-        extra = q * bonus
-        whole, part = divmod(extra, 100)
-        roll = int.from_bytes(sha256(f'{seed}:{k}:haul'.encode()).digest()[:4], 'big') % 100
+        if fest:                     # (100 + rep) × (100 + fest) per ten thousand
+            extra, scale = q * ((100 + bonus) * (100 + fest) - 10000), 10000
+        else:
+            extra, scale = q * bonus, 100
+        whole, part = divmod(extra, scale)
+        roll = int.from_bytes(sha256(f'{seed}:{k}:haul'.encode()).digest()[:4], 'big') % scale
         outputs[k] = q + whole + (1 if roll < part else 0)
     return outputs
 

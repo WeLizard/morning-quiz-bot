@@ -14,6 +14,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots mischief  # theft, pranks and the guard dog (needs guests, as ``pack``)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots finds     # sparkles around the farm, a find taken, the duck and ducklings
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots starmap   # «Карта звездочёта»: chapters, a keepsake, the finale
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots landfest  # «События земель» (stand up with --date 2027-07-06)
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -202,6 +203,78 @@ def scenario_starmap(page, tag, full):
         big.screenshot(path=str(OUT / f'star-close-{name.split()[0]}-{tag}.png'), clip={'x': (w - cw) / 2, 'y': max(56, vis / 2 - ch / 2 + 20), 'width': cw, 'height': ch})
         big.locator('.panel-close:visible').first.click()
         big.wait_for_timeout(500)
+    ctx.close()
+
+
+def _lands_look(page, x, y):
+    """Scroll the far lands map so the world point (x, y) of 2400x1800 is in the middle."""
+    page.evaluate("""([x, y]) => { const r = document.getElementById('lands-scene');
+        r.scrollLeft = x / 2400 * r.scrollWidth - r.clientWidth / 2; r.scrollTop = y / 1800 * r.scrollHeight - r.clientHeight / 2; }""", [x, y])
+    page.wait_for_timeout(600)
+
+
+def scenario_landfest(page, tag, full):
+    """«События земель» (§4а.9 part 5) on Иван Купала (the stand started with ``up --date 2027-07-06``): the dressing at the
+    meadows' camp and the «Праздник» badge, the resident's chain step by step, the gift placed on the farm."""
+    _stand_state('--level', '40', '--coins', '100000', '--camps', 'flood_meadows=2:10', '--fest', 'flood_meadows=0',
+                 '--item', 'bread=300', '--item', 'honey=300', '--item', 'flax=300')
+    reload(page)
+    open_tab(page, 'expeditions')
+    _lands_look(page, 290, 1380)
+    print(tag, 'landfest: badges', page.locator('.lands-plate[data-fest=true]').count(), 'dressing', page.locator('.lands-fest:not([hidden])').count())
+    shot(page, 'fest-map', tag)
+    page.locator('.lands-plate[data-land=flood_meadows]').click()
+    page.wait_for_timeout(900)
+    page.locator('#panel-content .land-fest').first.scroll_into_view_if_needed()
+    shot(page, 'fest-step-1', tag)
+    _panel_button(page, 'Отдать к празднику')
+    page.locator('#panel-content .land-fest').first.scroll_into_view_if_needed()
+    shot(page, 'fest-step-2', tag)
+    _stand_state('--fest', 'flood_meadows=2')
+    reload(page)
+    open_tab(page, 'expeditions')
+    page.locator('.lands-plate[data-land=flood_meadows]').click()
+    page.wait_for_timeout(900)
+    page.locator('#panel-content .land-fest').first.scroll_into_view_if_needed()
+    shot(page, 'fest-step-3', tag)
+    _panel_button(page, 'Отдать к празднику')
+    lf = farm_state(page)['land_fests']
+    print(tag, 'landfest: after the chain', lf['now']['step'], lf['gifts'])
+    page.locator('#panel-content .land-fest').first.scroll_into_view_if_needed()
+    shot(page, 'fest-done', tag)
+    if page.locator('#panel-content button:visible', has_text='Поставить на ферму').count():   # the first run: not placed yet
+        _panel_button(page, 'Поставить на ферму')
+        page.wait_for_timeout(800)
+        shot(page, 'fest-place', tag)
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(500)
+    _stand_state('--build', 'lf_wreath')
+    reload(page)
+    shot(page, 'fest-farm', tag)
+    if not full or page.viewport_size['width'] > 500:   # the close-ups: phone size at 3x
+        return
+    w, h = page.viewport_size['width'], page.viewport_size['height']
+    ctx = page.context.browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=3, storage_state=page.context.storage_state())
+    big = ctx.new_page()
+    big.goto(page.url, wait_until='load')
+    _settle(big, 2200)
+    big.locator('#find-button').click()
+    big.wait_for_timeout(800)
+    card = big.locator('#panel-content .object-card', has_text='Купальский венок').first
+    if card.count():
+        card.click()
+        big.wait_for_timeout(1500)
+        top = big.evaluate("() => document.getElementById('panel').getBoundingClientRect().top")
+        vis = top if 0 < top < h else h
+        cw, ch = min(w, 240), min(vis - 60, 200)
+        big.screenshot(path=str(OUT / f'fest-close-gift-{tag}.png'), clip={'x': (w - cw) / 2, 'y': max(56, vis / 2 - ch / 2 + 20), 'width': cw, 'height': ch})
+        big.locator('.panel-close:visible').first.click()
+        big.wait_for_timeout(500)
+    else:
+        print(tag, 'landfest: the gift is not found on the farm')
+    open_tab(big, 'expeditions')
+    _lands_look(big, 290, 1380)
+    big.screenshot(path=str(OUT / f'fest-close-map-{tag}.png'), clip={'x': 0, 'y': h * .5, 'width': w, 'height': h * .45})   # the map's bottom edge: the camp sits low
     ctx.close()
 
 

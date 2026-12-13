@@ -698,8 +698,10 @@ export async function render(opts = {}) {
     }
     return {reed: campReed, stone: campStone, tent: campTent, shed: campShed, log: campLog, star: campStar}[c.kind](cs, built);
   }
-  /* ---------- the festival dressing of a land (part 5): two poles with bunting and the land's own centrepiece ---------- */
+  /* ---------- the festival dressing of a land (part 5): two poles with bunting and the land's own centrepiece ----------
+     Returns its night lights in the sprite's own px: [x, y, kind] (a bonfire, a lantern), lit by the game with the dressing. */
   function festDraw(id, cs) {
+    const lit = [];
     const c = cs.c, ring = (x, y, rx, ry, a0, a1, col, w) => { c.beginPath(); c.ellipse(x, y, rx, ry, 0, a0, a1); c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.stroke(); };
     const star = (x, y, r, col) => { const pts = []; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * .45 : r; pts.push({x: x + Math.cos(a) * rr, y: y + Math.sin(a) * rr}); } cs.poly(pts, col); };
     const COL = {old_observatory: ['#3f5f8f', '#f2c46a', '#d9cfb6'], stone_quarry: ['#7fb069', '#f2c46a', '#e0614f'],
@@ -742,6 +744,7 @@ export async function render(opts = {}) {
         cs.shadow(m.x, m.y, 18, 7);
         for (const [dx, dy] of [[-9, 1], [8, 0], [0, 4], [-3, -3]]) cs.line(m.x + dx, m.y + dy, m.x - dx * .2, m.y - 16, '#7a5a3a', 2.4);
         cs.ellipse(m.x, m.y - 9, 8, 10, '#f2b25a'); cs.ellipse(m.x, m.y - 13, 5, 8, '#fae39a'); cs.ellipse(m.x - 3, m.y - 20, 2.4, 4, '#f2b25a');
+        lit.push([m.x, m.y - 11, 'fire']);
         for (const [w, ph] of [[P(-.5, .8), 0], [P(.9, -.1), 2]]) {
           ring(w.x, w.y - 1, 8, 3.2, 0, Math.PI * 2, '#6f9a58', 3);
           for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + ph; cs.ellipse(w.x + Math.cos(a) * 8, w.y - 1 + Math.sin(a) * 3.2, 1.6, 1.6, ['#f2c46a', '#5b78b6', '#e0614f', '#ffffff'][k % 4]); }
@@ -764,7 +767,7 @@ export async function render(opts = {}) {
         for (const [x, y] of [[.65, .5], [.7, .35], [.55, .62]]) { const q = P(x, y); cs.ellipse(q.x, q.y - 3, 3, 3, '#cf4b3c'); }
         for (const [x, y] of [[.2, .6], [.28, .7], [.12, .7]]) { const q = P(x, y); cs.ellipse(q.x, q.y - 2, 2, 1.6, '#8a5a32'); }
         const l = P(-.55, .75); cs.line(l.x, l.y, l.x, l.y - 30, '#6b5038', 1.6); cs.line(l.x, l.y - 30, l.x + 8, l.y - 30, '#6b5038', 1.4);
-        cs.ellipse(l.x + 8, l.y - 24, 3.6, 5, '#e8b14a'); cs.ellipse(l.x + 8, l.y - 24, 2, 3, '#fae39a');
+        cs.ellipse(l.x + 8, l.y - 24, 3.6, 5, '#e8b14a'); cs.ellipse(l.x + 8, l.y - 24, 2, 3, '#fae39a'); lit.push([l.x + 8, l.y - 24, 'window']);
       },
       mountain_pasture() {  // a show pen with a prize rosette, a sheaf and a pumpkin
         const pen = [P(-.2, -.2), P(.8, -.2), P(.8, .8), P(-.2, .8)];
@@ -781,7 +784,7 @@ export async function render(opts = {}) {
         const t = P(.3, .35); cs.ellipse(t.x, t.y - 3, 13, 5, '#7a4a2a'); cs.ellipse(t.x, t.y - 6, 13, 5, '#a8673a'); cs.ellipse(t.x, t.y - 6, 10, 3.6, '#b8774a');
         for (const [dx, col] of [[-6, '#f3ead2'], [0, '#e6b23a'], [6, '#f3ead2']]) { cs.ellipse(t.x + dx, t.y - 8, 3, 1.6, col); cs.ellipse(t.x + dx, t.y - 9, 2, .8, '#7a4a2a'); }
         const l = P(-.55, .75); cs.line(l.x, l.y, l.x, l.y - 30, '#6b5038', 1.6); cs.line(l.x, l.y - 30, l.x + 8, l.y - 30, '#6b5038', 1.4);
-        cs.ellipse(l.x + 8, l.y - 24, 3.6, 5, '#e8b14a'); cs.ellipse(l.x + 8, l.y - 24, 2, 3, '#fae39a');
+        cs.ellipse(l.x + 8, l.y - 24, 3.6, 5, '#e8b14a'); cs.ellipse(l.x + 8, l.y - 24, 2, 3, '#fae39a'); lit.push([l.x + 8, l.y - 24, 'window']);
       },
       north_taiga() {       // a decorated cedar with a star on top
         cs.shadow(m.x, m.y, 14, 5); cs.line(m.x, m.y, m.x, m.y - 8, '#6b4f32', 3);
@@ -791,10 +794,11 @@ export async function render(opts = {}) {
           cs.ellipse(m.x - w + 2, m.y + ty - .6, 2.6, 1, '#f3f5f1'); cs.ellipse(m.x + w - 2, m.y + ty - .6, 2.6, 1, '#e6ebe8');
         }
         [[-10, -10], [-3, -8], [5, -9], [11, -11], [-7, -21], [1, -19], [7, -21], [-3, -31], [3, -32]].forEach(([dx, dy], k) => cs.ellipse(m.x + dx, m.y + dy, 1.6, 1.6, ['#f2c46a', '#e0614f', '#9fc6e8', '#f6f2e6'][k % 4]));
-        star(m.x, m.y - 44, 5, '#f2c46a');
+        star(m.x, m.y - 44, 5, '#f2c46a'); lit.push([m.x, m.y - 44, 'window']);
         for (const [x, y, col] of [[-.4, .8, '#d0453a'], [.9, .1, '#5b8fc9']]) { const q = P(x, y); cs.poly([{x: q.x - 5, y: q.y - 10}, {x: q.x + 5, y: q.y - 10}, {x: q.x + 5, y: q.y}, {x: q.x - 5, y: q.y}], col); cs.line(q.x, q.y - 10, q.x, q.y, '#f2c46a', 1.4); cs.line(q.x - 5, q.y - 5, q.x + 5, q.y - 5, '#f2c46a', 1.4); }
       },
     })[id]();
+    return lit;
   }
   // the road's site: the stages of the «Большой тракт» and, open, the striped verst post at the start of the road
   function tractDraw(cs, stage) {
@@ -858,8 +862,11 @@ export async function render(opts = {}) {
     meta.camps = {box, scale: K, sites: Object.fromEntries(Object.entries(CAMPS).map(([id, c], i) => [id, {at: c.at,
       frame: sprite(`fc${i}f`, cs => campDraw(id, cs, false)), built: sprite(`fc${i}b`, cs => campDraw(id, cs, true))}]))};
     // the festival dressing per land (part 5), beside its camp; the game shows it while the land's festival goes
-    meta.fests = {box, scale: K, sites: Object.fromEntries(Object.entries(CAMPS).map(([id, c], i) => [id, {at: festAt(id),
-      svg: sprite(`ff${i}`, cs => festDraw(id, cs))}]))};
+    meta.fests = {box, scale: K, sites: Object.fromEntries(Object.entries(CAMPS).map(([id, c], i) => {
+      const [ax, ay] = festAt(id); let lit = [];
+      const svg = sprite(`ff${i}`, cs => { lit = festDraw(id, cs); });
+      return [id, {at: [ax, ay], svg, lights: lit.map(([x, y, kind]) => [ax + x * K, ay + y * K, kind])}];
+    }))};
     meta.tract = {box, scale: K, at: TRACT_SITE, stages: [0, 1, 2, 3].map(k => sprite('ft' + k, cs => tractDraw(cs, k)))}; }
 
   for (const l of LANDS) {

@@ -8,7 +8,7 @@
 // - part 2-3: the player's camp on every land (frame, then built), the land's resident beside it once met, the «Большой тракт»
 //   site south of the village by stage and, when it is open, the paved map far-lands-tract.svg.
 // Motion is CSS only (transform/opacity) and off for reduced motion, as in the village.
-import {FAR_LANDS} from './far_lands_manifest.js?v=20261212-starmap';
+import {FAR_LANDS} from './far_lands_manifest.js?v=20261213-landfest';
 
 export {FAR_LANDS};
 export const LAND_ICONS = {flood_meadows: 'woad', steppe_kurgan: 'madder_root', stone_quarry: 'alum', south_caravan: 'saffron_stigma',
@@ -67,7 +67,7 @@ export function tractStage(p) {
 }
 
 export function createFarLands({icon, onLand, onCart, onTract, now}) {
-  let world = null, art = null, fog = {}, lights = {}, plates = {}, camps = {}, guides = {}, tract = null, tractPlate = null,
+  let world = null, art = null, fog = {}, lights = {}, plates = {}, camps = {}, guides = {}, fests = {}, festLights = {}, tract = null, tractPlate = null,
     carts = new Map(), state = null, timer = 0;
   function build() {
     world = el('div', 'village-world lands-world');
@@ -94,6 +94,14 @@ export function createFarLands({icon, onLand, onCart, onTract, now}) {
       const g = at(el('i', 'lands-guide'), c.at[0] + FAR_LANDS.camps.width * .5, c.at[1] + 6); g.hidden = true;
       g.innerHTML = FAR_LANDS.guides.figures[id] || ''; g.style.setProperty('--d', `${-(Object.keys(guides).length * 1.3) % 4}s`);
       ground.append(g); guides[id] = g;
+    }
+    // the festival dressing of a land (part 5 «События земель»): in front of its camp while the land's festival goes
+    if (FAR_LANDS.fests) {
+      spriteVars(ground, FAR_LANDS.fests, 'f');
+      for (const [id, f] of Object.entries(FAR_LANDS.fests.sites)) {
+        const n = at(el('i', 'lands-fest'), ...f.at); n.hidden = true; n.dataset.land = id; n.innerHTML = f.svg; ground.append(n); fests[id] = n;
+        festLights[id] = (f.lights || []).map(([x, y, kind]) => { const l = at(el('i', `vn-light ${kind === 'fire' ? 'lands-fire va' : 'vn-r'}`), x, y); l.hidden = true; night.append(l); return l; });
+      }
     }
     tract = at(el('i', 'lands-tract'), ...FAR_LANDS.tract.at); tract.hidden = true; ground.append(tract);
     const cartLayer = el('div', 'lands-carts');
@@ -156,8 +164,11 @@ export function createFarLands({icon, onLand, onCart, onTract, now}) {
       b.setAttribute('aria-pressed', String(next.selected === id));
       b.querySelector('small').textContent = land.status;
       b.dataset.story = String(!land.ready && !!land.story);     // «Карта звездочёта»: the resident has a new chapter
-      b.querySelector('.lands-plate-badge').textContent = land.ready ? 'Готово' : land.story ? 'Глава' : '';
-      b.setAttribute('aria-label', `${FAR_LANDS.lands[id].name}: ${land.status}${land.ready ? ', обоз вернулся' : ''}${land.story ? ', новая глава' : ''}`);
+      b.dataset.fest = String(!land.ready && !land.story && !!land.festTask);   // «События земель»: the festival's chain waits
+      b.querySelector('.lands-plate-badge').textContent = land.ready ? 'Готово' : land.story ? 'Глава' : land.festTask ? 'Праздник' : '';
+      b.setAttribute('aria-label', `${FAR_LANDS.lands[id].name}: ${land.status}${land.ready ? ', обоз вернулся' : ''}${land.story ? ', новая глава' : ''}${land.fest ? ', праздник' : ''}`);
+      if (fests[id]) fests[id].hidden = !(land.open && land.fest);
+      for (const n of festLights[id] || []) n.hidden = !(land.open && land.fest);   // the bonfire and lanterns burn with it
     }
     if (fog.beyond) fog.beyond.style.display = next.beyond ? 'none' : '';   // the finale: the trail beyond the pass shows
     for (const n of lights.beyond || []) n.hidden = !next.beyond;

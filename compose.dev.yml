@@ -147,6 +147,8 @@ services:
       QW_FARM_ENABLED: "1"
       # Dev-only stable key: the merchant stock needs a persistent secret, otherwise /api/farm/v1/start fails with 500.
       QW_FARM_MERCHANT_SECRET: local-development-only-merchant-stock-key
+      # Optional: show the farm on another Moscow day, e.g. a festival out of season (qw_farm/integration.py dev_clock).
+      QW_FARM_DEV_DATE: ${QW_FARM_DEV_DATE:-}
       MQB_DEV_GUEST_ENABLED: ${MQB_DEV_GUEST_ENABLED:-0}
       MQB_ROOM_CLASSIC_ENABLED: ${MQB_ROOM_CLASSIC_ENABLED:-0}
       MQB_ROOM_PHOTO_ENABLED: ${MQB_ROOM_PHOTO_ENABLED:-0}

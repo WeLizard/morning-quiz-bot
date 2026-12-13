@@ -11,7 +11,7 @@ from .catalog import (tick, VERSION, CROPS, ITEMS, RECIPES, ANIMALS, EQUIPMENT, 
                       level, animal_batch, animal_xp, ANIMAL_XP_LEGACY, queue_slots, effective_level, RECIPE_SPEED, land_bound, GROUPS,
                       MAX_SHIFT_ACTIONS, SHIFT_INTERVAL, route_level, trip_kind)
 from .domain import need, named, find, number, duration, inventory, pay, event, need_crop_open
-from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map
+from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests
 
 GRAINS = frozenset({'wheat', 'corn', 'oat', 'rye', 'rice', 'buckwheat'})
 ROOTS = frozenset({'carrot', 'beet', 'potato'})
@@ -52,6 +52,7 @@ SCHEMAS.update(merchant.SCHEMAS)  # Сорока-коробейница: merchan
 SCHEMAS.update(orchard.SCHEMAS)  # fruit orchard: plant_tree, tree_care
 SCHEMAS.update(land_guides.SCHEMAS)  # residents of the far lands: land_camp, land_order
 SCHEMAS.update(star_map.SCHEMAS)  # «Карта звездочёта»: star_read
+SCHEMAS.update(land_fests.SCHEMAS)  # «События земель»: land_fest
 
 
 def command_schema(kind):
@@ -832,6 +833,10 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         text = star_map.apply(farm, kind, data, now)
         event(farm, now, text, kind)
         return text
+    if kind in land_fests.SCHEMAS:
+        text = land_fests.apply(farm, kind, data, now)
+        event(farm, now, text, kind)
+        return text
     if kind in orchard.SCHEMAS:
         text = orchard.apply(farm, kind, data, now, command_id, speed)
         event(farm, now, text, kind)
@@ -988,7 +993,7 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         if matched:
             first = next(iter(outputs))
             outputs[first] += guide.get('bonus', 1)       # lumberjack: +2 on the Timber path; logging_plot has no guide bonus (the saw game pays)
-        land_guides.boost(farm, route, outputs, command_id)   # the land's reputation: up to +25 % haul of its expedition and work
+        land_guides.boost(farm, route, outputs, command_id, now)   # reputation up to +25 % haul, ×1,5 after the land's festival chain
         trip = new_trip(farm, route, data['guide'], command_id, now, speed, outputs,
                         dict(coins=route['cost'], gift=gift, items=inputs))
         if partner and not guide:
@@ -1019,6 +1024,7 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         if tk == 'expedition':
             text += expeditions.on_collect(farm, trip, now)
         text += star_map.on_collect(farm, trip, tk)        # «Карта звездочёта»: chapters 1 and 2
+        text += land_fests.on_collect(farm, trip, tk, now)  # «События земель»: the work of the chain
     elif kind == 'feed_swans':
         text = swans.feed(farm, now)
     elif kind == 'forage':
@@ -1064,6 +1070,7 @@ def validate_expansion(farm):
     expeditions.validate(farm)
     land_guides.validate(farm)
     star_map.validate(farm)
+    land_fests.validate(farm)
     fields.validate(farm)
     trip_games.validate(farm)
     swans.validate(farm)

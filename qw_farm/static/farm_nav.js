@@ -83,6 +83,7 @@ export function catalogEntries(catalog,me,objects=[],orchardRows=[]){
  for(const b of specs){
   if(b.curio&&!(me.merchant?.curios||[]).includes(b.id))continue;
   if(b.keepsake&&!(me.star_map?.keepsakes||[]).includes(b.id))continue;   // «Карта звездочёта»: a resident's gift
+  if(b.land_fest&&!(me.land_fests?.gifts||[]).includes(b.id))continue;   // «События земель»: a resident's festival gift
   const section=sectionOf(b.id,catalog);if(!section)continue;
   const giftQty=b.decor?(me.farm_reward_decor?.[b.id]||0):0;
   const secret=!!b.secret&&!(me.secrets||[]).includes(b.secret),reward=!giftQty&&!!b.reward&&!(me.economy?.unlocked||[]).includes(b.id),low=!giftQty&&(b.level||1)>me.level;

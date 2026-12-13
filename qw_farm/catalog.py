@@ -1522,6 +1522,22 @@ for _ks, _n, _land in KEEPSAKE_DECOR:
 BUILDINGS['owl_statue'] = dict(id='owl_statue', name='Статуя Филиныча', cost=0, level=1, w=1, h=1, decor=True, statue=True,
                                source='Неделя Филиныча: 30 дней на ферме')
 
+# «События земель» (land_fests.py): the festival decor of the far lands. Free 1×1 decor, owned by finishing the chain of the
+# land's festival once, placed once, never sold or given by rewards. (id, name, land, festival id of festivals.py)
+LAND_FEST_DECOR = [
+    ('lf_telescope', 'Телескоп Луни', 'old_observatory', 'cosmonautics'),
+    ('lf_planter', 'Каменная клумба', 'stone_quarry', 'spring_sowing'),
+    ('lf_wreath', 'Купальский венок на шесте', 'flood_meadows', 'kupala'),
+    ('lf_lifebuoy', 'Спасательный круг', 'sea_coast', 'fisher_day'),
+    ('lf_spice_chest', 'Сундучок пряностей', 'south_caravan', 'spas'),
+    ('lf_cheese', 'Сырная голова на бочке', 'mountain_pasture', 'harvest_fair'),
+    ('lf_pouf', 'Войлочный пуф', 'steppe_kurgan', 'posidelki'),
+    ('lf_cedar', 'Кедровая ёлочка в кадке', 'north_taiga', 'new_year'),
+]
+for _lf, _n, _land, _fid in LAND_FEST_DECOR:
+    BUILDINGS[_lf] = dict(id=_lf, name=_n, cost=0, level=1, w=1, h=1, decor=True, land_fest=True,
+                          source=f'«События земель»: подарок жителя земли «{ROUTES[_land]["name"]}» за праздник')
+
 # Orchard hooks (FARM_ORCHARD.md; rules in qw_farm/orchard.py): bound goods of the merchant, live since the orchard exists.
 ORCHARD_WIRED = True
 ORCHARD_ROWS = [

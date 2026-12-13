@@ -12,7 +12,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hints     # Филиныч's advice bubble and its ⚙ switch
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots map       # the «Дальние земли» map, a cart, a land's sheet, close-ups
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots mischief  # theft, pranks and the guard dog (needs guests, as ``pack``)
-    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots finds     # sparkles around the farm, a find taken, the duck and ducklings
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots finds     # hidden finds: no mark, a tap on the right tree takes one; the duck and ducklings
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots starmap   # «Карта звездочёта»: chapters, a keepsake, the finale
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots rows      # the residents' stalls on «Торговые ряды»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hintwait  # the bubble waits while a panel or the menu is open
@@ -1214,40 +1214,37 @@ def scenario_mischief(page, tag, full):
         page.locator('.card', has_text='Пёс Дружок').first.scroll_into_view_if_needed()
         shot(page, 'mischief-dog', tag)
 
-def _sparkles(page):
-    """Screen points of the find sparkles: clusters of their golden fill (#f2c24a, painted after the night tint) on the canvas.
-    The app has no debug hook for the scene, so the frame check looks for them the way a player does."""
-    from io import BytesIO
-    from PIL import Image
-    img = Image.open(BytesIO(page.screenshot())).convert('RGB')
-    k = img.size[0] / page.viewport_size['width']
-    px, clusters = img.load(), []
-    for y in range(0, img.size[1], 2):
-        for x in range(0, img.size[0], 2):
-            r, g, b = px[x, y]
-            if abs(r - 242) <= 14 and abs(g - 194) <= 16 and abs(b - 74) <= 22:
-                near = next((c for c in clusters if abs(c[0] - x) < 14 * k and abs(c[1] - y) < 14 * k), None)
-                if near:
-                    near[2].append((x, y))
-                else:
-                    clusters.append([x, y, [(x, y)]])
-    points = [(sum(q[0] for q in c[2]) / len(c[2]) / k, sum(q[1] for q in c[2]) / len(c[2]) / k) for c in clusters if len(c[2]) >= 4]
-    return [q for q in points if page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS'", list(q))]
+def _find_points(page):
+    """Screen points of today's hidden finds (owner 2026-12-13: nothing marks them). The page imports the scene module and
+    builds the same layout from the farm as the app does on a fresh load (fit, no pan); a tree is aimed at its crown, the way
+    a player taps it, the rest at the object."""
+    return page.evaluate("""async ([api, who]) => {
+        const {FarmScene} = await import('/app/farm/assets/scene.js?find-points');
+        const me = await (await fetch(api + '/me?identity=' + who, {headers: {'X-QW-Farm': '1'}})).json(), farm = me.farm || me;
+        const cv = document.getElementById('farm-canvas'), r = cv.getBoundingClientRect();
+        const s = Object.create(FarmScene.prototype);
+        Object.assign(s, {motion: false, time: 0, farm, w: r.width, h: r.height, pan: {x: 0, y: 0}});
+        s.fit(); s.buildLayout();
+        const o = s.origin();
+        return s.findsToday().map(f => { const q = f.c || f.m; return {id: f.id, x: r.left + q.x * s.scale + o.x, y: r.top + q.y * s.scale + o.y}; })
+            .filter(q => q.x > r.left + 8 && q.x < r.right - 8 && q.y > r.top + 60 && q.y < r.bottom - 160);
+    }""", [API, identity(page)])
 
 
 def scenario_finds(page, tag, full):
-    """Finds around the farm and the wild duck (owner 2026-12-12, «Утка и находки» option 1): the sparkles and Филиныч's first
-    hint, a tap that takes a find, the duck card in «Озеро» and its feeding, the ducklings after the seventh feeding."""
+    """Finds around the farm and the wild duck (owner 2026-12-12, «Утка и находки» option 1; hidden since 2026-12-13): no
+    sparkle and no hint from Филиныч, a tap on today's tree or bush takes a find, the duck card in «Озеро» and its feeding,
+    the ducklings after the seventh feeding."""
     _stand_state('--level', '10', '--reset-finds', '--duck', '6', '--item', 'bread=3', '--item', 'wheat=20')
     page.evaluate("() => localStorage.removeItem('qw-farm.finds-seen')")
     reload(page)
-    print(tag, 'finds: hint', page.locator('.owl-hint', has_text='находки').count())
+    print(tag, 'finds: hint (want 0)', page.locator('.owl-hint', has_text='находки').count())
     shot(page, 'finds-scene', tag)
-    points = _sparkles(page)
-    print(tag, 'finds: sparkles on screen', len(points))
+    points = sorted(_find_points(page), key=lambda q: not q['id'].startswith('tree:'))   # a tree's crown first
+    print(tag, 'finds: hidden spots on screen', [q['id'] for q in points])
     found = page.locator('.toast-item').filter(has_text=re.compile('Под деревом|В кустах|Среди цветов|Под камнем'))
-    for x, y in points:
-        page.mouse.click(x, y)
+    for q in points:
+        page.mouse.click(q['x'], q['y'])
         page.wait_for_timeout(1000)
         if found.count():
             break

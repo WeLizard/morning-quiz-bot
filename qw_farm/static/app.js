@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261213-callings';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261213-hidden-finds';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -2493,15 +2493,6 @@ function renderDuck(p){
  else if(!['bread','wheat'].some(f=>stock(f)>=d.food[f]))stack.append(el('p','Нужен хлеб из пекарни или пшеница с грядок.','qw-btn-hint'));
  c.append(stack);p.append(c);
 }
-// Finds around the farm: a sparkle under a tree, in a bush, among flowers or by a stone (scene.findsToday). Once per device
-// Филиныч says what the sparkles are, the first day there are any.
-let findsHinted=false;
-function syncFindsHint(){
- if(findsHinted||!S.me||!own()||!scene.findsToday?.().length)return;findsHinted=true;
- let seen=null;try{seen=localStorage.getItem('qw-farm.finds-seen');}catch{}if(seen)return;
- try{localStorage.setItem('qw-farm.finds-seen','1');}catch{}
- owlHint('Под деревьями, в кустах и у камней блестят находки. Нажми на искорку — заберёшь. Завтра будут новые.');
-}
 // «Неделя Филиныча» (qw_farm/login_week.py): one gift a Moscow day, a missed day never resets the week, day 7 is the chest.
 // The statue counts every claimed day. The card leads the order board; once a day Филиныч offers the gift in his corner.
 const DAYS=n=>`${n} ${n%10===1&&n%100!==11?'день':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'дня':'дней'}`;
@@ -2572,7 +2563,7 @@ function renderFeatherShop(gf,box){
 }
 function syncWeekHint(){
  const w=S.me?.login_week;if(!w||!own()||weekHintDay===w.day)return;
- // one bubble at a time: the gift waits until another advice (the finds, a festival) is gone
+ // one bubble at a time: the gift waits until another advice (a festival) is gone
  if(!w.today&&toastList.some(t=>t.hint))return;
  weekHintDay=w.day;if(w.today)return;
  let seen=null;try{seen=localStorage.getItem('qw-farm.week-hint');}catch{}if(seen===String(w.day))return;
@@ -2820,7 +2811,7 @@ async function toggleFullscreen(){
  }catch{toast('Полный экран недоступен в этом окне. Кнопка H скроет панели.',true);}
 }
 
-const scene=new FarmScene($('farm-canvas'),{iconId:FEST.iconId,click:clickObject,cancel:cancelPlacement,minimap:$('minimap'),frame:()=>{if(!findsHinted)syncFindsHint();if(weekHintDay!==S.me?.login_week?.day)syncWeekHint();if(S.stoneSpeech&&!S.stoneSpeech.hidden)placeStoneSpeech()}});
+const scene=new FarmScene($('farm-canvas'),{iconId:FEST.iconId,click:clickObject,cancel:cancelPlacement,minimap:$('minimap'),frame:()=>{if(weekHintDay!==S.me?.login_week?.day)syncWeekHint();if(S.stoneSpeech&&!S.stoneSpeech.hidden)placeStoneSpeech()}});
 try{globalThis.addEventListener?.('qw:game-preferences',syncFarmMotion)}catch{}
 syncFarmMotion();
 updateFarmLighting();

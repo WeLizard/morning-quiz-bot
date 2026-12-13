@@ -263,10 +263,10 @@ export class FarmScene {
   const k=G/12,pond=this.pondCenter();
   const fog=[{x:0,y:-34,rx:116*k,ry:32*k,phase:0},{x:36*G+38,y:18*G,rx:96*k,ry:43*k,phase:1.7},{x:0,y:36*G+36,rx:118*k,ry:36*k,phase:3.1},{x:-36*G-38,y:18*G,rx:96*k,ry:43*k,phase:4.6}];
   // Where finds can lie (owner 2026-12-12): the wild bushes, flowers and stones and every tree outside the fence. Ids are what
-  // the server checks (`tree:x10:y10`, `bush:x:y`); `m` is the point the sparkle and the tap target sit on.
+  // the server checks (`tree:x10:y10`, `bush:x:y`); `m` is the tap point on the object, a tree also answers on its crown `c`.
   const spots=[],seen=new Set();
   for(const t of tiles)if(t.wild){const jx=(t.wr-.5)*.5,cx=t.x+.5+jx,cy=t.y+.5-jx*.7,q=P(cx,cy);spots.push({id:`${t.wild}:${t.x}:${t.y}`,kind:t.wild,cx,cy,m:{x:q.x,y:q.y-(t.wild==='flowers'?16:t.wild==='bush'?18:13)}})}
-  for(const t of [...before,...after]){const id=`tree:${Math.round(t.x*10)}:${Math.round(t.y*10)}`;if(seen.has(id))continue;seen.add(id);spots.push({id,kind:'tree',cx:t.x,cy:t.y,m:{x:t.p.x+11*t.s,y:t.p.y-5}})}
+  for(const t of [...before,...after]){const id=`tree:${Math.round(t.x*10)}:${Math.round(t.y*10)}`;if(seen.has(id))continue;seen.add(id);spots.push({id,kind:'tree',cx:t.x,cy:t.y,m:{x:t.p.x+11*t.s,y:t.p.y-5},c:{x:t.p.x,y:t.p.y-44*t.s}})}
   this.layout={key:this.layoutKey(),G,area,tiles,before,after,fog,pond,spots};
  }
  paintStatic(c,v){
@@ -497,7 +497,7 @@ export class FarmScene {
   // Text and ready badges retain contrast above the ambient tint. Collect only
   // during this frame; all world sprites keep their existing depth order.
   this.lightMarkers=(this.lighting?.darkness||this.lighting?.warmth)?[]:null;
-  this.lanternLights=[];this.view=this.viewRect(0);this.paintDynamic(c,this.view);this.paintFinds();
+  this.lanternLights=[];this.view=this.viewRect(0);this.paintDynamic(c,this.view);
   const markers=this.lightMarkers;this.lightMarkers=null;this.paintLighting();
   c.setTransform(this.dpr,0,0,this.dpr,0,0);c.translate(origin.x,origin.y);c.scale(this.scale,this.scale);
   this.paintLanternLights();
@@ -835,26 +835,13 @@ export class FarmScene {
    if(e<1.2){c.save();c.globalAlpha=Math.max(0,1-e/1.2)*.8;c.strokeStyle='#eef7f0';c.lineWidth=.8;c.beginPath();c.ellipse(x,y+.6,2+e*5,.8+e*1.8,0,0,Math.PI*2);c.stroke();c.restore()}
    this.ellipse(x,y+1.2,3.4,1,'#8fb8b080');c.save();c.translate(x,y);c.rotate(r);this.ellipse(0,0,3,1.6,i%3?'#e4b746':'#cf9a35');this.line(-2.4,0,2.4,0,'#b8862f',.6);this.ellipse(.9,-.5,1.1,.6,'#f8e29a');c.restore()}}
  // A swan dabbling: same body, wing and tail as the swimming sprite, the neck arched forward with the head under water.
- // ---- finds around the farm: today's spots (scene_map.todayFinds), a sparkle on each, a finger-sized tap target ----
+ // ---- finds around the farm: today's spots (scene_map.todayFinds) carry no mark at all (owner 2026-12-13: a secret for the
+ // players who think to tap a tree, a bush, the flowers or a stone); a tap on the object within a finger takes the find ----
  findsToday(){const f=this.farm,L=this.layout;if(!f?.is_owner||!f.finds||!L?.spots)return [];
   const key=`${L.key}|${f.finds.day}|${f.finds.taken.join(',')}`;
   if(this.findsKey!==key){this.findsKey=key;this.findsList=todayFinds(L.spots,f.id,f.finds.day,f.finds.daily,f.finds.taken)}
   return this.findsList}
- findAt(wx,wy){let best=null,d0=Math.max(20,24/(this.scale||1));for(const s of this.findsToday()){const d=Math.hypot(wx-s.m.x,wy-s.m.y+3);if(d<d0){d0=d;best=s}}return best}
- paintFinds(){const list=this.findsToday();if(!list.length)return;const paint=()=>{for(const s of list)this.findSparkle(s)};
-  if(this.lightMarkers)this.lightMarkers.push({kind:'fn',fn:paint});else paint()}
- // A golden four-point glint with a soft halo; it bobs and twinkles a little, still when motion is off. Night: a warmer halo.
- findSparkle(s){const t=this.time||0,ph=(s.m.x*.13+s.m.y*.07)%6.28,bob=this.motion?Math.sin(t*2.2+ph)*1.6:0,tw=this.motion?.9+.1*Math.sin(t*3.1+ph):1;
-  const c=this.c,dark=(this.lighting?.darkness||0)>.25,hi=this.contrast,z=Math.max(1,.85/(this.scale||1));
-  // Big enough to notice on a whole-farm view (owner's players with weak sight): a halo, a gold ring and a fat star, kept at
-  // the phone's on-screen size when the farm is zoomed out (a desktop fit is about .6).
-  c.save();c.translate(s.m.x,s.m.y+bob*z);c.scale(z,z);
-  this.ellipse(0,0,13,13,hi?'#10231ae0':dark?'#ffe39070':'#fff6d2b0');
-  c.lineWidth=hi?2:1.4;c.strokeStyle=hi?'#ffd23f':dark?'#f2c24acc':'#d9a63a';c.beginPath();c.ellipse(0,0,12,12,0,0,Math.PI*2);c.stroke();
-  const r=(hi?10:9.5)*tw,k=3.4,pts=[];for(let i=0;i<8;i++){const a=i*Math.PI/4-Math.PI/2,rr=i%2?k:r;pts.push({x:Math.cos(a)*rr,y:Math.sin(a)*rr})}
-  this.poly(pts,hi?'#ffd23f':'#f2c24a',hi?'#ffffff':'#9a6a14',hi?1.4:1);this.ellipse(0,0,2.2,2.2,'#fffbe8');
-  if(this.motion&&!hi){const q=((t*.7+ph)%3)/3;if(q<.25){c.globalAlpha=1-q/.25;this.ellipse(7,-7,1.5,1.5,'#ffffff')}}
-  c.restore()}
+ findAt(wx,wy){let best=null,d0=Math.max(20,24/(this.scale||1));for(const s of this.findsToday())for(const q of s.c?[s.m,s.c]:[s.m]){const d=Math.hypot(wx-q.x,wy-q.y+3);if(d<d0){d0=d;best=s}}return best}
  swanDip(x,y,dir){const c=this.c;c.save();c.translate(x,y);c.scale(dir,1);
   this.ellipse(0,1,20,6,'#b6d3cf');this.ellipse(0,0,15,4.5,'#d4e6e2');
   this.ellipse(-3,-6.5,14,7.6,'#f5f3ee');this.poly([{x:-15,y:-9},{x:-21,y:-15},{x:-13,y:-5}],'#ece9e2');

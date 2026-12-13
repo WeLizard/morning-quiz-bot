@@ -16,6 +16,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --reset-finds --duck 6 --item bread=3   # sparkles back, one feeding before the ducklings
     python scripts/dev_farm_state.py --login-days 29             # today's gift waits; the claim brings the plaque
     python scripts/dev_farm_state.py --login-days 365 --reset-shop   # «Лавка Филиныча» with enough feathers, nothing bought
+    python scripts/dev_farm_state.py --rows --reset-rows --level 30 --coins 50000   # the residents' stalls open, nothing bought today
     python scripts/dev_farm_state.py --camps flood_meadows=2:9 --star flood_meadows=4/1   # «Карта звездочёта»: chapters 2-4 to read
     python scripts/dev_farm_state.py --star all=4/4 --star-finale   # every sheet given, the finale read (the globe, the trail)
     python scripts/dev_farm_state.py --fest flood_meadows=2      # «События земель» (stand up with --date 2027-07-06): third task
@@ -211,6 +212,12 @@ async def main(args):
             await conn.execute("delete from feather_events where account_id=$1 and key like 'shop:%'", owner)
             farm.pop('feather_shop', None)
             farm['objects'] = [o for o in farm.get('objects', []) if not catalog.BUILDINGS.get(o['type'], {}).get('shop')]
+        if args.rows:                      # «Торговые ряды» built: the village's stalls project done (the mirror refreshes on the visit)
+            await conn.execute("""insert into farm_village_projects (id, status, stage, need, got, speedup, fund_speed, version)
+                                  values ('stalls', 'done', 2, '{}', '{}', 0, 0, 0)
+                                  on conflict (id) do update set status='done', stage=2, version=farm_village_projects.version+1""")
+        if args.reset_rows:                # the residents' stalls: today's purchases forgotten (every good back to ten)
+            farm.pop('rows_market', None)
         if args.build:                     # through the game's command, on the farm as the app sees it (persistence.unpack)
             cols = dict(id=str(row['id']), coins=coins, xp=xp, revision=row['revision'], name=row['name'])
             keep = {k: farm[k] for k in cols if k in farm}
@@ -252,6 +259,8 @@ if __name__ == '__main__':
     parser.add_argument('--reset-finds', action='store_true', help='forget today\'s finds and the duck\'s meal (sparkles and feeding come back)')
     parser.add_argument('--login-days', type=int, metavar='N', help='«Неделя Филиныча»: N gift days claimed, today\'s gift waiting')
     parser.add_argument('--reset-shop', action='store_true', help='«Лавка Филиныча»: undo every purchase (feathers back, bought decor removed)')
+    parser.add_argument('--rows', action='store_true', help='«Торговые ряды» built in the village: the residents\' stalls open')
+    parser.add_argument('--reset-rows', action='store_true', help='the residents\' stalls: forget today\'s purchases')
     parser.add_argument('--duck', type=int, metavar='N', help='the duck fed N times in all (7 or more: ducklings on the pond)')
     parser.add_argument('--camps', action='append', default=[], metavar='LAND=CAMP:REP', help='a resident\'s camp stage 0-2 and friendship points')
     parser.add_argument('--star', action='append', default=[], metavar='LAND=CH/READ', help='«Карта звездочёта»: chapters open / read (LAND may be all)')

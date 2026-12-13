@@ -14,6 +14,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots mischief  # theft, pranks and the guard dog (needs guests, as ``pack``)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots finds     # sparkles around the farm, a find taken, the duck and ducklings
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots starmap   # «Карта звездочёта»: chapters, a keepsake, the finale
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots rows      # the residents' stalls on «Торговые ряды»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots landfest  # «События земель» (stand up with --date 2027-07-06)
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
@@ -1355,6 +1356,42 @@ def scenario_shop(page, tag, full):
         page.screenshot(path=str(OUT / f'shop-village-closeup-{tag}.png'), clip=dict(x=0, y=0, width=144, height=216))
         page.evaluate("() => document.getElementById('shots-filinych').remove()")
     shot(page, 'shop-village', tag)
+
+
+def scenario_rows(page, tag, full):
+    """The residents' stalls on «Торговые ряды» (owner 2026-12-13, option 1): the market sign opens the rows, every resident
+    shows the good of the day, a stall lists its goods with a search; a good is bought through the count dialog."""
+    _stand_state('--rows', '--reset-rows', '--level', '30', '--coins', '50000')
+    reload(page)
+    _village(page)
+    page.locator('[data-village-place="market"]').first.dispatch_event('click')
+    page.wait_for_timeout(4000)                 # the player walks to the sign, then the rows open
+    shot(page, 'rows', tag)
+    stalls = page.locator('#panel-content .rows-stall')
+    print(tag, 'rows: stalls', stalls.count(), [t.split('\n')[0] for t in stalls.all_inner_texts()])
+    stalls.first.scroll_into_view_if_needed()
+    shot(page, 'rows-stalls', tag)
+    page.locator('#panel-content .rows-stall[data-rows-stall="agata"] button', has_text='Открыть ряд').click()
+    page.wait_for_timeout(800)
+    shot(page, 'rows-agata', tag)
+    print(tag, 'rows: agata goods', page.locator('#panel-content .rows-item').count())
+    page.fill('#panel-content .inv-search input', 'пирог')
+    page.wait_for_timeout(400)
+    shot(page, 'rows-search', tag)
+    page.locator('#panel-content .rows-item button', has_text='Купить').first.click()
+    page.wait_for_timeout(500)
+    shot(page, 'rows-confirm', tag)
+    coins = farm_state(page)['coins']
+    page.locator('#dialog button', has_text='×5').first.click()
+    page.wait_for_timeout(1500)
+    state = farm_state(page)
+    left = {row[0]: row[2] for st in (state.get('rows_market') or {}).get('stalls', []) for row in st['items'] if row[2] < 10}
+    print(tag, 'rows: paid', coins - state['coins'], 'left today', left)
+    shot(page, 'rows-bought', tag)
+    page.locator('#panel-content button', has_text='Ко всем рядам').click()
+    page.wait_for_timeout(600)
+    page.locator('#panel-content .rows-stall[data-rows-stall="krot"]').scroll_into_view_if_needed()
+    shot(page, 'rows-krot', tag)
 
 
 def scenario_statue(page, tag, full):

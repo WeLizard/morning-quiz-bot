@@ -458,9 +458,7 @@ export function createConstruction(h){
   if(!rowsOpen(b)){h.note('Торговые ряды ещё строятся. Пока табличка «Рынок» ведёт на склад.',p);p.append(h.button('Открыть склад',h.warehouse,'qw-btn secondary'));return;}
   const m=h.me().merchant_view;
   stallCard(p,'«Заезжие товары»','Сорока',m?.active?'Она сегодня на площади: диковинки, семена, скупка.':'Ставни закрыты: «Скоро вернусь — Сорока».','К лавке Сороки',h.merchant);
-  stallCard(p,'Семенной ларёк','Суслик Игорь','Обмен урожая на сортовые семена — скоро.','',null,'');
-  stallCard(p,'Ткацкая лавка','Кошка Соня','Узоры, уроки и красители. Ставни закрыты с 23 до 7, покупка работает.','К лавке Сони',()=>h.resident('Кошка Соня'));
-  stallCard(p,'«Лавка прошлых праздников»','Агата','Вещи прошлых праздников; в дни праздника — праздничный шатёр.','К лавке Агаты',h.festival);
+  for(const s of h.me().rows_market?.stalls||[])marketStallCard(p,s);
   const post=h.card('Почтальон Ёж','Почтовое окно');post.classList.add('stall-card');
   h.note('Просьбы к соседям и «Вестник» на стене.',post);
   const postActions=h.el('div',null,'qw-btn-stack');
@@ -478,6 +476,55 @@ export function createConstruction(h){
    p.append(c);
   }
   ownStall(p,rows);
+ }
+
+ // The residents' stalls (qw_farm/rows_market.py, S.me.rows_market): every good of a theme the farm could make by its level.
+ // The server owns the goods, the prices, the «товар дня» and the daily cap; this only shows them and sends rows_buy.
+ const STALL_EXTRA={sonya:['Уроки и узоры Сони',()=>h.resident('Кошка Соня')],agata:['Лавка прошлых праздников',()=>h.festival()]};
+ const stallQuery={};
+ const goodsWord=n=>{const a=n%10,b=n%100;return a===1&&b!==11?'товар':a>=2&&a<=4&&(b<12||b>14)?'товара':'товаров';};
+ const regularPrice=(rm,id)=>Math.max(1,Math.ceil(h.catalog().items[id].price*rm.price_pct*(100-rm.discount)/10000));
+ function marketStallCard(p,s){
+  const c=h.card(s.who,s.name);c.classList.add('stall-card','rows-stall');c.dataset.rowsStall=s.id;
+  c.append(h.el('p',s.about+'.','note'));
+  const deal=s.items.find(i=>i[0]===s.deal);
+  if(deal)c.append(h.el('p',`Товар дня: ${h.itemName(deal[0])} — ${h.fmt(deal[1])} мон.`,'reward rows-deal-line'));
+  const acts=h.el('div',null,'qw-btn-stack');
+  acts.append(h.button(s.items.length?`Открыть ряд · ${s.items.length} ${goodsWord(s.items.length)}`:'Пока нечего продать',()=>h.open('rows:'+s.id),'qw-btn primary',!s.items.length));
+  const extra=STALL_EXTRA[s.id];if(extra)acts.append(h.button(extra[0],extra[1],'qw-btn secondary'));
+  c.append(acts);p.append(c);
+ }
+ function buyGoods(rm,s,row){
+  const [id,price,left]=row,coins=h.me().coins,body=h.el('div',null,'rows-buy-sheet');
+  body.append(h.el('p',`${h.fmt(price)} мон. за штуку${s.deal===id?' — товар дня':''}. Сегодня можно взять ещё ${left} шт. У тебя ${h.fmt(coins)} мон.`,'note'));
+  const counts=[...new Set([1,5,10,left].filter(q=>q>=1&&q<=left))].sort((a,b)=>a-b);
+  const buttons=counts.map(q=>h.button(`×${q} · ${h.fmt(price*q)}`,async()=>{if(await h.command('rows_buy',{item:id,qty:q}))h.close();},'qw-btn '+(q===1?'primary':'secondary'),coins<price*q));
+  if(coins<price)body.append(h.el('p','Не хватает монет.','note'));
+  h.modal(`Купить «${h.itemName(id)}»?`,body,buttons);
+ }
+ function stallRow(rm,s,row){
+  const [id,price,left]=row,r=h.el('div',null,'item-row rows-item'),copy=h.el('div',null,'item-copy');
+  r.dataset.rowsItem=id;
+  const name=h.el('strong',h.itemName(id));
+  if(s.deal===id)name.append(h.el('span','товар дня','rows-deal-tag'));
+  copy.append(name,h.el('small',left?`${h.fmt(price)} мон.${s.deal===id?` вместо ${h.fmt(regularPrice(rm,id))}`:''} · осталось ${left} из ${rm.daily}`:'Раскупили, завтра привезут ещё'));
+  r.append(h.icon(id),copy,h.button('Купить',()=>buyGoods(rm,s,row),'qw-btn secondary rows-buy',!left||h.me().coins<price));
+  return r;
+ }
+ function renderStall(p,id){
+  const rm=h.me().rows_market,s=rm?.stalls?.find(x=>x.id===id);
+  if(!s){h.heading('Торговые ряды','ПЛОЩАДЬ ОЖИВЛЕНА');h.note('Этот ряд сейчас закрыт.',p);p.append(h.button('Ко всем рядам',()=>h.open('rows'),'qw-btn secondary'));return;}
+  h.heading(s.name,s.who.toUpperCase());
+  p.append(h.button('Ко всем рядам',()=>h.open('rows'),'qw-btn secondary rows-back'));
+  h.note(`Здесь всё, что ты можешь сделать сам по своему уровню: ${s.items.length} ${goodsWord(s.items.length)}. Цена — две цены товара, товар дня — полторы${rm.discount?`, и ещё −${rm.discount}% как помощнику рядов`:''}. Каждого товара — до ${rm.daily} шт. в день.`,p);
+  const sw=h.el('div',null,'inv-search'),input=h.el('input'),list=h.el('div',null,'rows-list');
+  input.type='search';input.placeholder='Найти товар';input.setAttribute('aria-label','Найти товар в ряду');input.autocomplete='off';input.enterKeyHint='search';input.value=stallQuery[id]||'';
+  sw.append(input);
+  const rows=[...s.items].sort((a,b)=>(b[0]===s.deal)-(a[0]===s.deal));
+  const paint=()=>{const q=(stallQuery[id]||'').trim().toLowerCase(),shown=rows.filter(r=>!q||h.itemName(r[0]).toLowerCase().includes(q));
+   list.replaceChildren(...(shown.length?shown.map(r=>stallRow(rm,s,r)):[h.el('p','Ничего не нашлось.','note')]));};
+  input.oninput=()=>{stallQuery[id]=input.value;paint();};
+  paint();p.append(sw,list);
  }
 
  function ownStall(p,rows){
@@ -520,6 +567,7 @@ export function createConstruction(h){
 
  function render(p,sheet){
   if(sheet==='rows')return renderRows(p);
+  if(String(sheet).startsWith('rows:'))return renderStall(p,String(sheet).slice(5));
   return renderSite(p,String(sheet).slice(5));
  }
  return {render,siteLabel:label,rowsOpen:()=>rowsOpen(v()),

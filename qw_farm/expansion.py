@@ -11,7 +11,7 @@ from .catalog import (tick, VERSION, CROPS, ITEMS, RECIPES, ANIMALS, EQUIPMENT, 
                       level, animal_batch, animal_xp, ANIMAL_XP_LEGACY, queue_slots, effective_level, RECIPE_SPEED, land_bound, GROUPS,
                       MAX_SHIFT_ACTIONS, SHIFT_INTERVAL, route_level, trip_kind)
 from .domain import need, named, find, number, duration, inventory, pay, event, need_crop_open
-from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests
+from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests, rows_market
 
 GRAINS = frozenset({'wheat', 'corn', 'oat', 'rye', 'rice', 'buckwheat'})
 ROOTS = frozenset({'carrot', 'beet', 'potato'})
@@ -53,6 +53,7 @@ SCHEMAS.update(orchard.SCHEMAS)  # fruit orchard: plant_tree, tree_care
 SCHEMAS.update(land_guides.SCHEMAS)  # residents of the far lands: land_camp, land_order
 SCHEMAS.update(star_map.SCHEMAS)  # «Карта звездочёта»: star_read
 SCHEMAS.update(land_fests.SCHEMAS)  # «События земель»: land_fest
+SCHEMAS.update(rows_market.SCHEMAS)  # residents' stalls on the market rows: rows_buy
 
 
 def command_schema(kind):
@@ -1031,6 +1032,8 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         text = finds.forage(farm, data['spot'], now)
     elif kind == 'feed_duck':
         text = finds.feed_duck(farm, data['food'], now)
+    elif kind == 'rows_buy':
+        text = rows_market.buy(farm, data, now)
     elif kind == 'claim_login':
         text = login_week.claim(farm, now)
     elif kind == 'trip_play':
@@ -1075,6 +1078,7 @@ def validate_expansion(farm):
     trip_games.validate(farm)
     swans.validate(farm)
     finds.validate(farm)
+    rows_market.validate(farm)
     login_week.validate(farm)
     festivals.validate(farm)
     horseman.validate(farm)

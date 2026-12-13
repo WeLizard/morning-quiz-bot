@@ -15,7 +15,7 @@ import * as MERCH from './merchant.js';
 import * as ORCH from './orchard.js';
 const REFUND=ORCH;   // demolition / cancel-sowing refund helpers live in orchard.js (the ASSETS list of qw_farm/api.py)
 import {createFriendRequests} from './friend_requests.js';
-import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261212-road';
+import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261213-rows-market';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261213-shop-landfest';
@@ -3551,7 +3551,7 @@ function renderVillageResident(p){
 }
 function renderVillage(p){
  if(villageSheet==='bulletin'){heading('Деревенский вестник','ПОЧТА ДЕРЕВНИ');renderBulletin(p,S.me,now(),{el,card,note});return;}
- if(typeof CONSTR!=='undefined'&&(villageSheet==='rows'||String(villageSheet).startsWith('site:'))){CONSTR.render(p,villageSheet);return;}
+ if(typeof CONSTR!=='undefined'&&(villageSheet==='rows'||String(villageSheet).startsWith('rows:')||String(villageSheet).startsWith('site:'))){CONSTR.render(p,villageSheet);return;}
  if(villageSheet==='merchant'){heading('Лавка Сороки','ТЕЛЕЖКА НА РЫНКЕ');MERCH.renderShop(p,merchantView(),merchantHelpers());return;}
  if(villageSheet==='visitor'){const v=[...VILLAGE_VISITORS,...VILLAGE_EGGS].find(v=>v[0]===villageVisitor);if(v){heading(v[1],'ГОСТЬ ДЕРЕВНИ');const fig=VILLAGE_VISITOR_FIGURES[v[0]];let face=null;if(fig){face=el('span',null,'village-guest-portrait');face.setAttribute('aria-hidden','true');face.innerHTML=fig;}const c=card(fig?v[1]:`${v[2]} ${v[1]}`,'Сегодня в деревне',face);c.append(el('p',v[3],'village-dialogue'));const go=button(v[4],()=>selectTab(v[5]),'primary');c.append(go);note('Гости меняются каждый день. Своих заданий у них пока нет — они подсказывают, куда заглянуть.',c);p.append(c);return;}}
  if(villageSheet==='resident'&&villageResident){heading(villageResident,'НА ДЕРЕВЕНСКОЙ ПЛОЩАДИ');renderVillageResident(p);return;}if(villageSheet!=='townhall'){heading('Деревня','ЖИТЕЛИ И ОБЩАЯ ПЛОЩАДЬ');return;}heading('Ратуша','СЕЗОННЫЙ ПРАЗДНИК И ДЕЛА ФЕРМЫ');

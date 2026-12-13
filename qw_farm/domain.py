@@ -792,6 +792,9 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['swans']=swans.public(farm,now)
         from . import finds
         result['finds']=finds.public(farm,now)
+        from . import rows_market
+        market_rows=rows_market.public(farm,now)   # the residents' stalls, once the rows are built
+        if market_rows:result['rows_market']=market_rows
         from . import login_week
         result['login_week']=login_week.public(farm,now)
         from . import festivals

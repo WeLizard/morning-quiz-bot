@@ -208,6 +208,13 @@ test('a soon project shows which one is being built; bonus table marks the reach
  assert.equal(walk(g.h.panel).filter(n=>/build-perk got/.test(n.className)).length,2);
 });
 
+// The residents' stalls as qw_farm/rows_market.py projects them: [item, price today, pieces left today].
+const market=(over={})=>({day:20000,daily:10,discount:0,price_pct:200,deal_pct:150,stalls:[
+ {id:'igor',who:'Суслик Игорь',name:'Овощной ряд',about:'Урожай грядок',deal:'wood',items:[['bread',58,10],['wood',12,0]]},
+ {id:'kaya',who:'Кошка Кая',name:'Молочный ряд',about:'Молоко',deal:null,items:[]},
+ {id:'agata',who:'Агата',name:'Хлебный и сладкий ряд',about:'Хлеб',deal:null,items:[]},
+ {id:'sonya',who:'Кошка Соня',name:'Ткани',about:'Пряжа',deal:null,items:[]}],...over});
+
 test('rows: closed before the building is done; open shows stalls, lots and own stall rules',async()=>{
  const {createConstruction}=await load();
  let {h,log}=harness(build({rows:{open:false}}));createConstruction(h).render(h.panel,'rows');
@@ -215,14 +222,14 @@ test('rows: closed before the building is done; open shows stalls, lots and own 
  const rows={open:true,access:true,rent:130,max_lots:3,buys_per_day:3,commission_pct:5,price_min_pct:100,price_max_pct:150,level:10,paid_until:2000000000,
   lots:[{id:'l1',item:'bread',qty:2,unit_price:40,seller:'Ферма Б',seller_farm:'farm-b',honor:true,buys_today:0},{id:'l2',item:'bread',qty:1,unit_price:40,seller:'Ферма В',seller_farm:'farm-c',buys_today:3}],
   own:[{id:'o1',item:'bread',qty:1,unit_price:35}]};
- let r=harness(build({rows}));createConstruction(r.h).render(r.h.panel,'rows');
+ let r=harness(build({rows}),{rows_market:market()});createConstruction(r.h).render(r.h.panel,'rows');
  const t=texts(r.h.panel);
- for(const s of ['Заезжие товары','Семенной ларёк','Ткацкая лавка','Лавка прошлых праздников','Почтовое окно','★ Ферма Б','Твоя лавка','1 из 3'])assert.ok(t.includes(s),s);
+ for(const s of ['Заезжие товары','Овощной ряд','Ткани','Лавка прошлых праздников','Почтовое окно','★ Ферма Б','Твоя лавка','1 из 3'])assert.ok(t.includes(s),s);
  const buy=buttons(r.h.panel).filter(b=>/^Купить/.test(b.textContent));
  assert.equal(buy[0].disabled,false);assert.equal(buy[1].disabled,true);assert.match(t,/три покупки/);
  await buy[0].onclick();assert.deepEqual(r.calls[0],['stall_buy',{lot:'l1'},'farm-b']);
  await buttons(r.h.panel).find(b=>b.textContent==='Снять').onclick();assert.deepEqual(r.calls[1],['stall_cancel',{lot:'o1'},undefined]);
- for(const [label,expect] of [['К лавке Сороки',['merchant']],['К лавке Сони',['resident','Кошка Соня']],['К лавке Агаты',['festival']],['Записка для Ежа',['post']]]){
+ for(const [label,expect] of [['К лавке Сороки',['merchant']],['Уроки и узоры Сони',['resident','Кошка Соня']],['Лавка прошлых праздников',['festival']],['Открыть ряд · 2 товара',['open','rows:igor']],['Записка для Ежа',['post']]]){
   await buttons(r.h.panel).find(b=>b.textContent===label).onclick();assert.deepEqual(r.log.at(-1),expect);
  }
  // listing: bound items never offered, price limits come from the catalog, the server gets exactly the form
@@ -240,6 +247,38 @@ test('rows: closed before the building is done; open shows stalls, lots and own 
  assert.equal(buttons(r.h.panel).some(b=>b.textContent==='Выставить товар'),false);
 });
 
+test('rows: a resident stall lists its goods, finds by name, the good of the day first, buys through a count dialog',async()=>{
+ const {createConstruction}=await load();
+ const rows={open:true,access:false,rent:0,max_lots:3,buys_per_day:3,commission_pct:5,price_min_pct:100,price_max_pct:150,level:10,lots:[],own:[]};
+ let r=harness(build({rows}),{rows_market:market(),coins:100});
+ createConstruction(r.h).render(r.h.panel,'rows');
+ let t=texts(r.h.panel);
+ assert.match(t,/Товар дня: Древесина — 12 мон\./);
+ assert.equal(buttons(r.h.panel).find(b=>b.textContent==='Пока нечего продать').disabled,true);   // an empty stall says so
+ const ui=createConstruction(r.h);   // the app keeps one instance, so the search text survives a re-render
+ r.h.panel.replaceChildren();ui.render(r.h.panel,'rows:igor');
+ assert.deepEqual(r.log.filter(x=>x[0]==='heading').at(-1),['heading','Овощной ряд']);
+ const items=walk(r.h.panel).filter(n=>n.dataset.rowsItem).map(n=>n.dataset.rowsItem);
+ assert.deepEqual(items,['wood','bread']);                        // the good of the day first
+ t=texts(r.h.panel);
+ assert.match(t,/товар дня/);assert.match(t,/Раскупили, завтра привезут ещё/);assert.match(t,/58 мон\. · осталось 10 из 10/);
+ const buy=buttons(r.h.panel).filter(b=>b.textContent==='Купить');
+ assert.equal(buy[0].disabled,true);assert.equal(buy[1].disabled,false);
+ buy[1].onclick();
+ const [title,,choices]=r.dialogs.at(-1);
+ assert.equal(title,'Купить «Хлеб»?');
+ assert.deepEqual(choices.map(b=>[b.textContent,b.disabled]),[['×1 · 58',false],['×5 · 290',true],['×10 · 580',true]]);
+ await choices[0].onclick();assert.deepEqual(r.calls.at(-1),['rows_buy',{item:'bread',qty:1},undefined]);assert.equal(r.h.closed,true);
+ // the search keeps its text across a re-render
+ const input=walk(r.h.panel).find(n=>n.tag==='input');input.value='хлеб';input.oninput();
+ assert.deepEqual(walk(r.h.panel).filter(n=>n.dataset.rowsItem).map(n=>n.dataset.rowsItem),['bread']);
+ r.h.panel.replaceChildren();ui.render(r.h.panel,'rows:igor');
+ assert.equal(walk(r.h.panel).find(n=>n.tag==='input').value,'хлеб');
+ // a stall that is not in the projection: back to all rows
+ r.h.panel.replaceChildren();createConstruction(r.h).render(r.h.panel,'rows:nope');
+ await buttons(r.h.panel).find(b=>b.textContent==='Ко всем рядам').onclick();assert.deepEqual(r.log.at(-1),['open','rows']);
+});
+
 test('wiring: assets, stylesheet, map sites are buttons, the market sign leads to the rows once built',()=>{
  const app=fs.readFileSync(path.join(stat,'app.js'),'utf8'),api=fs.readFileSync(path.join(stat,'../api.py'),'utf8'),index=fs.readFileSync(path.join(stat,'index.html'),'utf8');
  assert.match(api,/'construction\.js'/);assert.match(api,/'construction\.css'/);assert.match(index,/assets\/construction\.css/);
@@ -249,7 +288,7 @@ test('wiring: assets, stylesheet, map sites are buttons, the market sign leads t
  assert.match(app,/id==='market'&&typeof CONSTR!=='undefined'&&CONSTR\.rowsOpen\(\)\?villageGo\(\[x,y\+2\.4\],\(\)=>openVillageConstruction\('rows'\),e\)/);
  assert.match(app,/syncMerchantFlag\(\);syncVillageMerchant\(\)/);
  assert.match(app,/syncVillageSites\(\);syncVillageBuild\(workingNames\)/);
- assert.match(app,/villageSheet==='rows'\|\|String\(villageSheet\)\.startsWith\('site:'\)/);
+ assert.match(app,/villageSheet==='rows'\|\|String\(villageSheet\)\.startsWith\('rows:'\)\|\|String\(villageSheet\)\.startsWith\('site:'\)/);
  const css=fs.readFileSync(path.join(stat,'construction.css'),'utf8');
  assert.match(css,/\.village-site-btn\{pointer-events:auto;min-height:44px/);
 });

@@ -62,6 +62,16 @@ def ssh(host: str, command: str, data: bytes | None = None, check: bool = True) 
     return proc.stdout.decode('utf-8', 'replace')
 
 
+def contained(base: str, cwd=None) -> bool:
+    """True when HEAD holds everything the sandbox has: ``base`` is an ancestor of HEAD, or every commit of ``base`` that
+    HEAD lacks has an equivalent patch in HEAD (a commit deployed, then replayed on a newer main before the push)."""
+    cwd = cwd or stamp_build.ROOT
+    if not subprocess.run(['git', 'merge-base', '--is-ancestor', base, 'HEAD'], cwd=cwd).returncode:
+        return True
+    out = subprocess.run(['git', 'cherry', 'HEAD', base], cwd=cwd, capture_output=True, text=True, check=True).stdout
+    return all(line.startswith('- ') for line in out.splitlines())
+
+
 def plan(base: str, also: list[str]) -> tuple[list[str], list[str]]:
     """(files to copy from HEAD, files to delete) between the stamped commit and HEAD."""
     copy, delete = set(), set()
@@ -91,8 +101,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f'the sandbox stamp {stamp["build"]} is dirty ({len(stamp.get("changed_files", []))} changed, '
                          f'{len(stamp.get("extra_files", []))} extra): deploy by hand or restamp after fixing it')
     head = git('rev-parse', '--short', 'HEAD').strip()
-    if subprocess.run(['git', 'merge-base', '--is-ancestor', base, 'HEAD'], cwd=stamp_build.ROOT).returncode:
-        raise SystemExit(f'the sandbox commit {base} is not an ancestor of HEAD {head}')
+    if not contained(base):
+        raise SystemExit(f'the sandbox commit {base} is not an ancestor of HEAD {head}, and some of its commits are not in HEAD')
     copy, delete = plan(base, args.also)
     migrations = [f for f in copy + delete if f.startswith('alembic/versions/')]
     bot = [f for f in copy + delete if f.startswith(BOT_PATHS)]

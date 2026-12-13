@@ -1,6 +1,9 @@
 """Private daily visit to the village tavern, stored in the farm aggregate."""
+from functools import lru_cache
 from hashlib import sha256
+from itertools import permutations
 import math
+import random
 
 from . import market, textile, village_effects, daily_bonus
 from .catalog import ITEMS, RECIPES, level
@@ -14,6 +17,100 @@ SCHEMAS = {
     'tavern_favorite': {'day', 'item'},
 }
 TOASTS = {'harvest', 'dill', 'foam'}
+
+
+# «Поднос с характером» (FARM_VILLAGE_CONSTRUCTION.md §3.2): a new tray of the day for the whole village. The tray is two rows
+# of three cells; the residents' conditions leave exactly one placement. Monday-Tuesday: three dishes, conditions on a row or
+# a column; Wednesday-Friday: three dishes, the residents speak of neighbours first; the weekend adds bread to the tray.
+TRAY_COLS, TRAY_CELLS = 3, 6
+TRAY_BASE, TRAY_EXTRA = ('pie', 'tea', 'pancake'), 'bread'
+TRAY_SPEAKERS = ('Пух', 'Соня', 'Олег', 'Агата', 'Кая', 'Игорь')
+# name (also the accusative), genitive, instrumental
+TRAY_WORDS = dict(pie=('пирог', 'пирога', 'пирогом'), tea=('чай', 'чая', 'чаем'),
+                  pancake=('оладьи', 'оладий', 'оладьями'), bread=('хлеб', 'хлеба', 'хлебом'))
+ABSOLUTE = ('row', 'col')
+RELATIVE = ('left', 'above', 'apart', 'rows', 'same', 'before')
+
+
+def weekday(day):
+    """0 = Monday (the Moscow day 0, 1970-01-01, was a Thursday)."""
+    return (day + 3) % 7
+
+
+def _holds(rule, pos):
+    kind, a, b = rule
+    pa = pos[a]
+    ra, ca = divmod(pa, TRAY_COLS)
+    if kind == 'row':
+        return ra == b
+    if kind == 'col':
+        return ca == b
+    rb, cb = divmod(pos[b], TRAY_COLS)
+    if kind == 'left':
+        return ra == rb and ca + 1 == cb
+    if kind == 'above':
+        return ca == cb and ra + 1 == rb
+    if kind == 'apart':
+        return abs(ra - rb) + abs(ca - cb) != 1
+    if kind == 'rows':
+        return ra != rb
+    if kind == 'same':
+        return ra == rb
+    return ca < cb                                                   # before: somewhere to the left
+
+
+def _rule_text(rule, who):
+    kind, a, b = rule
+    na = TRAY_WORDS[a][0]
+    if kind == 'row':
+        return f'{who} просит {na} в {"верхний" if b == 0 else "нижний"} ряд.'
+    if kind == 'col':
+        return f'{who} просит {na} в {("левый", "средний", "правый")[b]} столбец.'
+    nb, gb, ib = TRAY_WORDS[b]
+    return {'left': f'{who} хочет {na} сразу слева от {gb}.',
+            'above': f'{who} хочет {na} прямо над {ib}.',
+            'apart': f'{who}: {na} и {nb} не должны стоять рядом.',
+            'rows': f'{who} просит {na} и {nb} в разные ряды.',
+            'same': f'{who} просит {na} и {nb} в один ряд.',
+            'before': f'{who} хочет {na} левее {gb}.'}[kind]
+
+
+@lru_cache(maxsize=64)
+def puzzle(day):
+    """The tray of the Moscow day: ``dict(dishes, rules=[(kind, a, b, who, text)], solution)`` with one solution."""
+    rng = random.Random(int(sha256(f'tavern-tray:{day}'.encode()).hexdigest()[:16], 16))
+    wd = weekday(day)
+    dishes = TRAY_BASE + ((TRAY_EXTRA,) if wd >= 5 else ())
+    places = [dict(zip(dishes, p)) for p in permutations(range(TRAY_CELLS), len(dishes))]
+    target = rng.choice(places)
+    rules = [(k, a, r) for k in ('row',) for a in dishes for r in range(2)]
+    rules += [(k, a, c) for k in ('col',) for a in dishes for c in range(TRAY_COLS)]
+    rules += [(k, a, b) for k in RELATIVE for a in dishes for b in dishes if a != b]
+    true = [r for r in rules if _holds(r, target)]
+    rng.shuffle(true)
+    easy = wd <= 1
+    true.sort(key=lambda r: (r[0] in RELATIVE) if easy else (r[0] in ABSOLUTE))
+    chosen, left = [], places
+    for r in true:
+        rest = [p for p in left if _holds(r, p)]
+        if len(rest) < len(left):
+            chosen.append(r)
+            left = rest
+        if len(left) == 1:
+            break
+    # drop what the others already imply: anchors first on the harder days, so the neighbours carry the puzzle
+    for r in sorted(chosen, key=lambda r: (r[0] in RELATIVE) if not easy else (r[0] in ABSOLUTE)):
+        others = [x for x in chosen if x != r]
+        if sum(all(_holds(x, p) for x in others) for p in places) == 1:
+            chosen = others
+    speakers = list(TRAY_SPEAKERS)
+    rng.shuffle(speakers)
+    out = [(k, a, b, speakers[i % len(speakers)], _rule_text((k, a, b), speakers[i % len(speakers)]))
+           for i, (k, a, b) in enumerate(chosen)]
+    cells = [None] * TRAY_CELLS
+    for d, at in target.items():
+        cells[at] = d
+    return dict(dishes=list(dishes), rules=out, solution=cells)
 
 
 def dishes(farm):
@@ -64,18 +161,21 @@ def projection(farm, now):
                 bonus_budget=daily_bonus.public(farm,now),
                 dishes=[dict(id=k,name=ITEMS[k]['name']) for k in dishes(farm)],
                 can_favorite=village_effects.perk(farm, 'tavern', 3),
-                puzzle=dict(done=state.get('puzzle_day') == day, stamps=state.get('stamps', 0), variant=0),
+                puzzle=dict(done=state.get('puzzle_day') == day, stamps=state.get('stamps', 0), day=day,
+                            dishes=puzzle(day)['dishes'], rules=[r[4] for r in puzzle(day)['rules']],
+                            hard=weekday(day) >= 2),
                 toast=toast['key'] if toast and toast['day'] == day else None)
 
 
-def _serve(cells):
-    need(isinstance(cells, list) and len(cells) == 6 and cells.count(None) == 3
-         and all(cells.count(dish) == 1 for dish in ('pie', 'tea', 'pancake')),
-         'tavern_puzzle', 'Поставь на поднос один пирог, один чай и одни оладьи.', 422)
-    pie, tea, pancake = (cells.index(dish) for dish in ('pie', 'tea', 'pancake'))
-    need(pie % 3 == 1, 'tavern_puzzle', 'Пух просит поставить пирог в середину ряда.', 422)
-    need(tea == pie - 1, 'tavern_puzzle', 'Соня просит поставить чай сразу слева от пирога.', 422)
-    need(pancake // 3 != pie // 3, 'tavern_puzzle', 'Олег просит поставить оладьи в другой ряд.', 422)
+def _serve(cells, day):
+    p = puzzle(day)
+    words = ', '.join(TRAY_WORDS[d][0] for d in p['dishes'])
+    need(isinstance(cells, list) and len(cells) == TRAY_CELLS and cells.count(None) == TRAY_CELLS - len(p['dishes'])
+         and all(cells.count(dish) == 1 for dish in p['dishes']),
+         'tavern_puzzle', f'Поставь на поднос по одному: {words}.', 422)
+    pos = {d: cells.index(d) for d in p['dishes']}
+    for kind, a, b, who, text in p['rules']:
+        need(_holds((kind, a, b), pos), 'tavern_puzzle', f'Не сходится. {text}', 422)
 
 
 def command(farm, kind, data, now):
@@ -121,7 +221,7 @@ def command(farm, kind, data, now):
         notice = 'Любимое блюдо выбрано.'
     elif kind == 'tavern_serve':
         need(state.get('puzzle_day') != day, 'tavern_puzzle_done', 'Печать на сегодня уже получена.')
-        _serve(data['cells'])
+        _serve(data['cells'], day)
         state['puzzle_day'] = day
         state['stamps'] = state.get('stamps', 0) + 1
         notice = 'Печать «Поднос пережил смену» получена!'

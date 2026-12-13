@@ -252,6 +252,15 @@ async def main(args):
                                values['work_until'])
         if args.reset_help:                # «Помочь бригаде»: the three-hour rest forgotten
             farm.pop('village_help', None)
+        if args.fair_goods:                # three goods of this week's fair theme: the dearest, a middle one, the cheapest
+            from qw_farm import fair_weekend, progression
+            items = fair_weekend.theme_items(fair_weekend.theme(fair_weekend.week_of(progression.moscow_day(now)))[0])
+            for k, q in ((items[-1], 2), (items[len(items) // 2], 3), (items[0], 5)):
+                farm['inventory'][k] = farm['inventory'].get(k, 0) + q
+        if args.reset_fair:                # «Ярмарка выходного дня» and the tray of the day: entered and served again
+            farm.pop('fair_week', None)
+            if isinstance(farm.get('tavern'), dict):
+                farm['tavern'].pop('puzzle_day', None)
         if args.reset_rows:                # the residents' stalls: today's purchases forgotten (every good back to ten)
             farm.pop('rows_market', None)
         if args.build:                     # through the game's command, on the farm as the app sees it (persistence.unpack)
@@ -309,6 +318,8 @@ if __name__ == '__main__':
     parser.add_argument('--reset-rows', action='store_true', help='the residents\' stalls: forget today\'s purchases')
     parser.add_argument('--village', metavar='PROJECT=STATE,...', help='village projects: done, soon, working or legacy (the pre-cap need)')
     parser.add_argument('--reset-help', action='store_true', help='«Помочь бригаде»: forget the three-hour rest')
+    parser.add_argument('--fair-goods', action='store_true', help='three goods of this week\'s fair theme (dearest, middle, cheapest)')
+    parser.add_argument('--reset-fair', action='store_true', help='the weekend fair\'s entry and the tray of the day forgotten')
     parser.add_argument('--duck', type=int, metavar='N', help='the duck fed N times in all (7 or more: ducklings on the pond)')
     parser.add_argument('--camps', action='append', default=[], metavar='LAND=CAMP:REP', help='a resident\'s camp stage 0-2 and friendship points')
     parser.add_argument('--star', action='append', default=[], metavar='LAND=CH/READ', help='«Карта звездочёта»: chapters open / read (LAND may be all)')

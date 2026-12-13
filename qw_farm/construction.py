@@ -17,13 +17,14 @@ from uuid import UUID, uuid4
 import math
 import sqlalchemy as sa
 
-from . import economy, tavern, village_effects
+from . import economy, fair_weekend, tavern, village_effects
 from .catalog import ITEMS, CROPS, EXOTIC_BY_FRUIT, FUND_LEVEL, FUND_MARKUP, VILLAGE_GOAL_FLOOR, LEVELS, income_ref, level
 from .domain import FarmError, need, inventory, unbound, event, named
 
 DAY = 86400
 GREENHOUSE_COMMANDS = {'greenhouse_vote', 'greenhouse_plant', 'greenhouse_harvest'}
-COMMANDS = {'build_contribute', 'build_speedup', 'build_help', 'stall_list', 'stall_buy', 'stall_cancel'} | tavern.SCHEMAS.keys() | GREENHOUSE_COMMANDS
+COMMANDS = ({'build_contribute', 'build_speedup', 'build_help', 'stall_list', 'stall_buy', 'stall_cancel'} | tavern.SCHEMAS.keys()
+            | GREENHOUSE_COMMANDS | fair_weekend.COMMANDS)
 ORDER = ('stalls', 'tavern', 'greenhouse', 'fairground', 'road')
 NAMES = dict(stalls='Торговые ряды', tavern='Трактир', greenhouse='Оранжерея', fairground='Ярмарочное поле', road='Большой тракт')
 STAGE_NAMES = ('Котлован', 'Каркас', 'Отделка')
@@ -767,6 +768,11 @@ async def command(unit, farm, other, account_id, kind, data, now, speed=1):
         status = (await unit.execute(sa.select(t.c.status).where(t.c.id == 'tavern'))).scalar_one_or_none()
         need(status == 'done', 'tavern_closed', 'Трактир ещё строится.')
         return tavern.command(farm, kind, data, now), kind
+    if kind in fair_weekend.COMMANDS:                       # «Ярмарка выходного дня» on the built fairground
+        t = unit.t['projects']
+        status = (await unit.execute(sa.select(t.c.status).where(t.c.id == 'fairground'))).scalar_one_or_none()
+        need(status == 'done', 'locked', 'Ярмарочное поле ещё не построено.')
+        return fair_weekend.enter(farm, data, now), kind
     if kind in GREENHOUSE_COMMANDS:
         return await greenhouse_command(unit, farm, account_id, kind, data, now, speed), kind
     if kind == 'build_contribute':
@@ -829,7 +835,8 @@ async def projection(unit, farm, account_id, now):
                 tavern=tavern.projection(farm, now) if 'tavern' in done else None,
                 greenhouse=await greenhouse_projection(unit,farm,account_id,now),
                 fairground=dict(open='fairground' in done,discount_pct=10 if perk(farm,'fairground') else 0,
-                                early_access=perk(farm,'fairground',2),extra_stalls=2 if 'fairground' in done else 0,stage='fairground' in done),
+                                early_access=perk(farm,'fairground',2),extra_stalls=2 if 'fairground' in done else 0,stage='fairground' in done,
+                                weekend=await fair_weekend.projection(unit,farm,now) if 'fairground' in done else None),
                 stub=dict(effects=[], magpie_third_visit=True))
 
 
@@ -914,6 +921,7 @@ def merge_effect_state(main, secondary, now=None):
     alchemy_notes.merge(main,secondary)
     from . import login_week
     login_week.merge(main,secondary)
+    fair_weekend.merge(main,secondary)
     left, right = main.setdefault('tavern', {}), secondary.get('tavern') or {}
     orders = left.setdefault('orders', {})
     for state in (left, right):

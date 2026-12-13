@@ -740,6 +740,8 @@ def validate_state(farm):
     village_quests.validate(farm)
     from . import feather_shop
     feather_shop.validate(farm)
+    from . import fair_weekend
+    fair_weekend.validate(farm)
     from . import coop
     coop.validate(farm)
     from . import meadow

@@ -15,6 +15,7 @@
 .stall-own small{flex:1 1 auto}
 .tavern-rules{padding-inline-start:var(--qw-s-4)}
 .tavern-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr}
+.tavern-grid.tavern-grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}   /* four dishes of the weekend tray: two by two */
 .tavern-tray{margin-block-start:var(--qw-btn-gap)}
 .tavern-dish.qw-btn{flex-direction:column;min-width:0;padding:var(--qw-s-1);color:var(--qw-game-text);background:var(--qw-game-surface-2);font-size:var(--qw-fs-small)}
 .tavern-dish svg{width:24px;height:24px}

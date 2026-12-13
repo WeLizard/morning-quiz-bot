@@ -17,6 +17,8 @@ Sources (``key`` -> amount):
   ``calling:ID:R`` rank R (2..10) of a calling, «Призвания» (callings.py): 5
   ``land:LAND``    the fourth chapter of a far land read in «Карта звездочёта»: 5
   ``fest:KEY``     a festival in which the player handed in at least one fair task: 3
+  ``tray:N``       every 10th stamp of the tavern tray (tavern.py, «Поднос с характером»): 1
+  ``fair:WEEK``    Kaya's contest at the weekend fair (fair_weekend.py): 1-3 by the judges' stars
 Spends: ``shop:ITEM`` — a purchase in «Лавка Филиныча» (feather_shop.py), the item's price as a negative amount.
 """
 from __future__ import annotations
@@ -30,6 +32,7 @@ STATUE = {'plaque': 10, 'bronze': 20, 'silver': 30, 'gold': 50}
 LEVEL_STEP, LEVEL_GIFT = 5, 5
 LAND = 5
 FESTIVAL = 3
+TRAY_STEP, TRAY = 10, 1
 # The farm's own text already names the feathers of these sources (the chest gift, the new statue tier).
 ANNOUNCED = frozenset({'week', 'statue'})
 JOURNAL = 12          # the latest rows shown on the card
@@ -66,8 +69,12 @@ def earned(farm) -> dict:
     for key, entry in (farm.get('festivals') or {}).items():
         if (entry or {}).get('tasks'):
             out[f'fest:{key}'] = FESTIVAL
+    for n in range(1, (farm.get('tavern') or {}).get('stamps', 0) // TRAY_STEP + 1):
+        out[f'tray:{n}'] = TRAY
     from .callings import earned_feathers
     out.update(earned_feathers(farm))
+    from .fair_weekend import earned_feathers as fair_feathers
+    out.update(fair_feathers(farm))
     return out
 
 
@@ -109,6 +116,10 @@ def title(key: str) -> str:
         fid = rest.rsplit('-', 1)[0]
         name = (festivals.FESTIVALS.get(fid) or {}).get('name')
         return f'Праздник: {name}' if name else 'Праздник деревни'
+    if source == 'tray':
+        return f'Печати трактира: {int(rest) * TRAY_STEP}' if rest.isdigit() else 'Печати трактира'
+    if source == 'fair':
+        return 'Конкурс Каи на ярмарке выходного дня'
     return 'Золотые перья'
 
 

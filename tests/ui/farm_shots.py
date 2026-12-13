@@ -21,6 +21,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots calling   # «Призвания»: the choice, the rank, the title
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots goods     # «Призвания», stage 2: «Своё изделие», the storehouse, the carved frames
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots build     # village construction: «?», «Помочь бригаде», the open tavern
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots fair      # the weekend fair and the tray of the day (stand up on a Sat/Sun, --date)
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -1676,6 +1677,60 @@ def scenario_build(page, tag, full):
         toasts.first.click()
         page.wait_for_timeout(1500)
         print(tag, 'build: tavern toast', farm_state(page)['village_build']['tavern']['toast'])
+
+
+def scenario_fair(page, tag, full):
+    """«Ярмарка выходного дня» on the built field and the tray of the day (owner 2026-12-13): the «?» over the field, Kaya's
+    contest with the judges' favourites, an entry, the board; the tavern's tray of the day with the server's conditions."""
+    everything = 'stalls=done,tavern=done,greenhouse=done,fairground=done,road=done'
+    _stand_state('--village', everything, '--reset-fair', '--fair-goods', '--level', '30', '--coins', '50000')
+    reload(page)
+    weekend = farm_state(page)['village_build']['fairground']['weekend']
+    _village(page)
+    field = _site(page, 'fairground')
+    print(tag, 'fair: theme', weekend['theme'], 'active', weekend['active'], 'ask', 'qw-ask' in (field.get_attribute('class') or ''))
+    shot(page, 'fair-map', tag)
+    _plaque_closeups(page, 'fair-map', tag, ['fairground'])
+    field.dispatch_event('click')
+    page.wait_for_timeout(3500)
+    shot(page, 'fair-contest', tag)
+    contest = page.locator('#panel-content [data-fair-contest]')
+    contest.scroll_into_view_if_needed()
+    _panel_shot(page, 'fair-contest-card', tag, page.evaluate("() => document.getElementById('panel-content').scrollTop"))
+    enter = page.locator('#panel-content button', has_text='Выставить на конкурс')
+    if full and enter.count() and enter.is_enabled():
+        enter.click()
+        page.wait_for_timeout(1500)
+        print(tag, 'fair: entry', farm_state(page)['village_build']['fairground']['weekend']['entry'])
+        page.locator('#panel-content [data-fair-contest]').scroll_into_view_if_needed()
+        shot(page, 'fair-entered', tag)
+    page.locator('#panel-content [data-fair-board]').scroll_into_view_if_needed()
+    shot(page, 'fair-board', tag)
+    if full:                                    # «К баллисте Пуха» opens the game, Back returns to the field
+        page.locator('#panel-content button', has_text='К баллисте Пуха').click()
+        page.wait_for_timeout(1500)
+        print(tag, 'fair: ballista open', page.evaluate("() => document.body.classList.contains('ballista-game-open')"))
+        shot(page, 'fair-ballista', tag)
+        page.evaluate("() => window.history.back()")
+        page.wait_for_timeout(1200)
+        if page.evaluate("() => document.body.classList.contains('ballista-game-open')"):
+            page.keyboard.press('Escape')
+            page.wait_for_timeout(800)
+        print(tag, 'fair: ballista closed', not page.evaluate("() => document.body.classList.contains('ballista-game-open')"))
+    close = page.locator('#panel-head .panel-close:visible')
+    if close.count():
+        close.first.click()
+        page.wait_for_timeout(600)
+    _village(page)
+    _site(page, 'tavern').dispatch_event('click')
+    page.wait_for_timeout(3500)
+    tray = page.locator('#panel-content .tavern-rules').last
+    tray.scroll_into_view_if_needed()
+    puzzle = farm_state(page)['village_build']['tavern']['puzzle']
+    print(tag, 'tray:', puzzle['dishes'], puzzle['rules'])
+    shot(page, 'fair-tray', tag)
+    page.locator('#panel-content [data-tavern-serve]').scroll_into_view_if_needed()
+    shot(page, 'fair-tray-board', tag)
 
 
 def scenario_hintwait(page, tag, full):

@@ -16,7 +16,7 @@ import * as MERCH from './merchant.js';
 import * as ORCH from './orchard.js';
 const REFUND=ORCH;   // demolition / cancel-sowing refund helpers live in orchard.js (the ASSETS list of qw_farm/api.py)
 import {createFriendRequests} from './friend_requests.js';
-import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261213-build-help';
+import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261213-fair';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261213-coop6';
@@ -332,7 +332,7 @@ const FRIEND_REQUESTS=createFriendRequests({me:()=>S.me,catalog:()=>S.catalog,el
 // Village construction and the market rows (FARM_VILLAGE_CONSTRUCTION.md): the panel logic lives in construction.js.
 const CONSTR=createConstruction({me:()=>S.me,catalog:()=>S.catalog,el,button:(label,fn,cls,disabled)=>button(label,safe(fn),cls,disabled),card,note,heading,meter,itemName,fmt,now,timer,icon,goods,
  command,modal,close:()=>$('dialog').close(),toast,isBound:id=>MERCH.isBound(S.catalog,id),open:sheet=>openVillageConstruction(sheet),resident:npc=>chooseVillageResident(npc),
- merchant:()=>openVillageMerchant(),festival:()=>festivalTab()?selectTab('festival'):chooseVillageResident('Агата'),post:()=>FRIEND_REQUESTS.create(),bulletin:(source='rows')=>openVillageBulletin(source),warehouse:()=>selectTab('inventory')});
+ merchant:()=>openVillageMerchant(),ballista:()=>openBallistaGame(),festival:()=>festivalTab()?selectTab('festival'):chooseVillageResident('Агата'),post:()=>FRIEND_REQUESTS.create(),bulletin:(source='rows')=>openVillageBulletin(source),warehouse:()=>selectTab('inventory')});
 // Each farm owns a bounded server ledger. A local acknowledgement only controls presentation.
 const neighborGiftSeen=new Map(),neighborGiftInbox=new Map();
 function neighborGiftKey(id){return `qw-farm.neighbor-gifts.${id}`;}

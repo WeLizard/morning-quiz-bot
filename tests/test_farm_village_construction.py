@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 
-from qw_farm import construction as cn, economy, market, merchant, progression
+from qw_farm import construction as cn, economy, market, merchant, progression, tavern
 from qw_farm.catalog import ITEMS, LEVELS, RECIPES, income_ref
 from qw_farm.domain import FarmError, new_farm, validate_state
 from qw_farm.expansion import upgrade_state
@@ -655,7 +655,15 @@ def test_metadata_is_idempotent_and_merge_policy_has_no_gaps():
     assert ('farm_village_contribs', 'account_id') not in extra and ('farm_village_stall_lots', 'seller_account') not in extra
 
 
-TRAY = ['tea', 'pie', None, 'pancake', None, None]
+def tray(day):
+    """The solved tray of a Moscow day."""
+    return list(tavern.puzzle(day)['solution'])
+
+
+def puzzle_view(day, done, stamps):
+    p = tavern.puzzle(day)
+    return {'done': done, 'stamps': stamps, 'day': day, 'dishes': p['dishes'], 'rules': [r[4] for r in p['rules']],
+            'hard': tavern.weekday(day) >= 2}
 
 
 def test_tavern_opens_to_an_old_farm_and_cosmetics_follow_moscow_days():
@@ -665,19 +673,20 @@ def test_tavern_opens_to_an_old_farm_and_cosmetics_follow_moscow_days():
         day = market.moscow_day(w.now[0])
         assert (await w.build('a'))['tavern'] is None
         with pytest.raises(FarmError, match='ещё строится'):
-            await w.cmd('a', 'tavern_serve', {'day': day, 'cells': TRAY})
+            await w.cmd('a', 'tavern_serve', {'day': day, 'cells': tray(day)})
         await w.force('stalls', status='done', stage=2, opened_at=T0)
         await w.force('tavern', status='done', stage=2, opened_at=T0)
         initial = await w.farm('a')
         assert 'tavern' not in initial
         initial_tavern = (await w.build('a'))['tavern']
         assert {k:initial_tavern[k] for k in ('day','order','puzzle','toast')} == {
-            'day': day, 'order': None, 'puzzle': {'done': False, 'stamps': 0, 'variant': 0}, 'toast': None,
+            'day': day, 'order': None, 'puzzle': puzzle_view(day, False, 0), 'toast': None,
         }
-        with pytest.raises(FarmError, match='Олег'):
-            await w.cmd('a', 'tavern_serve', {'day': day, 'cells': ['tea', 'pie', 'pancake', None, None, None]})
+        wrong = tray(day)[::-1]                                         # the tray turned round breaks a resident's wish
+        with pytest.raises(FarmError, match='Не сходится'):
+            await w.cmd('a', 'tavern_serve', {'day': day, 'cells': wrong})
         assert 'tavern' not in await w.farm('a')
-        data = {'day': day, 'cells': TRAY}
+        data = {'day': day, 'cells': tray(day)}
         cmd_id = key()
         result = await w.cmd('a', 'tavern_serve', data, command_id=cmd_id)
         assert await w.cmd('a', 'tavern_serve', data, command_id=cmd_id) == result
@@ -695,11 +704,11 @@ def test_tavern_opens_to_an_old_farm_and_cosmetics_follow_moscow_days():
         w.now[0] = (day + 1) * DAY - market.TZ_OFFSET
         fresh = (await w.build('a'))['tavern']
         assert fresh['day'] == day + 1 and fresh['toast'] is None
-        assert fresh['puzzle'] == {'done': False, 'stamps': 1, 'variant': 0}
+        assert fresh['puzzle'] == puzzle_view(day + 1, False, 1)
         with pytest.raises(FarmError, match='новый день'):
             await w.cmd('a', 'tavern_serve', data)
-        await w.cmd('a', 'tavern_serve', {'day': day + 1, 'cells': [None, None, 'pancake', 'tea', 'pie', None]})
-        assert (await w.build('a'))['tavern']['puzzle'] == {'done': True, 'stamps': 2, 'variant': 0}
+        await w.cmd('a', 'tavern_serve', {'day': day + 1, 'cells': tray(day + 1)})
+        assert (await w.build('a'))['tavern']['puzzle'] == puzzle_view(day + 1, True, 2)
 
     run(scenario())
 
@@ -785,12 +794,12 @@ def test_postgres_tavern_replays_and_two_tabs_grant_each_daily_action_once(farm_
             before = await raw_farm(env, actor)
             neighbor_view = await view(neighbor, actor.farm_id)
             assert 'village_build' not in neighbor_view and 'tavern' not in neighbor_view
-            denied = await command(neighbor, 'tavern_serve', {'day': day, 'cells': TRAY}, target=actor.farm_id)
+            denied = await command(neighbor, 'tavern_serve', {'day': day, 'cells': tray(day)}, target=actor.farm_id)
             assert denied.status_code == 403 and denied.json()['code'] == 'not_owner'
 
             for kind, extra, expected_error in (
                 ('tavern_order', {'item': order['item']}, 'tavern_order_done'),
-                ('tavern_serve', {'cells': TRAY}, 'tavern_puzzle_done'),
+                ('tavern_serve', {'cells': tray(day)}, 'tavern_puzzle_done'),
                 ('tavern_toast', {'toast': 'harvest'}, 'tavern_toast_done'),
             ):
                 data = {'day': day, **extra}

@@ -6,7 +6,7 @@ const STAGE_LOWER=['котлован','каркас','отделка'];
 const stageLower=p=>(p.stage_names?.[p.stage]||'').toLowerCase()||STAGE_LOWER[p.stage];
 const TIER_ICON=['','①','②','③'];
 const TAVERN_NAME='Игривая кобыла';
-const TRAY_DISHES={pie:'Пирог',tea:'Чай',pancake:'Оладьи'};
+const TRAY_DISHES={pie:'Пирог',tea:'Чай',pancake:'Оладьи',bread:'Хлеб'};
 const TAVERN_TOASTS={
  harvest:'За урожай!',
  dill:'За тех, кто посадил укроп и нашёл его весной!',
@@ -26,7 +26,11 @@ export function buildingEffectState(me){
  const tavern=project(build,'tavern')?.status==='done'?(honor.tavern||[]):[];
  const fair=!!build?.fairground?.open;
  return {tavern,flag:fair&&!!me?.festival?.fair&&(honor.fairground||[]).length>0,
-  stalls:fair&&!!me?.festival?.fair, podium:fair&&!!me?.festival?.fair};
+  stalls:fair&&fairDay(me), podium:fair&&fairDay(me)};
+}
+/** A fair on the field today: a festival's fair or the weekend fair (fair_weekend.py). */
+function fairDay(me){
+ return !!me?.festival?.fair||!!view(me)?.fairground?.weekend?.active;
 }
 /** The art a site shows on the map (§2.4, village-build.svg): the finished works of the stage — soon until the pit is dug,
  * pit while it is dug and until the frame works start, frame from then on, done when open. */
@@ -140,6 +144,11 @@ export function siteAsk(me,id,now){
   if(g.bed?.crop)return !!g.bed.ready;
   return !!(g.can_plant&&(g.seeds||[]).some(s=>s.count>0&&s.level<=(me?.level||0)))||!!(g.can_vote&&!g.vote);
  }
+ if(id==='fairground'){
+  const w=b.fairground?.weekend;
+  if(!w?.active||!w.level_ok)return false;
+  return !w.entry&&(w.own||[]).length>0||(me?.village_games?.pukh_ballista?.attempts_left||0)>0;
+ }
  return false;
 }
 
@@ -147,20 +156,21 @@ export function createConstruction(h){
  const v=()=>view(h.me());
  const earned=()=>Math.max(0,(h.me()?.coins||0)-(h.me()?.starter_credit||0));
  const bands=()=>h.catalog()?.economy?.income_ref||[];
- const label=(id,fallback)=>id==='tavern'&&project(v(),id)?.status==='done'&&v()?.tavern
-  ?TAVERN_NAME:siteLabel(project(v(),id),fallback,h.now());
+ const label=(id,fallback)=>id==='tavern'&&project(v(),id)?.status==='done'&&v()?.tavern?TAVERN_NAME
+  :id==='fairground'&&v()?.fairground?.weekend?.active?'Ярмарка выходного дня':siteLabel(project(v(),id),fallback,h.now());
  let trayDraft=null;
 
  function draftFor(day){
   const key=`qw-farm.tavern-tray.${h.me().id}`;
   if(trayDraft?.key===key&&trayDraft.day===day)return trayDraft;
   let cells=Array(6).fill(null);
+  const allowed=v()?.tavern?.puzzle?.dishes||Object.keys(TRAY_DISHES);
   try{
    const saved=JSON.parse(sessionStorage.getItem(key));
    const candidate=saved?.cells;
    if(saved?.day===day&&Array.isArray(candidate)&&candidate.length===6){
     const dishes=candidate.filter(id=>id!==null);
-    if(dishes.every(id=>Object.hasOwn(TRAY_DISHES,id))&&new Set(dishes).size===dishes.length)cells=candidate;
+    if(dishes.every(id=>allowed.includes(id))&&new Set(dishes).size===dishes.length)cells=candidate;
    }
   }catch{}
   trayDraft={key,day,cells,selected:null};
@@ -198,8 +208,9 @@ export function createConstruction(h){
  }
 
  function renderTray(parent,day,puzzle){
-  const card=h.card('Поднос с характером','Бесплатно · без таймера','pie');
-  const stamps=h.el('p',`Печатей собрано: ${h.fmt(puzzle.stamps)}`,'note');
+  const card=h.card('Поднос с характером',`Новая задача каждый день · бесплатно${puzzle.hard?' · посложнее':''}`,'pie');
+  const left=10-(puzzle.stamps||0)%10;
+  const stamps=h.el('p',`Печатей собрано: ${h.fmt(puzzle.stamps)}. До золотого пера: ${left}.`,'note');
   stamps.dataset.tavernStamps='';
   if(puzzle.done){
    const success=tavernStatus('✓ Поднос пережил смену','tavern-serve');
@@ -210,18 +221,16 @@ export function createConstruction(h){
   }
 
   const rules=h.el('ul',null,'note tavern-rules');
-  for(const rule of [
-   'Пух просит пирог в середину ряда.',
-   'Соня хочет чай на соседней клетке слева от пирога.',
-   'Олег просит оладьи в другой ряд, подальше от крошек.',
-  ])rules.append(h.el('li',rule));
+  for(const rule of puzzle.rules||[])rules.append(h.el('li',rule));
+  const dishIds=(puzzle.dishes||['pie','tea','pancake']).filter(id=>Object.hasOwn(TRAY_DISHES,id));
   card.append(rules);
 
   const draft=draftFor(day);
   const palette=h.el('div',null,'qw-btn-row tavern-grid');
   palette.setAttribute('role','group');
   palette.setAttribute('aria-label','Блюда для подноса');
-  const pieces=Object.entries(TRAY_DISHES).map(([id,name])=>{
+  if(dishIds.length>3)palette.classList.add('tavern-grid-4');
+  const pieces=dishIds.map(id=>[id,TRAY_DISHES[id]]).map(([id,name])=>{
    const button=tavernControl(h.button(null,()=>{
     draft.selected=draft.selected===id?null:id;
     syncBoard();
@@ -268,7 +277,7 @@ export function createConstruction(h){
     button.setAttribute('aria-label',`Ряд ${Math.floor(index/3)+1}, место ${index%3+1}. ${name}`);
     button.setAttribute('aria-pressed',String(!!id&&id===draft.selected));
    });
-   send.disabled=draft.cells.filter(Boolean).length!==3;
+   send.disabled=draft.cells.filter(Boolean).length!==dishIds.length;
    hint.textContent=draft.selected
     ?`Выбрано: ${TRAY_DISHES[draft.selected]}. Нажми на клетку.`
     :send.disabled?'Выбери блюдо, затем клетку. Блюда можно переставлять.':'Можно подать поднос или переставить блюда.';
@@ -361,12 +370,52 @@ export function createConstruction(h){
  }
 
  function renderFairground(parent,fair){
+  if(fair.weekend)renderWeekend(parent,fair.weekend);
   const c=h.card('Праздничная ярмарка','Эффекты открытого ярмарочного поля','coin');
   h.note('Два дополнительных места предлагают праздничный ассортимент. Сцена и подиум готовы для праздников.',c);
   if(fair.discount_pct)h.note(`Твоя скидка на активной праздничной ярмарке — ${fair.discount_pct}%. Цена уже учтена в лавке.`,c);
   if(fair.early_access)h.note('Тебе доступен первый час: за час до обычного открытия ярмарки.',c);
   h.note('Эти бонусы не распространяются на прошлые праздники, обычную Сороку и лавки игроков.',c);
   c.append(h.button('К праздникам',h.festival,'qw-btn secondary'));parent.append(c);
+ }
+
+ function renderWeekend(parent,w){
+  const names=ids=>ids.map(id=>h.itemName(id)).join(', ');
+  const c=h.card('Конкурс Каи «Лучший товар»',w.active?`Ярмарка выходного дня · ${w.theme.name}`:`В субботу и воскресенье · ${w.theme.name}`,'coin');
+  c.dataset.fairContest='';
+  if(!w.active)h.note('Ярмарка выходного дня открывается по субботам и воскресеньям. Судьи и их любимцы уже известны: можно приготовить товар заранее.',c);
+  const judges=h.el('ul',null,'note tavern-rules');
+  for(const j of w.judges)judges.append(h.el('li',`${j.name} любит: ${names(j.favourites)}.`));
+  c.append(judges);
+  const fs=w.feather_stars||[];
+  h.note(`Каждый судья ставит 2–4 звезды по цене товара среди ${w.theme.count} товаров темы и +1, если это его любимец.${fs.length?` Золотые перья: от ${fs.at(-1)[0]} звёзд — одно, от ${fs[1][0]} — два, от ${fs[0][0]} — три.`:''}`,c);
+  if(w.entry){
+   const e=w.entry,marks=w.judges.map((j,i)=>`${j.name} ${e.stars[i]}`).join(' · ');
+   c.append(tavernStatus(`Выставлено: ${h.itemName(e.item)} · ★ ${e.total} (${marks})`,'fair-entry'));
+  }else if(!w.level_ok)h.note(`Конкурс открывается с ${w.level} уровня.`,c);
+  else if(!(w.own||[]).length)h.note(`На складе нет товаров темы «${w.theme.name}». Их делают в мастерских фермы.`,c);
+  else{
+   const form=h.el('div',null,'build-form'),wrap=h.el('label','Товар на конкурс','form-field'),select=h.el('select');
+   select.setAttribute('aria-label','Товар на конкурс');
+   for(const r of w.own){const o=h.el('option',`${h.itemName(r.id)} · ★ ${r.stars.reduce((s,x)=>s+x,0)} · у тебя ${r.qty}`);o.value=r.id;select.append(o);}
+   wrap.append(select);
+   const send=tavernControl(h.button('Выставить на конкурс',()=>h.command('fair_enter',{week:w.week,item:select.value}),'qw-btn primary',!w.active),'fair-enter');
+   form.append(wrap,send);c.append(form);
+   h.note(w.active?'Одна штука товара остаётся у Каи. Выставить можно один раз за выходные.':'Выставить товар можно в субботу или воскресенье.',c);
+  }
+  parent.append(c);
+  const b=h.card('Состязание баллисты','Пух · выходные','honey_charge');
+  h.note(w.ballista?`Твой лучший счёт этих выходных: ${h.fmt(w.ballista.score)}.`:'В выходные лучший счёт баллисты Пуха попадает на доску ярмарки.',b);
+  if(w.active&&h.ballista)b.append(tavernControl(h.button('К баллисте Пуха',h.ballista,'qw-btn secondary'),'fair-ballista'));
+  parent.append(b);
+  const d=h.card(w.active?'Доска ярмарки':'Итоги прошлой ярмарки',`«${w.board.theme}» · лучшие пять`);
+  d.dataset.fairBoard='';
+  const list=(rows,text,empty)=>{if(!rows.length){h.note(empty,d);return;}const ol=h.el('ol',null,'note tavern-rules');for(const r of rows)ol.append(h.el('li',text(r)));d.append(ol);};
+  d.append(h.el('strong','Конкурс Каи'));
+  list(w.board.contest||[],r=>`${r.name} · ${h.itemName(r.item)} · ★ ${r.total}`,'Пока никто не выставил товар.');
+  d.append(h.el('strong','Баллиста'));
+  list(w.board.ballista||[],r=>`${r.name} · ${h.fmt(r.score)}`,'Пока никто не стрелял.');
+  parent.append(d);
  }
 
  function timeline(p,parent){

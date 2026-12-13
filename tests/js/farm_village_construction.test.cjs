@@ -353,3 +353,59 @@ test('wiring: the village map marks sites with the shared «?» and the shell de
  assert.match(app,/b\.classList\.toggle\('qw-ask',CONSTR\.ask\(id\)\)/);
  assert.match(shell,/\.qw-ask::after\{content:"\?"/);assert.match(shell,/prefers-reduced-motion:reduce\)\{\.qw-ask::after\{animation:none\}/);
 });
+
+test('tray of the day: the server\'s rules and dishes, four on the weekend, a feather every ten stamps',async()=>{
+ const {createConstruction}=await load();
+ const puzzle={done:false,stamps:13,day:9,dishes:['pie','tea','pancake','bread'],hard:true,
+  rules:['Соня хочет чай сразу слева от пирога.','Пух просит хлеб в нижний ряд.']};
+ const tavern={day:9,orders:[],puzzle,toast:'harvest'};
+ const {h,calls}=harness(build({projects:[project({id:'tavern',name:'Трактир',status:'done'})],tavern}));
+ createConstruction(h).render(h.panel,'site:tavern');
+ const text=texts(h.panel);
+ assert.match(text,/Соня хочет чай сразу слева от пирога\./);assert.match(text,/Пух просит хлеб в нижний ряд\./);
+ assert.match(text,/посложнее/);assert.match(text,/До золотого пера: 7/);
+ const pieces=buttons(h.panel).filter(b=>b.dataset.tavernPiece).map(b=>b.dataset.tavernPiece);
+ assert.deepEqual(pieces,['pie','tea','pancake','bread']);
+ assert.ok(walk(h.panel).some(n=>/tavern-grid-4/.test(n.className)));
+ const by=(k,v)=>buttons(h.panel).find(b=>b.dataset[k]===v);
+ for(const [d,c] of [['tea','0'],['pie','1'],['pancake','2']]){by('tavernPiece',d).onclick();by('tavernCell',c).onclick();}
+ assert.equal(by('tavernServe','').disabled,true);                      // the bread is still to go
+ by('tavernPiece','bread').onclick();by('tavernCell','4').onclick();
+ assert.equal(by('tavernServe','').disabled,false);
+ await by('tavernServe','').onclick();
+ assert.deepEqual(calls.at(-1),['tavern_serve',{day:9,cells:['tea','pie','pancake',null,'bread',null]},undefined]);
+});
+
+test('weekend fair: Kaya\'s contest, the ballista, the board, the «?» and the stalls on the field',async()=>{
+ const {createConstruction,siteAsk,buildingEffectState}=await load();
+ const weekend=(over={})=>({open:true,active:true,level_ok:true,level:8,week:2858,theme:{id:'bakery',name:'Выпечка',count:32},
+  judges:[{name:'Кая',favourites:['pie']},{name:'Агата',favourites:['bread']},{name:'Олег',favourites:['bread','pie']}],
+  own:[{id:'pie',qty:2,stars:[5,3,4]},{id:'bread',qty:4,stars:[2,3,3]}],entry:null,ballista:null,
+  board:{week:2858,theme:'Выпечка',contest:[{name:'Ферма Б',item:'pie',total:12}],ballista:[]},feather_stars:[[13,3],[11,2],[8,1]],...over});
+ const v=w=>build({projects:[project({id:'fairground',name:'Ярмарочное поле',status:'done',stage:2})],
+  fairground:{open:true,discount_pct:0,early_access:false,extra_stalls:2,stage:true,weekend:w}});
+ let {h,calls,log}=harness(v(weekend()));
+ h.ballista=()=>log.push(['ballista']);
+ createConstruction(h).render(h.panel,'site:fairground');
+ const text=texts(h.panel);
+ assert.match(text,/Кая любит: pie/);assert.match(text,/от 8 звёзд — одно, от 11 — два, от 13 — три/);
+ assert.match(text,/Ферма Б · pie · ★ 12/);assert.match(text,/Пока никто не стрелял/);
+ const select=walk(h.panel).find(n=>n.tag==='select'&&n.attrs['aria-label']==='Товар на конкурс');
+ assert.equal(select.children[0].textContent,'pie · ★ 12 · у тебя 2');
+ await buttons(h.panel).find(b=>b.textContent==='Выставить на конкурс').onclick();
+ assert.deepEqual(calls.at(-1),['fair_enter',{week:2858,item:'pie'},undefined]);
+ buttons(h.panel).find(b=>b.textContent==='К баллисте Пуха').onclick();assert.deepEqual(log.at(-1),['ballista']);
+ assert.equal(createConstruction(h).siteLabel('fairground','Ярмарка'),'Ярмарка выходного дня');
+ const me=w=>({village_build:v(w),village_games:{pukh_ballista:{attempts_left:0}},festival:null});
+ assert.equal(siteAsk(me(weekend()),'fairground',0),true);
+ assert.equal(siteAsk(me(weekend({entry:{item:'pie',stars:[5,3,4],total:12}})),'fairground',0),false);
+ assert.equal(siteAsk(me(weekend({active:false})),'fairground',0),false);
+ assert.equal(siteAsk(me(weekend({own:[]})),'fairground',0),false);
+ assert.equal(buildingEffectState(me(weekend())).stalls,true);
+ assert.equal(buildingEffectState(me(weekend({active:false}))).stalls,false);
+ ({h}=harness(v(weekend({active:false,entry:null}))));createConstruction(h).render(h.panel,'site:fairground');
+ assert.match(texts(h.panel),/Итоги прошлой ярмарки/);assert.match(texts(h.panel),/открывается по субботам и воскресеньям/);
+ assert.equal(buttons(h.panel).find(b=>b.textContent==='Выставить на конкурс').disabled,true);
+ ({h}=harness(v(weekend({entry:{item:'pie',stars:[5,3,4],total:12}}))));createConstruction(h).render(h.panel,'site:fairground');
+ assert.match(texts(h.panel),/Выставлено: pie · ★ 12 \(Кая 5 · Агата 3 · Олег 4\)/);
+});

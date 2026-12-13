@@ -94,6 +94,9 @@ def command(farm, kind, data, now):
     earned_stars = stars(score)
     reward = 0
     progression.touch(farm, now)
+    if game == 'pukh_ballista':                 # «Ярмарка выходного дня»: the weekend's best shot goes to the fair's table
+        from qw_farm import fair_weekend
+        fair_weekend.record_ballista(farm, score, now)
     if not run['practice']:
         state['best_stars'] = max(state['best_stars'], earned_stars)
         target = reward_total(state['reward_kind'], state['reward_base'], state['best_stars'])

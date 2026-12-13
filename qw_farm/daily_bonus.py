@@ -11,7 +11,7 @@ from . import economy
 from .domain import need
 
 KEY = 'daily_cash_bonus'
-SOURCES = ('house','barn','oleg','village_games','dinner')
+SOURCES = ('house','barn','oleg','village_games','dinner','fair_contest')
 MAX_COINS = 10**12
 
 

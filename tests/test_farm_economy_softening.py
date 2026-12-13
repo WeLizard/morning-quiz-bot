@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from qw_farm import catalog, economy, fields, merchant, undo
-from qw_farm.catalog import (ANIMALS, BUILDINGS, CROPS, FIELD_FUEL, FIELD_MACHINES, FIELD_SEED_MULT, FIELD_STEPS, FIELD_UPKEEP, LAND_STEPS,
+from qw_farm.catalog import (FARM_TOP, ANIMALS, BUILDINGS, CROPS, FIELD_FUEL, FIELD_MACHINES, FIELD_SEED_MULT, FIELD_STEPS, FIELD_UPKEEP, LAND_STEPS,
                              LEVELS, UPGRADES, income_ref, upgrade_cost)
 from qw_farm.domain import FarmError, apply, new_farm, project, validate_state
 from qw_farm.expansion import settle, upgrade_state
@@ -133,7 +133,7 @@ def test_land_steps_after_26_follow_the_fourth_power_law():
     for size in range(28, 61, 2):
         assert abs(steps[size]['cost'] - 121000 * (size / 26) ** 4) <= 0.005 * steps[size]['cost']
     assert all(b['cost'] > a['cost'] for a, b in zip(LAND_STEPS, LAND_STEPS[1:]))
-    assert all(s['level'] == min(len(LEVELS), 18 + 5 * (s['size'] - 20) // 2) for s in LAND_STEPS[6:])      # the level gate is the same
+    assert all(s['level'] == min(FARM_TOP, 18 + 5 * (s['size'] - 20) // 2) for s in LAND_STEPS[6:])      # the level gate is the same
 
 
 # ------------------------------------------------------------------------------------------------------------------ D1

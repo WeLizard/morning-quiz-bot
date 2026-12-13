@@ -119,7 +119,7 @@ def deliver(farm, land, step, item, now):
     need(item == t['item'], 'stale_fest', 'Задание уже сменилось. Обнови экран.')
     inventory(farm, {item: t['qty']}, -1)
     farm['coins'] += t['coins']
-    progression.grant_xp(farm, t['xp'], 'order', now, True)
+    progression.grant_xp(farm, t['xp'], 'order', now, True, tag='land')
     e['step'] += 1
     who = land_guides.GUIDES[land]['name']
     text = f'{who}: спасибо! +{t["coins"]} монет, +{t["xp"]} XP.'

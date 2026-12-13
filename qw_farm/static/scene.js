@@ -465,8 +465,8 @@ export class FarmScene {
    }
   }
   const area=this.layout.area;
-  const sign=this.signPosition(area),signCell=isoInverse(sign.x,sign.y),{width:signWidth,lines:signLines}=this.signLayout();
-  const signClearance={x0:sign.x-signWidth/2-14,x1:sign.x+signWidth/2+26,y0:sign.y-(signLines.length>1?60:50)-14,y1:sign.y+12};
+  const sign=this.signPosition(area),signCell=isoInverse(sign.x,sign.y),{width:signWidth,lines:signLines,extra:signExtra}=this.signLayout();
+  const signClearance={x0:sign.x-signWidth/2-14,x1:sign.x+signWidth/2+26,y0:sign.y-(signLines.length>1?60:50)-signExtra-14,y1:sign.y+12};
   // Decorative fixtures sit outside the usable square, clear of the two lane entrances.
   // At most 24 lamps even on the largest farm; positions are cached with the solid order.
   const lampCount=Math.min(6,Math.max(2,Math.ceil(area/4)));
@@ -480,7 +480,7 @@ export class FarmScene {
   }
   const fence=(x,y,w,h)=>{const a=P(x,y),b=P(x+w,y+h);sprites.push({x,y,w,h,draw:()=>this.fence(x,y,x+w,y+h),bounds:{x0:Math.min(a.x,b.x)-5,x1:Math.max(a.x,b.x)+5,y0:Math.min(a.y,b.y)-24,y1:Math.max(a.y,b.y)+5}})};
   for(let i=0;i<area;i++)if(i!==2){fence(i,area+.08,1,0);fence(area+.08,i,0,1)}
-  point(signCell.x,signCell.y,()=>this.welcomeSign(area),{x0:sign.x-signWidth/2-10,x1:sign.x+signWidth/2+24,y0:sign.y-72,y1:sign.y+12});
+  point(signCell.x,signCell.y,()=>this.welcomeSign(area),{x0:sign.x-signWidth/2-10,x1:sign.x+signWidth/2+24,y0:sign.y-72-signExtra,y1:sign.y+12});
   const list=sortByDepth(buildings),slots=spriteSlots(list,sprites),entries=[];
   for(let i=0;i<=list.length;i++){entries.push(...slots[i]);if(i<list.length)entries.push(list[i])}
   crops.sort(compareDepth);this.orderSerial=(this.orderSerial||0)+1;return this.renderOrder={serial:this.orderSerial,src,key,plots,roads,crops,entries};
@@ -881,12 +881,15 @@ export class FarmScene {
   // Long names never grow the board: two lines at most, each clipped with an ellipsis, so the sign stays small and clear of the farm.
   const clip=(line,max)=>{if(textWidth(line)<=max)return line;const t=Array.from(line);while(t.length>1&&textWidth(t.join('')+'…')>max)t.pop();return t.join('').trimEnd()+'…'};
   lines=lines.slice(0,2).map(l=>clip(l,116));
-  const measured=Math.max(...lines.map(textWidth)),boardWidth=Math.min(132,Math.max(52,measured+17));if(c)c.restore();
-  return {lines,width:boardWidth,twoPosts:boardWidth>80};
+  // The calling's title (FARM_CALLINGS.md) is a smaller line under the name: on a phone the board is the only place the name shows.
+  let title=String(this.farm.calling_title||'').trim();if(c&&title)c.font='italic 600 9px "Segoe UI",sans-serif';
+  if(title)title=clip(title,116);
+  const measured=Math.max(...lines.map(textWidth),title?textWidth(title):0),boardWidth=Math.min(132,Math.max(52,measured+17));if(c)c.restore();
+  return {lines,title,width:boardWidth,twoPosts:boardWidth>80,extra:title?11:0};
  }
  signWidth(){return this.signLayout().width}
  signPosition(area){return P(-.8,area-.7)}
- signBoard(sign,left,top,width,height,lines,night){
+ signBoard(sign,left,top,width,height,lines,night,title=''){
   const c=this.c,two=lines.length>1,pts=(d=0)=>[{x:left+3,y:top+d},{x:left+width-3,y:top+d},{x:left+width,y:top+4+d},{x:left+width,y:top+height-4+d},{x:left+width-3,y:top+height+d},{x:left+3,y:top+height+d},{x:left,y:top+height-4+d},{x:left,y:top+4+d}];
   this.poly(pts(3),night?'#7d6240':'#a58559');
   const g=c.createLinearGradient(0,top,0,top+height);g.addColorStop(0,night?'#dcc48f':'#f1dfb2');g.addColorStop(1,night?'#c3a676':'#dcc08c');
@@ -895,9 +898,10 @@ export class FarmScene {
   for(const [nx,ny] of [[left+4.5,top+5],[left+width-4.5,top+5],[left+4.5,top+height-5],[left+width-4.5,top+height-5]])this.ellipse(nx,ny,1.1,1.1,'#7a6240');
   c.textAlign='center';c.font='700 10px "Segoe UI",sans-serif';
   lines.forEach((line,i)=>{const y=top+(two?15+i*13:17);c.fillStyle='#fff0c6';c.fillText(line,sign.x+.6,y+.8,width-14);c.fillStyle=night?'#2f2617':'#4d3c27';c.fillText(line,sign.x,y,width-14)});
+  if(title){const y=top+(two?41:28);c.font='italic 600 9px "Segoe UI",sans-serif';c.fillStyle='#fff0c6';c.fillText(title,sign.x+.6,y+.8,width-14);c.fillStyle=night?'#5a3f22':'#7a5530';c.fillText(title,sign.x,y,width-14)}
  }
  welcomeSign(area){
-  const sign=this.signPosition(area),{lines,width,twoPosts}=this.signLayout(),left=sign.x-width/2,two=lines.length>1,top=sign.y-(two?54:44),height=two?37:26,dk=this.lighting?.darkness||0;
+  const sign=this.signPosition(area),{lines,title,width,twoPosts,extra}=this.signLayout(),left=sign.x-width/2,two=lines.length>1,top=sign.y-(two?54:44)-extra,height=(two?37:26)+extra,dk=this.lighting?.darkness||0;
   this.shadow(sign.x,sign.y+1,width/2+5,6);
   for(const k of [-1,1]){const gx=sign.x+k*(width/2+3);this.ellipse(gx,sign.y,7,2.6,'#86a96a');for(let i=0;i<3;i++)this.line(gx+(i-1)*3,sign.y,gx+(i-1)*4,sign.y-5-i%2*2,'#6f9a5c',1.2);if(k>0){this.line(gx+5,sign.y,gx+5,sign.y-6,'#7ea468',1);this.ellipse(gx+5,sign.y-7,2,1.7,'#e7a8b5')}}
   const posts=twoPosts?[left+9,left+width-9]:[sign.x],last=posts[posts.length-1];
@@ -908,8 +912,8 @@ export class FarmScene {
   this.poly([{x:lx-5.5,y:ly-6},{x:lx,y:ly-10},{x:lx+5.5,y:ly-6}],'#4e3a27');
   this.lanternLights?.push({x:lx,y:ly+39});
   // After dusk the board is painted above the night tint (like the ready badges) so the name stays readable by lantern light.
-  if(this.lightMarkers&&dk>.2)this.lightMarkers.push({kind:'fn',fn:()=>this.signBoard(sign,left,top,width,height,lines,true)});
-  else this.signBoard(sign,left,top,width,height,lines,false);
+  if(this.lightMarkers&&dk>.2)this.lightMarkers.push({kind:'fn',fn:()=>this.signBoard(sign,left,top,width,height,lines,true,title)});
+  else this.signBoard(sign,left,top,width,height,lines,false,title);
  }
  drawAnimal(id,q){if(id==='cow')this.cow(q.x,q.y);else if(id==='sheep')this.sheep(q.x,q.y);else if(id==='bees')this.beehive(q.x,q.y);else smallAnimal(this,q.x,q.y,id)}
  drawObject(o){let p=P(o.x+o.w/2,o.y+o.h/2);if(o.id===this.selected)this.footprint(o,'#f8edb837','#f7f0c3');

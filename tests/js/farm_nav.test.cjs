@@ -31,12 +31,21 @@ const rows=[{id:'apple',name:'Яблоня',sapling:'Саженец яблони
 test('the menu has five sections in the approved order with one entry per place',async()=>{
  const N=await load();
  assert.deepEqual(N.MENU.map(s=>s.title),['Хозяйство','Производство','За околицей','Деревня и соседи','Сведения']);
- assert.deepEqual(N.MENU_TABS,['orders','inventory','team','land','farm-rewards','production','orchard','dyeworks','forest','lake','fields','plantations','expeditions','village','neighbors','festival','secrets','journal']);
+ assert.deepEqual(N.MENU_TABS,['orders','inventory','team','land','calling','farm-rewards','production','orchard','dyeworks','forest','lake','fields','plantations','expeditions','village','neighbors','festival','secrets','journal']);
  assert.equal(new Set(N.MENU_TABS).size,N.MENU_TABS.length,'no place twice');
  for(const gone of ['build','more','settings','objects'])assert.ok(!N.MENU_TABS.includes(gone),`${gone} is not a menu place`);
  const plain=N.menuSections({});assert.ok(!plain.flatMap(s=>s.items).some(i=>i.id==='festival'),'«Праздник» only while a festival runs');
  assert.ok(N.menuSections({festival:'Посиделки'}).flatMap(s=>s.items).some(i=>i.id==='festival'));
  assert.equal(N.menuSections({}).find(s=>s.id==='outside').art,true,'За околицей are picture cards');
+});
+
+test('«Призвание» shows from level 50, waits with a badge until chosen and then shows the title',async()=>{
+ const N=await load();
+ const item=f=>N.menuSections(f).find(s=>s.id==='farm').items.find(i=>i.id==='calling');
+ assert.equal(item({}),undefined,'hidden below level 50');
+ assert.deepEqual([item({calling:true,callingWait:1}).status,item({calling:true,callingWait:1}).badge],['можно выбрать',1]);
+ assert.equal(N.menuTotal({callingWait:1,ordersReady:2}),3);
+ assert.deepEqual([item({calling:true,callingTitle:'Мастер сортов'}).status,item({calling:true,callingTitle:'Мастер сортов'}).badge],['Мастер сортов',0]);
 });
 
 test('pending rewards can be reopened from the farm menu and count toward the menu badge',async()=>{

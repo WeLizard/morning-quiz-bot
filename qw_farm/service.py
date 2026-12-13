@@ -7,7 +7,7 @@ import json
 import re
 import time
 from .domain import new_farm, apply, project, validate_state, can_visit, FarmError, need, event
-from .catalog import tick, public_catalog, VERSION, level, FUND_LEVEL, INVITE
+from .catalog import tick, public_catalog, VERSION, level, full_level, FUND_LEVEL, INVITE
 from .expansion import upgrade_state, settle
 from . import economy, invites, undo, minigames, oleg, progression, trip_games, festivals
 from .sharing import (invite_digest, invite_secret, link_token, new_invite_nonce, MAX_ACTIVE_SHARE_INVITES_PER_FARM,
@@ -422,7 +422,7 @@ class FarmService:
                 ready=eligible and invites.neighbor_room(me,now) and invites.neighbor_room(farm,now)
                 waiting=eligible and room_forever and not ready
                 claimable+=int(ready);pending+=int(waiting)
-                entries.append(dict(id=fid,name=farm['name'],status=edge['status'],can_visit=can_visit(me,farm),level=level(farm['xp']),
+                entries.append(dict(id=fid,name=farm['name'],status=edge['status'],can_visit=can_visit(me,farm),level=full_level(farm['xp']),
                                     reward_claimable=bool(ready),reward_pending=bool(waiting),
                                     reward_unavailable=bool(eligible and not room_forever)))
         public=[dict(id=f['id'],name=f['name']) for f in await self.u.public_farms()

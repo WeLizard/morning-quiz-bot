@@ -132,6 +132,8 @@ def harvest(farm, obj, at, owner=True, speed=1):
     if spas_bonus(obj['species'], at):
         qty += 1
     qty += fertilizer.bonus(farm, spec['fruit'], qty, f)      # the fertilizer effect is paid only here
+    from . import callings                                     # callings imports domain, which this module is loaded by
+    qty += callings.extra(farm, 'breeder', {spec['fruit']: qty}, lambda: f't:{obj["id"]}:{obj["revision"]}').get(spec['fruit'], 0)
     got = {spec['fruit']: qty}
     if golden:
         got[GOLDEN] = 1

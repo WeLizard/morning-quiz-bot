@@ -11,7 +11,7 @@ from .catalog import (tick, VERSION, CROPS, ITEMS, RECIPES, ANIMALS, EQUIPMENT, 
                       level, animal_batch, animal_xp, ANIMAL_XP_LEGACY, queue_slots, effective_level, RECIPE_SPEED, land_bound, GROUPS,
                       MAX_SHIFT_ACTIONS, SHIFT_INTERVAL, route_level, trip_kind)
 from .domain import need, named, find, number, duration, inventory, pay, event, need_crop_open
-from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests, rows_market
+from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests, rows_market, callings
 
 GRAINS = frozenset({'wheat', 'corn', 'oat', 'rye', 'rice', 'buckwheat'})
 ROOTS = frozenset({'carrot', 'beet', 'potato'})
@@ -54,6 +54,7 @@ SCHEMAS.update(land_guides.SCHEMAS)  # residents of the far lands: land_camp, la
 SCHEMAS.update(star_map.SCHEMAS)  # «Карта звездочёта»: star_read
 SCHEMAS.update(land_fests.SCHEMAS)  # «События земель»: land_fest
 SCHEMAS.update(rows_market.SCHEMAS)  # residents' stalls on the market rows: rows_buy
+SCHEMAS.update(callings.SCHEMAS)  # «Призвания»: calling_choose, calling_second
 
 
 def command_schema(kind):
@@ -120,11 +121,18 @@ def detect_secrets(farm, now):
         discover(farm, 'elements', now)
 
 
+def craft_bonus(farm, obj, job):
+    """«Призвания»: a workshop of a calling's branch gives the calling's extra output (both collect paths)."""
+    calling = catalog.CALLING_CRAFT.get(obj['type'])
+    return bonus_outputs(farm, calling, job['outputs'], lambda: f'j:{obj["id"]}:{job["id"]}') if calling else {}
+
+
 def harvest(farm, obj, at, owner=True, speed=1):
     if obj['type'] == 'tree':
         return orchard.harvest(farm, obj, at, owner, speed)
     crop = obj['crop']
     qty = crop['yield_qty'] + fertilizer.bonus(farm, crop['id'], crop['yield_qty'], crop)   # the fertilizer effect is paid only here
+    qty += callings.extra(farm, 'breeder', {crop['id']: qty}, lambda: f'h:{obj["id"]}:{obj["revision"]}').get(crop['id'], 0)
     inventory(farm, {crop['id']: qty})
     progression.grant_xp(farm, crop['xp'], 'harvest', at, owner, CROPS[crop['id']]['seconds'] if crop['id'] in CROPS else None)
     farm['stats']['harvests'] += 1
@@ -393,6 +401,7 @@ def take_animal(farm, obj, at, owner=True):
     job = obj['animal_job']
     inventory(farm, job['outputs'])
     market.count_outputs(farm, job['outputs'])
+    bonus_outputs(farm, 'rancher', job['outputs'], lambda: f'a:{obj["id"]}:{obj["revision"]}')
     progression.grant_xp(farm, job.get('xp', ANIMAL_XP_LEGACY), 'animal', at, owner)
     if obj.get('animal') not in {'bees', 'silkworm'}:
         inventory(farm, {'manure': 1})
@@ -401,11 +410,21 @@ def take_animal(farm, obj, at, owner=True):
     obj['revision'] += 1
 
 
+def bonus_outputs(farm, calling, outputs, key):
+    """«Призвания»: the extra output of a calling's branch goes to the store (and the market counters) on top of ``outputs``."""
+    add = callings.extra(farm, calling, outputs, key)
+    if add:
+        inventory(farm, add)
+        market.count_outputs(farm, add)
+    return add
+
+
 def take_job(farm, obj, job, at, owner=True):
     inventory(farm, job['outputs'])
     market.count_outputs(farm, market.uncredited_outputs(job))
+    craft_bonus(farm, obj, job)
     recipe = RECIPES.get(job.get('recipe'))
-    progression.grant_xp(farm, job['xp'], 'craft', at, owner, recipe['seconds'] if recipe else None)
+    progression.grant_xp(farm, job['xp'], 'craft', at, owner, recipe['seconds'] if recipe else None, tag=obj['type'])
     farm['stats']['crafts'] += 1
     obj['jobs'].remove(job)
     obj['revision'] += 1
@@ -838,6 +857,8 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         text = land_fests.apply(farm, kind, data, now)
         event(farm, now, text, kind)
         return text
+    if kind in callings.SCHEMAS:
+        return callings.apply(farm, kind, data, now)      # writes its own journal line
     if kind in orchard.SCHEMAS:
         text = orchard.apply(farm, kind, data, now, command_id, speed)
         event(farm, now, text, kind)
@@ -1060,7 +1081,7 @@ def new_trip(farm, route, guide, command_id, now, speed, outputs, taken):
     """A trip record (start_trip, and both halves of a neighbours' caravan). A trip without a guide gets the minigame; the
     shared «Вьюк на двоих» of a joint work is added by ``expeditions`` for both halves at once."""
     trip = dict(id=command_id, route=route['id'], kind=route.get('kind', 'forest'), guide=guide, started_at=now,
-                ready_at=now + duration(land_guides.trip_seconds(farm, route, route['seconds'] * (.8 if guide else 1)), speed, farm),
+                ready_at=now + duration(callings.trip_seconds(farm, land_guides.trip_seconds(farm, route, route['seconds'] * (.8 if guide else 1))), speed, farm),
                 outputs=outputs, xp=route['xp'],
                 secret=route.get('secret'), version=VERSION, taken=taken)
     if not guide and route.get('game') != 'pack':          # the player goes himself: an optional minigame for a bonus on top
@@ -1074,6 +1095,7 @@ def validate_expansion(farm):
     land_guides.validate(farm)
     star_map.validate(farm)
     land_fests.validate(farm)
+    callings.validate(farm)
     fields.validate(farm)
     trip_games.validate(farm)
     swans.validate(farm)

@@ -13,7 +13,8 @@ counts once, like the week itself (``login_week.merge`` keeps the larger day cou
 Sources (``key`` -> amount):
   ``week:N``       the chest of the N-th full week of «Неделя Филиныча» (every 7th claimed day): 3
   ``statue:TIER``  a tier of Филиныч's statue: plaque 10, bronze 20, silver 30, gold 50
-  ``level:N``      every 5th farm level, 5 to 50: 5
+  ``level:N``      every 5th farm level, 5 to 100: 5
+  ``calling:ID:R`` rank R (2..10) of a calling, «Призвания» (callings.py): 5
   ``land:LAND``    the fourth chapter of a far land read in «Карта звездочёта»: 5
   ``fest:KEY``     a festival in which the player handed in at least one fair task: 3
 Spends: ``shop:ITEM`` — a purchase in «Лавка Филиныча» (feather_shop.py), the item's price as a negative amount.
@@ -22,11 +23,11 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 
-from .catalog import ROUTES, level
+from .catalog import ROUTES, LEVEL_TOP, full_level
 
 CHEST = 3
 STATUE = {'plaque': 10, 'bronze': 20, 'silver': 30, 'gold': 50}
-LEVEL_STEP, LEVEL_GIFT, LEVEL_TOP = 5, 5, 50
+LEVEL_STEP, LEVEL_GIFT = 5, 5
 LAND = 5
 FESTIVAL = 3
 # The farm's own text already names the feathers of these sources (the chest gift, the new statue tier).
@@ -57,7 +58,7 @@ def earned(farm) -> dict:
     for days, tier, *_ in login_week.STATUE:
         if total >= days:
             out[f'statue:{tier}'] = STATUE[tier]
-    lv = level(farm['xp'])
+    lv = full_level(farm['xp'])
     for n in range(LEVEL_STEP, min(lv, LEVEL_TOP) + 1, LEVEL_STEP):
         out[f'level:{n}'] = LEVEL_GIFT
     for land in star_map.sheets(farm):
@@ -65,6 +66,8 @@ def earned(farm) -> dict:
     for key, entry in (farm.get('festivals') or {}).items():
         if (entry or {}).get('tasks'):
             out[f'fest:{key}'] = FESTIVAL
+    from .callings import earned_feathers
+    out.update(earned_feathers(farm))
     return out
 
 
@@ -92,6 +95,10 @@ def title(key: str) -> str:
         return next(f'Статуя: {name}' for _, tier, name, _ in login_week.STATUE if tier == rest)
     if source == 'level':
         return f'{rest}-й уровень фермы'
+    if source == 'calling':
+        from .callings import CALLINGS_BY_ID
+        cid, _, rank = rest.partition(':')
+        return f'{CALLINGS_BY_ID[cid]["name"]}: ранг {rank}' if cid in CALLINGS_BY_ID else 'Призвание'
     if source == 'land':
         return f'«Карта звездочёта»: {ROUTES[rest]["name"]}' if rest in ROUTES else '«Карта звездочёта»'
     if source == 'shop':

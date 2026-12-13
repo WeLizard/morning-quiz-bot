@@ -135,8 +135,11 @@ def discount_active(farm, at):
 
 
 def upkeep(farm, at, upkeep_config=None):
+    from .callings import upkeep_pct      # «Призвания»: the mastery stars of the main calling (callings imports domain)
     u = base_upkeep(farm, upkeep_config, at=at)
-    return u * (100 - TIER_DISCOUNT_PCT) // 100 if discount_active(farm, at) else u
+    u = u * (100 - TIER_DISCOUNT_PCT) // 100 if discount_active(farm, at) else u
+    stars = upkeep_pct(farm)
+    return u * (100 - stars) // 100 if stars else u
 
 
 def slowed(farm):

@@ -8,7 +8,7 @@ from copy import deepcopy
 from hashlib import sha256
 import math
 import re
-from .catalog import (tick, CROPS, ITEMS, BUILDINGS, RECIPES, ANIMALS, QUESTS, WORKSHOP_GOALS, LEVELS, NPCS, VERSION, level, is_land_size, land_step,
+from .catalog import (tick, CROPS, ITEMS, BUILDINGS, RECIPES, ANIMALS, QUESTS, WORKSHOP_GOALS, LEVELS, NPCS, VERSION, level, full_level, is_land_size, land_step,
                       MAX_BUILDING_LEVEL, RECIPE_SPEED, EXOTIC_BY_FRUIT, BARN_SELL_BONUS, upgrade_kind, upgrade_cost, effective_level,
                       queue_slots, animal_batch, animal_xp, ANIMAL_XP_LEGACY, land_bound, plot_limit, object_limit, WEARABLE_ITEM_IDS, crop_open)
 from . import progression, economy, projects
@@ -430,7 +430,7 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
     elif kind=='collect':
         job=find(obj.get('jobs',[]),data['job'])
         need(job['ready_at']<=now,'not_ready','Продукция ещё не готова.')
-        inventory(me,job['outputs']);expansion.market.count_outputs(me,expansion.market.uncredited_outputs(job));progression.grant_xp(me,job['xp'],'craft',now,True,RECIPES[job['recipe']]['seconds'] if job.get('recipe') in RECIPES else None);me['stats']['crafts']+=1;text='Готовая продукция на складе.'
+        inventory(me,job['outputs']);expansion.market.count_outputs(me,expansion.market.uncredited_outputs(job));expansion.craft_bonus(me,obj,job);progression.grant_xp(me,job['xp'],'craft',now,True,RECIPES[job['recipe']]['seconds'] if job.get('recipe') in RECIPES else None,tag=obj['type']);me['stats']['crafts']+=1;text='Готовая продукция на складе.'
         obj['jobs'].remove(job);obj['revision']+=1
     elif kind=='buy_animal':
         a=named(ANIMALS,data['animal'])
@@ -511,15 +511,19 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         else:
             paid_gift=pay(me,c['cost'])
             economy.note_decor_spend(me,typ,c['cost'])
+        from . import callings
+        bought=0 if gift_credit or free_caravan else c['cost']
+        rebate,rebate_text=callings.refund(me,bought)
         built=dict(id=command_id,type=typ,x=data['x'],y=data['y'],w=c['w'],h=c['h'],
            revision=0,level=1,jobs=[],animal=None,animal_job=None,**({'crop':None} if typ=='plot' else {}))
         # E27 D1: what was paid (0 for a caravan gift), when and from which part of the starter gift, so that a demolition gives back exactly that
-        built.update(paid=0 if gift_credit or free_caravan else c['cost'],
-                     built_at=now,gift=paid_gift)
+        built.update(paid=bought-rebate,built_at=now,gift=paid_gift)
+        pts=callings.invest(me,bought-rebate,now)
+        if pts:built['calling_pts']=pts
         me['objects'].append(built)
         me['stats']['builds']+=1;built_xp=progression.grant_xp(me,5,'build',now,True)
         built['build_xp']=built_xp
-        text='Постройка готова.'
+        text='Постройка готова.'+rebate_text
     elif kind=='move':
         place(me,data['x'],data['y'],obj['w'],obj['h'],obj['id'])
         obj['x']=data['x'];obj['y']=data['y'];obj['revision']+=1;text='Новое место сохранено.'
@@ -555,16 +559,23 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         inventory(me,cost['items'],-1)  # validates every good before anything is spent
         paid_gift=pay(me,cost['coins']);obj['level']=target;obj['revision']+=1
         if paid_gift:obj['gift']=obj.get('gift',0)+paid_gift   # E27 D1: the starter gift part comes back with a refund
+        from . import callings
+        rebate,rebate_text=callings.refund(me,cost['coins'])
+        if rebate:obj['rebate']=obj.get('rebate',0)+rebate
+        pts=callings.invest(me,cost['coins']-rebate,now)
+        if pts:obj['calling_pts']=obj.get('calling_pts',0)+pts
         text={'workshop':f'Мастерская улучшена до {target} уровня: очередь длиннее, работа быстрее.',
               'animals':f'Домик улучшен до {target} уровня: животные помещаются в большем количестве.',
               'barn':f'Склад улучшен до {target} уровня: торговля идёт выгоднее.',
-              'compost':'Компостная куча улучшена: на каждую новую партию нужно на 1 навоз меньше.'}[effect]
+              'compost':'Компостная куча улучшена: на каждую новую партию нужно на 1 навоз меньше.'}[effect]+rebate_text
     elif kind=='expand':
         step=land_step(me['size'])
         need(step,'max_land','Весь участок уже открыт.')
         need(level(me['xp'])>=step['level'],'level_required',f"Расширение до {step['size']} × {step['size']} открывается с {step['level']} уровня.")
         previous_size=me['size']
         pay(me,step['cost']);me['size']=step['size'];progression.grant_xp(me,20,'expand',now,True)
+        from . import callings
+        callings.invest(me,step['cost'],now)
         from . import meadow
         meadow.seed_new_land(me,previous_size,now)
         text='Новый участок открыт.'
@@ -587,6 +598,8 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         order=find(me['orders'],data['order'])
         if kind=='order':
             inventory(me,order['needs'],-1);coins,xp=expansion.market.order_reward(me,order)
+            from . import callings
+            coins+=callings.order_coins(me,coins)
             me['coins']+=coins;progression.grant_xp(me,xp,'order',now,True);me['stats']['orders']+=1;expansion.market.after_order(me,order,now)
             text=f'{order["npc"]} благодарит! +{coins} монет.'
         else:
@@ -776,6 +789,8 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['star_map']=star_map.public(farm)            # «Карта звездочёта»: the chapters opened so far
         from . import land_fests
         result['land_fests']=land_fests.public(farm,now)    # «События земель»: the festival of a far land going now
+        from . import callings
+        result['callings']=callings.public(farm,now)         # «Призвания»: the path after level 50
         result.pop(winter_dome.KEY,None)  # partial blueprint progress stays hidden
         dome=winter_dome.public(farm)
         if dome is not None:
@@ -833,7 +848,7 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
             obj['jobs']=[{'ready_at':j['ready_at']} for j in obj.get('jobs',[])]
             for k in ('last_recipe','recipes_memory','recipe_cursor','animal_repeat'):obj.pop(k,None)
             if obj.get('animal_job'):obj['animal_job']={'ready_at':obj['animal_job']['ready_at']}
-            for k in ('paid','built_at','build_xp','gift'):obj.pop(k,None)   # a visitor never sees what a building cost
+            for k in ('paid','built_at','build_xp','gift','rebate','calling_pts'):obj.pop(k,None)   # a visitor never sees what a building cost
             if obj['type']=='tree':   # a visitor sees the look and the ripeness, never the price, the voucher or the care state
                 for k in ('cost','gift','paid_with','pruned_until','prune_at'):obj.pop(k,None)
                 if obj.get('fruit'):obj['fruit']={'ready_at':obj['fruit']['ready_at'],'helped':obj['fruit']['helped'],**({'fert':1} if obj['fruit'].get('fert')==1 else {})}   # fert: look only
@@ -845,12 +860,13 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['home_projects']=projects.public_state(farm)
         from . import festivals
         result['festival']=festivals.public_calendar(farm,now)
-    from . import login_week
+    from . import login_week, callings
     login_week.dress_statue(farm,result['objects'])   # owner and guests see the same tier
+    result['calling_title']=callings.farm_title(farm)   # «Призвания»: the title under the farm's name, seen by guests too
     if own:
         from . import feather_shop
         result['feather_shop']=feather_shop.public(farm)   # «Лавка Филиныча»: what is bought, what Филиныч wears
-    result.update(is_owner=own,level=level(farm['xp']),server_time=now)
+    result.update(is_owner=own,level=full_level(farm['xp']),server_time=now)
     if own:result.setdefault('fields',[]);result.setdefault('field_machines',{})
     if own:result['xp_bonus']=progression.status(farm,now);result['economy_status']=economy.status(farm,now,upkeep_config)
     accepted=visitor['neighbors'].get(farm['id'],{}).get('status')=='accepted'

@@ -192,6 +192,8 @@ def _harvest(farm, hectare, now, speed, quality, next_penalty):
                   - hectare.get('harvest_penalty', 0))
     fest = festivals.vintage(now) if hectare['crop'] == festivals.VINTAGE['crop'] else None
     qty, xp = cycle_reward(ripe_cycle, quality, adjustment, fest['quality'] if fest else 0)
+    from . import callings                                     # callings imports domain, which this module is loaded by
+    qty += callings.extra(farm, 'breeder', {spec['item']: qty}, lambda: f'p:{hectare["id"]}:{harvests}').get(spec['item'], 0)
     cycle = new_cycle(spec, now, harvests + 1, speed, farm, paused(hectare))
     inventory(farm, {spec['item']: qty})
     progression.grant_xp(farm, xp, 'harvest', now, True, ripe_cycle['season_seconds'])

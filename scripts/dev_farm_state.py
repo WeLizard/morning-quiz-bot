@@ -20,6 +20,9 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --camps flood_meadows=2:9 --star flood_meadows=4/1   # «Карта звездочёта»: chapters 2-4 to read
     python scripts/dev_farm_state.py --star all=4/4 --star-finale   # every sheet given, the finale read (the globe, the trail)
     python scripts/dev_farm_state.py --fest flood_meadows=2      # «События земель» (stand up with --date 2027-07-06): third task
+    python scripts/dev_farm_state.py --level 61 --calling none    # «Призвания»: the choice waits
+    python scripts/dev_farm_state.py --level 61 --calling breeder:4 # rank 4 of the breeder, part way to rank 5
+    python scripts/dev_farm_state.py --calling dyer:6,breeder:2   # dyer rank 6 with the breeder as the second calling
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--camps`` sets a resident's camp stage and friendship points (``LAND=CAMP:REP``); ``--star`` the chapters open and
@@ -41,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import asyncpg  # noqa: E402
 
-from qw_farm import alchemy_notes, catalog, expeditions, festivals, land_fests, land_guides, plantations, star_map  # noqa: E402
+from qw_farm import alchemy_notes, callings, catalog, expeditions, festivals, land_fests, land_guides, plantations, star_map  # noqa: E402
 from qw_farm.integration import dev_clock  # noqa: E402
 from qw_farm.domain import FarmError, apply, validate_state  # noqa: E402
 
@@ -187,6 +190,21 @@ async def main(args):
             farm.setdefault(land_guides.KEY, {}).setdefault(land, dict(camp=0, rep=0, day=None))['camp'] = 2
             farm.setdefault('expeditions', expeditions.blank())['trips'].setdefault(land, 1)
             farm.setdefault(land_fests.KEY, {})[land] = dict(key=cur['key'], step=int(step), gift=gift == 'gift')
+        if args.calling == 'none':        # «Призвания»: no calling chosen yet
+            farm.pop(callings.KEY, None)
+        elif args.calling:                 # MAIN:RANK[,SECOND:RANK]; a rank is shown 40 % of the way to the next one
+            ids = []
+            st = dict(main=None, second=None, points={}, season=None)
+            for spec in args.calling.split(','):
+                cid, _, r = spec.partition(':')
+                if cid not in callings.IDS:
+                    raise SystemExit(f'unknown calling {cid}; one of {", ".join(callings.IDS)}')
+                r = max(1, min(10, int(r or 1)))
+                lo, hi = callings.RANKS[r - 1], callings.RANKS[r] if r < 10 else callings.RANKS[9] + callings.STAR
+                st['points'][cid] = (lo + (hi - lo) * 2 // 5) * 100
+                ids.append(cid)
+            st['main'], st['second'] = ids[0], (ids[1] if len(ids) > 1 else None)
+            farm[callings.KEY] = st
         if args.star_finale is not None:
             farm.setdefault(star_map.KEY, dict(lands={}, finale=False))['finale'] = args.star_finale
         if args.harvests is not None:
@@ -266,5 +284,6 @@ if __name__ == '__main__':
     parser.add_argument('--star', action='append', default=[], metavar='LAND=CH/READ', help='«Карта звездочёта»: chapters open / read (LAND may be all)')
     parser.add_argument('--fest', action='append', default=[], metavar='LAND=STEP[:gift]',
                         help='«События земель»: the chain step 0-3 of the land whose festival goes now (:gift = the gift owned)')
+    parser.add_argument('--calling', metavar='MAIN:RANK[,SECOND:RANK]|none', help='«Призвания»: the chosen callings and their ranks (none: the choice waits)')
     parser.add_argument('--star-finale', action=argparse.BooleanOptionalAction, default=None, help='the finale read (or --no-star-finale)')
     asyncio.run(main(parser.parse_args()))

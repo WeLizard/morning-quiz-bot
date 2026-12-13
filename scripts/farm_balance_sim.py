@@ -1079,6 +1079,49 @@ class Sim:
         return self
 
 
+# -------------------------------------------------------------------- «Призвания»
+def callings_report(name, days_after, days_max=200):
+    """Play ``name`` to L50, then ``days_after`` more days, and count the XP of every calling's branch (callings.branch_of)
+    and the builder's coins. Prints the days to rank 5 and 10 at the current multipliers (callings.MUL) and the multiplier
+    that puts rank 10 at one year. The farm takes the builder as its main calling after L50, so that its points are real."""
+    from qw_farm import callings as CL
+    sim = Sim(name, days_max, False, True, True, False, True, None, None, None, None, None, None, None).run()
+    if sim.maxlv < LEVEL_MAX:
+        return f'{name}: L{LEVEL_MAX} not reached in {days_max} days'
+    start_day = sim.days_run
+    sim.f['calling'] = dict(main='builder', second=None, points={'builder': 0}, season=None)
+    by_branch = Counter()
+    real = P.grant_xp
+
+    def counted(farm, amount, source, at, owner, seconds=None, tag=None):
+        got = real(farm, amount, source, at, owner, seconds, tag=tag)
+        cid = CL.branch_of(source, tag)
+        if cid:
+            by_branch[cid] += got
+        return got
+    P.grant_xp = counted
+    xp0 = sim.f['xp']
+    try:
+        for d in range(start_day, start_day + days_after):
+            for s in sim.sessions:
+                sim.session(T_BASE + d * DAY + s)
+    finally:
+        P.grant_xp = real
+    per_day = {cid: by_branch[cid] / days_after for cid in CL.IDS if cid != 'builder'}
+    builder_pts = sim.f['calling']['points']['builder'] / 100 / days_after          # points at the current MUL
+    out = [f'=== {name}: L50 on day {start_day}, then {days_after} days; all XP {(sim.f["xp"] - xp0) / days_after:,.0f}/day, '
+           f'full level {C.full_level(sim.f["xp"])}',
+           f'{"calling":>13} {"branch/day":>11} {"MUL":>4} {"pts/day":>8} {"rank 5":>7} {"rank 10":>8} {"MUL for 365 d":>14}']
+    for cid in CL.IDS:
+        pts = builder_pts if cid == 'builder' else per_day[cid] * CL.MUL[cid] / 100
+        raw = builder_pts * 100 / CL.MUL['builder'] if cid == 'builder' else per_day[cid]
+        r5 = CL.RANKS[4] / pts if pts else float('inf')
+        r10 = CL.RANKS[9] / pts if pts else float('inf')
+        need = CL.MUL[cid] * r10 / 365 if pts else float('inf')
+        out.append(f'{cid:>13} {raw:>11,.0f} {CL.MUL[cid]:>4} {pts:>8,.0f} {r5:>7.0f} {r10:>8.0f} {need:>14.0f}')
+    return '\n'.join(out)
+
+
 # -------------------------------------------------------------------- reporting
 def fmt_days(sim, lv):
     t = sim.level_t.get(lv)
@@ -1574,6 +1617,7 @@ def main():
     ap.add_argument('--days', type=int, default=25)
     ap.add_argument('--profile', default='all', choices=['all', *PROFILES])
     ap.add_argument('--debug', action='store_true')
+    ap.add_argument('--callings', type=int, metavar='DAYS', help='«Призвания»: play to L50, then DAYS more days; branch XP and rank pace per calling')
     ap.add_argument('--helpers', action='store_true', help='hire one master, animal keeper and harvester; renew paid shifts only at visits')
     ap.add_argument('--craft-masters', type=int, choices=range(5), help='hire this many craft helpers (0–4; implies --helpers)')
     ap.add_argument('--craft-capacity', action='store_true', help='benchmark 1–4 masters on every workshop with full queues')
@@ -1598,6 +1642,10 @@ def main():
     ap.add_argument('--sim-land', type=parse_land, help='SIMULATION ONLY: land step prices as size:cost,size:cost')
     ap.add_argument('--no-orchard', action='store_true', help='baseline: the player never buys a fruit tree (fruit beds are closed by the catalog)')
     args = ap.parse_args()
+    if args.callings:
+        for name in (['active', 'casual'] if args.profile == 'all' else [args.profile]):
+            print(callings_report(name, args.callings))
+        return
     if args.craft_capacity:
         run_craft_capacity()
         return

@@ -108,7 +108,7 @@ def building_invested(obj):
     upgrades = 0
     if spec and not spec.get('decor'):
         upgrades = sum(upgrade_coins(obj['type'], to) for to in range(2, effective_level(obj.get('level')) + 1))
-    return base + upgrades
+    return max(0, base + upgrades - obj.get('rebate', 0))      # «Призвания»: the builder's discount on the upgrades is not paid back
 
 
 def upgrade_materials(obj):
@@ -141,6 +141,9 @@ def demolish(farm, obj, now):
     restore_gift(farm, obj.get('gift', 0), refund)
     if goods:
         inventory(farm, goods)
+    if full and obj.get('calling_pts'):
+        from . import callings
+        callings.revoke(farm, obj['calling_pts'])     # the builder's points of a building taken back in its first minute
     xp = obj.get('build_xp')
     if type(xp) is int:        # always, in the window and after it: the 5 XP of building must not be farmed (never below the level start)
         if xp > 0:

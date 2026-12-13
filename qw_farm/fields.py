@@ -960,6 +960,8 @@ def complete(farm, f, run, q, at, owner, condition=100, hits=0):
         c = f['crop']
         spray = spray_bonus_permille(c.get('q_spray'))
         qty = yield_qty(c['base'], c['q_sow'], q, spray)
+        from . import callings                                 # callings imports domain, which this module is loaded by
+        qty += callings.extra(farm, 'mechanic', {c['id']: qty}, lambda: f'f:{f["id"]}:{c["planted_at"]}').get(c['id'], 0)
         inventory(farm, {c['id']: qty})
         gain = max(1, c['xp'] * FIELD_XP_MULT * f['ha'] * c['q_sow'] * q * spray // 10 ** 9)
         progression.grant_xp(farm, gain, 'field', at, owner)

@@ -180,7 +180,7 @@ def deliver(farm, land, day, item, now):
     inventory(farm, {o['item']: o['qty']}, -1)
     farm['coins'] += o['coins']
     inventory(farm, o['raw'])
-    progression.grant_xp(farm, o['xp'], 'order', now, True)
+    progression.grant_xp(farm, o['xp'], 'order', now, True, tag='land')
     e['day'] = today
     e['rep'] += 1
     after = rep_info(e['rep'])

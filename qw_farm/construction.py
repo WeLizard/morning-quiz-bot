@@ -481,6 +481,8 @@ async def _bump_contrib(unit, pid, account_id, farm, value, now):
     aid = UUID(str(account_id))
     row = (await unit.execute(sa.select(c).where(c.c.project_id == pid, c.c.account_id == aid).with_for_update())).mappings().first()
     bp = value * 10000 // income_ref(level(farm['xp']))
+    from .callings import invest              # «Призвания»: the builder's points for a village project
+    invest(farm, value, now)
     if row is None:
         tier = tier_of(bp)
         await unit.execute(c.insert().values(project_id=pid, account_id=aid, farm_id=UUID(farm['id']), value=value, share_bp=bp,

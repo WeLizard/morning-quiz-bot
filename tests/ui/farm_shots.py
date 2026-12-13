@@ -17,6 +17,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots rows      # the residents' stalls on «Торговые ряды»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hintwait  # the bubble waits while a panel or the menu is open
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots landfest  # «События земель» (stand up with --date 2027-07-06)
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots calling   # «Призвания»: the choice, the rank, the title
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -278,6 +279,56 @@ def scenario_landfest(page, tag, full):
     _lands_look(big, 290, 1380)
     big.screenshot(path=str(OUT / f'fest-close-map-{tag}.png'), clip={'x': 0, 'y': h * .5, 'width': w, 'height': h * .45})   # the map's bottom edge: the camp sits low
     ctx.close()
+
+
+def scenario_calling(page, tag, full):
+    """«Призвания» (FARM_CALLINGS.md): the menu entry waiting at level 61, the choice of nine, the chosen path, a rank with the
+    second calling to pick, the title under the farm's name."""
+    _stand_state('--level', '61', '--calling', 'none')
+    page.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('qw-farm.calling-hint')).forEach(k => localStorage.removeItem(k))")
+    reload(page)
+    page.wait_for_timeout(1200)
+    print(tag, 'calling: Филиныч hint', page.get_by_text('Открылось призвание').count())
+    shot(page, 'calling-hint', tag)
+    menu = page.locator('button[aria-label^="Меню фермы"]:visible')
+    if menu.count():
+        menu.first.click()
+        page.wait_for_timeout(600)
+        shot(page, 'calling-menu', tag)
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(400)
+    open_tab(page, 'calling')
+    page.wait_for_timeout(800)
+    shot(page, 'calling-choose', tag)
+    page.locator('#panel-content .calling-tile', has_text='Красильщик').first.click()
+    page.wait_for_timeout(600)
+    page.locator('#panel-content button', has_text='Выбрать:').first.scroll_into_view_if_needed()
+    shot(page, 'calling-choose-end', tag)
+    _panel_button(page, 'Выбрать: Красильщик-ткач')
+    st = farm_state(page)
+    print(tag, 'calling: chosen', st.get('calling'), 'title', st.get('calling_title'))
+    shot(page, 'calling-chosen', tag)
+    _stand_state('--calling', 'dyer:6')
+    reload(page)
+    open_tab(page, 'calling')
+    page.wait_for_timeout(800)
+    shot(page, 'calling-rank', tag)
+    sec = page.locator('#panel-content .calling-tile', has_text='Селекционер').first
+    sec.scroll_into_view_if_needed()
+    sec.click()
+    page.wait_for_timeout(600)
+    _panel_button(page, 'Второе: Селекционер')
+    print(tag, 'calling: second', farm_state(page)['calling']['second'])
+    page.locator('#panel-content .calling-change').first.scroll_into_view_if_needed()
+    shot(page, 'calling-second', tag)
+    page.locator('.panel-close:visible').first.click()
+    page.wait_for_timeout(600)
+    shot(page, 'calling-farm', tag)
+    # The title is under the farm name: in the heading on a wide screen, on the scene's sign board on a phone (crop calling-farm).
+    head = page.locator('.scene-heading')
+    if head.is_visible():
+        box = head.bounding_box()
+        page.screenshot(path=str(OUT / f'calling-close-title-{tag}.png'), clip={'x': box['x'], 'y': max(0, box['y'] - 8), 'width': min(box['width'], 520), 'height': box['height'] + 16})
 
 
 def scenario_main(page, tag, full):

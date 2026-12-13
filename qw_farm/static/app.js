@@ -4,12 +4,13 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261213-shop-landfest';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261213-callings';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
 import {yieldQty,growthPermille,sprayBonus} from './tractor_game.js?v=20261030c';
 import * as FEST from './festivals.js?v=20261212-settings';
+import {emblemSvg,CALLING_ORDER} from './calling_art.js?v=20261213-callings';
 import {horsemanDisplay,openHorsemanDialog,renderHorsemanCard} from './horseman.js';
 import * as MERCH from './merchant.js';
 import * as ORCH from './orchard.js';
@@ -18,7 +19,7 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261213-rows-market';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261213-shop-landfest';
+import * as NAV from './farm_nav.js?v=20261213-callings';
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
 import {drawPlotCard} from './lumberjack_art.js';
 import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261213-landfest';
@@ -682,6 +683,7 @@ function updateHUD(){
  const stage=[[2,'Огород'],[5,'Участок'],[8,'Хозяйство'],[12,'Ферма'],[17,'Большая ферма'],[29,'Усадьба']].find(([max])=>S.farm.level<=max)?.[1]||'Усадьба';
  const ownerName=S.farm.name.replace(/^Ферма\s+/i,'').trim(),displayName=`${stage} ${ownerName||S.farm.name}`;
  $('farm-name').textContent=displayName;
+ const callingLine=$('farm-calling');if(callingLine){callingLine.hidden=!S.farm.calling_title;callingLine.textContent=S.farm.calling_title||'';}
  const plantationsDoor=$('plantations-door'),plantationsLevel=plantationLevel();
  plantationsDoor.hidden=!plantationsLevel||S.me.level<plantationsLevel;
  plantationsDoor.setAttribute('aria-label',own()?'Плантации':'Плантации · Вернуться к своим плантациям');
@@ -709,6 +711,7 @@ function navFacts(){
   requests:FRIEND_REQUESTS.count(),festival:festivalTab()?festivalStatus(festivalView()):'',farmRewards:farmRewards().length,
   secretsFound:(me.secrets||[]).length,secretsTotal:Object.keys(S.catalog.secrets||{}).length,
   dyeworks:!!me.dyeworks,dyeLearned:me.dyeworks?dyeRecipes().length:0,
+  calling:!!me.callings?.open,callingTitle:me.callings?.title||'',callingWait:callingWaits(me.callings),
   expeditionsBusy:tripsOf('expedition').length+tripsOf('land').length,expeditionsReady:[...tripsOf('expedition'),...tripsOf('land')].some(x=>x.ready_at<=t),
   expeditionsLocked:me.level<expeditionLevel()?expeditionLevel():0,caravanInvite:me.expeditions?.caravan?.role==='guest'?1:0,packTurn:me.trips.filter(x=>packMyTurn(x,t)).length};
 }
@@ -887,10 +890,10 @@ function clickObject(o,cell){hideStoneSpeech();
  farmViewEpoch++;S.selected=o.id;S.tab='object';scene.focus(o);showPanel();renderRail();renderPanel();
 }
 function renderPanel(){
- syncVillageScene();syncLandsScene();if(typeof syncFestivalWorld==='function')syncFestivalWorld();if(typeof syncPrankHint==='function')syncPrankHint();if(!S.me)return;let p=$('panel-content');const villageFocus=S.tab==='village'?document.activeElement?.dataset?.villageFocus:null;const villageServices=S.tab==='village'?[...p.querySelectorAll('.village-services[open]')].map(n=>n.dataset.villageService):[];const villagePanelKey=S.tab==='village'?JSON.stringify([villageSheet,villageResident]):null;const oldScroll=S.lastRenderedTab===S.tab&&(S.tab!=='village'||S.lastRenderedVillageSheet===villagePanelKey)?p.scrollTop:0;S.lastRenderedTab=S.tab;S.lastRenderedVillageSheet=villagePanelKey;p.replaceChildren();
+ syncVillageScene();syncLandsScene();if(typeof syncFestivalWorld==='function')syncFestivalWorld();if(typeof syncCallingHint==='function')syncCallingHint();if(typeof syncPrankHint==='function')syncPrankHint();if(!S.me)return;let p=$('panel-content');const villageFocus=S.tab==='village'?document.activeElement?.dataset?.villageFocus:null;const villageServices=S.tab==='village'?[...p.querySelectorAll('.village-services[open]')].map(n=>n.dataset.villageService):[];const villagePanelKey=S.tab==='village'?JSON.stringify([villageSheet,villageResident]):null;const oldScroll=S.lastRenderedTab===S.tab&&(S.tab!=='village'||S.lastRenderedVillageSheet===villagePanelKey)?p.scrollTop:0;S.lastRenderedTab=S.tab;S.lastRenderedVillageSheet=villagePanelKey;p.replaceChildren();
  if(!own()&&S.tab!=='object'&&S.tab!=='neighbors'){renderVisit(p);panelRenderSignature=panelSnapshot();return;}
  scene.zones=null;scene.areaPreview=null;scene.dirty=true;
- if(S.tab==='lake')renderLake(p);else if(S.tab==='arbor')renderArbor(p);else if(S.tab==='plantations')renderPlantations(p);else{const fn={orders:renderOrders,inventory:renderInventory,land:renderLand,catalog:renderCatalog,production:renderProduction,neighbors:renderNeighbors,journal:renderJournal,settings:renderSettings,object:renderObject,objects:renderObjects,team:renderTeam,forest:renderForest,expeditions:typeof renderExpeditions==='function'?renderExpeditions:undefined,secrets:renderSecrets,village:renderVillage,fields:renderFields,orchard:typeof renderOrchard==='function'?renderOrchard:undefined,dyeworks:typeof renderDyeworks==='function'?renderDyeworks:undefined,festival:typeof renderFestivalTab==='function'?renderFestivalTab:undefined}[S.tab]||renderOrders;fn(p);}if(S.tab==='orders'&&typeof festivalBanner==='function')festivalBanner(p);for(const n of p.querySelectorAll('.village-services'))n.open=villageServices.includes(n.dataset.villageService);document.body.classList.toggle('catalog-open',S.tab==='catalog');p.scrollTop=oldScroll;if(villageFocus){const target=[...p.querySelectorAll('[data-village-focus]')].find(n=>n.dataset.villageFocus===villageFocus)||p.querySelector('[data-village-focus=resident]');target?.focus({preventScroll:true});}panelRenderSignature=panelSnapshot();
+ if(S.tab==='lake')renderLake(p);else if(S.tab==='arbor')renderArbor(p);else if(S.tab==='plantations')renderPlantations(p);else{const fn={orders:renderOrders,inventory:renderInventory,land:renderLand,catalog:renderCatalog,production:renderProduction,neighbors:renderNeighbors,journal:renderJournal,settings:renderSettings,object:renderObject,objects:renderObjects,team:renderTeam,forest:renderForest,expeditions:typeof renderExpeditions==='function'?renderExpeditions:undefined,secrets:renderSecrets,village:renderVillage,fields:renderFields,orchard:typeof renderOrchard==='function'?renderOrchard:undefined,dyeworks:typeof renderDyeworks==='function'?renderDyeworks:undefined,calling:typeof renderCalling==='function'?renderCalling:undefined,festival:typeof renderFestivalTab==='function'?renderFestivalTab:undefined}[S.tab]||renderOrders;fn(p);}if(S.tab==='orders'&&typeof festivalBanner==='function')festivalBanner(p);for(const n of p.querySelectorAll('.village-services'))n.open=villageServices.includes(n.dataset.villageService);document.body.classList.toggle('catalog-open',S.tab==='catalog');p.scrollTop=oldScroll;if(villageFocus){const target=[...p.querySelectorAll('[data-village-focus]')].find(n=>n.dataset.villageFocus===villageFocus)||p.querySelector('[data-village-focus=resident]');target?.focus({preventScroll:true});}panelRenderSignature=panelSnapshot();
 }
 /* ---- building upgrades 1 -> 3: all numbers come from the server catalog (S.catalog.upgrades) ---- */
 const UP=()=>S.catalog.upgrades;
@@ -2327,6 +2330,78 @@ function renderPlotRoute(route,p){
  stack.append(button('Пилю сам',()=>startTrip(route,'',true),'qw-btn primary wide',!!solo),el('p',solo||'Место игрока, мини-игра «Валка»: до ×1,6 древесины. Степан даёт пилу и остаётся занят до сбора.','qw-btn-hint'));
  stack.append(button('Отправить Степана',()=>startTrip(route,route.helper,false),'qw-btn secondary wide',!!sent),el('p',sent||'Место проводника, без игры: базовая древесина, на 20% быстрее.','qw-btn-hint'));
  c.append(stack);p.append(c);
+}
+// «Призвания» (qw_farm/callings.py, docs/tasks/FARM_CALLINGS.md): the path after level 50 — the choice, the rank of the main
+// calling, the second one from rank 5 and one change per season. Emblems from calling_art.js; texts from S.catalog.callings.
+let callingPick=null;
+const callingSpec=id=>(S.catalog.callings||[]).find(c=>c.id===id);
+const callingRank=(pts,ranks)=>ranks.filter(r=>pts>=r).length;
+const callingTitle=(c,r)=>r>=10?c.titles[3]:c.titles[Math.floor((r-1)/3)];
+const callingPct=pm=>`${String(pm/10).replace('.',',')} %`;
+const callingBonus=(c,pm)=>c.bonus.replace('{p}',callingPct(pm));
+// Филиныч names the calling once per farm when it opens at level 50 (FARM_CALLINGS.md §2); the menu badge stays until it is chosen.
+function syncCallingHint(){const v=S.me?.callings;if(!own()||!v?.open||v.main)return;const key=`qw-farm.calling-hint:${S.me.id}`;let seen=null;try{seen=localStorage.getItem(key);}catch{}if(seen)return;if(owlHint('Открылось призвание! Выбери ремесло, в котором ферма растёт дальше.',{label:'Выбрать',fn:()=>selectTab('calling')},15000)){try{localStorage.setItem(key,'1');}catch{}}}
+function callingWaits(v){if(!v?.open)return 0;if(!v.main)return 1;const r=v.all?.[v.main]?.rank||1;return r>=v.second_rank&&!v.second?1:0;}
+function emblem(id,size=44){const s=el('span',null,'calling-emblem');s.innerHTML=emblemSvg(id,size);return s;}
+function callingGrid(ids,onPick){
+ const g=el('div',null,'calling-grid');
+ for(const id of ids){const c=callingSpec(id),b=button(null,()=>{callingPick=id;onPick();},'calling-tile');b.setAttribute('aria-pressed',String(callingPick===id));b.append(emblem(id),el('span',c.name));g.append(b);}
+ return g;
+}
+function callingFacts(c,second=false){
+ const ul=el('ul',null,'calling-facts');
+ ul.append(el('li',`Ранг растёт от: ${c.feeds}.`),el('li',`10-й ранг: ${callingBonus(c,second?50:100)}${second?' (второе — половина бонуса)':''}.`),
+  el('li',`Титул над фермой: ${c.titles.join(' → ')}.`));
+ return ul;
+}
+function renderCalling(p){
+ const v=S.me.callings;
+ heading('Призвание','ПУТЬ ПОСЛЕ 50 УРОВНЯ');
+ if(!v?.open){note('Призвание выбирают с 50 уровня.',p);return;}
+ const rerender=()=>renderPanel();
+ if(!v.main){
+  const intro=el('section',null,'card');
+  intro.append(el('p','Выбери призвание: ремесло, в котором ферма растёт дальше. Опыт своей ветки поднимает ранг от 1 до 10, а уровни идут дальше, до 100.','note'));
+  if(!callingPick||!callingSpec(callingPick))callingPick=CALLING_ORDER[0];
+  intro.append(callingGrid(CALLING_ORDER,rerender));p.append(intro);
+  const c=callingSpec(callingPick),d=card(c.name,c.role,emblem(c.id,40));
+  d.append(callingFacts(c),el('p',`С ${v.second_rank}-го ранга откроется второе призвание: оно растёт вдвое медленнее.`,'note'));
+  d.append(button(`Выбрать: ${c.name}`,safe(()=>command('calling_choose',{id:c.id})),'qw-btn primary wide'));
+  d.append(el('p','Первый выбор можно один раз поправить. Дальше — смена раз в сезон, очки прежнего не пропадают.','qw-btn-hint'));
+  p.append(d);return;
+ }
+ const main=callingSpec(v.main),m=v.all[v.main],next=v.ranks[m.rank]??null;
+ const top=card(callingTitle(main,m.rank)+(m.stars?` ★${m.stars}`:''),`${main.name} · ранг ${m.rank} из 10 · этот титул виден над фермой`,emblem(main.id,40));
+ top.classList.add('calling-main');
+ if(next!=null){top.append(meter(m.points,next),el('p',`Очки ранга: ${fmt(m.points)} из ${fmt(next)} — ${main.feeds}.`,'note'));}
+ else{const star=v.ranks[9]+v.star*(m.stars+1);top.append(meter(m.points-(star-v.star),v.star),el('p',`Звёзды мастерства: ${m.stars}. Следующая — на ${fmt(star)} очков. Первые пять снижают содержание фермы на 2 % каждая.`,'note'));}
+ top.append(el('p',`Сейчас: ${callingBonus(main,m.bonus_pm)}${v.upkeep_pct?`, содержание −${v.upkeep_pct} %`:''}.`,'note calling-now'));
+ if(m.rank<10){
+  const ol=el('ol',null,'calling-ranks'),steps=[m.rank+1];
+  if(m.rank+1<v.second_rank)steps.push(v.second_rank);
+  for(const r of [4,7,10])if(r>m.rank+1&&!steps.includes(r)&&steps.length<3)steps.push(r);
+  for(const r of steps.sort((a,b)=>a-b)){const li=el('li'),what=[`+${r} %`];if(r===v.second_rank)what.unshift('второе призвание');if(r===4||r===7||r===10)what.push(`титул «${callingTitle(main,r)}»`);what.push('5 золотых перьев');li.append(el('b',`Ранг ${r}`),el('span',what.join(', ')));ol.append(li);}
+  top.append(el('h3','Следующие ранги','subheading'),ol);
+ }
+ p.append(top);
+ const sec=el('section',null,'card calling-sec');sec.append(el('h3','Второе призвание','subheading'));
+ if(v.second){const c=callingSpec(v.second),s=v.all[v.second],row=el('div',null,'calling-second');row.append(emblem(c.id,40));const t=el('div');t.append(el('strong',`${c.name} · ранг ${s.rank}`),el('small',`${callingBonus(c,s.bonus_pm)}. Очки идут вдвое медленнее.`));row.append(t);sec.append(row);}
+ else if(m.rank<v.second_rank){const row=el('div',null,'calling-sub');row.append(el('span',`Откроется на ${v.second_rank}-м ранге: вдвое медленнее и половина бонуса.`));sec.append(row);}
+ else{
+  const ids=CALLING_ORDER.filter(id=>id!==v.main);if(!ids.includes(callingPick))callingPick=ids[0];
+  sec.append(el('p','Выбери второе призвание: оно растёт вдвое медленнее и даёт половину бонуса.','note'),callingGrid(ids,rerender));
+  const c=callingSpec(callingPick);sec.append(callingFacts(c,true),button(`Второе: ${c.name}`,safe(()=>command('calling_second',{id:c.id})),'qw-btn primary wide'));
+ }
+ p.append(sec);
+ const ch=el('details',null,'card calling-change');ch.append(el('summary',v.change?'Сменить призвание':`Сменить призвание · в новом сезоне`));
+ if(!v.change)ch.append(el('p',`В этом сезоне (${v.season}) призвание уже меняли. Следующая смена — в новом сезоне.`,'note'));
+ else{
+  const ids=CALLING_ORDER.filter(id=>id!==v.main);if(!ids.includes(callingPick))callingPick=v.second||ids[0];
+  ch.append(el('p',`Раз в сезон можно выбрать другое основное призвание${v.second?' или поменять основное и второе местами':''}. Очки каждого призвания сохраняются.`,'note'),callingGrid(ids,()=>{rerender();p.querySelector('.calling-change')?.setAttribute('open','');}));
+  const c=callingSpec(callingPick),swap=callingPick===v.second;
+  ch.append(button(swap?`Поменять местами: основное — ${c.name}`:`Основное: ${c.name}`,()=>modal(swap?'Поменять призвания местами?':`Сменить призвание на «${c.name}»?`,`Следующая смена будет только в новом сезоне. Очки ранга «${main.name}» сохранятся.`,[button('Сменить',safe(async()=>{$('dialog').close();await command('calling_choose',{id:c.id});}),'primary')]),'qw-btn secondary wide'));
+ }
+ p.append(ch);
 }
 function renderSecrets(p){
  heading('Кабинет находок','ЗНАКОМЫЕ МИРЫ — НЕОЖИДАННЫЕ СЛЕДЫ');

@@ -34,7 +34,7 @@ def day_start(day):
 
 def test_level_curve_keeps_l1_l30_and_reaches_l50():
     validate()
-    assert len(LEVELS) == 50 and LEVELS[:30] == OLD_LEVELS and LEVELS == sorted(set(LEVELS))
+    assert len(LEVELS) == 100 and LEVELS[:30] == OLD_LEVELS and LEVELS == sorted(set(LEVELS))   # 51-100: «Призвания», FARM_CALLINGS.md
     assert LEVELS[30] == 165_600 and LEVELS[34] == 277_900 and LEVELS[49] == 990_100
     for xp in sorted({*range(0, 400), *range(0, 146_000, 37), *(t + d for t in OLD_LEVELS for d in (-1, 0, 1))}):
         if 0 <= xp < 146_000:

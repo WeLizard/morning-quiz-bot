@@ -16,9 +16,11 @@ Mechanisms (only for ``owner=True``, i.e. XP from the owner's own commands):
 M1 and M2 both look at the base XP of a grant (after M3), so they may stack. Helper shifts replayed in ``settle``
 (``owner=False``) add plain XP: no bonuses, no pool spending, no "last activity" shift; only M3 fatigue applies to them.
 """
-from .catalog import level, FEAST_PCT
+from .catalog import level, full_level, FEAST_PCT, FARM_TOP
 
-LEVEL_MAX = 50
+# PACE is read with the table level (catalog.level, at most FARM_TOP): the farm's income stops growing at 50, so does the
+# reference pace and the catch-up mechanisms built on it. Levels 51-100 (catalog.LEVEL_TOP) only lengthen the curve.
+LEVEL_MAX = FARM_TOP
 # Reference XP per Moscow day by level (index = level, [0] unused): the active player's pace.
 PACE = [400] + [400] * 4 + [2300] * 5 + [3900] * 5 + [7000] * 5 + [10000] * 11 + [10000 + 150 * (lv - 30) for lv in range(31, 51)]
 assert len(PACE) == LEVEL_MAX + 1
@@ -88,14 +90,17 @@ def add_vigour(farm, amount, at):
 def revoke_xp(farm, amount):
     """Take back XP that a command granted a moment ago (cancelling it inside the undo window); never below the current level's start."""
     from .catalog import LEVELS
-    floor = LEVELS[level(farm['xp']) - 1]
+    floor = LEVELS[full_level(farm['xp']) - 1]
     taken = max(0, min(amount, farm['xp'] - floor))
     farm['xp'] -= taken
     return taken
 
 
-def grant_xp(farm, amount, source, at, owner, seconds=None):
-    """The only place that adds XP. Returns the XP actually credited (base + bonuses - fatigue loss)."""
+def grant_xp(farm, amount, source, at, owner, seconds=None, tag=None):
+    """The only place that adds XP. Returns the XP actually credited (base + bonuses - fatigue loss).
+
+    ``tag`` narrows the source for «Призвания» (``callings.branch_of``): the workshop type of a craft, 'land' for an order
+    of the far lands. The credited XP also adds rank points to the calling whose branch it is."""
     if amount <= 0:
         return 0
     if not owner:
@@ -117,6 +122,7 @@ def grant_xp(farm, amount, source, at, owner, seconds=None):
                 p['total']['m3'] += excess - reduced
             got = base + reduced
         farm['xp'] += got
+        _calling(farm, got, source, tag, at)
         return got
     p = touch(farm, at)
     pc = pace(level(farm['xp']))
@@ -144,7 +150,14 @@ def grant_xp(farm, amount, source, at, owner, seconds=None):
         got += extra
         eco['stats']['feast_xp'] = eco['stats'].get('feast_xp', 0) + extra
     farm['xp'] += got
+    _calling(farm, got, source, tag, at)
     return got
+
+
+def _calling(farm, got, source, tag, at):
+    if farm.get('calling'):
+        from . import callings          # callings imports domain, which imports this module
+        callings.credit(farm, got, source, tag, at)
 
 
 def status(farm, at):

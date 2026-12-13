@@ -376,6 +376,19 @@ SECRETS={
 LEVELS += [13500,17200,21600,26600,32400,39000,46500,55000,64500,75000,86600,99400,113500,129000,146000]
 # r9 (stage 12): levels 31-50 are appended on top; thresholds of levels 1-30 never change, so level(xp) never drops.
 LEVELS += [165600,188100,214000,243700,277900,313500,350500,389000,429000,470600,513900,558900,605700,654400,705000,757600,812400,869300,928500,990100]
+# «Призвания» (docs/tasks/FARM_CALLINGS.md, owner decision 2026-12-13): levels 51-100, every step 4 % longer than the one before.
+# Everything the farm's tables derive from the level (income reference, orders, upkeep, land gates) stops at FARM_TOP: level()
+# is that table level, full_level() the one shown to the player and used by the XP curve and the feathers.
+FARM_TOP=50
+LEVEL_TOP=100
+LEVEL_STEP_PCT=4
+def _level_tail():
+    out,step=[],LEVELS[-1]-LEVELS[-2]
+    for _ in range(LEVEL_TOP-FARM_TOP):
+        step=step*(100+LEVEL_STEP_PCT)//100
+        out.append((out[-1] if out else LEVELS[-1])+step)
+    return out
+LEVELS += _level_tail()
 QUESTS += [
  dict(id='q11',name='Корзинка лесника',text='Вернись из трёх лесных вылазок.',stat='forages',goal=3,coins=55,xp=20),
  dict(id='q12',name='Работа спорится',text='Пусть помощники выполнят двенадцать полезных действий.',stat='automation',goal=12,coins=45,xp=20),
@@ -413,7 +426,7 @@ def _tail_step(size):
     # cost = 25000*(s/20)^6 in exact integers up to 26x26, then C26*(s/26)^4; the gate climbs 5 levels per step and stops at the last level (50)
     old=_nice(LAND_TABLE[-1]['cost']*size**6//LAND_TABLE_END**6)
     cost=old if size<LAND_SOFT_FROM else _nice(_tail_step_cost(LAND_SOFT_BASE)*size**4//LAND_SOFT_BASE**4)
-    return dict(size=size,cost=cost,level=min(len(LEVELS),LAND_TABLE[-1]['level']+5*n))
+    return dict(size=size,cost=cost,level=min(FARM_TOP,LAND_TABLE[-1]['level']+5*n))
 
 def _tail_step_cost(size):
     return _nice(LAND_TABLE[-1]['cost']*size**6//LAND_TABLE_END**6)
@@ -435,8 +448,13 @@ def is_land_size(size):
 def land_bound():
     return LAND_MAX
 
-def level(xp):
+def full_level(xp):
+    """The player's level, 1..LEVEL_TOP: shown on screen, drives the XP curve, the feathers and the callings."""
     return max(i+1 for i,x in enumerate(LEVELS) if xp>=x)
+
+def level(xp):
+    """The level the farm's tables read (gates, income reference, orders, upkeep): the full level, at most FARM_TOP."""
+    return min(FARM_TOP,full_level(xp))
 
 # Expansion r6: building upgrades 1 -> 3 (additive; no existing row changes).
 # Production workshops: -15% recipe time per level (x1 / x.85 / x.70) and the queue keeps its older
@@ -622,7 +640,7 @@ def public_catalog(upkeep_config=None):
     if PLANTATIONS_WIRED:
         from . import plantations
         extensions['plantations'] = plantations.public_catalog()
-    return deepcopy(dict(**extensions,home_projects=HOME_PROJECTS,version=VERSION,economy=economy_catalog,invite=INVITE,market=MARKET,lessons=LESSONS,merchant=merchant_catalog(),orchard=orchard_catalog(),crops={**CROPS,**{c['id']:dict(id=c['id'],name=c['name'],cost=0,seconds=c['seconds'],yield_qty=c['yield_qty'],price=ITEMS[c['id']]['price'],xp=c['xp'],level=c['level'],color=c['color'],exotic=True,seed=c['seed']) for c in EXOTIC_CROPS.values()}},crop_classes=dict(slow=CROP_CLASS_SLOW,long=CROP_CLASS_LONG),items=ITEMS,buildings=BUILDINGS,recipes=RECIPES,animals=ANIMALS,levels=LEVELS,quests=QUESTS,workshop_goals=WORKSHOP_GOALS,equipment=EQUIPMENT,fields=field_catalog(configured['field_per_hectare']),helpers=HELPERS,shifts=SHIFTS,automation=dict(roles=ROLE_LABELS,groups=list(GROUPS),interval=SHIFT_INTERVAL,plot_limits=PLOT_LIMITS,object_limits=OBJECT_LIMITS),routes=ROUTES,secrets=SECRETS,land=dict(start=LAND_START,max=LAND_MAX,steps=LAND_STEPS),upgrades=dict(max=MAX_BUILDING_LEVEL,levels=UPGRADES,recipe_speed=RECIPE_SPEED,animal=ANIMAL_CAPACITY,barn_bonus=BARN_SELL_BONUS,base_cost=UPGRADE_BASE_COST,costs={t:{str(n):upgrade_cost(t,n) for n in UPGRADES} for t in {*(r['building'] for r in RECIPES.values()),*(a['building'] for a in ANIMALS.values()),'barn'}},kinds={t:upgrade_kind(t) for t in {*(r['building'] for r in RECIPES.values()),*(a['building'] for a in ANIMALS.values()),'barn'}})))
+    return deepcopy(dict(**extensions,home_projects=HOME_PROJECTS,version=VERSION,economy=economy_catalog,invite=INVITE,market=MARKET,lessons=LESSONS,merchant=merchant_catalog(),orchard=orchard_catalog(),crops={**CROPS,**{c['id']:dict(id=c['id'],name=c['name'],cost=0,seconds=c['seconds'],yield_qty=c['yield_qty'],price=ITEMS[c['id']]['price'],xp=c['xp'],level=c['level'],color=c['color'],exotic=True,seed=c['seed']) for c in EXOTIC_CROPS.values()}},crop_classes=dict(slow=CROP_CLASS_SLOW,long=CROP_CLASS_LONG),items=ITEMS,buildings=BUILDINGS,recipes=RECIPES,animals=ANIMALS,levels=LEVELS,quests=QUESTS,workshop_goals=WORKSHOP_GOALS,equipment=EQUIPMENT,fields=field_catalog(configured['field_per_hectare']),helpers=HELPERS,shifts=SHIFTS,automation=dict(roles=ROLE_LABELS,groups=list(GROUPS),interval=SHIFT_INTERVAL,plot_limits=PLOT_LIMITS,object_limits=OBJECT_LIMITS),routes=ROUTES,secrets=SECRETS,callings=CALLINGS,land=dict(start=LAND_START,max=LAND_MAX,steps=LAND_STEPS),upgrades=dict(max=MAX_BUILDING_LEVEL,levels=UPGRADES,recipe_speed=RECIPE_SPEED,animal=ANIMAL_CAPACITY,barn_bonus=BARN_SELL_BONUS,base_cost=UPGRADE_BASE_COST,costs={t:{str(n):upgrade_cost(t,n) for n in UPGRADES} for t in {*(r['building'] for r in RECIPES.values()),*(a['building'] for a in ANIMALS.values()),'barn'}},kinds={t:upgrade_kind(t) for t in {*(r['building'] for r in RECIPES.values()),*(a['building'] for a in ANIMALS.values()),'barn'}})))
 
 def validate():
     for r in RECIPES.values():
@@ -650,7 +668,9 @@ def validate():
             assert all(ITEMS[k]['kind'] == 'fish' for k in r['outputs'])
     assert all(h['role'] in ROLE_LABELS or h['role']=='guide' for h in HELPERS.values())
     assert all(p['actions']>0 and p['seconds']>0 and p['cost']>0 for p in SHIFTS.values())
-    assert len(LEVELS)==50 and LEVELS==sorted(set(LEVELS)) and LEVELS[29]==146000
+    assert len(CALLINGS)==9 and len({c['id'] for c in CALLINGS})==9 and all(len(c['titles'])==4 for c in CALLINGS)
+    assert set(CALLING_CRAFT)<={r['building'] for r in RECIPES.values()} and set(CALLING_CRAFT.values())<={c['id'] for c in CALLINGS}
+    assert len(LEVELS)==LEVEL_TOP and LEVELS==sorted(set(LEVELS)) and LEVELS[29]==146000 and LEVELS[FARM_TOP-1]==990100
     assert all(x['decor'] in BUILDINGS for x in SECRETS.values())
     assert set(NPC_TASTES)=={n for n,_ in NPCS} and all(i in ITEMS for v in NPC_TASTES.values() for i in v)
     assert len(REP_NAMES)==len(REP_POINTS) and REP_POINTS==sorted(set(REP_POINTS)) and all(d in BUILDINGS and BUILDINGS[d].get('decor') for d in MARKET['caravan']['decor'])
@@ -1553,6 +1573,36 @@ LAND_FEST_DECOR = [
 for _lf, _n, _land, _fid in LAND_FEST_DECOR:
     BUILDINGS[_lf] = dict(id=_lf, name=_n, cost=0, level=1, w=1, h=1, decor=True, land_fest=True,
                           source=f'«События земель»: подарок жителя земли «{ROUTES[_land]["name"]}» за праздник')
+
+# «Призвания» (callings.py, docs/tasks/FARM_CALLINGS.md): the nine paths after level 50. ``feeds`` says what raises the rank,
+# ``bonus`` what the ranks add, {p} standing for the percent (1 % per rank of the main calling, half for the second), ``titles`` the farm's title for ranks
+# 1-3, 4-6, 7-9 and 10.
+CALLINGS = [
+    dict(id='breeder', name='Селекционер', role='грядки, сад и плантации', feeds='урожай грядок, сада и плантаций',
+         bonus='+{p} к урожаю грядок, сада и плантаций', titles=('Юный селекционер', 'Селекционер', 'Мастер сортов', 'Академик полей')),
+    dict(id='rancher', name='Заводчик', role='животные и молочные мастерские', feeds='животные; сыроварня, молокозавод, колбасный цех, коптильня',
+         bonus='+{p} к продукции животных и их мастерских', titles=('Юный заводчик', 'Заводчик', 'Мастер пород', 'Хозяин выставки')),
+    dict(id='dyer', name='Красильщик-ткач', role='Красильня и ткачество', feeds='Красильня, прядильня, мастерская, ткацкая, швейная мастерская',
+         bonus='+{p} к выходу Красильни и ткачества', titles=('Подмастерье-красильщик', 'Красильщик-ткач', 'Мастер узоров', 'Хранитель красок')),
+    dict(id='innkeeper', name='Трактирщик', role='кухня и пекарня', feeds='летняя кухня, пекарня, чайная, кондитерская, погребок и другие пищевые мастерские',
+         bonus='+{p} к выходу кухни, пекарни и пищевых мастерских', titles=('Поварёнок', 'Трактирщик', 'Мастер застолий', 'Душа праздника')),
+    dict(id='cartographer', name='Картограф', role='поездки и Дальние земли', feeds='поездки, экспедиции и заказы Дальних земель',
+         bonus='−{p} времени поездок и экспедиций', titles=('Следопыт', 'Путешественник', 'Картограф', 'Открыватель земель')),
+    dict(id='builder', name='Мастер-строитель', role='постройки и стройки деревни', feeds='монеты в постройки, улучшения, землю и стройки деревни',
+         bonus='{p} цены построек и улучшений возвращается', titles=('Подмастерье', 'Плотник', 'Мастер-строитель', 'Зодчий')),
+    dict(id='mechanic', name='Механизатор', role='поле и техника', feeds='работа на поле',
+         bonus='+{p} к урожаю поля', titles=('Юный механик', 'Механизатор', 'Мастер машин', 'Главный механик')),
+    dict(id='energy', name='Энергетик', role='мельница и Бодрильня', feeds='мельница, кормоцех, маслобойня, Бодрильня',
+         bonus='+{p} к выходу мельницы, кормоцеха, маслобойни и Бодрильни', titles=('Мельник', 'Энергетик', 'Мастер ветра и воды', 'Хозяин мельниц')),
+    dict(id='trader', name='Торговец', role='заказы, обозы и контракты', feeds='заказы жителей, обозы и контракты',
+         bonus='+{p} к монетам за заказы жителей', titles=('Коробейник', 'Торговец', 'Купец', 'Купец первой гильдии')),
+]
+# workshop -> the calling whose rank its recipes raise (soapery and the compost heap belong to none)
+CALLING_CRAFT = {**dict.fromkeys(('dairy', 'creamery', 'sausage_shop', 'smokehouse'), 'rancher'),
+                 **dict.fromkeys(('dyeworks', 'spinnery', 'loom', 'weavery', 'tailor'), 'dyer'),
+                 **dict.fromkeys(('kitchen', 'bakery', 'teahouse', 'confectionery', 'cellar', 'juicery', 'cannery', 'dryer',
+                                  'syrupery', 'noodle_shop', 'tea_factory', 'coffee_roastery'), 'innkeeper'),
+                 **dict.fromkeys(('mill', 'feedmill', 'oil_press', 'energy_shop'), 'energy')}
 
 # Orchard hooks (FARM_ORCHARD.md; rules in qw_farm/orchard.py): bound goods of the merchant, live since the orchard exists.
 ORCHARD_WIRED = True

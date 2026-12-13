@@ -1,6 +1,6 @@
 /* «Кооператив» panel (docs/tasks/FARM_COOPERATIVE.md, stage 1; rules on the server: qw_farm/coop.py). The land picture is
    composed from the generated layers (coop_art.js) by the state of the build. app.js passes its UI helpers in `ui`. */
-import {coopSvg,COOP_VIEW,COOP_CARD_VIEW} from './coop_art.js?v=20261213-coop5';
+import {coopSvg,coopTruckRoad,COOP_VIEW,COOP_CARD_VIEW} from './coop_art.js?v=20261213-coop7';
 
 const BUILD_ORDER=['elevator','mill','garage'];
 const STEPS=[10000,50000];
@@ -10,11 +10,12 @@ export function coopStages(c){
 }
 /** Inner markup for the 160×68 menu card (app.js headerCardArt clips it): the land as the coop has it, or built. */
 export function coopCardInner(c){
- return coopSvg(coopStages(c),!c?.truck,COOP_CARD_VIEW).replace('<svg ','<svg width="160" height="68" preserveAspectRatio="xMidYMid slice" ');
+ return coopSvg(coopStages(c),c?.truck?null:undefined,COOP_CARD_VIEW).replace('<svg ','<svg width="160" height="68" preserveAspectRatio="xMidYMid slice" ');
 }
-export function coopPicture(c,card=false){
+/** The land picture; on a run the truck is on the road by the time t (coopTruckRoad) or away in the city. */
+export function coopPicture(c,card=false,t=Date.now()/1000){
  const w=document.createElement('div');w.className=card?'coop-card-art':'coop-land';
- w.innerHTML=coopSvg(coopStages(c),!c?.truck,card?COOP_CARD_VIEW:COOP_VIEW,c?.name||'Земля кооператива');
+ w.innerHTML=coopSvg(coopStages(c),c?.truck?coopTruckRoad(c.truck,t):undefined,card?COOP_CARD_VIEW:COOP_VIEW,c?.name||'Земля кооператива');
  const svg=w.firstElementChild;if(card){svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.setAttribute('preserveAspectRatio','xMidYMid slice');}
  return w;
 }
@@ -39,7 +40,10 @@ export function renderCooperative(p,ui){
  const v=S.me.cooperative;
  if(!v){note('Кооператив пока недоступен.',p);return;}
  const R=v.rules,c=v.coop,t=now();
- p.append(coopPicture(c));
+ const pic=coopPicture(c,false,t);p.append(pic);
+ if(c?.truck){   // the truck drives while the panel is open; the timer ends with the picture
+  const tick=setInterval(()=>{if(!pic.isConnected){clearInterval(tick);return;}pic.replaceChildren(...coopPicture(c,false,now()).childNodes);},20000);
+ }
  const act=(label,kind,data,cls='qw-btn primary wide',disabled=false)=>button(label,safe(()=>command(kind,data)),cls,disabled);
  if(!c){
   const intro=card('Земля кооператива','Элеватор, мукомольня и гараж с грузовиком','home');
@@ -108,6 +112,18 @@ export function renderCooperative(p,ui){
   }
   if(stack.childElementCount)mc.append(stack);
   else if(c.lines.length<R.lines)mc.append(el('p','Для новой партии на элеваторе не хватает зерна.','note'));
+  // sacks to the farm: for the member's own share of the last days, at the sack's city price
+  const takeable=sacks.filter(([k])=>R.take[k]);
+  if(takeable.length){
+   mc.append(el('h3','Забрать на ферму','subheading'));
+   for(const [k] of takeable){
+    const sp=R.sacks[k],tk=R.take[k],row=el('div',null,'qw-action-row coop-order'),txt=el('div');
+    txt.append(el('strong',`${sp.name} → ${itemName(tk.item).toLowerCase()} ×${tk.qty}`),el('small',`из доли: ${fmt(sp.price)} монет`));
+    row.append(txt,act('На ферму','coop_take',{sack:k,qty:1},'qw-btn secondary small',c.my_share<sp.price));
+    mc.append(row);
+   }
+   mc.append(el('p',`Забрать мешки на ферму можно на сумму твоего вклада за ${R.share_days} дней: сейчас ${fmt(c.my_share)} монет. Забранное уменьшает твою долю в рейсах.`,'qw-btn-hint'));
+  }
   p.append(mc);
  }
  // the garage: the truck and the city's orders

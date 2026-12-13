@@ -189,6 +189,29 @@ function truck(s, x0, y0, load = 6) {
   for (const x of [x0 + .28, x0 + .62, x0 + 1.4]) wheel(s, x, y1 - .02, 8);    // near wheels
 }
 
+// The same truck coming back from the city along the road (facing -x): bonnet and cab far, the bed and its tailgate near.
+function truckBack(s, x0, y0, load = 0) {
+  const y1 = y0 + .56, cx0 = x0 + .22, cx1 = x0 + .64, bx0 = x0 + .7, bx1 = x0 + 1.72, wood = '#b79163', cab = '#c97f5d';
+  s.shadow(B.px(x0 + .86, y0 + .28), B.py(x0 + .86, y0 + .28, 0), 46, 14);
+  for (const x of [x0 + .32, x0 + 1.1, x0 + 1.44]) wheel(s, x, y0 + .04, 8);
+  B.fullBox(s, '#6f6457', x0 + .02, y0 + .06, bx1 - .02, y1 - .06, 6, 10, '#7f7466');
+  B.fullBox(s, cab, x0, y0 + .08, cx0, y1 - .08, 10, 22, B.sh(cab, .14));                     // bonnet
+  B.fullBox(s, cab, cx0, y0 + .02, cx1, y1 - .02, 10, 36, B.sh(cab, .14));                    // cab
+  B.Q(s, '#8db5b1', [cx1, y0 + .12, 24, cx1, y1 - .12, 24, cx1, y1 - .12, 32, cx1, y0 + .12, 32], '#efe5cb', 1);
+  B.Q(s, '#9fc0bc', [cx0 + .08, y1 - .02, 22, cx1 - .06, y1 - .02, 22, cx1 - .06, y1 - .02, 32, cx0 + .08, y1 - .02, 32], '#efe5cb', 1);
+  B.wallY(s, B.sh(wood, -.08), y0, bx0, bx1, 10, 22, 22); B.wallX(s, B.sh(wood, -.22), bx0, y0, y1, 10, 22, 22);
+  B.top(s, '#9b7a52', bx0, y0, bx1, y1, 11);
+  for (let i = 0; i < load; i++) {
+    const x = bx0 + .2 + (i % 3) * .3, y = y0 + .17 + Math.floor(i / 3) * .24, X = B.px(x, y), Y = B.py(x, y, 17);
+    s.ellipse(X, Y, 7.5, 5.5, '#e9e2cf'); s.ellipse(X - 1.5, Y - 1.5, 4.5, 3, '#f7f3e8'); s.line(X - 3, Y - 4.5, X + 3, Y - 4.5, '#c9bfa6', 1.3);
+  }
+  B.wallY(s, wood, y1, bx0, bx1, 10, 22, 22); B.wallX(s, B.sh(wood, -.16), bx1, y0, y1, 10, 22, 22);
+  B.boards(s, 'y', y1, bx0, bx1, 10, 22, 4, B.sh(wood, -.3)); B.boards(s, 'x', bx1, y0, y1, 10, 22, 4, B.sh(wood, -.38));
+  B.L(s, bx0, y1, 22, bx1, y1, 22, B.sh(wood, .18), 1.4); B.L(s, bx1, y0, 22, bx1, y1, 22, B.sh(wood, .1), 1.4);
+  for (const y of [y0 + .16, y1 - .16]) B.E(s, bx1, y, 12, 2, 1.6, '#c9564a');                // tail lamps
+  for (const x of [x0 + .32, x0 + 1.1, x0 + 1.44]) wheel(s, x, y1 - .02, 8);
+}
+
 /* ---------- the coop sign ---------- */
 function coopSign(s, x, y, night) {
   const c = s.c, q = P(x, y), w = 176, top = q.y - 52;
@@ -223,11 +246,14 @@ export const DRAW = {
   mill: (s, st) => flourMill(s, ...AT.mill, st),
   garage: (s, st) => hangar(s, ...AT.garage, st),
   truck: s => truck(s, ...AT.truck, 6),
-  front(s, night = false) {
-    coopSign(s, ...AT.sign, night);
-    for (const x of [1, 3.8, 6.3]) s.lantern(P(x, 6.9));
-  },
+  // on the road to the city, drawn at x = 0 of the road (y = ROAD_Y); the game moves it along x (one tile = 36, 18 px)
+  truckOut: s => truck(s, 0, ROAD_Y, 6),
+  truckBack: s => truckBack(s, 0, ROAD_Y, 0),
+  sign: (s, night = false) => coopSign(s, ...AT.sign, night),
+  lamps: s => { for (const x of [1, 3.8, 6.3]) s.lantern(P(x, 6.9)); },
+  front(s, night = false) { DRAW.sign(s, night); DRAW.lamps(s); },
 };
+export const ROAD_Y = 6.2;
 
 function coopSide(s, night, stage = 2) {
   DRAW.land(s);

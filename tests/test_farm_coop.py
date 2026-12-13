@@ -248,3 +248,50 @@ def test_mill_waits_for_the_elevator_and_grain_waits_for_the_elevator():
             await w.cmd('a', 'coop_deliver', {'items': {'wheat': 100}})
         assert e.value.code == 'locked'
     run(go())
+
+
+def test_sacks_go_to_the_farm_for_the_members_own_share_only():
+    async def go():
+        w = World()
+        await w.player('a')
+        await w.player('b')
+        await w.cmd('a', 'coop_found')
+        await w.neighbours('a', 'b')
+        await w.cmd('a', 'coop_invite', {'farm': w.players['b'].fid})
+        await w.cmd('b', 'coop_join', {'coop': (await w.coop('b'))['invites'][0]['id']})
+        await build_all(w, 'a')
+        flour = coop.SACKS['fine_flour']['inputs']
+        await w.grant('a', {k: 2 * q for k, q in flour.items()})
+        await w.cmd('a', 'coop_deliver', {'items': {k: 2 * q for k, q in flour.items()}})
+        for _ in range(2):
+            await w.cmd('a', 'coop_mill', {'sack': 'fine_flour'})
+        w.now[0] += coop.BATCH_SECONDS
+        view = (await w.coop('a'))['coop']
+        assert view['sacks'] == {'fine_flour': 2} and view['my_share'] > 2 * 1900
+        # a new member without contributions takes nothing; groats have no use on the farm
+        with pytest.raises(FarmError) as e:
+            await w.cmd('b', 'coop_take', {'sack': 'fine_flour', 'qty': 1})
+        assert e.value.code == 'share_too_small'
+        with pytest.raises(FarmError):
+            await w.cmd('a', 'coop_take', {'sack': 'groats_rice', 'qty': 1})
+        with pytest.raises(FarmError) as e:
+            await w.cmd('a', 'coop_take', {'sack': 'fine_flour', 'qty': 3})
+        assert e.value.code == 'not_enough'
+        flour0 = (await w.farm('a'))['inventory'].get('flour', 0)
+        share0 = view['my_share']
+        await w.cmd('a', 'coop_take', {'sack': 'fine_flour', 'qty': 1})
+        assert (await w.farm('a'))['inventory']['flour'] == flour0 + 40
+        view = (await w.coop('a'))['coop']
+        assert view['sacks'] == {'fine_flour': 1} and view['my_share'] == share0 - 1900
+    run(go())
+
+
+def test_spending_the_share_takes_the_newest_days_first():
+    st = coop.blank(uuid4(), 'x', T0)
+    d = 100
+    coop._add_share(st, 'a', d - 6, 1000)       # about to leave the window
+    coop._add_share(st, 'a', d - 1, 500)
+    coop._add_share(st, 'a', d, 700)
+    coop._spend_share(st, 'a', d, 1000)
+    assert st['shares']['a'] == {str(d - 6): 1000, str(d - 1): 200}
+    assert coop.own_share(st, 'a', d) == 1200

@@ -113,7 +113,7 @@ def open_tab(page, tab):
     if menu.count():
         menu.first.click()
         page.wait_for_timeout(600)
-    page.click(f'[data-tab={tab}]')
+    page.click(f'#rail [data-tab={tab}]')   # the header cards (plantations, cooperative) carry data-tab too
     page.wait_for_timeout(1000)
 
 
@@ -392,12 +392,19 @@ def scenario_coop(page, tag, full):
     if menu.count():
         menu.first.click()
         page.wait_for_timeout(600)
-        page.locator('[data-tab=cooperative]').first.scroll_into_view_if_needed()
+        page.locator('#rail [data-tab=cooperative]').first.scroll_into_view_if_needed()
         shot(page, 'coop-menu', tag)
         page.keyboard.press('Escape')
         page.wait_for_timeout(400)
+    page.evaluate("() => { const n = document.querySelector('.header-destinations'); if (n) n.scrollLeft = n.scrollWidth; }")
+    shot(page, 'coop-door', tag)
     open_tab(page, 'cooperative')
     shot(page, 'coop-land', tag)
+    for part, text in (('take', 'Забрать на ферму'),):
+        el = page.locator('#panel-content h3:visible', has_text=text).first
+        if el.count():
+            el.evaluate("e => e.scrollIntoView({block: 'start'})")
+            shot(page, f'coop-{part}', tag)
     for part, text in (('elevator', 'Сдать зерно'), ('mill', 'Мукомольня'), ('garage', 'Заказы города')):
         el = page.locator('#panel-content :is(button, h2, h3, strong):visible', has_text=text).first
         if el.count():

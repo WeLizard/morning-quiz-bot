@@ -15,6 +15,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots finds     # sparkles around the farm, a find taken, the duck and ducklings
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots starmap   # «Карта звездочёта»: chapters, a keepsake, the finale
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots rows      # the residents' stalls on «Торговые ряды»
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hintwait  # the bubble waits while a panel or the menu is open
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots landfest  # «События земель» (stand up with --date 2027-07-06)
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
@@ -1392,6 +1393,39 @@ def scenario_rows(page, tag, full):
     page.wait_for_timeout(600)
     page.locator('#panel-content .rows-stall[data-rows-stall="krot"]').scroll_into_view_if_needed()
     shot(page, 'rows-krot', tag)
+
+
+def scenario_hintwait(page, tag, full):
+    """Филиныч's bubble waits while a panel or the farm menu is open (owner 2026-12-13): the week's gift bubble shows, hides
+    under the open menu and the village sheet, keeps its time while hidden (15 s, longer than its 12 s) and comes back."""
+    _stand_state('--level', '10', '--login-days', '5', '--rows')
+    page.evaluate("() => localStorage.removeItem('qw-farm.week-hint')")
+    reload(page)
+    bubble = page.locator('.owl-hint', has_text='Неделя Филиныча')
+    seen = lambda: bubble.count()
+    report = [('shown', seen())]
+    shot(page, 'wait-shown', tag)
+    menu = page.locator('#farm-menu-button')
+    if menu.is_visible():
+        menu.click()
+        page.wait_for_timeout(600)
+        report.append(('menu', seen()))
+        shot(page, 'wait-menu', tag)
+        page.wait_for_timeout(15000)               # longer than the bubble's own 12 s
+        page.locator('.farm-menu-close').first.click()
+        page.wait_for_timeout(600)
+        report.append(('menu closed after 15 s', seen()))
+        shot(page, 'wait-back', tag)
+    _village(page)
+    page.locator('[data-village-place="market"]').first.dispatch_event('click')
+    page.wait_for_timeout(4000)
+    report.append(('village sheet', seen()))
+    shot(page, 'wait-village', tag)
+    page.locator('#panel-head .panel-close, .panel-close').first.click()
+    page.wait_for_timeout(800)
+    report.append(('village sheet closed', seen()))
+    shot(page, 'wait-village-closed', tag)
+    print(tag, 'hintwait:', report)
 
 
 def scenario_statue(page, tag, full):

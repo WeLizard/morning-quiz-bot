@@ -42,3 +42,30 @@ test('a tap on the bubble closes it, except on its action button',()=>{
  const css=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/style.css'),'utf8');
  assert.match(css,/\.owl-hints \.owl-hint\{pointer-events:auto;cursor:pointer\}/,'the bubble takes taps; the empty corner does not');
 });
+
+test('advice waits while a panel or the farm menu is open: hidden, its time stands still, back with what was left',async()=>{
+ const {expireToasts}=await import('../../qw_farm/static/scene_map.js');
+ const holdHints=new Function(`${slice('function holdHints(','\nlet hintsWaiting=')};return holdHints;`)();
+ const hint={text:'Сорока приехала на рынок!',hint:true,until:9000},plain={text:'Продано: +20 монет.',until:3000};
+ const list=[hint,plain];
+ assert.deepEqual(holdHints(list,true,1000),[plain],'the bubble is not shown while waiting, a plain notice is');
+ assert.equal(hint.paused,8000);
+ // a minute with the panel open: the plain notice expires, the advice keeps its eight seconds
+ assert.deepEqual(holdHints(list,true,61000),[plain]);expireToasts(list,61000);
+ assert.deepEqual(list,[hint]);assert.equal(hint.until,69000);
+ // the same advice again while waiting may only add time
+ hint.until=61000+12000;holdHints(list,true,62000);assert.equal(hint.paused,11000);
+ // the panel closes: the bubble is back with the time it had left
+ assert.deepEqual(holdHints(list,false,90000),[hint]);
+ assert.equal(hint.until,101000);assert.equal('paused' in hint,false);
+});
+
+test('the wait follows the panel, the farm menu and the catalogue; a change of them redraws the corner',()=>{
+ const render=slice('function renderToasts(','\nconst rateUntil=');
+ assert.match(render,/hintsWaiting=hintsWait\(\);const shown=holdHints\(toastList,hintsWaiting,at\);expireToasts\(toastList,at\)/);
+ const wait=slice('function hintsWait(','\nconst hintsResync=');
+ for(const cls of ['farm-menu-open','catalog-open','panel-open'])assert.ok(wait.includes(`'${cls}'`),cls);
+ assert.match(wait,/narrowScreen\.matches\|\|villageVisible\(\)\|\|landsVisible\(\)/,'on a PC only the floating sheets of the village and the lands');
+ assert.match(source,/new MutationObserver\(hintsResync\)\.observe\(document\.body,\{attributes:true,attributeFilter:\['class'\]\}\)/);
+ assert.ok(source.indexOf('let hintsWaiting=')<source.indexOf('const toastList=[]'),'declared before the first toast');
+});

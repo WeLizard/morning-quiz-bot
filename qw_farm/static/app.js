@@ -229,6 +229,25 @@ function growthMeter(start,end){const bar=meter(now()-start,end-start);bar.datas
 function updateGrowthMeter(bar){const width=`${Math.max(0,Math.min(100,100*(now()-Number(bar.dataset.progressStart))/Math.max(1,Number(bar.dataset.progressUntil)-Number(bar.dataset.progressStart))))}%`;if(bar.firstElementChild.style.width!==width)bar.firstElementChild.style.width=width;}
 // Quiet notices at the top, under the counters: short, translucent, never over the seed strip, and identical ones merge
 // into one line with a counter. Errors stay longer and look stronger; only an error that carries a button takes clicks.
+// Филиныч waits while a panel or the farm menu is open (owner 2026-12-13): on a phone the sheet or the menu covers the scene,
+// on a PC the village's and the lands' sheet floats over the corner of the bubble. His advice comes back when it closes,
+// with the time it had left (holdHints).
+// While waiting a bubble is not shown and its time stands still: ``t.paused`` keeps what was left (a repeat of the same
+// advice may only add to it). Returns the toasts to show now; call before expireToasts.
+function holdHints(list,wait,at){
+ for(const t of list){
+  if(!t.hint)continue;
+  if(wait){t.paused=Math.max(t.paused??0,t.until-at);t.until=at+t.paused;}
+  else if(t.paused!=null){t.until=at+t.paused;delete t.paused;}
+ }
+ return wait?list.filter(t=>!t.hint):list;
+}
+let hintsWaiting=false;
+const narrowScreen=matchMedia('(max-width:850px)');
+function hintsWait(){const b=document.body.classList;return b.contains('farm-menu-open')||b.contains('catalog-open')||(b.contains('panel-open')&&(narrowScreen.matches||villageVisible()||landsVisible()));}
+const hintsResync=()=>{if(hintsWaiting!==hintsWait())renderToasts();};
+new MutationObserver(hintsResync).observe(document.body,{attributes:true,attributeFilter:['class']});
+narrowScreen.addEventListener?.('change',hintsResync);
 const toastList=[];let toastTimer=0;
 function toast(text,error=false,action=null,ms=0){const t=pushToast(toastList,text,error,Date.now());if(action)t.action=action;if(ms)t.until=Math.max(t.until,Date.now()+ms);renderToasts();return t;}
 // Филиныч's advice (owner request 2026-12-11): a speech bubble with his face; ⚙ «Подсказки Филиныча» turns them off.
@@ -237,9 +256,9 @@ let owlHintsOn=(()=>{try{return localStorage.getItem('qw-farm.hints')!=='off';}c
 function setOwlHints(on){owlHintsOn=on;try{localStorage.setItem('qw-farm.hints',on?'on':'off');}catch{}if(!on){for(let i=toastList.length-1;i>=0;i--)if(toastList[i].hint)toastList.splice(i,1);renderToasts();}}
 function owlHint(text,action=null,ms=9000){if(!owlHintsOn)return false;const t=toast(text,false,action,ms);t.hint=true;renderToasts();return true;}
 function renderToasts(){
- clearTimeout(toastTimer);expireToasts(toastList,Date.now());
+ clearTimeout(toastTimer);const at=Date.now();hintsWaiting=hintsWait();const shown=holdHints(toastList,hintsWaiting,at);expireToasts(toastList,at);
  // Филиныч's advice sits in the scene's top-left corner with equal gaps (owner, 2026-12-12); the rest stays in the header.
- const nodes=toastList.map(t=>{const n=el('div',null,`toast-item${t.error?' error':''}${t.hint?' owl-hint':''}`);let body=n;
+ const nodes=shown.filter(t=>toastList.includes(t)).map(t=>{const n=el('div',null,`toast-item${t.error?' error':''}${t.hint?' owl-hint':''}`);let body=n;
   if(t.hint){const face=el('span',null,'owl-hint-face');face.append(npcIcon('Филиныч'));face.setAttribute('aria-hidden','true');body=el('div',null,'owl-hint-bubble');n.append(face,body);
    // a tap on the bubble closes it, so it never keeps a sign or a building hidden (owner, 2026-12-12)
    n.addEventListener('click',e=>{if(e.target.closest('.toast-action'))return;const i=toastList.indexOf(t);if(i>=0)toastList.splice(i,1);renderToasts();});}

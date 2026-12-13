@@ -3444,6 +3444,7 @@ function syncVillageSites(){
   const id=b.dataset.villageSite,text=CONSTR.siteLabel(id,b.dataset.siteName);
   if(b.textContent!==text)b.textContent=text;
   b.dataset.working=String(CONSTR.art(id).crew);
+  b.classList.toggle('qw-ask',CONSTR.ask(id));
  }
 }
 function openVillageMerchant(){if(!own())return;villageResident=null;villageSheet='merchant';syncVillageScene();showPanel();renderPanel();}

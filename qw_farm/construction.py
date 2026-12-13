@@ -23,7 +23,7 @@ from .domain import FarmError, need, inventory, unbound, event, named
 
 DAY = 86400
 GREENHOUSE_COMMANDS = {'greenhouse_vote', 'greenhouse_plant', 'greenhouse_harvest'}
-COMMANDS = {'build_contribute', 'build_speedup', 'stall_list', 'stall_buy', 'stall_cancel'} | tavern.SCHEMAS.keys() | GREENHOUSE_COMMANDS
+COMMANDS = {'build_contribute', 'build_speedup', 'build_help', 'stall_list', 'stall_buy', 'stall_cancel'} | tavern.SCHEMAS.keys() | GREENHOUSE_COMMANDS
 ORDER = ('stalls', 'tavern', 'greenhouse', 'fairground', 'road')
 NAMES = dict(stalls='Торговые ряды', tavern='Трактир', greenhouse='Оранжерея', fairground='Ярмарочное поле', road='Большой тракт')
 STAGE_NAMES = ('Котлован', 'Каркас', 'Отделка')
@@ -65,6 +65,17 @@ BONUS_TEXT = {
     # Open, the road makes every expedition 20 % shorter for all players (land_guides.trip_seconds); the tiers add to that.
     'road': ('Экспедиции берут на 1 хлеб меньше', 'Стоянки на дальних землях на четверть дешевле', 'Имя фермы на верстовом столбе'),
 }
+# «Помочь бригаде» (owner 2026-12-13: a small village has to be able to finish a building, and a site you can help at shows «?»).
+# A free hand once in HELP_EVERY. While a stage collects, the crew and the helper bring HELP_PCT of every good of the stage (at
+# least one piece, never more than is left), at most HELP_MAX times a stage: labour never covers more than half of the goods, the
+# coins always come from the players. While the residents work, a help takes HELP_WORK off the work, up to HELP_WORK_CAP a stage.
+# The labour counts into the helper's own contribution by the goods' value, like a delivery. Counters live in the stage's ``got``
+# under keys starting with «_» (frozen with the stage, reset with the next one); the projection hides them.
+HELP_EVERY, HELP_PCT, HELP_MAX, HELP_WORK, HELP_WORK_CAP = 3 * 3600, 5, 10, 3600, 12 * 3600
+# A stage never asks for more than GOODS_PER_FARM pieces of one good per active farm (owner 2026-12-13): the need is a share of
+# the village's income in coins, so a cheap good (wood) came out in four digits for three players. The goods' value above the
+# cap is simply dropped; the coins part stays as it was.
+GOODS_PER_FARM = 40
 ROAD_BREAD = 1                               # «Помощник» of the road: one bread less in an expedition's provisions
 # own stall (docs section 5.3)
 STALL_LOTS, PRICE_MAX_PCT, COMMISSION_PCT, RENT_PCT, RENT_PERIOD = 3, 150, 5, 1, 7 * DAY
@@ -126,15 +137,53 @@ def unit_credit(item):
     return ITEMS[item].get('fund_price', ITEMS[item]['price']) * FUND_MARKUP // 100
 
 
-def stage_need(pid, stage, total_ref):
-    """Frozen at the start of a stage: goods 60% / earned coins 40% of ``share x sum(income_ref of active farms)``."""
+def goods_cap(farms):
+    return GOODS_PER_FARM * max(1, farms)
+
+
+def stage_need(pid, stage, total_ref, farms=None):
+    """Frozen at the start of a stage: goods 60% / earned coins 40% of ``share x sum(income_ref of active farms)``; with
+    ``farms`` (the active farms) no good asks for more than ``goods_cap(farms)`` pieces."""
     target = total_ref * STAGE_SHARE[stage] // 100
     goods = target * GOODS_PCT // 100
     keys = GOODS[pid][stage]
     each = goods // len(keys)
     out = {k: max(1, -(-each // unit_credit(k))) for k in keys}
+    if farms is not None:
+        out = {k: min(q, goods_cap(farms)) for k, q in out.items()}
     out['coins'] = target - goods
     return out
+
+
+def help_room(row):
+    """Helps the stage still takes: (collecting, working) — one of them is 0 by the stage status."""
+    got = row.get('got') or {}
+    if row.get('status') == 'collecting':
+        return max(0, HELP_MAX - got.get('_help', 0)), 0
+    if row.get('status') == 'working':
+        return 0, max(0, (HELP_WORK_CAP - got.get('_work', 0)) // HELP_WORK)
+    return 0, 0
+
+
+def help_share(need_, got):
+    """What one help brings while a stage collects: HELP_PCT of every good (at least one), clipped to what is left."""
+    out = {}
+    for k, q in need_.items():
+        if k == 'coins':
+            continue
+        take = min(max(1, -(-q * HELP_PCT // 100)), q - got.get(k, 0))
+        if take > 0:
+            out[k] = take
+    return out
+
+
+def wait_text(seconds):
+    m = max(1, -(-int(seconds) // 60))
+    return f'{m} мин' if m < 60 else f'{m // 60} ч {m % 60} мин' if m % 60 else f'{m // 60} ч'
+
+
+def help_ready_at(farm):
+    return int((farm.get('village_help') or {}).get('at', 0)) + HELP_EVERY
 
 
 def complete(need_, got):
@@ -144,7 +193,7 @@ def complete(need_, got):
 def effective_end(row):
     if row['work_until'] is None:
         return None
-    cut = min(row['speedup'], ENERGY_CAP) + row['fund_speed']
+    cut = min(row['speedup'], ENERGY_CAP) + row['fund_speed'] + min((row.get('got') or {}).get('_work', 0), HELP_WORK_CAP)
     return max(row['work_until'] - STAGE_WORK[row['stage']] + MIN_WORK, row['work_until'] - cut)
 
 
@@ -209,12 +258,21 @@ async def _note(unit, farm, account_id, key, kind, now):
     await unit.record(account_id, key[:64], kind, farm, farm, now)
 
 
-async def active_ref(unit, now):
+async def active_village(unit, now):
+    """(sum of income_ref, number) of the farms from the fund level that played in the last ACTIVE_DAYS days."""
     t = unit.t['states']
     since = economy.moscow_day(now) - ACTIVE_DAYS
     rows = (await unit.execute(sa.select(t.c.xp).where(t.c.xp >= LEVELS[FUND_LEVEL - 1],
             t.c.payload['progress']['last'].as_integer() >= since).limit(20000))).all()
-    return max(REF_FLOOR, sum(income_ref(level(r[0])) for r in rows))
+    return max(REF_FLOOR, sum(income_ref(level(r[0])) for r in rows)), len(rows)
+
+
+async def active_ref(unit, now):
+    return (await active_village(unit, now))[0]
+
+
+async def new_need(unit, pid, stage, now):
+    return stage_need(pid, stage, *(await active_village(unit, now)))
 
 
 async def _fund_reached(unit, now):
@@ -230,14 +288,32 @@ async def _advance(unit, farm, account_id, row, now):
         values = dict(status='done', opened_at=int(now), work_until=None)
     else:
         stage = row['stage'] + 1
-        values = dict(status='collecting', stage=stage, need=stage_need(row['id'], stage, await active_ref(unit, now)),
-                      got={}, work_until=None, speedup=0, fund_speed=0)
+        values = dict(status='collecting', stage=stage, need=await new_need(unit, row['id'], stage, now),
+                      got={'_sized': 1}, work_until=None, speedup=0, fund_speed=0)
     res = await unit.execute(t.update().where(t.c.id == row['id'], t.c.status == 'working', t.c.stage == row['stage'],
                                               t.c.version == row['version']).values(version=row['version'] + 1, **values))
     if res.rowcount == 1:
         await _note(unit, farm, account_id, f"v:{row['id']}:{row['stage']}:end", 'village_stage', now)
         return True
     return False
+
+
+async def _resize(unit, farm, account_id, row, now):
+    """Once for a stage frozen before GOODS_PER_FARM: lower its goods to the cap (never raise them, keep what is in). A stage
+    the lower need already covers goes to work at once."""
+    cap = goods_cap((await active_village(unit, now))[1])
+    need_ = {k: (q if k == 'coins' else min(q, cap)) for k, q in row['need'].items()}
+    got = {**row['got'], '_sized': 1}
+    values = dict(need=need_, got=got, version=row['version'] + 1)
+    full = complete(need_, got)
+    if full:
+        values.update(status='working', work_until=int(now) + STAGE_WORK[row['stage']])
+    t = unit.t['projects']
+    res = await unit.execute(t.update().where(t.c.id == row['id'], t.c.status == 'collecting', t.c.stage == row['stage'],
+                                              t.c.version == row['version']).values(**values))
+    if res.rowcount == 1 and full:
+        await _note(unit, farm, account_id, f"v:{row['id']}:{row['stage']}:funded", 'village_stage', now)
+    return res.rowcount == 1
 
 
 async def sync(unit, farm, account_id, now):
@@ -254,6 +330,8 @@ async def sync(unit, farm, account_id, now):
     changed, reached = False, None
     for pid in ORDER:
         row = rows.get(pid)
+        if row and row['status'] == 'collecting' and not row['got'].get('_sized'):
+            changed = await _resize(unit, farm, account_id, row, now) or changed
         if not row or row['status'] != 'working':
             continue
         if reached is None:
@@ -270,9 +348,9 @@ async def sync(unit, farm, account_id, now):
     if not any(r['status'] in ('collecting', 'working') for r in rows.values()):
         for i, pid in enumerate(ORDER):
             if rows[pid]['status'] == 'soon' and all(rows[p]['status'] == 'done' for p in ORDER[:i]):
-                need_ = stage_need(pid, 0, await active_ref(unit, now))
+                need_ = await new_need(unit, pid, 0, now)
                 res = await unit.execute(t.update().where(t.c.id == pid, t.c.status == 'soon').values(
-                    status='collecting', stage=0, need=need_, got={}, version=rows[pid]['version'] + 1))
+                    status='collecting', stage=0, need=need_, got={'_sized': 1}, version=rows[pid]['version'] + 1))
                 if res.rowcount == 1:
                     await _note(unit, farm, account_id, f'v:{pid}:start', 'village_stage', now)
                 break
@@ -515,6 +593,53 @@ async def speedup(unit, farm, account_id, data, now):
     return f'Пух работает за троих: этап ускорен на {take * 2} ч.'
 
 
+async def help_crew(unit, farm, account_id, data, now):
+    """«Помочь бригаде»: a free hand once in HELP_EVERY (see HELP_* above)."""
+    need(set(data) == {'project'}, 'invalid_command', 'Некорректные параметры действия.', 422)
+    pid = _check_project(data)
+    need(level(farm['xp']) >= FUND_LEVEL, 'locked', f'Стройка открывается с {FUND_LEVEL} уровня.')
+    ready = help_ready_at(farm)
+    need(now >= ready, 'help_rest', f'Бригада отдыхает после твоей помощи. Приходи через {wait_text(ready - now)}.')
+    row = await _lock_row(unit, pid)
+    collect, work = help_room(row)
+    need(row['status'] in ('collecting', 'working'), 'stage_closed', 'Сейчас на этой стройке помогать нечем.')
+    t = unit.t['projects']
+    got = dict(row['got'])
+    if row['status'] == 'collecting':
+        need(collect > 0, 'help_full', 'Руками этот этап больше не ускорить: нужны материалы и монеты.')
+        share = help_share(row['need'], got)
+        need(share, 'help_full', 'Товаров на этот этап уже хватает: остались монеты.')
+        for k, q in share.items():
+            got[k] = got.get(k, 0) + q
+        got['_help'] = got.get('_help', 0) + 1
+        full = complete(row['need'], got)
+        values = dict(got=got, version=row['version'] + 1)
+        if full:
+            values.update(status='working', work_until=int(now) + STAGE_WORK[row['stage']])
+        res = await unit.execute(t.update().where(t.c.id == pid, t.c.status == 'collecting', t.c.stage == row['stage'],
+                                                  t.c.version == row['version']).values(**values))
+        need(res.rowcount == 1, 'stage_closed', 'Этап уже изменился. Обнови ферму.')
+        value = economy.goods_value(share)
+        old_tier, new_tier = await _bump_contrib(unit, pid, account_id, farm, value, now)
+        text = 'Ты помог(ла) бригаде Крота: ' + ', '.join(f'{ITEMS[k]["name"].lower()} +{q}' for k, q in share.items()) + '.'
+        if full:
+            text += f' Этап «{stage_names(pid)[row["stage"]].lower()}» собран, жители взялись за работу!'
+            await _note(unit, farm, account_id, f"v:{pid}:{row['stage']}:funded", 'village_stage', now)
+        if new_tier > old_tier:
+            text += f' Ступень: «{TIER_NAMES[new_tier]}»!'
+            await _note(unit, farm, account_id, f'v:{pid}:tier{new_tier}', 'village_tier', now)
+        await refresh_bonus(unit, farm, account_id)
+    else:
+        need(work > 0, 'help_full', 'Жители и так работают на пределе: этот этап руками больше не ускорить.')
+        got['_work'] = got.get('_work', 0) + HELP_WORK
+        res = await unit.execute(t.update().where(t.c.id == pid, t.c.status == 'working', t.c.stage == row['stage'],
+                                                  t.c.version == row['version']).values(got=got, version=row['version'] + 1))
+        need(res.rowcount == 1, 'stage_closed', 'Этап уже изменился. Обнови ферму.')
+        text = f'Ты помог(ла) жителям на стройке: этап будет готов на {HELP_WORK // 3600} ч раньше.'
+    farm['village_help'] = dict(at=int(now))
+    return text
+
+
 # ------------------------------------------------------------------------------------------------------------ stalls
 def _lot_dict(r):
     return dict(id=str(r['id']), item=r['item'], qty=r['qty'], unit_price=r['unit_price'], seller_farm=str(r['seller_farm']),
@@ -648,6 +773,8 @@ async def command(unit, farm, other, account_id, kind, data, now, speed=1):
         return await contribute(unit, farm, account_id, data, now), kind
     if kind == 'build_speedup':
         return await speedup(unit, farm, account_id, data, now), kind
+    if kind == 'build_help':
+        return await help_crew(unit, farm, account_id, data, now), kind
     if kind == 'stall_list':
         return await stall_list(unit, farm, account_id, data, now), kind
     if kind == 'stall_cancel':
@@ -674,9 +801,12 @@ async def projection(unit, farm, account_id, now):
         if r['status'] == 'collecting' and r['need']:
             pct = int(100 * sum(min(r['got'].get(k, 0), v) for k, v in r['need'].items()) / max(1, total))
         mc = mine.get(pid)
+        collect, work = help_room(r)
         projects.append(dict(id=pid, name=NAMES[pid], order=i, status=r['status'], stage=r['stage'], stage_name=stage_names(pid)[r['stage']],
             stage_names=list(stage_names(pid)),
-            need=r['need'], got=r['got'], pct=pct, work_until=effective_end(r) if r['status'] == 'working' else None,
+            need=r['need'], got={k: v for k, v in r['got'].items() if not k.startswith('_')}, pct=pct,
+            help=dict(collect=collect, work=work, share=help_share(r['need'], r['got']) if collect else {},
+                      work_seconds=HELP_WORK), work_until=effective_end(r) if r['status'] == 'working' else None,
             work_total=STAGE_WORK[r['stage']], speedup=r['speedup'], fund_speed=r['fund_speed'],
             speedup_room=max(0, ENERGY_CAP - r['speedup']), opened_at=r['opened_at'],
             mine=dict(value=mc['value'], share_bp=mc['share_bp'], tier=mc['tier']) if mc else dict(value=0, share_bp=0, tier=0),
@@ -693,6 +823,7 @@ async def projection(unit, farm, account_id, now):
             favorite = (payload.get('tavern') or {}).get('favorite')
             honor_details.setdefault(pid, []).append(dict(name=name, favorite=favorite if favorite in tavern.dishes(dict(payload,xp=xp)) else None))
     return dict(level_ok=level(farm['xp']) >= FUND_LEVEL, level=FUND_LEVEL, active=active, projects=projects, honor=honor,honor_details=honor_details,
+                help=dict(ready_at=help_ready_at(farm), every=HELP_EVERY),
                 tier_bp=list(TIER_BP), tier_names=list(TIER_NAMES), energy=list(ENERGY),
                 rows=await rows_projection(unit, farm, account_id, now) if 'stalls' in done else dict(open=False),
                 tavern=tavern.projection(farm, now) if 'tavern' in done else None,

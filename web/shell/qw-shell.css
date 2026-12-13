@@ -175,3 +175,14 @@
     transition-delay: 0s !important;
     transition-duration: .01ms !important;
 }
+
+/* «?» over a place or an object: something can be done there right now (UI_RULES §9, «Знак ?»). It hangs centred above its host;
+   the host must be positioned (:where keeps a game's own absolute position). Games may tune --qw-ask-bg/-ink/-ring. */
+:where(.qw-ask){position:relative}
+.qw-ask::after{content:"?";position:absolute;left:50%;bottom:100%;margin-bottom:4px;width:24px;height:24px;box-sizing:border-box;
+    border-radius:50%;border:2px solid var(--qw-ask-ring,#fffbe9);background:var(--qw-ask-bg,#f2b331);color:var(--qw-ask-ink,#2b1d00);
+    font:800 15px/20px var(--qw-font);text-align:center;box-shadow:0 2px 5px rgb(0 0 0/.35);pointer-events:none;
+    transform:translateX(-50%);animation:qw-ask-bob 1.8s ease-in-out infinite}
+@keyframes qw-ask-bob{50%{transform:translate(-50%,-3px)}}
+@media (prefers-reduced-motion:reduce){.qw-ask::after{animation:none}}
+:root[data-qw-contrast="1"] .qw-ask::after{border-color:var(--qw-game-text);box-shadow:none}

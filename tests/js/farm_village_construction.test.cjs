@@ -302,3 +302,54 @@ test('quarry stone is offered under the wood by its price and only while wood is
  assert.deepEqual(stoneRows(needRows(project({got:{wood:240}})),{cut_stone:5},items),[]);
  assert.deepEqual(stoneRows(needRows(project({need:{linen:5,coins:10}})),{cut_stone:5},items),[]);
 });
+
+test('help the crew: a free hand with a rest, a share of goods while collecting, an hour while the residents work',async()=>{
+ const {helpState,siteAsk,createConstruction}=await load();
+ const help={collect:10,work:0,share:{wood:12},work_seconds:3600};
+ const b=build({help:{ready_at:0,every:10800},projects:[project({help})]});
+ const name=id=>({wood:'Древесина'}[id]||id);
+ assert.deepEqual(helpState(b,b.projects[0],1000,name).can,true);
+ assert.equal(helpState(b,b.projects[0],1000,name).label,'Помочь бригаде · древесина +12');
+ const rest=helpState({...b,help:{ready_at:1000+5400}},b.projects[0],1000);
+ assert.equal(rest.can,false);assert.match(rest.note,/через 1 ч 30 мин/);
+ assert.equal(helpState({...b,level_ok:false},b.projects[0],1000).can,false);
+ assert.equal(helpState(b,project({help:{...help,collect:0}}),1000).can,false);
+ const working=project({status:'working',stage:1,work_until:5000,help:{collect:0,work:12,share:{},work_seconds:3600}});
+ assert.equal(helpState(b,working,1000).label,'Помочь бригаде · −1 ч');
+ assert.equal(helpState(b,{...working,help:{collect:0,work:0}},1000).can,false);
+ // «?» on the map
+ assert.equal(siteAsk({village_build:b},'stalls',1000),true);
+ assert.equal(siteAsk({village_build:{...b,help:{ready_at:9999}}},'stalls',1000),false);
+ assert.equal(siteAsk({village_build:b},'tavern',1000),false);                                 // soon: nothing to do yet
+ const {h,calls}=harness(b);createConstruction(h).render(h.panel,'site:stalls');
+ const button=buttons(h.panel).find(x=>x.dataset.buildHelp==='stalls');
+ assert.equal(button.textContent,'Помочь бригаде · древесина +12');assert.equal(button.disabled,false);
+ await button.onclick();assert.deepEqual(calls,[['build_help',{project:'stalls'},undefined]]);
+ assert.equal(buttons(h.panel).filter(x=>/primary/.test(x.className)).length,1);                // «Внести» stays the one primary
+ const w=harness(build({help:{ready_at:5000},projects:[working]}));createConstruction(w.h).render(w.h.panel,'site:stalls');
+ assert.equal(buttons(w.h.panel).find(x=>x.dataset.buildHelp).disabled,true);assert.match(texts(w.h.panel),/Бригада отдыхает/);
+});
+
+test('«?» over a finished building: today\'s free tavern action, a ripe or empty greenhouse bed, an open vote',async()=>{
+ const {siteAsk}=await load();
+ const done=id=>project({id,status:'done',stage:2});
+ const tavern=(over={})=>({day:1,orders:[{item:'bread',qty:1,done:false}],puzzle:{done:true},toast:'harvest',...over});
+ const me=(v,inv={})=>({level:20,inventory:inv,village_build:build({projects:[done('tavern'),done('greenhouse')],...v})});
+ assert.equal(siteAsk(me({tavern:tavern()}),'tavern',0),false);                               // no bread in stock
+ assert.equal(siteAsk(me({tavern:tavern()},{bread:1}),'tavern',0),true);
+ assert.equal(siteAsk(me({tavern:tavern({toast:null})}),'tavern',0),true);                     // the free mug of the day
+ assert.equal(siteAsk(me({tavern:tavern({puzzle:{done:false}})}),'tavern',0),true);
+ const g=(over={})=>({open:true,bed:null,can_plant:true,seeds:[{id:'x',count:0,level:1}],can_vote:true,vote:'carrot',...over});
+ assert.equal(siteAsk(me({greenhouse:g()}),'greenhouse',0),false);
+ assert.equal(siteAsk(me({greenhouse:g({seeds:[{id:'x',count:2,level:1}]})}),'greenhouse',0),true);
+ assert.equal(siteAsk(me({greenhouse:g({bed:{crop:'x',ready:false}})}),'greenhouse',0),false);
+ assert.equal(siteAsk(me({greenhouse:g({bed:{crop:'x',ready:true}})}),'greenhouse',0),true);
+ assert.equal(siteAsk(me({greenhouse:g({vote:null})}),'greenhouse',0),true);
+ assert.equal(siteAsk(me({greenhouse:g({can_plant:false,can_vote:false})}),'greenhouse',0),false);
+});
+
+test('wiring: the village map marks sites with the shared «?» and the shell defines it',()=>{
+ const app=fs.readFileSync(path.join(stat,'app.js'),'utf8'),shell=fs.readFileSync(path.join(__dirname,'../../web/shell/qw-shell.css'),'utf8');
+ assert.match(app,/b\.classList\.toggle\('qw-ask',CONSTR\.ask\(id\)\)/);
+ assert.match(shell,/\.qw-ask::after\{content:"\?"/);assert.match(shell,/prefers-reduced-motion:reduce\)\{\.qw-ask::after\{animation:none\}/);
+});

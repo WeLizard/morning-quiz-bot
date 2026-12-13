@@ -109,6 +109,40 @@ export function energyChoice(inventory,energy,room){
  return qty>0?{item:best[0],qty}:null;
 }
 
+/** «Помочь бригаде» (construction.py help_crew): {can, label, note}. A free hand once in three hours: while a stage collects it
+ *  brings a share of the goods (up to half of them), while the residents work it takes an hour off (up to 12 h a stage). */
+export function helpState(b,p,now,itemName=k=>k){
+ const room=p?.help||{},ready=Number(b?.help?.ready_at)||0,share=Object.entries(room.share||{});
+ const label=p?.status==='working'?'Помочь бригаде · −1 ч':share.length?`Помочь бригаде · ${share.map(([k,q])=>`${itemName(k).toLowerCase()} +${q}`).join(', ')}`:'Помочь бригаде';
+ if(!b?.level_ok)return {can:false,label,note:`Помогать стройке можно с ${b?.level||8} уровня.`};
+ if(p?.status==='collecting'&&!(room.collect>0&&share.length))
+  return {can:false,label,note:'Руками этот этап больше не ускорить: нужны материалы и монеты.'};
+ if(p?.status==='working'&&!(room.work>0))return {can:false,label,note:'Жители и так работают на пределе: руками этот этап больше не ускорить.'};
+ if(p?.status!=='collecting'&&p?.status!=='working')return {can:false,label,note:''};
+ if(ready>now)return {can:false,label,note:`Бригада отдыхает после твоей помощи: следующая через ${timeLeft(ready-now)}.`,wait:ready-now};
+ return {can:true,label,note:p.status==='working'?'Бесплатно, раз в 3 часа: этап будет готов на час раньше.'
+  :'Бесплатно, раз в 3 часа: Крот с бригадой добудут часть товаров сами. Монеты всё равно собирают игроки.'};
+}
+/** «?» over a place on the map: something there can be done right now (docs/design/UI_RULES.md §9, «Знак ?»). For a village site:
+ *  a crew to help, or a finished building with today's free action still open. */
+export function siteAsk(me,id,now){
+ const b=view(me),p=project(b,id);
+ if(!b||!p)return false;
+ if(p.status==='collecting'||p.status==='working')return helpState(b,p,now).can;
+ if(p.status!=='done')return false;
+ if(id==='tavern'){
+  const t=b.tavern;if(!t)return false;
+  const stock=me?.inventory||{};
+  return !t.puzzle?.done||!t.toast||(t.orders||[]).some(o=>!o.done&&(stock[o.item]||0)>=(o.qty||1));
+ }
+ if(id==='greenhouse'){
+  const g=b.greenhouse;if(!g?.open)return false;
+  if(g.bed?.crop)return !!g.bed.ready;
+  return !!(g.can_plant&&(g.seeds||[]).some(s=>s.count>0&&s.level<=(me?.level||0)))||!!(g.can_vote&&!g.vote);
+ }
+ return false;
+}
+
 export function createConstruction(h){
  const v=()=>view(h.me());
  const earned=()=>Math.max(0,(h.me()?.coins||0)-(h.me()?.starter_credit||0));
@@ -396,6 +430,14 @@ export function createConstruction(h){
   parent.append(box);
  }
 
+ function helpButton(proj,parent){
+  const s=helpState(v(),proj,h.now(),h.itemName);
+  const button=h.button(s.label,()=>h.command('build_help',{project:proj.id}),'qw-btn secondary wide',!s.can);
+  button.dataset.buildHelp=proj.id;
+  parent.append(button);
+  if(s.note)h.note(s.note,parent);
+ }
+
  function renderSite(p,id){
   const b=v();
   const proj=project(b,id);
@@ -420,6 +462,7 @@ export function createConstruction(h){
    c.append(send);
    if(locked)h.note(`Взносы открываются с ${b.level} уровня.`,c);
    else h.note('Вклад не возвращается. Товары засчитываются по цене ×1,25, монеты — только заработанные.',c);
+   helpButton(proj,c);
   }else if(proj.status==='working'){
    const line=h.el('p',null,'reward');
    line.append(h.el('span','Жители работают · '));
@@ -430,6 +473,7 @@ export function createConstruction(h){
    c.append(h.button(choice?`Взбодрить Пуха · −${choice.qty*2} ч`:'Взбодрить Пуха',()=>h.command('build_speedup',{project:proj.id,item:choice.item,qty:choice.qty}),'qw-btn secondary',!choice));
    h.note(reason||'Каждый энергетос сокращает работы на 2 часа, но не больше суток на этап.',c);
    if(proj.fund_speed>0)h.note('Деревня выполнила цель фонда: бригада работает на сутки быстрее.',c);
+   helpButton(proj,c);
   }else{
    const active=id==='greenhouse'&&b.greenhouse?.open||id==='fairground'&&b.fairground?.open;
    c.append(h.el('p',`Открыто. ${id==='stalls'?'На площади работают торговые ряды.':id==='road'?'Все экспедиции идут на 20 % быстрее — у всех игроков деревни.':active?'Эффекты здания действуют.':'Эффект здания скоро включится.'}`,'reward build-open'));
@@ -572,5 +616,5 @@ export function createConstruction(h){
  }
  return {render,siteLabel:label,rowsOpen:()=>rowsOpen(v()),
   effects:()=>buildingEffectState(h.me()),
-  art:id=>{const p=project(v(),id);return {stage:siteArt(p),crew:crewAt(p)};},stalls:()=>stallStates(h.me(),h.now())};
+  art:id=>{const p=project(v(),id);return {stage:siteArt(p),crew:crewAt(p)};},ask:id=>siteAsk(h.me(),id,h.now()),stalls:()=>stallStates(h.me(),h.now())};
 }

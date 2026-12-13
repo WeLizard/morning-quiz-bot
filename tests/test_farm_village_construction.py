@@ -68,11 +68,12 @@ class World:
     async def farm(self, name):
         return await self.run(name, lambda s, u: u.by_account(self.players[name].aid))
 
-    async def project(self, pid):
+    async def project(self, pid, raw=False):
+        """The stored row; ``got`` without the stage's service counters (keys starting with «_») unless ``raw``."""
         async with self.db.transaction() as unit:
             t = unit.t['projects']
-            row = (await unit.execute(sa.select(t).where(t.c.id == pid))).mappings().first()
-            return dict(row)
+            row = dict((await unit.execute(sa.select(t).where(t.c.id == pid))).mappings().first())
+            return row if raw else {**row, 'got': plain(row['got'])}
 
     async def force(self, pid, **values):
         async with self.db.transaction() as unit:
@@ -86,6 +87,10 @@ class World:
                 farm['inventory'][k] = farm['inventory'].get(k, 0) + q
             farm['coins'] += coins
             await unit.save(farm)
+
+
+def plain(got):
+    return {k: v for k, v in (got or {}).items() if not k.startswith('_')}
 
 
 def run(coro):
@@ -293,6 +298,112 @@ def test_pukh_energy_shortens_work_by_two_hours_each_up_to_one_day():
         assert error.value.code == 'not_working'
         with pytest.raises(FarmError):
             await w.cmd('a', 'build_speedup', {'project': 'stalls', 'item': 'wood', 'qty': 1})
+    run(scenario())
+
+
+def test_goods_of_a_stage_are_capped_by_the_number_of_active_farms():
+    assert cn.stage_need('stalls', 0, 40_000, farms=2) == {'wood': 2 * cn.GOODS_PER_FARM, 'coins': 1600}
+    assert cn.stage_need('stalls', 0, 40_000, farms=0)['wood'] == cn.GOODS_PER_FARM            # an empty village still has one hand
+    assert cn.stage_need('tavern', 2, 40_000, farms=100) == cn.stage_need('tavern', 2, 40_000)  # a big village: the value decides
+    async def scenario():
+        w = World()
+        await w.player('a')
+        await w.player('b', lv=5)                                                              # below the fund level: not counted
+        assert (await w.build('a'))['projects'][0]['need'] == {'wood': cn.GOODS_PER_FARM, 'coins': 1600}
+    run(scenario())
+
+
+def test_a_stage_frozen_before_the_cap_shrinks_once_and_may_start_working():
+    async def scenario():
+        w = World()
+        await w.player('a')
+        await w.build('a')
+        await w.force('stalls', status='done', stage=2)
+        await w.force('tavern', status='collecting', stage=0, need={'wood': 1146, 'coins': 7640}, got={'wood': 5})
+        b = await w.build('a')
+        tavern = next(p for p in b['projects'] if p['id'] == 'tavern')
+        assert tavern['need'] == {'wood': cn.GOODS_PER_FARM, 'coins': 7640} and tavern['got'] == {'wood': 5}
+        assert (await w.project('tavern', raw=True))['got'] == {'wood': 5, '_sized': 1}
+        await w.player('c')                                                                    # a second farm later: the need stays frozen
+        assert (await w.project('tavern'))['need']['wood'] == cn.GOODS_PER_FARM
+        await w.force('tavern', need={'wood': 1146, 'coins': 7640}, got={'wood': 300, 'coins': 7640})
+        await w.build('a')
+        row = await w.project('tavern')
+        assert row['status'] == 'working' and row['need']['wood'] == 2 * cn.GOODS_PER_FARM and row['work_until'] == T0 + DAY
+    run(scenario())
+
+
+def test_helping_the_crew_brings_a_share_of_the_goods_with_a_rest_and_a_limit():
+    async def scenario():
+        w = World()
+        await w.player('a')
+        await w.player('low', lv=5)
+        b = await w.build('a')
+        assert b['help']['ready_at'] <= T0 and b['projects'][0]['help'] == dict(
+            collect=cn.HELP_MAX, work=0, share={'wood': 2}, work_seconds=cn.HELP_WORK)
+        res = await w.cmd('a', 'build_help', {'project': 'stalls'})
+        assert 'древесина +2' in res['notice'].lower() or '+2' in res['notice']
+        assert (await w.project('stalls', raw=True))['got'] == {'wood': 2, '_sized': 1, '_help': 1}
+        assert (await w.build('a'))['projects'][0]['got'] == {'wood': 2}                       # the counters stay on the server
+        async with w.db.transaction() as unit:
+            c = unit.t['contribs']
+            value = (await unit.execute(sa.select(c.c.value).where(c.c.project_id == 'stalls'))).scalar_one()
+        assert value == economy.goods_value({'wood': 2})                                       # the labour counts like a delivery
+        with pytest.raises(FarmError) as error:
+            await w.cmd('a', 'build_help', {'project': 'stalls'})
+        assert error.value.code == 'help_rest' and '3 ч' in error.value.message
+        assert (await w.build('a'))['help']['ready_at'] == T0 + cn.HELP_EVERY
+        for _ in range(cn.HELP_MAX - 1):
+            w.now[0] += cn.HELP_EVERY
+            await w.cmd('a', 'build_help', {'project': 'stalls'})
+        row = await w.project('stalls')
+        assert row['got'] == {'wood': 2 * cn.HELP_MAX} and row['status'] == 'collecting'      # half the goods at most, no coins
+        w.now[0] += cn.HELP_EVERY
+        with pytest.raises(FarmError) as error:
+            await w.cmd('a', 'build_help', {'project': 'stalls'})
+        assert error.value.code == 'help_full'
+        with pytest.raises(FarmError) as error:
+            await w.cmd('low', 'build_help', {'project': 'stalls'})
+        assert error.value.code == 'locked'
+        with pytest.raises(FarmError) as error:
+            await w.cmd('a', 'build_help', {'project': 'tavern'})
+        assert error.value.code == 'stage_closed'
+        with pytest.raises(FarmError):
+            await w.cmd('a', 'build_help', {'project': 'stalls', 'extra': 1})
+    run(scenario())
+
+
+def test_a_help_can_finish_the_stage_and_then_shortens_the_work():
+    async def scenario():
+        w = World()
+        await w.player('a')
+        await w.build('a')
+        await w.force('stalls', need={'wood': 40, 'coins': 10}, got={'_sized': 1, 'wood': 39, 'coins': 10})
+        res = await w.cmd('a', 'build_help', {'project': 'stalls'})
+        row = await w.project('stalls')
+        assert row['status'] == 'working' and row['got'] == {'wood': 40, 'coins': 10} and 'взялись за работу' in res['notice']
+        assert row['work_until'] == T0 + DAY
+        for i in range(cn.HELP_WORK_CAP // cn.HELP_WORK):
+            w.now[0] = T0 + (i + 1) * cn.HELP_EVERY // 4                                       # one hand an hour from many farms
+            await w.force('stalls', status='working')
+            async with w.db.transaction() as unit:                                             # the rest is per farm: reset it
+                farm = await unit.by_account(w.players['a'].aid)
+                farm.pop('village_help', None)
+                await unit.save(farm)
+            await w.cmd('a', 'build_help', {'project': 'stalls'})
+        proj = (await w.build('a'))['projects'][0]
+        assert proj['work_until'] == T0 + DAY - cn.HELP_WORK_CAP and proj['help']['work'] == 0
+        async with w.db.transaction() as unit:
+            farm = await unit.by_account(w.players['a'].aid)
+            farm.pop('village_help', None)
+            await unit.save(farm)
+        with pytest.raises(FarmError) as error:
+            await w.cmd('a', 'build_help', {'project': 'stalls'})
+        assert error.value.code == 'help_full'
+        w.now[0] = T0 + DAY - cn.HELP_WORK_CAP
+        b = await w.build('a')
+        assert b['projects'][0]['status'] == 'collecting' and b['projects'][0]['stage'] == 1  # the next stage starts afresh
+        assert (await w.project('stalls', raw=True))['got'] == {'_sized': 1}
     run(scenario())
 
 
@@ -728,7 +839,7 @@ def test_postgres_two_players_close_the_same_stage_at_once(farm_pg_url):
                 stored = await raw_farm(env, loser)
                 assert stored['inventory']['wood'] >= 5000 and stored['coins'] == 500_000               # nothing was taken
                 row = await pg_project(env, 'stalls')
-                assert row['status'] == 'working' and row['got'] == need_ and row['version'] == 2      # one start + one funding
+                assert row['status'] == 'working' and plain(row['got']) == need_ and row['version'] == 2      # one start + one funding
                 async with env.db.transaction() as session:
                     t = Unit(session, env.schema).t['contribs']
                     assert (await session.execute(sa.select(sa.func.count()).select_from(t))).scalar_one() == 1

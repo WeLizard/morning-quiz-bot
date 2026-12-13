@@ -2979,6 +2979,22 @@ function syncUITimers(){
  updateReady();poll();readyTimer=setInterval(updateReady,1000);pollTimer=setInterval(poll,15000);
 }
 syncUITimers();document.addEventListener('visibilitychange',syncUITimers);window.addEventListener('focus',()=>{if(!document.hidden){updateReady();poll();}});
+// A new build after a deploy (owner 2026-12-13): an open Telegram mini app keeps the code it loaded until it is closed. On every
+// return to the app and every 10 minutes the page asks which app.js the farm page names now (index.html is no-store); another
+// version reloads the page once nothing is in flight — no command waiting for the server (an unconfirmed one is kept in
+// localStorage and resent after the reload anyway), no mini-game or trip game open, no text being typed. Found on the timer while
+// the player plays, it also waits for a minute without a touch; found on a return to the app, it reloads at once.
+const APP_BUILD=(()=>{try{return new URL(import.meta.url).searchParams.get('v')||'';}catch{return '';}})();
+let buildCheckAt=0,buildReloading=false,lastTouchAt=Date.now();
+document.addEventListener('pointerdown',()=>{lastTouchAt=Date.now();},{capture:true,passive:true});document.addEventListener('keydown',()=>{lastTouchAt=Date.now();},{capture:true,passive:true});
+function buildBusy(){return !!(S.busy||S.pending||S.fieldGame||dashaGameOpen||olegGameOpen||ballistaGameOpen||pieGameOpen||santaGameOpen||document.activeElement?.matches?.('input,textarea,select,[contenteditable]'));}
+function reloadWhenIdle(quiet=0){if(document.hidden)return;if(buildBusy()||Date.now()-lastTouchAt<quiet){setTimeout(()=>reloadWhenIdle(quiet),5000);return;}location.reload();}
+async function checkBuild(returned=false){
+ if(!APP_BUILD||buildReloading||document.hidden||Date.now()-buildCheckAt<30000)return;buildCheckAt=Date.now();
+ try{const r=await fetch(location.pathname,{cache:'no-store',credentials:'same-origin'});if(!r.ok)return;
+  const v=(await r.text()).match(/assets\/app\.js\?v=([^"'&<>\s]+)/)?.[1];if(v&&v!==APP_BUILD){buildReloading=true;reloadWhenIdle(returned?0:60000);}}catch{}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(buildReloading)reloadWhenIdle();else checkBuild(true);}});setInterval(()=>checkBuild(),600000);
 // A valid cookie opens Farm independently of the optional external Telegram SDK.
 try{S.config=await request(API+'/config');await enter();}catch(e){S.config={demo:false};if(e.status===401||e.status===403)showLogin(e.message);else showLogin(e.message,e);}
 

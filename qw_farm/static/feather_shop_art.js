@@ -64,6 +64,68 @@ function dog(s, [base, light, dark, shine, pupil]) {
   s.ellipse(-3.2, -14.4, 1.3, 4.6, shine); s.ellipse(-.6, -29.8, 2.6, .9, shine);
 }
 
+// Пёс Дружок, redrawn 2026-12-13 for the owner's review (python scripts/art/village/preview_kennel.py): sitting, facing
+// the viewer like the village residents (host-residents.js), with the silhouette built from curves — floppy ears that
+// hang past the cheeks, a pear-shaped body over two haunches, front legs as columns with toes, a white blaze on the
+// forehead and chest, a red collar with a gold tag. One figure for the live dog by the kennel (kennel_art.js) and,
+// with metal: true, for his statue (the bronze is laid on as a darker right side and light streaks on the left).
+// p: {base, light, dark, shine, pupil, nose, collar, tag, tongue}; tail: the wag angle in radians.
+export const DOG_FUR = {base: '#c08c55', light: '#f3e6cc', dark: '#7d5534', shine: '#ffffff', pupil: '#2f2a26',
+  nose: '#3a302b', collar: '#c9545c', tag: '#e7c56c', tongue: '#e48c8f'};
+export const metalDog = ([base, light, dark, shine, pupil]) =>
+  ({base, light, dark, shine, pupil, nose: pupil, collar: dark, tag: shine, tongue: null});
+
+export function dogFigure(s, p = DOG_FUR, {metal = false, tail = 0} = {}) {
+  const c = s.c;
+  // tail: curls up from behind the left haunch, its tip white
+  c.save(); c.translate(-5.4, -3.6); c.rotate(tail);
+  curve(s, ['M', 0, 0, 'Q', -7.6, -.6, -7.4, -8.4, 'Q', -6.2, -10.6, -5, -8.6, 'Q', -5.6, -3.6, .6, -2.6], p.dark);
+  curve(s, ['M', -7.5, -7.2, 'Q', -6.6, -10.8, -5, -8.6, 'Q', -6, -8.2, -6.2, -7], p.light);
+  c.restore();
+  // haunches and hind paws
+  s.ellipse(-5.2, -4.8, 4.6, 4.4, p.base); s.ellipse(5.2, -4.8, 4.6, 4.4, p.base);
+  s.ellipse(-7.4, -1, 2.6, 1.3, p.light); s.ellipse(7.4, -1, 2.6, 1.3, p.light);
+  // body: a pear from the neck down to the ground, the white chest in front
+  curve(s, ['M', -4.4, -18.6, 'Q', -8.2, -10, -6, -2.4, 'L', 6, -2.4, 'Q', 8.2, -10, 4.4, -18.6], p.base);
+  curve(s, ['M', -2.8, -17.6, 'Q', -4.2, -10.4, -2.2, -4, 'L', 2.2, -4, 'Q', 4.2, -10.4, 2.8, -17.6], p.light);
+  // front legs: rounded columns with white socks and two toe lines
+  for (const x of [-2.4, 2.4]) {
+    curve(s, ['M', x - 1.7, -9.6, 'L', x - 1.8, -1.6, 'Q', x, -.4, x + 1.8, -1.6, 'L', x + 1.7, -9.6], p.base);
+    s.ellipse(x, -1.3, 2.3, 1.4, p.light);
+    s.line(x - .6, -1.8, x - .6, -.7, p.dark, .45); s.line(x + .6, -1.8, x + .6, -.7, p.dark, .45);
+  }
+  s.line(0, -9, 0, -2.6, p.dark, .5);                                                            // between the legs
+  // collar and tag
+  bend(s, -4.7, -18.4, 0, -15.6, 4.7, -18.4, p.collar, 1.9);
+  s.ellipse(0, -15.4, 1.25, 1.35, p.tag);
+  // head with the white blaze up the forehead
+  s.ellipse(0, -24.6, 7.4, 6.6, p.base);
+  s.ellipse(0, -29.6, 5, 2.4, p.base);                                                           // round crown
+  curve(s, ['M', -.9, -31.4, 'Q', 0, -32.2, .9, -31.4, 'L', 1.6, -23.8, 'L', -1.6, -23.8], p.light);
+  // floppy ears: from the crown, hanging past the cheeks, tips rounded
+  for (const k of [-1, 1]) {
+    curve(s, ['M', k * 4, -30.4, 'Q', k * 10.2, -31, k * 10.4, -23.4, 'Q', k * 10.6, -18.4, k * 7.8, -18.8,
+      'Q', k * 6.2, -19.4, k * 6.4, -23.6, 'Q', k * 6.2, -27.6, k * 3.4, -28.6], p.dark);
+  }
+  // muzzle, tongue, nose, mouth
+  if (p.tongue) curve(s, ['M', -1.2, -19.8, 'Q', -1.4, -17.6, 0, -17.5, 'Q', 1.4, -17.6, 1.2, -19.8], p.tongue);
+  s.ellipse(-1.6, -21, 2.7, 2.3, p.light); s.ellipse(1.6, -21, 2.7, 2.3, p.light);
+  curve(s, ['M', -1.8, -23.2, 'Q', 0, -24, 1.8, -23.2, 'Q', 1.4, -21.4, 0, -21.2, 'Q', -1.4, -21.4, -1.8, -23.2], p.nose);
+  if (!metal) s.ellipse(-.6, -23.1, .55, .3, p.shine);
+  bend(s, 0, -21.2, -.4, -20, -1.8, -20.2, p.dark, .5); bend(s, 0, -21.2, .4, -20, 1.8, -20.2, p.dark, .5);
+  // eyes with a light glint and soft brows
+  for (const k of [-1, 1]) {
+    s.ellipse(k * 3, -25.6, 1.15, 1.4, p.pupil);
+    if (!metal) s.ellipse(k * 3 + .35, -26.1, .4, .45, p.shine);
+    bend(s, k * 4.2, -28, k * 3, -28.6, k * 1.9, -28, p.dark, .5);
+  }
+  if (metal) {                                       // cast bronze: the right side in shade, light streaks on the left
+    curve(s, ['M', 4.6, -17.8, 'Q', 7.8, -10, 6, -2.6, 'L', 4.6, -2.6, 'Q', 6, -10, 3.4, -17.6], p.dark);
+    bend(s, -4.6, -16.6, -6.4, -11.6, -5.4, -6.4, p.shine, .7); bend(s, -8.2, -6.6, -7.4, -8.6, -5.4, -9, p.shine, .6);
+    bend(s, -3.6, -29.4, -1.6, -30.8, .4, -30.6, p.shine, .7);
+  }
+}
+
 // Медведь Пух as the village knows him (crew.js pooh: body, belly, round ears, muzzle) with his honey pot
 // (icons.svg #avatar_bear) held on the belly.
 function bear(s, [base, light, dark, shine, pupil]) {

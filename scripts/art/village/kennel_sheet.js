@@ -5,8 +5,9 @@
 import {makeS, B} from './common.js';
 import {teamSprites, crewLayout} from '/static/scene_expansion.js';
 import {compareDepth} from '/static/scene_map.js';
-import {kennelWithDog, sittingDog} from '/static/kennel_art.js';
-import {residentStatue} from '/static/feather_shop_art.js';
+import {kennelWithDog} from '/static/kennel_art.js';
+import {residentStatue, dogFigure, metalDog} from '/static/feather_shop_art.js';
+import {METAL, pedestal, slab} from '/static/owl_statue_art.js';
 
 const P = (x, y) => ({x: (x - y) * 36, y: (x + y) * 18});
 const CATALOG = {helpers: {watchdog: {role: 'guard'}, rabbit_gardener: {role: 'sow'}, hedgehog: {role: 'water'}}};
@@ -66,21 +67,21 @@ export async function render({scale = 2} = {}) {
     c.fillStyle = '#b9b39d'; c.fillRect(W / 2 - 1, y0, 2, rowH);
     y0 += rowH;
   }
-  title('Крупно: будка днём, ночью; живой пёс рядом со статуей из «Лавки Филиныча»', y0);
+  title('Крупно: статуя пса сейчас и новая, новый пёс, будка днём и ночью', y0);
   y0 += head;
   const big = (i, n, draw, night) => {
     const cw = W / n, cx = i * cw + cw / 2, cy = y0 + 170;
     c.save(); c.beginPath(); c.rect(i * cw, y0, cw, closeH); c.clip();
-    c.translate(cx, cy); c.scale(3.2, 3.2);
+    c.translate(cx, cy); c.scale(2.9, 2.9);
     for (let y = -1; y <= 0; y++) for (let x = -1; x <= 0; x++) s.tile(x + .02, y - .02, (x + y) % 2 ? '#bfd39e' : '#c6d9a9');
     draw(); c.restore();
     if (night) tint(c, i * cw, y0, cw, closeH);
   };
-  big(0, 4, () => kennelWithDog(s, {night: false}));
-  big(1, 4, () => kennelWithDog(s, {night: true}), true);
-  big(2, 4, () => { c.translate(-8, 4); c.scale(1.5, 1.5); s.shadow(0, 0, 9, 3.6); sittingDog(s); });
-  big(3, 4, () => residentStatue(s, 'dog_statue'));
-  caption('днём', W / 8, y0 + closeH - 10); caption('ночью', 3 * W / 8, y0 + closeH - 10);
-  caption('пёс крупно', 5 * W / 8, y0 + closeH - 10); caption('его статуя (уже в игре)', 7 * W / 8, y0 + closeH - 10);
+  big(0, 5, () => residentStatue(s, 'dog_statue'));
+  big(1, 5, () => { slab(s); pedestal(s, -22); c.translate(0, -22); dogFigure(s, metalDog(METAL.bronze), {metal: true}); });
+  big(2, 5, () => { c.translate(0, 6); c.scale(1.3, 1.3); s.shadow(0, 0, 9, 3.6); dogFigure(s); });
+  big(3, 5, () => kennelWithDog(s, {night: false}));
+  big(4, 5, () => kennelWithDog(s, {night: true}), true);
+  ['статуя сейчас', 'статуя новая', 'пёс новый', 'будка днём', 'будка ночью'].forEach((t, i) => caption(t, (i + .5) * W / 5, y0 + closeH - 10));
   return {sheet: cv.toDataURL('image/png')};
 }

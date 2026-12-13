@@ -6,7 +6,7 @@
 
 export const TIERS = ['plaque', 'bronze', 'silver', 'gold'];
 // base, light, dark, shine, pupil — bronze, silver and gold as the trophies have them
-const METAL = {
+export const METAL = {
   bronze: ['#a8743f', '#c4925a', '#7c542e', '#f0c88a', '#5a3d22'],   // darker than the live owl (#a58b65), so it reads as cast
   silver: ['#b6c5bf', '#d5dfd4', '#899d94', '#f2f7f0', '#5f7169'],
   gold: ['#d8b360', '#f0d878', '#b88f2f', '#fff6cc', '#8f6c22'],
@@ -37,10 +37,25 @@ function owl(s, [base, light, dark, shine, pupil]) {
   s.ellipse(-3.9, -14.5, 1.5, 5.2, shine); s.ellipse(-.6, -30.9, 2.6, .9, shine);
 }
 
+// The trophies' stone slab with its shadow, at the tile centre.
+function slab(s) {
+  s.shadow(0, 2, 24, 8);
+  rect(s, -18, -5, 36, 9, '#b1ae94', 2);
+}
+// A cast statue's pedestal on the slab, its top at ``top`` (the figure stands there), with the brass name plate.
+// Shared with the residents' statues of «Лавка Филиныча».
+export function pedestal(s, top) {
+  rect(s, -12, top + 2, 24, -top - 4, '#d0c8aa', 2);       // pedestal
+  rect(s, -13, top, 26, 4, '#ddd6bd', 2);                   // its cap
+  rect(s, -12, top + 2, 5, -top - 4, '#dcd5bb', 2);         // lit left edge
+  rect(s, -6.5, top + 7, 13, 7, BRASS, 1.5);                // the name plate
+  for (const y of [top + 9, top + 11.5]) s.line(-4, y, 4, y, '#9c7d34', .9);
+}
+export {slab};
+
 // One statue at the local origin (the tile centre), the caller translates. ``time`` drives the gold glint only.
 export function owlStatue(s, tier) {
-  s.shadow(0, 2, 24, 8);
-  rect(s, -18, -5, 36, 9, '#b1ae94', 2);                 // the trophies' stone slab
+  slab(s);
   if (tier === 'plaque') {                                  // 30 days: a stone stele with Филиныч carved in it
     rect(s, -12, -12, 24, 8, '#d0c8aa', 2);
     const c = s.c; c.save(); c.beginPath(); c.roundRect(-10, -40, 20, 30, 9); c.fillStyle = '#c9c2a8'; c.fill();
@@ -56,11 +71,7 @@ export function owlStatue(s, tier) {
   }
   const m = METAL[tier], k = tier === 'bronze' ? 1.05 : tier === 'silver' ? 1.12 : 1.2;
   const top = tier === 'bronze' ? -22 : -25;
-  rect(s, -12, top + 2, 24, -top - 4, '#d0c8aa', 2);       // pedestal
-  rect(s, -13, top, 26, 4, '#ddd6bd', 2);                   // its cap
-  rect(s, -12, top + 2, 5, -top - 4, '#dcd5bb', 2);         // lit left edge
-  rect(s, -6.5, top + 7, 13, 7, BRASS, 1.5);                // the plate «Филиныч»
-  for (const y of [top + 9, top + 11.5]) s.line(-4, y, 4, y, '#9c7d34', .9);
+  pedestal(s, top);
   const c = s.c; c.save(); c.translate(0, top); c.scale(k, k); owl(s, m); c.restore();
   if (tier === 'gold') {                                     // a slow glint on the head, like the cup's
     const g = .5 + .5 * Math.sin((s.time || 0) * 2.4);

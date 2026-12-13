@@ -351,3 +351,24 @@ test('a needed good names where it comes from: workshop with its recipes, beds, 
  assert.deepEqual(N.itemSources('prize',cat),[]);
  assert.deepEqual(N.itemSources('hay',null),[]);
 });
+
+test('a calling good stays out of sight of other farms: catalogue, building info, «где взять» (FARM_CALLINGS.md, stage 2)',async()=>{
+ const N=await load();
+ const cat={...catalog,callings:[{id:'breeder',name:'Селекционер'},{id:'builder',name:'Мастер-строитель'}],
+  crops:{...catalog.crops,giant_pumpkin:{id:'giant_pumpkin',name:'Тыква-великан',level:50,cost:46,calling:'breeder'}},
+  recipes:{...catalog.recipes,carved_frame:{name:'Резной наличник',building:'mill',inputs:{wood:4},outputs:{carved_frame:1},calling:'builder'}},
+  items:{...catalog.items,giant_pumpkin:{name:'Тыква-великан',calling:'breeder'},carved_frame:{name:'Резной наличник',calling:'builder'}}};
+ const breeder={...me,level:60,callings:{main:'breeder',second:null,craft_rank:3,all:{breeder:{rank:3}}}};
+ const has=(m,k)=>N.catalogEntries(cat,m,[],rows).some(x=>x.key===k);
+ assert.equal(has(me,'crop:giant_pumpkin'),false,'a farm without the calling never sees the sort');
+ assert.equal(has(breeder,'crop:giant_pumpkin'),true);
+ const hidden=r=>!!r.calling&&r.calling!=='breeder';
+ const mill=N.catalogEntries(cat,breeder,[],rows).find(x=>x.key==='b:mill');
+ const info=N.entryInfo(mill,cat,breeder,{hidden,purpose:()=>'',duration:s=>`${s} с`,levelEffect:()=>''});
+ assert.ok(JSON.stringify(N.entryInfo(mill,cat,breeder,{purpose:()=>'',duration:s=>`${s} с`,levelEffect:()=>''})).includes('Резной наличник'),'without the filter the recipe is listed');
+ assert.ok(!JSON.stringify(info).includes('Резной наличник'),'the building info leaves out another calling\'s recipe');
+ const frame=N.itemSources('carved_frame',cat,hidden);
+ assert.deepEqual(frame.map(s=>s.kind),['note'],'no workshop for a farm that cannot make it, only the note');
+ assert.match(frame[0].text,/«Мастер-строитель» с 3-го ранга\. У соседей — подарком или в их лавке\./);
+ assert.deepEqual(N.itemSources('carved_frame',cat).map(s=>s.kind),['building','note'],'the maker sees the workshop');
+});

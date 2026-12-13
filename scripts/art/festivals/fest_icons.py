@@ -11,7 +11,6 @@ One festival per run, in calendar order (FARM_FESTIVALS_DESIGN 9.8, 2026-11-19 n
 from __future__ import annotations
 
 import argparse
-import hashlib
 import math
 import re
 import sys
@@ -330,16 +329,7 @@ def check(syms: dict) -> None:
 
 def install(syms: dict) -> str:
     """Refresh existing symbols in place; new ones go after the last festival symbol, one per line."""
-    src = ICONS.read_text(encoding='utf-8')
-    for sid, sym in syms.items():
-        pat = re.compile(r'<symbol id="%s".*?</symbol>' % re.escape(sid), re.S)
-        if pat.search(src):
-            src = pat.sub(lambda m: sym, src, count=1)
-        else:
-            last = [m for m in re.finditer(r'<symbol id="fest_[^"]+".*?</symbol>', src, re.S)][-1]
-            src = src[:last.end()] + '\n' + sym + src[last.end():]
-    ET.fromstring(src)
-    ICONS.write_text(src, encoding='utf-8', newline='')
+    digest = harness.install_icons(syms, after='fest_[^"]+')
     js = FEST_JS.read_text(encoding='utf-8')
     for sid in syms:
         js = re.sub(r"%s:'fest_posid_[a-z_]+'," % re.escape(sid), '', js)
@@ -350,7 +340,7 @@ def install(syms: dict) -> str:
     body = re.sub(r'\n[ \t]*//[^\n]*(?=\n[ \t]*//|\n?$)', '', body)   # a festival's heading with nothing under it
     js = head + sep + body + end + rest
     FEST_JS.write_text(js, encoding='utf-8', newline='')
-    return hashlib.sha256(src.encode()).hexdigest()
+    return digest
 
 
 def sheet(syms: dict, title: str) -> str:

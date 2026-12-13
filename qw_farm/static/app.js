@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261213-crew';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261213-frames';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -19,12 +19,12 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261213-rows-market';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261213-callings';
+import * as NAV from './farm_nav.js?v=20261213-goods';
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
 import {drawPlotCard} from './lumberjack_art.js';
 import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261213-landfest';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261212-stars';
-import {CLASS_LABEL,LONG_HINT,cropLock,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261210-dye-beds';
+import {CLASS_LABEL,LONG_HINT,cropLock,callingOpen,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261213-goods';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
 // The Telegram bridge (SDK, safe-area, fullscreen, BackButton, header colors) is the shared shell: window.QW from /app/shell/qw-shell.js.
 const QW=globalThis.QW;
@@ -208,7 +208,7 @@ const own=()=>S.farm?.is_owner;
 const plantationLevel=()=>S.catalog?.plantations?.steps?.[1]?.level;
 const now=()=>Date.now()/1000+(S.offset||0);
 const el=(tag,txt,cls)=>{let n=document.createElement(tag);if(txt!==undefined&&txt!==null)n.textContent=txt;if(cls)n.className=cls;return n;};
-const icon=id=>{const n=document.createElementNS('http://www.w3.org/2000/svg','svg'),u=document.createElementNS(n.namespaceURI,'use');n.setAttribute('viewBox','0 0 48 48');n.setAttribute('aria-hidden','true');u.setAttribute('href',`/app/farm/assets/icons.svg?v=20261213-crew#${FEST.iconId(id)}`);n.append(u);return n;};
+const icon=id=>{const n=document.createElementNS('http://www.w3.org/2000/svg','svg'),u=document.createElementNS(n.namespaceURI,'use');n.setAttribute('viewBox','0 0 48 48');n.setAttribute('aria-hidden','true');u.setAttribute('href',`/app/farm/assets/icons.svg?v=20261213-goods#${FEST.iconId(id)}`);n.append(u);return n;};
 const displayDate=(date,options)=>globalThis.QW?.prefs?.formatDate?.(date,'ru-RU',options)??date.toLocaleString('ru-RU',options);
 function lakeDoorArt(){const n=document.createElementNS('http://www.w3.org/2000/svg','svg');n.setAttribute('class','lake-door-art');n.setAttribute('viewBox','0 0 160 68');n.setAttribute('preserveAspectRatio','xMidYMid slice');n.setAttribute('aria-hidden','true');n.setAttribute('focusable','false');n.innerHTML='<defs><clipPath id="lake-card-clip"><rect width="160" height="68" rx="13"/></clipPath><linearGradient id="lake-sky" x2="0" y2="1"><stop stop-color="#dcebd1"/><stop offset="1" stop-color="#f3eacb"/></linearGradient><linearGradient id="lake-water" x2="0" y2="1"><stop stop-color="#8ec7c1"/><stop offset="1" stop-color="#5d9d9c"/></linearGradient></defs><g clip-path="url(#lake-card-clip)"><rect width="160" height="68" fill="url(#lake-sky)"/><circle cx="125" cy="15" r="8" fill="#f6d47d" opacity=".82"/><path d="M0 34 24 16l25 19 28-22 34 24 23-15 26 17v29H0Z" fill="#9bb68b"/><path d="M0 43q25-11 48 0t47 0 65 0v34H0Z" fill="#6f966d"/><path d="M0 47q25-9 49 0t47 0 64 0v25H0Z" fill="url(#lake-water)"/><path d="M8 52q12-4 23 0t23 0m18 0q12-4 23 0t23 0m-73 9q11-3 22 0t22 0m36-7q10-3 20 0" fill="none" stroke="#d4ebe1" stroke-width="1.7" stroke-linecap="round" opacity=".85"/><path d="M8 45V29m0 11-5-7m5 4 5-7m-1 15V33m0 8 5-7m-5 4-4-6m135 12V28m0 13-5-7m5 4 5-7m-1 11V34m0 8 5-7m-5 4-4-6" fill="none" stroke="#547952" stroke-width="2" stroke-linecap="round"/><path d="M65 45q10-7 20 0-10 7-20 0Z" fill="#f0d39a" stroke="#7c795a" stroke-width="1.2"/><path d="m82 44 5-4v10l-5-4" fill="#e7c27a"/><circle cx="72" cy="45" r="1" fill="#365b4c"/><path d="M73 23q5-5 10 0m-7 5q4-4 8 0" fill="none" stroke="#fff8df" stroke-width="1.5" stroke-linecap="round" opacity=".9"/></g>';return n;}
 // Филиныч dressed from «Лавка Филиныча» on the cards and in the hint bubble (filinychLooks: next to the village figures).
@@ -309,7 +309,7 @@ function sourceDialog(id,need){
  const go=fn=>()=>{$('dialog').close();fn();};
  w.append(el('p',need&&have<need?`На складе ${fmt(have)} из ${fmt(need)} — не хватает ${fmt(need-have)}.`:`На складе ${fmt(have)}.`,'note'));
  const row=(title,sub,action)=>{const r=el('div',null,'qw-action-row source-row'),t=el('div',null,'source-copy');t.append(el('strong',title));for(const line of [].concat(sub||[]))t.append(el('small',line));r.append(t);if(action)r.append(action);w.append(r);};
- const sources=NAV.itemSources(id,S.catalog);
+ const sources=NAV.itemSources(id,S.catalog,recipeHidden);
  for(const s of sources){
   if(s.kind==='building'){const b=S.catalog.buildings?.[s.building]||{},name=b.name||s.building,built=(S.me?.objects||[]).some(o=>o.type===s.building);
    const sub=s.recipes.map(r=>`«${r.name}»${Object.keys(r.inputs).length?` — ${list(r.inputs)}`:''}, ${MERCH.duration(r.seconds)}${r.level>lvl?`, с ${r.level} ур.`:''}`);
@@ -798,7 +798,7 @@ function showSeedCard(ms=0){seedCardVisible=true;clearTimeout(seedCardTimer);upd
 function hideSeedCard(){clearTimeout(seedCardTimer);seedCardVisible=false;$('seedcard').hidden=true;}
 // [лента][Всё]: the seeds scroll in #seed-track; «Всё» is the bar's own last block, so it never covers the last seeds.
 function renderSeeds(){const bar=$('seedbar'),parent=$('seed-track'),scroll=parent.scrollLeft;parent.replaceChildren();bar.querySelector('#catalog-button')?.remove();bar.querySelector('#fert-toggle')?.remove();bar.hidden=!own();$('quick-stack').hidden=!own();$('harvest-all').hidden=!own();$('harvest-status').hidden=!own();updateSeedCard();updateRepeat();if(!own())return;
- for(let c of sortSeeds(Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard),S.me.level,expeditionsDone())){let lock=cropLock(c,S.me.level,expeditionsDone()),locked=!!lock,st=seedStats(c,S.catalog.items[c.id].price,S.speed,S.catalog.crop_classes),b=button(null,()=>{S.seed=c.id;renderSeeds();showSeedCard(2600);document.body.classList.remove('panel-open');},`seed ${S.seed===c.id?'active':''} cls-${st.cls}`,locked);b.addEventListener('pointerenter',()=>{if(c.id===S.seed)showSeedCard(2600);});b.addEventListener('pointerleave',()=>{if(c.id===S.seed)hideSeedCard();});b.addEventListener('focus',()=>{if(c.id===S.seed)showSeedCard(2600);});b.addEventListener('blur',()=>{if(c.id===S.seed)hideSeedCard();});const details=el('small',null,'seed-details');if(locked)details.append(el('span',lock.short));else details.append(el('span',`${fmt(c.cost)} мон.`),el('span',seedTimeText(st.seconds)));b.append(icon(c.id),el('span',c.name),details);b.dataset.class=st.cls;b.setAttribute('aria-label',locked?`${c.name}: ${lock.long}`:seedLine(c,st));bindInfoPress(b,()=>({kind:'crop',id:c.id,name:c.name,level:c.level,locked,lock:locked?lock.short:''}));parent.append(b);}
+ for(let c of sortSeeds(bedCrops(),S.me.level,expeditionsDone())){let lock=cropLock(c,S.me.level,expeditionsDone()),locked=!!lock,st=seedStats(c,S.catalog.items[c.id].price,S.speed,S.catalog.crop_classes),b=button(null,()=>{S.seed=c.id;renderSeeds();showSeedCard(2600);document.body.classList.remove('panel-open');},`seed ${S.seed===c.id?'active':''} cls-${st.cls}`,locked);b.addEventListener('pointerenter',()=>{if(c.id===S.seed)showSeedCard(2600);});b.addEventListener('pointerleave',()=>{if(c.id===S.seed)hideSeedCard();});b.addEventListener('focus',()=>{if(c.id===S.seed)showSeedCard(2600);});b.addEventListener('blur',()=>{if(c.id===S.seed)hideSeedCard();});const details=el('small',null,'seed-details');if(locked)details.append(el('span',lock.short));else details.append(el('span',`${fmt(c.cost)} мон.`),el('span',seedTimeText(st.seconds)));b.append(icon(c.id),el('span',c.name),details);b.dataset.class=st.cls;b.setAttribute('aria-label',locked?`${c.name}: ${lock.long}`:seedLine(c,st));bindInfoPress(b,()=>({kind:'crop',id:c.id,name:c.name,level:c.level,locked,lock:locked?lock.short:''}));parent.append(b);}
  for(const k of MERCH.seedPacks(S.catalog,stock,S.me.level)){const b=button(null,()=>{S.seed=k.id;renderSeeds();document.body.classList.remove('panel-open');},`seed ${S.seed===k.id?'active':''} cls-pack`);b.dataset.seedPack=k.id;const d=el('small',null,'seed-details');d.append(el('span','из пакета'),el('span',`осталось ${k.left}`));b.append(icon(k.id),el('span',k.name),d);b.setAttribute('aria-label',`${k.name}: посадить из пакета, осталось ${k.left}`);parent.append(b);}
  // «Недавнее»: the last placed buildings, trees, decor and roads, one tap back to placement (E1 variant B).
  const recent=recentEntries();
@@ -827,7 +827,7 @@ function tapMachine(id){const plan=planTap(id,S.lastRun,S.me,S.catalog,now());
  if(plan){runPlan(plan);return;}
  const spec=S.catalog.equipment[id],box=el('div');
  if(id==='tractor'){const [w,sel]=field('Культура для трактора','select');
-  for(const crop of sortSeeds(Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard),S.me.level,expeditionsDone()).filter(c=>!cropLock(c,S.me.level,expeditionsDone()))){const st=seedStats(crop,S.catalog.items[crop.id].price,S.speed,S.catalog.crop_classes),o=el('option',`${crop.name} · ${st.label} · ${timeText(st.seconds)} · ${crop.cost} мон.`);o.value=crop.id;sel.append(o);}
+  for(const crop of sortSeeds(bedCrops(),S.me.level,expeditionsDone()).filter(c=>!cropLock(c,S.me.level,expeditionsDone()))){const st=seedStats(crop,S.catalog.items[crop.id].price,S.speed,S.catalog.crop_classes),o=el('option',`${crop.name} · ${st.label} · ${timeText(st.seconds)} · ${crop.cost} мон.`);o.value=crop.id;sel.append(o);}
   sel.value=[...sel.options].some(o=>o.value===S.seed)?S.seed:sel.options[0]?.value;box.append(w,el('p','Засеет свободные грядки (до 24 за рейс). В следующий раз машина по нажатию повторит этот рейс сама.','note'));
   modal(spec.name,box,[button('Засеять',safe(async()=>{const plan=planMachine({machine:id,crop:sel.value,replant:false},S.me,S.catalog,now());if(!plan.ok){toast(plan.why,true);return;}$('dialog').close();await runPlan(plan);}),'primary')]);return;}
  const [w,replant]=checkbox('Сразу пересеять те же культуры',true);box.append(w,el('p','Уберёт готовые зерновые (до 24 грядок за рейс). В следующий раз машина по нажатию повторит этот рейс сама.','note'));
@@ -1079,7 +1079,7 @@ function renderInventory(p){heading('Склад и лавка',gf('ВСЁ, ЧТ�
  if(!S.me.listings.length)note('Нажми «Ещё» у товара, чтобы выставить его.',p);
  for(let lot of S.me.listings){let c=card(itemName(lot.item),`${lot.qty} шт. × ${lot.unit_price} мон.` ,lot.item);c.append(button('Вернуть на склад',()=>command('cancel_listing',{listing:lot.id}),'secondary small'));p.append(c);}
  p.append(button('Нужны семена на новый старт?',()=>command('rescue'),'text-button'));}
-function invRow(id,qty){let row=el('div',null,'item-row'),txt=el('div',null,'item-copy'),actions=el('div',null,'row-actions');txt.append(el('strong',`${itemName(id)} ×${fmt(qty)}`),el('small',MERCH.isBound(S.catalog,id)?MERCH.BOUND_NOTE:`${Math.floor(S.catalog.items[id].price*(100+barnBonus())/100)} монет за штуку`));if(!MERCH.isBound(S.catalog,id))actions.append(button('−1',()=>command('sell',{item:id,qty:1}),'secondary small'),button('Ещё',()=>itemDialog(id,qty),'light small'));row.append(icon(id),txt,actions);return row;}
+function invRow(id,qty){let row=el('div',null,'item-row'),txt=el('div',null,'item-copy'),actions=el('div',null,'row-actions');txt.append(el('strong',`${itemName(id)} ×${fmt(qty)}`),el('small',MERCH.isBound(S.catalog,id)?MERCH.BOUND_NOTE:`${Math.floor(S.catalog.items[id].price*(100+barnBonus())/100)} монет за штуку`));const use=S.catalog.items[id]?.use;if(use)txt.append(button(use,()=>command('calling_use',{item:id}),'secondary small item-use'));if(!MERCH.isBound(S.catalog,id))actions.append(button('−1',()=>command('sell',{item:id,qty:1}),'secondary small'),button('Ещё',()=>itemDialog(id,qty),'light small'));row.append(icon(id),txt,actions);return row;}
 function invPaintList(list,rows){list.replaceChildren(...(rows.length?rows.map(([id,q])=>invRow(id,q)):[el('p','Ничего не нашлось','note')]));}
 function invBar(label,chips,cur,pick){const g=el('div',null,'find-filters inv-filters');g.setAttribute('role','group');g.setAttribute('aria-label',label);for(const [id,name,n] of chips){const b=el('button');b.type='button';b.setAttribute('aria-pressed',String(cur===id));b.append(el('span',name),el('span',String(n),'count'));b.onclick=()=>pick(id);g.append(b);}
  // The row scrolls sideways without a scrollbar: the mouse wheel moves it on a PC (only when it can move, so the dialog keeps its own wheel otherwise).
@@ -1153,7 +1153,7 @@ function placeEntry(e){
 function entryInfoNode(e){
  // duration() already applies the server speed, so raw catalogue seconds go in.
  const o=NAV.entryInfo(e,S.catalog,S.me,{duration,
-  purpose:type=>buildingPurpose(type,S.catalog,dyeLocked),rent:e.kind==='tree'?ORCH.rentSummary(ORCH.view(S.me)):null,levelEffect:(k,lv,t)=>levelEffect(k,lv,t)});
+  hidden:recipeHidden,purpose:type=>buildingPurpose(type,S.catalog,recipeHidden),rent:e.kind==='tree'?ORCH.rentSummary(ORCH.view(S.me)):null,levelEffect:(k,lv,t)=>levelEffect(k,lv,t)});
  if(!o)return null;
  const box=el('div',null,'entry-info'),head=el('div',null,'entry-info-head'),pic=el('span',null,'entry-info-pic');pic.append(entryPicture(e,'entry-info-thumb',120,90));
  const t=el('div');t.append(el('p',o.lead,'entry-info-lead'));if(e.locked&&e.lock)t.append(el('p',e.lock,'entry-info-lock'));head.append(pic,t);box.append(head);
@@ -1361,7 +1361,7 @@ function renderPlacement(){let n=$('placement'),p=S.placing;if(!p){n.hidden=true
  const sub=p.obj?'Перемещение бесплатно':tree?`Дерево · ${p.spec.cost?`${fmt(p.spec.cost)} мон.`:'саженец'} · 1×1`:`${p.spec.w||1}×${p.spec.h||1} · ${payment}`;
  copy.append(el('strong',p.obj?`Переместить: ${objName(p.obj)}`:tree?tree.name:p.spec.name),el('small',sub));head.append(copy);
  n.replaceChildren(head);
- const purpose=!p.obj&&!tree&&p.spec.id?buildingPurpose(p.spec.id,S.catalog,dyeLocked):[];if(purpose.length)n.append(el('p',purpose.join(' '),'note placement-purpose'));
+ const purpose=!p.obj&&!tree&&p.spec.id?buildingPurpose(p.spec.id,S.catalog,recipeHidden):[];if(purpose.length)n.append(el('p',purpose.join(' '),'note placement-purpose'));
  if(tree&&!p.obj&&tree.options.length>1){const g=el('div',null,'qw-btn-group placement-options');g.setAttribute('role','group');g.setAttribute('aria-label','Чем оплатить саженец');
   for(const opt of tree.options){const label=opt.voucher==='free'?`Саженец ×${opt.qty}`:opt.voucher?`Талон · ${fmt(opt.price)} мон.`:`${fmt(opt.price)} мон.`,b=button(label,()=>{if(p.committing)return;p.spec=ORCH.plantSpec(tree,opt,S.catalog);if(scene.placement)scene.placement.spec=p.spec;renderPlacement();},'',p.committing||opt.price>S.me.coins);b.setAttribute('aria-pressed',String((p.spec.tree.voucher||null)===(opt.voucher||null)));b.title=opt.label;g.append(b);}
   n.append(g);}
@@ -1486,11 +1486,11 @@ function renderObject(p){let o=S.farm.objects.find(o=>o.id===S.selected);if(!o){
  else if(!own()){note('Владелец занимается производством сам. Найди растущую грядку, чтобы помочь.',p);renderVisitActions(p);return;}
  else if(o.type==='barn'){note('Здесь сохраняется весь урожай. Ограничения вместимости нет: улучшенный склад приносит больше монет при продаже.',p);renderMinigame('barn',p);renderProjectBarnShelf(p);p.append(button('Открыть склад',()=>selectTab('inventory'),'primary wide'));upgradeCard(o,p);}
  else {
-  const purpose=buildingPurpose(o.type,S.catalog,dyeLocked);if(purpose.length)note(purpose.join(' '),p);
+  const purpose=buildingPurpose(o.type,S.catalog,recipeHidden);if(purpose.length)note(purpose.join(' '),p);
   if(o.type==='cellar')renderWineAging(o,p);
   let animal=Object.values(S.catalog.animals).find(a=>a.building===o.type);
   if(animal){let c=card(animal.name,'Помощник может повторять кормление на активной смене.',Object.keys(animal.outputs)[0]);if(!o.animal)c.append(button(`Поселить за ${animal.cost} монет`,()=>command('buy_animal',{object:o.id,animal:animal.id}),'primary wide',S.me.coins<animal.cost));else{const repeatOn=o.animal_repeat??true,repeat=repeatToggle(`кормления ${animal.name.toLowerCase()}`,repeatOn,()=>command('set_animal_repeat',{object:o.id,enabled:!repeatOn})),usesGrass=!!animal.inputs?.feed;if(usesGrass){const [wrap,toggle]=checkbox('Кормить травой',o.grass_feed!==false);wrap.classList.add('grass-feed-toggle');toggle.onchange=()=>command('grass_feed',{object:o.id,enabled:toggle.checked});c.append(wrap);}if(o.animal_job){c.append(el('p','Продукция будет готова через:','note'),timer(o.animal_job.ready_at),goods(o.animal_job.outputs,false));const actions=el('div',null,'qw-btn-row animal-production-actions');actions.append(repeat,button('Забрать продукцию',()=>command('collect_animal',{object:o.id}),'primary',o.animal_job.ready_at>now()));c.append(actions);}else{let bt=batchOf(animal,o),feed=bt.inputs.feed||0,grassUsed=usesGrass&&o.grass_feed!==false?Math.min(feed,Math.floor(stock('grass')/2)):0,needs={...bt.inputs};if(grassUsed)needs.feed=feed-grassUsed;c.append(goods(bt.inputs));if(grassUsed)c.append(el('p',`Луговая трава ×${grassUsed*2} заменит зерносмесь ×${grassUsed}.`,'note'));c.append(el('p',`Одна порция: ${duration(bt.seconds)} → ${Object.entries(bt.outputs).map(([id,q])=>`${itemName(id)} ×${q}`).join(', ')}`,'note'));const actions=el('div',null,'qw-btn-row animal-production-actions');actions.append(repeat,button('Накормить',()=>command('feed',{object:o.id}),'primary',!enough(needs)));c.append(actions);}note('Повтор выполняет помощник-животновод на активной смене; без него настройка ждёт.',c);}p.append(c);upgradeCard(o,p);}
-  const recipes=Object.values(S.catalog.recipes).filter(r=>r.building===o.type&&!dyeLocked(r));
+  const recipes=Object.values(S.catalog.recipes).filter(r=>r.building===o.type&&!recipeHidden(r));
    if(recipes.length){note(`Мастерская ${lvlOf(o)} уровня · ${o.jobs.length} / ${slotsOf(o)} мест занято`,p);{const mem=recipeMemory(o);if(mem.length){const t=now(),hasMasterOnShift=Object.entries(S.me.helpers||{}).some(([id,helper])=>{const spec=S.catalog.helpers?.[id],shift=helper.shift,z=helper.zone;return spec?.role==='craft'&&shift?.status==='working'&&shift.until>t&&shift.remaining>0&&(!z||(o.x<z.x+z.w&&o.x+o.w>z.x&&o.y<z.y+z.h&&o.y+o.h>z.y));});note(`Автоповтор включён: ${mem.map(id=>S.catalog.recipes[id].name).join(', ')}.`,p);if(!hasMasterOnShift)note('Повтор ждёт мастера на активной смене в зоне этой мастерской.',p);else if(o.jobs.length>=slotsOf(o))note('Повтор ждёт свободного места в очереди.',p);else if(!mem.some(id=>enough(NAV.recipeInputs(S.catalog.recipes[id],o.level))))note('Повтор ждёт сырьё.',p);else note('Мастер повторит включённые рецепты, если хватит смены и лимита действий.',p);const pending=mem.filter(id=>!o.jobs.some(j=>j.recipe===id));if(pending.length){const box=el('div',null,'repeat-chips qw-btn-stack');for(const id of pending){const chip=repeatToggle(S.catalog.recipes[id].name,true,()=>command('set_recipe_repeat',{object:o.id,recipe:id,enabled:false}));chip.append(el('span',S.catalog.recipes[id].name));box.append(chip);}p.append(box);}}else note('Автоповтор выключен. Включи его круговой стрелкой рядом с партией.',p);}
    const readyCount=o.jobs.filter(j=>j.ready_at<=now()).length;
    if(readyCount>=2)p.append(button(`Забрать всё готовое · ${readyCount}`,()=>command('collect_building',{object:o.id}),'primary wide'));
@@ -1517,6 +1517,11 @@ function recipeLock(r){return typeof MERCH==='undefined'?null:MERCH.scrollLock(r
 const dyeSealed=()=>(S.me?.dyeworks?.recipes||[]).map(r=>r.recipe);
 // A note the farm has not learned yet stays out of the workshop: the farm never says where the riddles are (owner 2026-11-20).
 const dyeLocked=r=>!!r.dyeworks&&!dyeSealed().includes(r.dyeworks);
+// What this farm never sees: an unlearned dyer's note and another calling's own good (FARM_CALLINGS.md, stage 2) — the workshop,
+// its description, the catalogue info and «где взять» all leave them out, so no text promises what the farm cannot make.
+const recipeHidden=r=>dyeLocked(r)||!callingOpen(r,S.me?.callings);
+// The bed crops of the seed strip and the catalogue: no exotic seed, no orchard fruit, no other calling's sort.
+const bedCrops=()=>Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard&&callingOpen(c,S.me?.callings));
 // Every dyeworks recipe a learned note opens (the mordant note also opens «Протрава на квасцах»), each note's own recipe first.
 function dyeRecipes(){return dyeSealed().flatMap(id=>Object.values(S.catalog?.recipes||{}).filter(x=>x.building==='dyeworks'&&x.dyeworks===id).sort((a,b)=>(a.id!==id)-(b.id!==id)));}
 // One row builder for every workshop card, so the Красильня screen cannot offer what the server would refuse (level, scroll, full queue).
@@ -1529,7 +1534,7 @@ function recipeRow(o,r){
  row.append(info,button(lock?lock.label:o&&lv>S.me.level?`Нужен ${lv} уровень`:'В очередь',()=>command('queue',{object:o&&o.id,recipe:r.id}),'secondary recipe-go',!o||!!lock||lv>S.me.level||!enough(inputs)||o.jobs.length>=slotsOf(o)));
  return [row,lock];
 }
-const recipeLevel=r=>{if(r.scroll&&!(S.me?.merchant?.scrolls||[]).includes(r.scroll))return 1e6;if(dyeLocked(r))return 1e6;const t=r.teach;return t&&(S.me?.lessons?.[t.track]||0)>=t.step?Math.max(1,r.level-t.early):r.level;};
+const recipeLevel=r=>{if(r.scroll&&!(S.me?.merchant?.scrolls||[]).includes(r.scroll))return 1e6;if(recipeHidden(r))return 1e6;const t=r.teach;return t&&(S.me?.lessons?.[t.track]||0)>=t.step?Math.max(1,r.level-t.early):r.level;};
 function renderLessonCard(o,p){
  for(const track of Object.values(S.catalog.lessons||{})){
   const taught=Object.values(S.catalog.recipes).filter(x=>x.teach?.track===track.id);
@@ -1805,7 +1810,7 @@ function renderTeam(p){
    if(!owned)c.append(button(`Купить за ${spec.cost}`,()=>command('buy_equipment',{equipment:spec.id}),'primary wide',S.me.coins<spec.cost||S.me.level<spec.level));
    else if(spec.id==='tractor'){
     const [w,sel]=field('Культура для трактора','select');
-    for(let crop of sortSeeds(Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard),S.me.level,expeditionsDone()).filter(c=>!cropLock(c,S.me.level,expeditionsDone()))){const st=seedStats(crop,S.catalog.items[crop.id].price,S.speed,S.catalog.crop_classes);let o=el('option',`${crop.name} · ${st.label} · ${timeText(st.seconds)} · ${crop.cost} мон./грядка`);o.value=crop.id;sel.append(o);}sel.value=S.tractorCrop||S.lastRun?.tractor?.crop||S.seed;if(!sel.value)sel.value=sel.options[0]?.value;
+    for(let crop of sortSeeds(bedCrops(),S.me.level,expeditionsDone()).filter(c=>!cropLock(c,S.me.level,expeditionsDone()))){const st=seedStats(crop,S.catalog.items[crop.id].price,S.speed,S.catalog.crop_classes);let o=el('option',`${crop.name} · ${st.label} · ${timeText(st.seconds)} · ${crop.cost} мон./грядка`);o.value=crop.id;sel.append(o);}sel.value=S.tractorCrop||S.lastRun?.tractor?.crop||S.seed;if(!sel.value)sel.value=sel.options[0]?.value;
     const info=el('p',null,'note'),go=button('',()=>{S.tractorCrop=sel.value;runPlan(planMachine({machine:spec.id,crop:sel.value,replant:false},S.me,S.catalog,now()));},'secondary wide');
     const upd=()=>{const plan=planMachine({machine:spec.id,crop:sel.value,replant:false},S.me,S.catalog,now());info.textContent=plan.ok?`Засеем ${plan.count} грядок: ${fmt(plan.cost)} монет на семена. За рейс — не больше 24 грядок.`:plan.why;go.textContent=plan.ok?`Засеять свободные · ${plan.count}`:'Засеять свободные';go.disabled=!plan.ok;};
     sel.onchange=()=>{S.tractorCrop=sel.value;upd();};upd();
@@ -1966,6 +1971,7 @@ function renderTrips(p,category,only=null){
  for(let trip of S.me.trips.filter(t=>tripCategory(t)===category&&mine(S.catalog.routes[t.route]))){
   let route=S.catalog.routes[trip.route],felling=fellRoute(route),c=card(route.name,trip.guide?S.catalog.helpers[trip.guide].name:trip.partner_name?`${onLand?'Вместе':'Караван вместе'} с соседом: ${trip.partner_name}`:fishing?'Твоя рыбалка':felling?'Твоя делянка':far?'Твоя экспедиция':onLand?'Твоя работа':'Твоя прогулка',route.icon);
   c.append(timer(trip.ready_at),goods(finalOutputs(trip),false));
+  if(trip.map)c.append(el('p','По короткой тропе: карта сократила путь на четверть.','note'));
   if(trip.game?.state==='done')c.append(el('p',bonusLine(trip,itemName),'note'));
   // UI_RULES §9: one primary action, the hint under its button, the destructive action apart in its own zone.
   const stack=el('div',null,'qw-btn-stack trip-actions'),ready=trip.ready_at<=now(),playable=trip.game?.state!=='done'&&canPlay(trip,now());
@@ -2354,6 +2360,28 @@ function callingFacts(c,second=false){
   el('li',`Титул над фермой: ${c.titles.join(' → ')}.`));
  return ul;
 }
+// The goods a calling alone makes (FARM_CALLINGS.md, stage 2): its rank-3 recipe or sort, read off the catalogue.
+const callingGoods=cid=>Object.keys(S.catalog.items).filter(id=>S.catalog.items[id].calling===cid);
+// «Своё изделие»: what the main and the second calling make, where and from what, and whether it is open yet; a gifted
+// grease that still runs is named here too, because it works for any farm.
+function callingCraftCard(v){
+ const c=card('Своё изделие',`С ${v.craft_rank}-го ранга. Соседи получают его только от тебя: подарком или в лавке.`,callingGoods(v.main)[0]);
+ for(const cid of [v.main,v.second].filter(Boolean)){
+  const spec=callingSpec(cid),open=v.all[cid].rank>=v.craft_rank;
+  for(const id of callingGoods(cid)){
+   const item=S.catalog.items[id],row=el('div',null,'calling-craft'),t=el('div');row.append(icon(id),t);
+   t.append(el('strong',`${item.name} · ${spec.name}`));
+   if(item.about)t.append(el('small',item.about));
+   const crop=S.catalog.crops[id];
+   if(crop)t.append(el('small',`Грядка, растёт ${duration(crop.seconds)}. Семена — ${crop.cost} мон.`));
+   for(const r of Object.values(S.catalog.recipes).filter(r=>r.outputs?.[id])){t.append(el('small',`${S.catalog.buildings[r.building]?.name||r.building}, ${duration(r.seconds)}:`),goods(r.inputs));}
+   t.append(el('small',open?'Открыто.':`Откроется на ${v.craft_rank}-м ранге «${spec.name}».`,open?'calling-open':'calling-wait'));
+   c.append(row);
+  }
+ }
+ if((v.grease_until||0)>now())c.append(el('p',`Смазка «Ход» действует ещё ${timeText(v.grease_until-now())}: техника на полях не ломается.`,'note'));
+ return c;
+}
 function renderCalling(p){
  const v=S.me.callings;
  heading('Призвание','ПУТЬ ПОСЛЕ 50 УРОВНЯ');
@@ -2379,11 +2407,12 @@ function renderCalling(p){
  if(m.rank<10){
   const ol=el('ol',null,'calling-ranks'),steps=[m.rank+1];
   if(m.rank+1<v.second_rank)steps.push(v.second_rank);
-  for(const r of [4,7,10])if(r>m.rank+1&&!steps.includes(r)&&steps.length<3)steps.push(r);
-  for(const r of steps.sort((a,b)=>a-b)){const li=el('li'),what=[`+${r} %`];if(r===v.second_rank)what.unshift('второе призвание');if(r===4||r===7||r===10)what.push(`титул «${callingTitle(main,r)}»`);what.push('5 золотых перьев');li.append(el('b',`Ранг ${r}`),el('span',what.join(', ')));ol.append(li);}
+  for(const r of [v.craft_rank,4,7,10])if(r>m.rank+1&&!steps.includes(r)&&steps.length<3)steps.push(r);
+  for(const r of steps.sort((a,b)=>a-b)){const li=el('li'),what=[`+${r} %`];if(r===v.second_rank)what.unshift('второе призвание');if(r===4||r===7||r===10)what.push(`титул «${callingTitle(main,r)}»`);if(r===v.craft_rank)what.push(`своё изделие «${callingGoods(main.id).map(itemName).join('», «')}»`);what.push('5 золотых перьев');li.append(el('b',`Ранг ${r}`),el('span',what.join(', ')));ol.append(li);}
   top.append(el('h3','Следующие ранги','subheading'),ol);
  }
  p.append(top);
+ p.append(callingCraftCard(v));
  const sec=el('section',null,'card calling-sec');sec.append(el('h3','Второе призвание','subheading'));
  if(v.second){const c=callingSpec(v.second),s=v.all[v.second],row=el('div',null,'calling-second');row.append(emblem(c.id,40));const t=el('div');t.append(el('strong',`${c.name} · ранг ${s.rank}`),el('small',`${callingBonus(c,s.bonus_pm)}. Очки идут вдвое медленнее.`));row.append(t);sec.append(row);}
  else if(m.rank<v.second_rank){const row=el('div',null,'calling-sub');row.append(el('span',`Откроется на ${v.second_rank}-м ранге: вдвое медленнее и половина бонуса.`));sec.append(row);}

@@ -17,20 +17,32 @@ similar pace (``scripts/farm_balance_sim.py --callings``).
 
 Farm state ``farm['calling'] = {main, second, points: {calling: centipoints}, season}`` — absent until the first choice.
 Points are kept in hundredths so that small XP grants times a multiplier lose nothing to rounding.
+
+Stage 2, part 1 (owner's decision 2026-12-13): from rank ``CRAFT_RANK`` of the main or the second calling its own good
+opens (``catalog.CALLING_GOODS``; ``opens`` is the gate of recipes and crops). Goods travel as gifts and through the stalls:
+* the trail map (cartographer) drops on every ``MAP_EVERY``-th expedition; a farm whose main calling is not the
+  cartographer spends one on its next trip start, which is ``MAP_CUT`` percent shorter (``trip_map``);
+* the machine grease (mechanic) and the carved frame (builder) are spent by ``calling_use``: a day without bumps on the
+  field (``greased``) and carved frames on Филиныч's house. They live in ``farm['boons']`` — any farm that got one as a
+  gift may use it, a calling is not needed.
 """
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 
-from .catalog import CALLINGS, CALLING_CRAFT, full_level
-from .domain import need, event
+from .catalog import CALLINGS, CALLING_CRAFT, CALLING_CRAFT_RANK, ITEMS, full_level
+from .domain import need, event, inventory
 
 KEY = 'calling'
-SCHEMAS = {'calling_choose': {'id'}, 'calling_second': {'id'}}
+SCHEMAS = {'calling_choose': {'id'}, 'calling_second': {'id'}, 'calling_use': {'item'}}
 OPEN_LEVEL = 50
 RANKS = (0, 30_000, 80_000, 160_000, 280_000, 450_000, 680_000, 980_000, 1_360_000, 1_850_000)
 STAR = 400_000
 STAR_UPKEEP, STAR_UPKEEP_MAX = 2, 5
 SECOND_RANK = 5
+CRAFT_RANK = CALLING_CRAFT_RANK
+MAP_EVERY, MAP_CUT = 3, 25
+GREASE_SECONDS, GREASE_MAX = 86400, 7 * 86400
+BOONS = 'boons'
 BONUS_PM = 10                 # permille per rank of the main calling; the second gets half
 # Points per 100 XP of the calling's own branch (the builder's: per 100 XP-worth of coins, ``COINS_PER_XP``). Target: rank 10
 # (1 850 000 points) in about a year, ~5 000 points a day, for an active player who leans into the branch.
@@ -78,6 +90,18 @@ def stars(points):
 def points(farm, cid):
     st = state(farm)
     return (st['points'].get(cid, 0) // 100) if st else 0
+
+
+def has_rank(farm, cid, r):
+    """Whether ``cid`` is the main or the second calling of the farm and has reached rank ``r``."""
+    st = state(farm)
+    return bool(st) and cid in (st['main'], st['second']) and rank(points(farm, cid)) >= r
+
+
+def opens(farm, entry):
+    """The gate of a calling's own recipe, crop or good: open without ``calling``, else from ``CRAFT_RANK``."""
+    cid = entry.get('calling')
+    return not cid or has_rank(farm, cid, CRAFT_RANK)
 
 
 def season(now):
@@ -173,6 +197,53 @@ def trip_seconds(farm, seconds):
     return seconds * (1000 - bonus_pm(farm, 'cartographer')) / 1000
 
 
+def on_expedition(farm, total):
+    """The cartographer's trail map: every ``MAP_EVERY``-th expedition (``total`` counted with this one) brings one."""
+    if total % MAP_EVERY or not has_rank(farm, 'cartographer', CRAFT_RANK):
+        return ''
+    inventory(farm, {'trail_map': 1})
+    return ' На обратном пути нашлась короткая тропа: карта на складе. Её можно подарить соседу.'
+
+
+def trip_map(farm):
+    """Spend one trail map on a trip start: ``True`` when the trip is ``MAP_CUT`` percent shorter. The cartographer keeps
+    his maps for the neighbours (his own trips are shorter by his rank anyway)."""
+    st = state(farm)
+    if farm['inventory'].get('trail_map', 0) <= 0 or (st and st['main'] == 'cartographer'):
+        return False
+    inventory(farm, {'trail_map': 1}, -1)
+    return True
+
+
+def boons(farm):
+    return farm.get(BOONS) or {}
+
+
+def greased(farm, now):
+    """The machine grease is working: the field takes no bumps."""
+    return boons(farm).get('grease_until', 0) > now
+
+
+def use(farm, item, now):
+    need(isinstance(item, str) and item in ITEMS and ITEMS[item].get('use'), 'invalid_command', 'Этот товар не применяют.', 422)
+    need(farm['inventory'].get(item, 0) > 0, 'not_enough', f'На складе нет: {ITEMS[item]["name"]}.')
+    b = farm.setdefault(BOONS, {})
+    if item == 'machine_grease':
+        start = max(now, b.get('grease_until', 0))
+        need(start + GREASE_SECONDS - now <= GREASE_MAX, 'grease_full', 'Техника смазана на неделю вперёд — хватит.')
+        inventory(farm, {item: 1}, -1)
+        b['grease_until'] = start + GREASE_SECONDS
+        days = (b['grease_until'] - now + 86399) // 86400
+        text = 'Техника смазана: камни на поле ей не страшны' + (' ещё сутки.' if days <= 1 else f' ещё {days} сут.')
+    else:
+        need(not b.get('frames'), 'already_done', 'Наличники на доме уже стоят.')
+        inventory(farm, {item: 1}, -1)
+        b['frames'] = True
+        text = 'Резные наличники украсили окна дома.'
+    event(farm, now, text, 'calling')
+    return text
+
+
 def refund(farm, coins):
     """The builder's discount, paid back after a building or an upgrade: ``(coins back, text to add)``."""
     back = coins * bonus_pm(farm, 'builder') // 1000
@@ -259,6 +330,8 @@ def _season_change(st, now):
 def apply(farm, kind, data, now):
     if kind == 'calling_choose':
         return choose(farm, data['id'], now)
+    if kind == 'calling_use':
+        return use(farm, data['item'], now)
     assert kind == 'calling_second'
     return pick_second(farm, data['id'], now)
 
@@ -266,8 +339,10 @@ def apply(farm, kind, data, now):
 def public(farm, now):
     st = state(farm)
     lv = full_level(farm['xp'])
+    b = boons(farm)
     out = dict(open=lv >= OPEN_LEVEL, level=OPEN_LEVEL, main=None, second=None, ranks=list(RANKS), star=STAR,
-               second_rank=SECOND_RANK, change=True, season=season_name(season(now)), title=farm_title(farm), all={})
+               second_rank=SECOND_RANK, craft_rank=CRAFT_RANK, change=True, season=season_name(season(now)),
+               title=farm_title(farm), all={}, grease_until=b.get('grease_until', 0), frames=bool(b.get('frames')))
     if not st:
         return out
     out.update(main=st['main'], second=st['second'], change=st['season'] != season(now))
@@ -287,6 +362,10 @@ def earned_feathers(farm):
 
 
 def validate(farm):
+    b = farm.get(BOONS)
+    need(b is None or (isinstance(b, dict) and set(b) <= {'grease_until', 'frames'}
+                       and type(b.get('grease_until', 0)) is int and type(b.get('frames', False)) is bool),
+         'invalid_state', 'Повреждены изделия призвания.', 500)
     st = farm.get(KEY)
     if st is None:
         return

@@ -6,7 +6,7 @@ class Node{constructor(text){this.textContent=text;this.children=[];}append(...n
 function render(count,{guest=false,type='bakery'}={}){
  const o={id:'selected-workshop',type,jobs:Array.from({length:count+1},(_,i)=>({id:'j'+i,recipe:'bread',starts_at:0,ready_at:i<count?99:101})),level:1};
  const p=new Node(),calls=[];
- const ctx={NAV,S:{selected:o.id,farm:{objects:[o]},me:{level:10,coins:100},catalog:{animals:{},recipes:{bread:{id:'bread',building:'bakery',name:'Хлеб',inputs:{},outputs:{bread:1},seconds:20,level:1}},buildings:{}}},
+ const ctx={NAV,callingOpen:()=>true,S:{selected:o.id,farm:{objects:[o]},me:{level:10,coins:100},catalog:{animals:{},recipes:{bread:{id:'bread',building:'bakery',name:'Хлеб',inputs:{},outputs:{bread:1},seconds:20,level:1}},buildings:{}}},
   own:()=>!guest,heading:()=>{},objName:()=>type,buildingPurpose:()=>[],lvlOf:()=>1,slotsOf:()=>5,
   now:()=>100,note:()=>{},upgradeCard:()=>{},renderVisitActions:()=>{},enough:()=>true,speedOf:()=>1,
   document:{createElementNS:()=>new Node()},renderMinigame:()=>{},renderProjectBarnShelf:()=>{},

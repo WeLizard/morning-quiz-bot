@@ -1604,6 +1604,53 @@ CALLING_CRAFT = {**dict.fromkeys(('dairy', 'creamery', 'sausage_shop', 'smokehou
                                   'syrupery', 'noodle_shop', 'tea_factory', 'coffee_roastery'), 'innkeeper'),
                  **dict.fromkeys(('mill', 'feedmill', 'oil_press', 'energy_shop'), 'energy')}
 
+# «Призвания», stage 2, part 1 (FARM_CALLINGS.md, owner's decision 2026-12-13): every calling makes its own good from rank
+# CALLING_CRAFT_RANK of the main or the second calling (callings.opens). A recipe, a crop or an item with ``calling`` is open
+# only to that calling; for everybody else it is closed by textile.recipe_level / need_crop_open and hidden in the client.
+# Prices: the workshop law (value in + AV of the time at L50) plus 10 % for a good of one's own, rounded to 5.
+# Goods with ``use`` are spent by the command ``calling_use`` (callings.use); the trail map works by itself on a trip start.
+CALLING_CRAFT_RANK = 3
+for _id, _n, _p, _col, _cid, _use in (
+        ('medal_cheese', 'Сыр-медальон', 800, '#e9c46a', 'rancher', None),
+        ('pattern_cloth', 'Узорная скатерть', 1820, '#c8503f', 'dyer', None),
+        ('feast_loaf', 'Праздничный каравай', 420, '#d79a4a', 'innkeeper', None),
+        ('trail_map', 'Карта короткой тропы', 150, '#c9b27c', 'cartographer', None),
+        ('carved_frame', 'Резной наличник', 900, '#a8743f', 'builder', 'Украсить дом'),
+        ('machine_grease', 'Смазка «Ход»', 630, '#4f5d66', 'mechanic', 'Смазать технику'),
+        ('first_oil', 'Масло первого отжима', 350, '#e8c547', 'energy', None),
+        ('fair_box', 'Ярмарочный короб', 365, '#b5874f', 'trader', None)):
+    ITEMS[_id] = dict(id=_id, name=_n, price=_p, color=_col, kind='product', level=50, calling=_cid, **({'use': _use} if _use else {}))
+for _id, _n, _b, _inp, _out, _t in (
+        ('medal_cheese', 'Сыр-медальон', 'dairy', {'highland_cheese': 2, 'honey': 1}, {'medal_cheese': 1}, 3600),
+        ('pattern_cloth', 'Узорная скатерть', 'weavery', {'chintz': 1, 'madder_yarn': 1, 'saffron_yarn': 1}, {'pattern_cloth': 1}, 7200),
+        ('feast_loaf', 'Праздничный каравай', 'bakery', {'flour': 3, 'butter': 1, 'egg': 2, 'honey': 1}, {'feast_loaf': 1}, 1800),
+        ('carved_frame', 'Резной наличник', 'loom', {'wood': 4, 'poppy_oil': 1}, {'carved_frame': 1}, 3600),
+        ('machine_grease', 'Смазка «Ход»', 'loom', {'oil': 2, 'cedar_oil': 1}, {'machine_grease': 1}, 1800),
+        ('first_oil', 'Масло первого отжима', 'oil_press', {'sunflower': 3, 'flax': 1}, {'first_oil': 1}, 1800),
+        # three boxes of the same price: a dairy good, a treat and a textile good, about 1.2 of the three sold apart
+        ('fair_box_brynza', 'Короб: брынза, пряник, подушка', 'loom', {'brynza': 1, 'gingerbread': 1, 'pillow': 1}, {'fair_box': 1}, 300),
+        ('fair_box_smoked', 'Короб: копчёный сыр, соленья, букет', 'loom', {'smoked_cheese': 1, 'barrel_pickles': 1, 'bouquet': 1}, {'fair_box': 1}, 300),
+        ('fair_box_brine', 'Короб: рассольный сыр, аджика, шарф', 'loom', {'brine_cheese': 1, 'adjika': 1, 'scarf': 1}, {'fair_box': 1}, 300)):
+    RECIPES[_id] = dict(id=_id, name=_n, building=_b, inputs=_inp, outputs=_out, seconds=_t, level=50, xp=_xp_r9(_b, _t),
+                        calling=ITEMS[next(iter(_out))]['calling'])
+# The breeder's own sort: a bed crop of the medium class (two hours, like woad), one heavy pumpkin a bed.
+ITEMS['giant_pumpkin'] = dict(id='giant_pumpkin', name='Тыква-великан', price=260, color='#e07b2e', kind='crop', level=50, calling='breeder')
+CROPS['giant_pumpkin'] = dict(id='giant_pumpkin', name='Тыква-великан', cost=46, seconds=7200, yield_qty=1, price=260, xp=48, level=50,
+                              color='#e07b2e', field=False, calling='breeder')
+# What a good gives by itself: the calling screen and the item's info read it (one text for both).
+for _id, _about in (
+        ('giant_pumpkin', 'Свой сорт: грядка за 2 часа даёт тыкву-великана — дороже любой культуры того же времени.'),
+        ('medal_cheese', 'Выставочный сыр — один из самых дорогих товаров фермы: для заказов, подарков и лавки.'),
+        ('pattern_cloth', 'Скатерть с узором — дорогой товар для продажи и подарков.'),
+        ('feast_loaf', 'Праздничный каравай — дорогой гостинец соседу.'),
+        ('trail_map', 'Каждая третья экспедиция приносит карту. Подаренная соседу, она сокращает его ближайшую поездку на четверть.'),
+        ('carved_frame', 'Резные наличники украшают окна дома на ферме, их видят и гости. Лишние можно продать или подарить.'),
+        ('machine_grease', 'Сутки камни на поле не портят технику, и ремонт не нужен. Можно подарить соседу.'),
+        ('first_oil', 'Масло первого отжима — дорогой товар маслобойни.'),
+        ('fair_box', 'Короб из трёх товаров разных мастерских: жители платят за него примерно на 20 % больше, чем за три товара порознь.')):
+    ITEMS[_id]['about'] = _about
+CALLING_GOODS = {cid: [k for k, v in ITEMS.items() if v.get('calling') == cid] for cid in (c['id'] for c in CALLINGS)}
+
 # Orchard hooks (FARM_ORCHARD.md; rules in qw_farm/orchard.py): bound goods of the merchant, live since the orchard exists.
 ORCHARD_WIRED = True
 ORCHARD_ROWS = [

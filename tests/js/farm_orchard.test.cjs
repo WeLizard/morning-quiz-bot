@@ -194,7 +194,8 @@ test('the app wires the orchard: tab, seeds, counters, placement, card, asset li
  const app=read('qw_farm/static/app.js'),api=read('qw_farm/api.py');
  assert.ok(app.includes("import * as ORCH from './orchard.js'"));
  assert.ok(read('qw_farm/static/farm_nav.js').includes("['orchard','orchard','Сад']")&&app.includes("orchard:typeof renderOrchard==='function'?renderOrchard:undefined"),'«Сад» is a farm menu item');
- assert.equal((app.match(/!c\.exotic&&!c\.orchard/g)||[]).length,3,'the seed bar and both tractor lists hide the orchard fruit');
+ assert.equal((app.match(/!c\.exotic&&!c\.orchard/g)||[]).length,1,'one filter of the bed crops');
+ assert.equal((app.match(/sortSeeds\(bedCrops\(\),/g)||[]).length,3,'the seed bar and both tractor lists hide the orchard fruit');
  assert.ok(app.includes('due(o.fruit?.ready_at)'),'a ripening tree refreshes the panel');
  assert.ok(app.includes('(o.crop&&o.crop.ready_at<=t)||ORCH.ripe(o,t)'),'ripe orchard fruit is included in «Собрать урожай»');
  assert.ok(app.includes('ORCH.plantCommand(p.spec,cell)'),'a sapling is placed through plant_tree');
@@ -211,7 +212,7 @@ test('the new client code adds no tiny text and no raw colours of its own',()=>{
 test('the seed bar keeps saplings out and stays one row, the merchant explains a graft without a tree, no screen of saplings has a primary button',async()=>{
  const app=read('qw_farm/static/app.js'),M=await load('merchant.js');
  const seeds=app.slice(app.indexOf('function renderSeeds'),app.indexOf('function seedLine'));
- assert.ok(seeds.includes('!c.exotic&&!c.orchard'),'orchard saplings are not seeds');
+ assert.ok(seeds.includes('bedCrops()')&&app.includes('const bedCrops=()=>Object.values(S.catalog.crops).filter(c=>!c.exotic&&!c.orchard'),'orchard saplings are not seeds');
  assert.ok(!seeds.includes('Плодовые деревья'),'no long hint in the seed bar: the vertical label class made it half a screen tall');
  assert.equal((app.match(/'seedbar-label'/g)||[]).length,0,'no vertical label in the seed bar any more (AGENTS: never reuse .seedbar-label)');
  assert.equal((app.match(/selectTab\('orchard'\)/g)||[]).length,1,'every shortcut to the orchard goes through openOrchard() and the one «Сад» menu item');

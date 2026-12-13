@@ -892,6 +892,21 @@ def test_rules3_full_economy_and_damage_on_the_server():
     validate_state(f)
 
 
+def test_rules3_the_mechanics_grease_takes_the_bumps_for_a_day():
+    f = equipped(tiers=(1, 1, 1, 1))
+    f['boons'] = {'grease_until': T0 + 86400}                # callings.use('machine_grease'): a day without bumps
+    run = start(f, 'cultivate', T0)
+    field = fld(f)
+    path = 'u' + fields.reference_path(field, run)
+    result = fields.simulate_full(field, run, path)
+    coins = f['coins']
+    finish(f, path, T0 + 60)
+    assert fld(f)['q_cult'] == fields.quality_full(result['score'])
+    assert fld(f)['last_hits'] == 0 and fld(f)['last_repair'] == 0 and fld(f)['last_condition'] == 100
+    assert coins == f['coins']
+    validate_state(f)
+
+
 def test_rules3_a_broken_machine_finishes_as_the_autopilot():
     f = equipped()
     start(f, 'cultivate', T0)

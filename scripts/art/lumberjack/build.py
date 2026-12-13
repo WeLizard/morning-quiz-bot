@@ -242,22 +242,6 @@ CAPS = [('aim', 'Прицел: метка на дуге, жёлтый просв
         ('crooked', 'Легло криво'), ('summary', 'Итог делянки ×1,5')]
 
 
-def install_icons(symbols):
-    path = harness.STATIC / 'icons.svg'
-    src = path.read_text(encoding='utf-8')
-    for sid in ICON_IDS:
-        sym = symbols[sid]
-        pat = re.compile(r'<symbol id="%s".*?</symbol>' % re.escape(sid), re.S)
-        if pat.search(src):
-            src = pat.sub(lambda m: sym, src, count=1)
-        else:
-            i = src.rindex('</defs>')
-            src = src[:i] + sym + '\n' + src[i:]
-    ET.fromstring(src)
-    path.write_text(src, encoding='utf-8')
-    return hashlib.sha256(src.encode()).hexdigest()
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--out', type=Path, default=ROOT / '.local' / 'lumberjack-art')
@@ -298,7 +282,7 @@ def main():
     i = icons.rindex('</defs>')
     (out / 'icons-preview.svg').write_text(icons[:i] + ''.join(res['symbols'][s] for s in ICON_IDS) + icons[i:], encoding='utf-8')
     if args.icons:
-        manifest['icons_svg_sha256'] = install_icons(res['symbols'])
+        manifest['icons_svg_sha256'] = harness.install_icons({s: res['symbols'][s] for s in ICON_IDS})
         manifest['icons_installed'] = list(ICON_IDS)
 
     app = (harness.STATIC / 'app.js').read_text(encoding='utf-8')

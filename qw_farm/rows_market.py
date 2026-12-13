@@ -93,7 +93,8 @@ def in_reach(farm):
     from .domain import reachable, expeditions_done
     from .textile import recipe_level
     lv, done = level(farm['xp']), expeditions_done(farm)
-    out = {k for k, v in CROPS.items() if crop_open(v, lv, done) and not v.get('orchard')}
+    from .callings import opens
+    out = {k for k, v in CROPS.items() if crop_open(v, lv, done) and not v.get('orchard') and opens(farm, v)}
     out |= {t['fruit'] for t in TREES.values() if t['level'] <= lv}
     out |= set(reachable(farm))
     for _ in range(20):

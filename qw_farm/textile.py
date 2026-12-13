@@ -23,6 +23,10 @@ def recipe_level(farm, recipe):
     """Player level from which this farm may use ``recipe`` (its own level, or earlier when a lesson opened it)."""
     if recipe.get('scroll') and recipe['scroll'] not in (farm.get('merchant') or {}).get('scrolls', ()):
         return 10 ** 6          # a merchant's scroll recipe: never opened by level, only by the scroll itself
+    if recipe.get('calling'):
+        from .callings import opens
+        if not opens(farm, recipe):
+            return 10 ** 6      # a calling's own good (stage 2 of «Призвания»): only that calling, from its craft rank
     sealed = recipe.get('dyeworks')
     if sealed and sealed not in (farm.get('dyeworks') or {}).get('unlocked', ()):
         return 10 ** 6          # a dyer's note: opened only by the Alchemy seal of that stage, never by the plain level

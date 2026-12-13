@@ -3,7 +3,7 @@
    way to put something on the map ("что поставить"); ⚙ is "как играть". This module holds the pure model: what each
    section lists, the catalogue entries with their locks, the catalogue search and the «Недавнее» list. app.js draws it. */
 import {categoryOf} from './scene_map.js';
-import {cropLock} from './farm_runs.js?v=20261210-dye-beds';
+import {cropLock,callingOpen} from './farm_runs.js?v=20261213-goods';
 
 // Menu: sections in a fixed order. `art` items are picture cards (За околицей); `when` hides an item that is not live.
 export const MENU=[
@@ -75,7 +75,7 @@ export function catalogEntries(catalog,me,objects=[],orchardRows=[]){
  const out=[],placed={};for(const o of objects)placed[o.type]=(placed[o.type]||0)+1;
  const trees={};for(const o of objects)if(o.type==='tree')trees[o.species]=(trees[o.species]||0)+1;
  for(const c of Object.values(catalog.crops||{})){
-  if(c.exotic||c.orchard)continue;
+  if(c.exotic||c.orchard||!callingOpen(c,me.callings))continue;
   const lock=cropLock(c,me.level,me.expeditions?.total||0);
   out.push({key:'crop:'+c.id,kind:'crop',section:'plots',id:c.id,name:c.name,cost:c.cost,level:c.level||1,locked:!!lock,lock:lock?lock.short:''});
  }
@@ -197,7 +197,7 @@ export function entryInfo(e,catalog,me,h={}){
   return info;
  }
  const b=e.id==='plot'?{id:'plot',name:e.name,cost:e.cost,level:1,w:1,h:1}:catalog.buildings?.[e.id];if(!b)return null;
- const animals=Object.values(catalog.animals||{}).filter(a=>a.building===b.id),recipes=Object.values(catalog.recipes||{}).filter(r=>r.building===b.id);
+ const animals=Object.values(catalog.animals||{}).filter(a=>a.building===b.id),recipes=Object.values(catalog.recipes||{}).filter(r=>r.building===b.id&&!h.hidden?.(r));
  info.lead=b.id==='plot'?'Грядка для любой культуры':b.id==='road'?'Дорожка':b.decor?'Декор':animals.length?'Дом для животных':recipes.length?'Мастерская':'Постройка';
  const purpose=h.purpose?h.purpose(b.id):[];if(purpose.length)info.lead=purpose.join(' ');
  fact('Размер',`${b.w||1}×${b.h||1}`);fact('Цена',b.cost!=null?`${b.cost} мон.`:null);fact('Открывается',`с ${b.level||1} ур.`);
@@ -228,16 +228,16 @@ export function entryInfo(e,catalog,me,h={}){
 // {kind:'building',building,recipes:[{name,level,seconds,inputs}]} — a workshop or an animal house on the map;
 // {kind:'seed',crop} — beds via the seed bar; {kind:'tab',tab,label,places?} — a menu place (trips there listed once); {kind:'note',text} — no place to open.
 export const MERCHANT_KINDS=new Set(['exotic_seed','graft','voucher','curio','scroll']);
-export function itemSources(id,catalog){
+export function itemSources(id,catalog,hidden=null){
  if(!catalog)return [];
  const out=[],items=catalog.items||{},item=items[id]||{},crop=catalog.crops?.[id],byBuilding=new Map();
  const make=(building,r)=>{if(!building)return;let s=byBuilding.get(building);if(!s){s={kind:'building',building,recipes:[]};byBuilding.set(building,s);out.push(s);}
   s.recipes.push({name:r.name||'',level:r.level||1,seconds:r.seconds||0,inputs:r.inputs||{}});};
- if(crop){
+ if(crop&&!hidden?.(crop)){
   if(crop.orchard)out.push({kind:'tab',tab:'orchard',label:'Сад'});
   else{out.push({kind:'seed',crop:id,exotic:!!crop.exotic});if(crop.field)out.push({kind:'tab',tab:'fields',label:'Поля'});}
  }
- for(const r of Object.values(catalog.recipes||{}))if(r.outputs?.[id])make(r.building,r);
+ for(const r of Object.values(catalog.recipes||{}))if(r.outputs?.[id]&&!hidden?.(r))make(r.building,r);
  for(const a of Object.values(catalog.animals||{}))if(a.outputs?.[id])make(a.building,a);
  // A trip's menu place follows its category: forest, fishing → lake, a far expedition or work on a far land → expeditions.
  const TRIP={forest:['forest','Лес'],fishing:['lake','Озеро'],expedition:['expeditions','Экспедиции'],land:['expeditions','Экспедиции']};
@@ -247,6 +247,9 @@ export function itemSources(id,catalog){
  for(const c of Object.values(catalog.plantations?.cultures||{}))if(c.item===id)place('plantations','Плантации',c.name);
  if(id==='grass')out.push({kind:'note',text:'Луг на ферме: скоси подросшую траву. Зимой трава не растёт.'});
  if(id==='manure')out.push({kind:'note',text:'Животные: после каждого сбора продукции остаётся навоз (кроме пчёл и шелкопряда).'});
+ // a calling's own good (FARM_CALLINGS.md, stage 2): its maker, then the neighbours' gifts and stalls
+ if(item.calling){const name=catalog.callings?.find?.(c=>c.id===item.calling)?.name;
+  out.push({kind:'note',text:`Своё изделие призвания${name?` «${name}»`:''} с 3-го ранга. У соседей — подарком или в их лавке.`});}
  if(MERCHANT_KINDS.has(item.kind)||crop?.exotic)out.push({kind:'tab',tab:'village',label:'Торговец в деревне'});
  return out;
 }

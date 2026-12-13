@@ -221,9 +221,12 @@ def abort_trip(farm, trip, now, form='n'):
         farm['coins'] += taken['coins']
         restore_gift(farm, taken.get('gift', 0), taken['coins'])
         inventory(farm, taken['items'])
+        if trip.get('map'):                            # the trail map it was going to use (callings.trip_map)
+            inventory(farm, {'trail_map': 1})
         farm['trips'].remove(trip)
         back = [f'{taken["coins"]} монет'] if taken['coins'] else []
         back += [f'{ITEMS[k]["name"]} ×{q}' for k, q in taken['items'].items()]
+        back += [ITEMS['trail_map']['name']] if trip.get('map') else []
         activity = 'рыбалка' if fishing else 'вылазка'
         return f'«{name}»: {activity} отменена, всё взятое вернулось' + (': ' + ', '.join(back) if back else '') + '.'
     loot = {k: q for k, q in trip_loot(trip, now).items() if q > 0}

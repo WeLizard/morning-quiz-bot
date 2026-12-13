@@ -12,7 +12,7 @@ const LINEN={id:'linen',name:'Сковать лён',building:'loom',inputs:{fla
 function setup({objects=[],learned=[],catalog={indigo:INDIGO,madder:MADDOR,linen:LINEN},stock={},level=30}={}){
  const p=new Node(),calls=[],notes=[],jumps=[];
  const dw=objects.find(o=>o.type==='dyeworks');
- const ctx={NAV:{recipeInputs:r=>r.inputs},S:{me:{level,coins:9e4,objects,dyeworks:{recipes:learned.map(r=>({recipe:r}))},inventory:stock},farm:{objects,is_owner:true},catalog:{recipes:catalog,buildings:{dyeworks:{name:'Красильня'}},animals:{},items:{}}},
+ const ctx={NAV:{recipeInputs:r=>r.inputs},callingOpen:()=>true,S:{me:{level,coins:9e4,objects,dyeworks:{recipes:learned.map(r=>({recipe:r}))},inventory:stock},farm:{objects,is_owner:true},catalog:{recipes:catalog,buildings:{dyeworks:{name:'Красильня'}},animals:{},items:{}}},
   own:()=>true,heading:()=>{},el:(tag,text,cls)=>new Node(text,cls),card:(title,sub,ico)=>Object.assign(new Node(title,`card ${ico}`),{sub}),goods:n=>new Node(JSON.stringify(n),'goods'),
   note:t=>notes.push(t),button:(text,fn_,cls,disabled=false)=>{const n=new Node(text,cls);n.disabled=!!disabled;n.onclick=fn_;return n;},
   command:(...a)=>calls.push(a),itemName:x=>x,duration:x=>x,now:()=>1000,lvlOf:()=>1,slotsOf:()=>4,speedOf:()=>1,

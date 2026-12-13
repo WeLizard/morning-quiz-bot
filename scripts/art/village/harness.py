@@ -169,6 +169,32 @@ def screenshot(html: str, path: Path, size: tuple[int, int], mounts: dict | None
         browser.close()
 
 
+
+def install_icons(symbols: dict, after: str | None = None) -> str:
+    """Write <symbol> strings into qw_farm/static/icons.svg and return the sha256 of the new file.
+
+    An existing symbol with the same id is replaced in place; a new one goes after the last symbol whose id matches the
+    regex `after` (one per line), or before </defs>. The file stays valid XML and keeps LF line ends."""
+    import hashlib
+    import re
+    import xml.etree.ElementTree as ET
+    path = STATIC / "icons.svg"
+    src = path.read_text(encoding="utf-8")
+    for sid, sym in symbols.items():
+        pat = re.compile(r'<symbol id="%s".*?</symbol>' % re.escape(sid), re.S)
+        if pat.search(src):
+            src = pat.sub(lambda m: sym, src, count=1)
+            continue
+        last = [m for m in re.finditer(r'<symbol id="%s".*?</symbol>' % after, src, re.S)] if after else []
+        if last:
+            src = src[:last[-1].end()] + "\n" + sym + src[last[-1].end():]
+        else:
+            i = src.rindex("</defs>")
+            src = src[:i] + sym + "\n" + src[i:]
+    ET.fromstring(src)
+    path.write_bytes(src.encode("utf-8"))
+    return hashlib.sha256(src.encode()).hexdigest()
+
 if __name__ == "__main__":
     import sys
     res = run(sys.argv[1], json.loads(sys.argv[2]) if len(sys.argv) > 2 else {})

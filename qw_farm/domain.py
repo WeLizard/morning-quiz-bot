@@ -150,6 +150,10 @@ def need_crop_open(farm, crop, lv, locked_text):
     done = expeditions_done(farm)
     need(crop_open(crop, lv, done), 'locked',
          f'{crop["name"]} растёт на своей грядке после {crop.get("expeditions", 0)} экспедиций: пока {done}.')
+    if crop.get('calling'):
+        from . import callings
+        need(callings.opens(farm, crop), 'locked', f'{crop["name"]} — свой сорт призвания «{callings.CALLINGS_BY_ID[crop["calling"]]["name"]}» '
+             f'с {callings.CRAFT_RANK}-го ранга.')
 
 
 def reachable(farm):
@@ -157,7 +161,8 @@ def reachable(farm):
     lv=level(farm['xp'])
     from . import catalog, orchard, plantations
     done=expeditions_done(farm)
-    result={k for k,v in CROPS.items() if crop_open(v,lv,done) and not v.get('orchard')}|orchard.fruits_in_reach(farm)   # fruit: only from a bearing tree or an old bed planting
+    from .callings import opens
+    result={k for k,v in CROPS.items() if crop_open(v,lv,done) and not v.get('orchard') and opens(farm,v)}|orchard.fruits_in_reach(farm)   # fruit: only from a bearing tree or an old bed planting
     if catalog.PLANTATIONS_WIRED:
         result.update(plantations.products_in_reach(farm))
     from .catalog import ROUTES, route_level
@@ -863,6 +868,7 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
     from . import login_week, callings
     login_week.dress_statue(farm,result['objects'])   # owner and guests see the same tier
     result['calling_title']=callings.farm_title(farm)   # «Призвания»: the title under the farm's name, seen by guests too
+    result['house_frames']=bool(callings.boons(farm).get('frames'))   # the builder's carved frames on the house, a look
     if own:
         from . import feather_shop
         result['feather_shop']=feather_shop.public(farm)   # «Лавка Филиныча»: what is bought, what Филиныч wears

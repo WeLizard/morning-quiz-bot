@@ -205,6 +205,8 @@ async def main(args):
                 ids.append(cid)
             st['main'], st['second'] = ids[0], (ids[1] if len(ids) > 1 else None)
             farm[callings.KEY] = st
+        if args.boons == 'none':           # «Призвания», stage 2: no grease running, the house without carved frames
+            farm.pop(callings.BOONS, None)
         if args.star_finale is not None:
             farm.setdefault(star_map.KEY, dict(lands={}, finale=False))['finale'] = args.star_finale
         if args.harvests is not None:
@@ -285,5 +287,6 @@ if __name__ == '__main__':
     parser.add_argument('--fest', action='append', default=[], metavar='LAND=STEP[:gift]',
                         help='«События земель»: the chain step 0-3 of the land whose festival goes now (:gift = the gift owned)')
     parser.add_argument('--calling', metavar='MAIN:RANK[,SECOND:RANK]|none', help='«Призвания»: the chosen callings and their ranks (none: the choice waits)')
+    parser.add_argument('--boons', choices=['none'], help='«Призвания», stage 2: forget the grease and the carved frames on the house')
     parser.add_argument('--star-finale', action=argparse.BooleanOptionalAction, default=None, help='the finale read (or --no-star-finale)')
     asyncio.run(main(parser.parse_args()))

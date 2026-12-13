@@ -913,6 +913,9 @@ def _finish(farm, data, now, speed):
     need(result is not None, 'bad_path', 'Маршрут нарушает правила поля.', 422)
     if rules is not None and rules >= FIELD_RULES:
         condition, hits = result['condition'], result['hits']
+        from . import callings                                 # callings imports domain, which this module is loaded by
+        if callings.greased(farm, now):                        # the mechanic's grease: a day without bumps
+            condition, hits = 100, 0
         if condition <= 0:
             q = Q_AUTO_FULL
         else:

@@ -1045,6 +1045,7 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
             ', '.join(f'{ITEMS[k]["name"]} ×{q}' for k, q in outputs.items()) + '.'
         if tk == 'expedition':
             text += expeditions.on_collect(farm, trip, now)
+            text += callings.on_expedition(farm, sum(expeditions.state(farm)['trips'].values()))
         text += star_map.on_collect(farm, trip, tk)        # «Карта звездочёта»: chapters 1 and 2
         text += land_fests.on_collect(farm, trip, tk, now)  # «События земель»: the work of the chain
     elif kind == 'feed_swans':
@@ -1080,10 +1081,16 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
 def new_trip(farm, route, guide, command_id, now, speed, outputs, taken):
     """A trip record (start_trip, and both halves of a neighbours' caravan). A trip without a guide gets the minigame; the
     shared «Вьюк на двоих» of a joint work is added by ``expeditions`` for both halves at once."""
+    seconds = callings.trip_seconds(farm, land_guides.trip_seconds(farm, route, route['seconds'] * (.8 if guide else 1)))
+    shortcut = callings.trip_map(farm)                     # a trail map from the cartographer: this trip is shorter
+    if shortcut:
+        seconds = seconds * (100 - callings.MAP_CUT) / 100
     trip = dict(id=command_id, route=route['id'], kind=route.get('kind', 'forest'), guide=guide, started_at=now,
-                ready_at=now + duration(callings.trip_seconds(farm, land_guides.trip_seconds(farm, route, route['seconds'] * (.8 if guide else 1))), speed, farm),
+                ready_at=now + duration(seconds, speed, farm),
                 outputs=outputs, xp=route['xp'],
                 secret=route.get('secret'), version=VERSION, taken=taken)
+    if shortcut:
+        trip['map'] = True
     if not guide and route.get('game') != 'pack':          # the player goes himself: an optional minigame for a bonus on top
         trip['game'] = trip_games.make_game(farm, command_id, route, now)
     return trip

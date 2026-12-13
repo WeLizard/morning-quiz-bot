@@ -26,6 +26,14 @@ export function cropLock(c,level,done=0){
  return done<need?{short:`${done}/${need} эксп.`,long:`своя грядка откроется после ${need} экспедиций, пока ${done}`}:null;
 }
 
+/* «Призвания», stage 2: a calling's own crop, recipe or good opens from `craft_rank` of the main or the second calling
+   (callings.opens on the server). Everybody else does not see it at all. `calling` is me.callings of the own farm. */
+export function callingOpen(e,calling){
+ if(!e?.calling)return true;
+ const c=calling;if(!c||(c.main!==e.calling&&c.second!==e.calling))return false;
+ return (c.all?.[e.calling]?.rank||0)>=(c.craft_rank||3);
+}
+
 /* The seed strip: open seeds first, shortest growth time first (then the cheaper level); locked ones follow by level. */
 export function sortSeeds(crops,level,done=Infinity){
  const list=[...crops];

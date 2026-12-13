@@ -122,6 +122,21 @@ function body(s,g){const {x0,y0,x1,y1,H,col}=g;
 function roofOf(s,g){gableRoof(s,g.axis,g)}
 function gparams(g,d){for(const k in d)if(g[k]===undefined)g[k]=d[k];return g}
 
+/* Carved window frame («Резной наличник», FARM_CALLINGS.md stage 2) on a wall plane: axis 'y' = the lit wall y=W, 'x' = the
+   shaded wall x=W; uc = window centre along the wall, z = window bottom, w/h = window size (as winY/winX). Carved posts, a
+   peaked кокошник with a light arch and a sun, a sill and a zigzag apron under it. Drawn after the window, before porches. */
+function carvedFrame(s,axis,W,uc,z,w,h){
+  const P=axis==='x'?(u,zz)=>[W,u,zz]:(u,zz)=>[u,W,zz],pts=l=>l.flatMap(([u,zz])=>P(u,zz)),seg=(u1,z1,u2,z2,col,lw)=>L(s,...P(u1,z1),...P(u2,z2),col,lw);
+  const wood=axis==='x'?'#9c6a3a':'#b07a45',dark='#6e4a26',light='#f0cf8a',a=uc-w/2-.05,b=uc+w/2+.05,zt=z+h+2;
+  // under the eaves of the long wall (x) the crown stays low, or the roof overhang would cut its peak
+  const sh_=axis==='x'?1.2:2,pk=axis==='x'?4:7;
+  Q(s,wood,pts([[a,z-3],[a+.045,z-3],[a+.045,zt],[a,zt]]),dark,.8);Q(s,wood,pts([[b-.045,z-3],[b,z-3],[b,zt],[b-.045,zt]]),dark,.8);
+  Q(s,wood,pts([[a-.03,zt],[b+.03,zt],[b+.03,zt+sh_],[uc,zt+pk],[a-.03,zt+sh_]]),dark,.8);
+  seg(a+.05,zt+sh_,uc,zt+pk-2,light,1.1);seg(uc,zt+pk-2,b-.05,zt+sh_,light,1.1);const S=P(uc,zt+sh_+(pk-sh_)*.35);E(s,S[0],S[1],S[2],1.3,1.3,light);
+  const apron=[[a,z-3],[b,z-3]],n=4;for(let i=0;i<=2*n;i++)apron.push([b-(b-a)*i/(2*n),i%2?z-6.6:z-5]);
+  Q(s,wood,pts(apron),dark,.8);
+  Q(s,sh(wood,-.12),pts([[a-.04,z-3],[b+.04,z-3],[b+.04,z-1.4],[a-.04,z-1.4]]),dark,.8)}
+
 /* ---------- buildings ---------- */
 function house(s,o){
   const g=gparams({x0:o.x+.14,y0:o.y+.14,x1:o.x+o.w-.14,y1:o.y+o.h-.2,H:32,col:'#e8d9ae',roof:'#7c9d83',axis:'y',prof:GABLE,R:26,ov:.12,base:'#bdb398',corner:'#f6eed6',trim:'#d9e6d8'},{});
@@ -132,6 +147,7 @@ function house(s,o){
   E(s,xm,g.y1,g.H+11,5,5,'#f3ead2');E(s,xm,g.y1,g.H+11,3.6,3.6,'#a9c7c6');
   // long wall (right): door under a little porch roof and two windows
   const yd=(g.y0+g.y1)/2+.04;doorX(s,g.x1,yd,.34,21);winX(s,g.x1,g.y0+.38,11,.3,12);winX(s,g.x1,g.y1-.3,11,.28,12);
+  if(s.farm?.house_frames){carvedFrame(s,'y',g.y1,xm-.34,10,.3,12);carvedFrame(s,'y',g.y1,xm+.34,10,.3,12);carvedFrame(s,'x',g.x1,g.y0+.38,11,.3,12);carvedFrame(s,'x',g.x1,g.y1-.3,11,.28,12)}
   Q(s,'#8aa98f',[g.x1,yd-.28,27,g.x1,yd+.28,27,g.x1+.24,yd+.28,23,g.x1+.24,yd-.28,23]);L(s,g.x1+.24,yd-.28,23,g.x1+.24,yd+.28,23,'#5f806a',1.6);
   L(s,g.x1+.22,yd+.26,0,g.x1+.22,yd+.26,23,'#cdb98f',1.8);L(s,g.x1+.22,yd-.26,0,g.x1+.22,yd-.26,23,'#cdb98f',1.8);
   roofOf(s,g);

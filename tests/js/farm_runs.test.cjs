@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const vm=require('node:vm');
 // farm_runs.js is a pure ES module: strip `export` and evaluate it in a plain context.
 const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/farm_runs.js'),'utf8').replace(/export (const|function|class) /g,'$1 ');
-const names='CLASS_LABEL LONG_HINT GRAINS MAX_PLOTS cropClass cropLock seedStats sortSeeds planMachine planRepeat planTap remember'.split(' ');
+const names='CLASS_LABEL LONG_HINT GRAINS MAX_PLOTS cropClass cropLock callingOpen seedStats sortSeeds planMachine planRepeat planTap remember'.split(' ');
 const ctx={Math,Object,Array,Set};vm.createContext(ctx);vm.runInContext(source+`\nglobalThis.api={${names.join(',')}};`,ctx);
 const api=ctx.api,J=x=>JSON.parse(JSON.stringify(x));   // arrays of the vm context are not reference-equal to ours
 const crops={
@@ -82,4 +82,15 @@ test('woad and madder beds open by the level and then by the expeditions; closed
  assert.equal(J(api.sortSeeds(list,40,3).map(c=>c.id)).at(-1),'woad');
  assert.ok(J(api.sortSeeds(list,40,10).map(c=>c.id)).indexOf('woad')<J(api.sortSeeds(list,40,10).map(c=>c.id)).indexOf('cabbage'));
  assert.equal(J(api.sortSeeds(list,40).map(c=>c.id)).indexOf('woad'),3,'without a count (old callers) the level alone decides');
+});
+
+test('a calling good opens for its main or second calling from the craft rank only (FARM_CALLINGS.md, stage 2)',()=>{
+ const pumpkin={id:'giant_pumpkin',calling:'breeder'},wheat={id:'wheat'};
+ const me=(main,rank,second=null,srank=0)=>({main,second,craft_rank:3,all:{[main]:{rank},...(second?{[second]:{rank:srank}}:{})}});
+ assert.equal(api.callingOpen(wheat,null),true,'an ordinary entry is always open');
+ assert.equal(api.callingOpen(pumpkin,null),false,'no calling chosen');
+ assert.equal(api.callingOpen(pumpkin,me('breeder',2)),false,'rank 2 is short of the craft rank');
+ assert.equal(api.callingOpen(pumpkin,me('breeder',3)),true);
+ assert.equal(api.callingOpen(pumpkin,me('rancher',9,'breeder',3)),true,'the second calling opens its good too');
+ assert.equal(api.callingOpen(pumpkin,{...me('rancher',9),all:{rancher:{rank:9},breeder:{rank:7}}}),false,'points of a former calling do not');
 });

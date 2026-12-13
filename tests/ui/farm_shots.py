@@ -19,6 +19,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots crew      # every helper hired: the crew by the barn, Дружок's kennel
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots landfest  # «События земель» (stand up with --date 2027-07-06)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots calling   # «Призвания»: the choice, the rank, the title
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots goods     # «Призвания», stage 2: «Своё изделие», the storehouse, the carved frames
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -331,6 +332,56 @@ def scenario_calling(page, tag, full):
         box = head.bounding_box()
         page.screenshot(path=str(OUT / f'calling-close-title-{tag}.png'), clip={'x': box['x'], 'y': max(0, box['y'] - 8), 'width': min(box['width'], 520), 'height': box['height'] + 16})
 
+
+
+def _hd(page, name, tag, k=3):
+    """The farm frame again at k× pixel density from a second page with the same login (for close-ups cut from it)."""
+    ctx = page.context.browser.new_context(viewport=page.viewport_size, device_scale_factor=k, storage_state=page.context.storage_state())
+    try:
+        p3 = ctx.new_page()
+        p3.goto(page.url, wait_until='load')
+        p3.wait_for_timeout(3000)
+        if INSET['top']:
+            p3.evaluate("v => document.documentElement.style.setProperty('--qw-safe-top', v + 'px')", INSET['top'])
+            p3.wait_for_timeout(300)
+        (OUT / f'{name}-hd-{tag}.png').write_bytes(p3.screenshot())
+    finally:
+        ctx.close()
+
+
+def scenario_goods(page, tag, full):
+    """«Призвания», stage 2 (FARM_CALLINGS.md): the rank-3 goods. «Своё изделие» on the calling screen of a builder with
+    a second calling (mechanic), the storehouse rows with «Украсить дом» and «Смазать технику», and the farm before and
+    after the carved frames go on the house (each also at 3x for the close-up)."""
+    _stand_state('--level', '61', '--calling', 'builder:6,mechanic:3', '--boons', 'none',
+                 '--item', 'carved_frame=2', '--item', 'machine_grease=2', '--item', 'trail_map=1')
+    reload(page)
+    shot(page, 'goods-farm-before', tag)
+    if full:
+        _hd(page, 'goods-farm-before', tag)
+    open_tab(page, 'calling')
+    page.wait_for_timeout(800)
+    craft = page.locator('#panel-content .calling-craft').first
+    print(tag, 'goods: craft rows', page.locator('#panel-content .calling-craft').count())
+    if craft.count():
+        craft.scroll_into_view_if_needed()
+    shot(page, 'goods-calling', tag)
+    page.locator('.panel-close:visible').first.click()
+    page.wait_for_timeout(600)
+    open_tab(page, 'inventory')
+    page.wait_for_timeout(800)
+    row = page.locator('#panel-content .item-row', has_text='Резной наличник').first
+    row.scroll_into_view_if_needed()
+    shot(page, 'goods-storehouse', tag)
+    for label in ('Смазать технику', 'Украсить дом'):
+        _panel_button(page, label)
+    st = farm_state(page)
+    print(tag, 'goods: frames', st.get('house_frames'), 'grease until', (st.get('callings') or {}).get('grease_until'))
+    page.locator('.panel-close:visible').first.click()
+    page.wait_for_timeout(800)
+    shot(page, 'goods-farm-after', tag)
+    if full:
+        _hd(page, 'goods-farm-after', tag)
 
 def scenario_main(page, tag, full):
     shot(page, 'farm', tag)

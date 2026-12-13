@@ -20,7 +20,7 @@ import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261213-coop6';
-import {renderCooperative,coopFacts,coopCardInner} from './coop_view.js?v=20261213-coop5';
+import {renderCooperative,coopFacts,coopCardInner} from './coop_view.js?v=20261213-coop9';
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
 import {drawPlotCard} from './lumberjack_art.js';
 import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261213-landfest';
@@ -688,6 +688,7 @@ function updateHUD(){
  const plantationsDoor=$('plantations-door'),plantationsLevel=plantationLevel();
  plantationsDoor.hidden=!plantationsLevel||S.me.level<plantationsLevel;
  plantationsDoor.setAttribute('aria-label',own()?'Плантации':'Плантации · Вернуться к своим плантациям');
+ coopDoorArt();
  $('farm-caption').textContent=own()?'СВОЁ МЕСТО ПОД СОЛНЦЕМ':'ХОРОШИЕ СОСЕДИ · ХОРОШИЙ ДЕНЬ';$('farm-subtitle').textContent=own()?'Растёт, пока ты занимаешься своими делами.':'В гостях: можно помочь, а хозяйничать будет владелец.';const fieldsDoor=$('fields-door'),fieldsLevel=S.catalog.fields?.min_level;fieldsDoor.hidden=!S.catalog.fields;fieldsDoor.setAttribute('aria-label',[own()?'Поля':'Поля · Вернуться к своим полям',fieldsLevel&&S.me.level<fieldsLevel?`Откроется на ${fieldsLevel} уровне`:''].filter(Boolean).join(' · '));$('object-list-button').textContent='Список объектов';
 }
 // Farm menu (E8, UI_RULES §6.1): one list of five sections, the only way to every place of the farm. On a PC it is the
@@ -2940,6 +2941,21 @@ for(const id of ['forest-door','lake-door']){const n=$(id);if(n){n.classList.add
  door.dataset.tab='plantations';
  door.setAttribute('aria-controls','panel');
  $('fields-door').after(door);
+}
+// «Кооператив» (FARM_COOPERATIVE.md): the land beyond the fields, from its level; the picture follows the build (coopDoorArt).
+{
+ const door=addDestinationCard({id:'coop-door',label:'Кооператив',art:coopCardInner(null),hidden:true,run:safe(()=>openMenuTab('cooperative'))});
+ door.dataset.tab='cooperative';
+ door.setAttribute('aria-controls','panel');
+ $('plantations-door').after(door);
+}
+function coopDoorArt(){
+ const door=$('coop-door'),v=S.me?.cooperative;if(!door)return;
+ door.hidden=!own()||!v||S.me.level<v.rules.level;
+ if(door.hidden)return;
+ const c=v.coop,key=JSON.stringify([c?.build&&Object.values(c.build).map(b=>b.stage),!!c?.truck]);
+ if(door.dataset.art===key)return;
+ door.dataset.art=key;door.querySelector('svg')?.replaceWith(headerCardArt('coop-door',coopCardInner(c)));
 }
 // On a narrow window the cards form a carousel: the mouse wheel scrolls it sideways and a held mouse button drags it (touch already pans natively).
 {const nav=document.querySelector('.header-destinations');

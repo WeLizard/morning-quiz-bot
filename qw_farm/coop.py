@@ -32,7 +32,7 @@ from .economy import TZ_OFFSET
 
 KEY_PREFIX = 'farm.coop:'
 COOP_LEVEL = 51
-COMMANDS = frozenset({'coop_found', 'coop_invite', 'coop_join', 'coop_leave', 'coop_build', 'coop_deliver', 'coop_mill', 'coop_run'})
+COMMANDS = frozenset({'coop_found', 'coop_invite', 'coop_join', 'coop_leave', 'coop_build', 'coop_deliver', 'coop_mill', 'coop_run', 'coop_take'})
 HOUR, DAY = 3600, 86400
 SHARE_DAYS = 7
 TREASURY_PCT = 10
@@ -80,6 +80,9 @@ SACKS = {
     'groats_rice': _groats('rice', 'Рис в мешках'),
     'pellet_feed': dict(name='Гранулированный комбикорм', inputs={'barley': 20, 'corn': 20, 'chickpea': 5}, price=4200),
 }
+# Sacks a member may take to the farm (the doc's «Куда ещё»): what one sack becomes in the farm's storehouse. Groats have no use
+# on the farm yet. Taking costs the member's share at the sack's city price, newest contributions first.
+TAKE = {'fine_flour': ('flour', 40), 'pellet_feed': ('feed', 120)}
 CITY = ('Пекарня города', 'Крупяная лавка', 'Городской рынок', 'Столовая завода', 'Кормовой склад')
 # Stage 1 bonuses of the callings (the doc's table): main calling of any member works for the whole cooperative.
 BONUS = dict(breeder='Партии на мукомольне на 25 % быстрее', trader='+1 заказ города в день, рейсы платят +10 %',
@@ -172,6 +175,24 @@ def share_values(st, day):
         if v > 0:
             out[who] = v * _weight(st, who) // 100
     return out
+
+
+def own_share(st, who, day):
+    """The member's own contributions of the last SHARE_DAYS days (unweighted): what he may take to the farm in sacks."""
+    return sum(q for d, q in st['shares'].get(who, {}).items() if day - SHARE_DAYS < int(d) <= day)
+
+
+def _spend_share(st, who, day, value):
+    """Takes ``value`` off the member's share, newest days first (a take cannot ride on contributions about to expire)."""
+    s = st['shares'].get(who, {})
+    for d in sorted((k for k in s if day - SHARE_DAYS < int(k) <= day), key=int, reverse=True):
+        cut = min(s[d], value)
+        s[d] -= cut
+        value -= cut
+        if not s[d]:
+            del s[d]
+        if not value:
+            return
 
 
 def orders(st, day):
@@ -546,13 +567,30 @@ async def command(unit, farm, account_id, kind, data, now):
         _log(st, now, f'{name} отправляет грузовик: {o["city"].lower()}, {SACKS[o["sack"]]["name"].lower()} ×{o["qty"]}.')
         await _save(unit, st)
         return f'Грузовик уехал в город. Вернётся через {o["seconds"] // 3600} ч.'
+    if kind == 'coop_take':
+        need(set(data) == {'sack', 'qty'} and data.get('sack') in TAKE and type(data.get('qty')) is int and 0 < data['qty'] <= 1000,
+             'invalid_command', 'Этот мешок на ферму не забрать.', 422)
+        sack, qty = data['sack'], data['qty']
+        need(st['sacks'].get(sack, 0) >= qty, 'not_enough', 'В амбаре кооператива нет столько мешков.')
+        value = qty * SACKS[sack]['price']
+        need(own_share(st, fid, day) >= value, 'share_too_small',
+             'Забрать можно мешки на сумму твоего вклада за последние 7 дней.')
+        _spend_share(st, fid, day, value)
+        st['sacks'][sack] -= qty
+        if not st['sacks'][sack]:
+            del st['sacks'][sack]
+        item, per = TAKE[sack]
+        inventory(farm, {item: qty * per})
+        _log(st, now, f'{name} забирает на ферму: {SACKS[sack]["name"].lower()} ×{qty}.')
+        await _save(unit, st)
+        return f'На склад фермы: {ITEMS[item]["name"].lower()} ×{qty * per}.'
     raise FarmError('invalid_command', 'Неизвестное действие.', 422)
 
 
 # ------------------------------------------------------------------------------------------------------------ projection
 def rules():
     return dict(level=COOP_LEVEL, grains=list(GRAINS), barn_cap=BARN_CAP, lines=LINES, share_days=SHARE_DAYS, treasury_pct=TREASURY_PCT, fuel_pct=FUEL_PCT,
-                residents=list(RESIDENTS), bonus=BONUS,
+                residents=list(RESIDENTS), bonus=BONUS, take={k: dict(item=i, qty=q) for k, (i, q) in TAKE.items()},
                 buildings={b: dict(name=v['name'], coins=v['coins'], goods=v['goods'], after=v['after'], text=v['text']) for b, v in BUILDINGS.items()},
                 sacks={k: dict(name=v['name'], inputs=v['inputs'], price=v['price']) for k, v in SACKS.items()})
 
@@ -579,6 +617,7 @@ async def projection(unit, farm, account_id, now):
         members=[dict(farm=f, name=m.get('name') or 'Ферма', calling=m.get('calling'), me=f == farm['id'],
                       share=round(100 * shares.get(f, 0) / total)) for f, m in sorted(st['members'].items(), key=lambda x: x[1].get('joined_at', 0))],
         residents_share=round(100 * shares.get('residents', 0) / total),
+        my_share=own_share(st, farm['id'], day),
         invites=list(st['invites']),
         build={b: dict(coins=st['build'][b]['coins'], goods=st['build'][b]['goods'], built=built(st, b), stage=stage(st, b),
                        progress=round(progress(st, b), 4)) for b in BUILDINGS},

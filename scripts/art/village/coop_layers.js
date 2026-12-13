@@ -16,6 +16,9 @@ export async function render() {
     if (st === 2) windows[b] = s.win.map(([k, x, y, w, h]) => [k, +x.toFixed(2), +y.toFixed(2), w, h]);
   }
   rec('truck', DRAW.truck);
-  lamps = rec('front', s => DRAW.front(s, false)).lanternLights.map(p => [+p.x.toFixed(2), +p.y.toFixed(2)]);
+  rec('truckOut', DRAW.truckOut);
+  rec('truckBack', DRAW.truckBack);
+  rec('sign', s => DRAW.sign(s, false));
+  lamps = rec('lamps', DRAW.lamps).lanternLights.map(p => [+p.x.toFixed(2), +p.y.toFixed(2)]);
   return {layers, windows, lamps};
 }

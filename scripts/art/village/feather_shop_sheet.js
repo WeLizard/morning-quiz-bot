@@ -4,19 +4,13 @@
 // Row 3: the residents' statues next to Филиныч's bronze statue. Row 4: the gold decor next to today's fountain and peacock.
 // The outfits go through SvgCtx and are drawn as SVG images, exactly the way the game would lay them over the figure.
 import {makeS} from './common.js';
-import {SvgCtx} from './svg_ctx.js';
-import {FarmScene} from '/static/scene.js';
 import {hostResidents} from './host-residents.js';
 import {specialDecor, smallAnimal} from '/static/scene_expansion.js';
 import {owlStatue} from '/static/owl_statue_art.js';
-import {OUTFITS, OUTFIT_NAMES, FIGURE, AVATAR, STATUES, residentStatue, GOLDEN} from './feather_shop.js';
+import {OUTFITS, OUTFIT_NAMES, FIGURE, AVATAR, overlaySvg} from './feather_shop.js';
+import {STATUES, residentStatue, GOLDEN} from '/static/feather_shop_art.js';
 
-function overlay(prefix, draw) {
-  const c = new SvgCtx(prefix), s = Object.create(FarmScene.prototype);
-  s.c = c; s.time = 0; s.motion = false; s.inStatic = true; s.shadowLevel = 0;
-  draw(s, c);
-  return c.svg();
-}
+const overlay = overlaySvg;
 async function image(svg) {
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);

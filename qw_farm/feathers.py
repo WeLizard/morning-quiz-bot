@@ -16,6 +16,7 @@ Sources (``key`` -> amount):
   ``level:N``      every 5th farm level, 5 to 50: 5
   ``land:LAND``    the fourth chapter of a far land read in «Карта звездочёта»: 5
   ``fest:KEY``     a festival in which the player handed in at least one fair task: 3
+Spends: ``shop:ITEM`` — a purchase in «Лавка Филиныча» (feather_shop.py), the item's price as a negative amount.
 """
 from __future__ import annotations
 
@@ -93,6 +94,9 @@ def title(key: str) -> str:
         return f'{rest}-й уровень фермы'
     if source == 'land':
         return f'«Карта звездочёта»: {ROUTES[rest]["name"]}' if rest in ROUTES else '«Карта звездочёта»'
+    if source == 'shop':
+        from .catalog import FEATHER_SHOP
+        return f'Лавка Филиныча: {FEATHER_SHOP[rest]["name"]}' if rest in FEATHER_SHOP else 'Лавка Филиныча'
     if source == 'fest':
         from . import festivals
         fid = rest.rsplit('-', 1)[0]

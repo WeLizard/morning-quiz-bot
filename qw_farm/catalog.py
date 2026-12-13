@@ -1521,6 +1521,22 @@ for _ks, _n, _land in KEEPSAKE_DECOR:
 # its look (plaque, bronze, silver, gold) follows the day total, the projection puts it on the object as ``tier``.
 BUILDINGS['owl_statue'] = dict(id='owl_statue', name='Статуя Филиныча', cost=0, level=1, w=1, h=1, decor=True, statue=True,
                                source='Неделя Филиныча: 30 дней на ферме')
+# «Лавка Филиныча» (qw_farm/feather_shop.py): looks bought for golden feathers, once per account. The decor is placed
+# for free once bought, one of each per farm; the outfits are worn by Филиныч in the hint bubble and in the village.
+FEATHER_SHOP = {
+    'outfit_scarf':    dict(name='Вязаный шарф', price=15, kind='outfit', look='scarf', slot='neck'),
+    'outfit_glasses':  dict(name='Круглые очки', price=15, kind='outfit', look='glasses', slot='eyes'),
+    'outfit_top_hat':  dict(name='Цилиндр с золотым пером', price=20, kind='outfit', look='top_hat', slot='head'),
+    'outfit_star_hat': dict(name='Колпак звездочёта', price=20, kind='outfit', look='star_hat', slot='head'),
+    'dog_statue':      dict(name='Статуя Пса Дружка', price=40, kind='decor', w=1, h=1),
+    'bear_statue':     dict(name='Статуя Медведя Пуха', price=40, kind='decor', w=1, h=1),
+    'golden_peacock':  dict(name='Золотой павлин', price=50, kind='decor', w=1, h=1),
+    'golden_fountain': dict(name='Золотой фонтан', price=60, kind='decor', w=2, h=2),
+}
+for _id, _it in FEATHER_SHOP.items():
+    if _it['kind'] == 'decor':
+        BUILDINGS[_id] = dict(id=_id, name=_it['name'], cost=0, level=1, w=_it['w'], h=_it['h'], decor=True, shop=True,
+                              source=f'«Лавка Филиныча»: {_it["price"]} золотых перьев')
 
 # «События земель» (land_fests.py): the festival decor of the far lands. Free 1×1 decor, owned by finishing the chain of the
 # land's festival once, placed once, never sold or given by rewards. (id, name, land, festival id of festivals.py)

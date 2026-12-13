@@ -4,6 +4,7 @@ import {drawFigure} from './lumberjack_art.js';
 import {KEEPSAKE_ART} from './keepsake_art.js';
 import {owlStatue} from './owl_statue_art.js';
 import {LAND_FEST_ART} from './land_fest_art.js';
+import {SHOP_DECOR} from './feather_shop_art.js';
 const P=(x,y,z=0)=>({x:(x-y)*36,y:(x+y)*18-z});
 function rect(s,x,y,w,h,color,r=3){const c=s.c;c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill();}
 export function vehicle(s,x,y,id,active=false){
@@ -948,7 +949,7 @@ export function specialDecor(s,o,p){
  const c=s.c;
  if(lateDecor(s,o,p))return true;
  if(o.type==='owl_statue'){c.save();c.translate(p.x,p.y);try{owlStatue(s,o.tier||'plaque')}finally{c.restore()}return true;}
- const art=DECOR_ART[o.type]||CURIO_ART[o.type]||FEST_ART[o.type]||KEEPSAKE_ART[o.type]||LAND_FEST_ART[o.type];if(art){art(s,p);return true;}
+ const art=DECOR_ART[o.type]||CURIO_ART[o.type]||FEST_ART[o.type]||KEEPSAKE_ART[o.type]||LAND_FEST_ART[o.type]||SHOP_DECOR[o.type];if(art){art(s,p);return true;}
  if(o.type==='basket'){s.shadow(p.x,p.y,14,5);rect(s,p.x-13,p.y-10,26,14,'#c2a477',4);s.line(p.x-10,p.y-10,p.x-6,p.y-21,'#ab8a62',2);s.line(p.x-6,p.y-21,p.x+7,p.y-21,'#ab8a62',2);s.line(p.x+7,p.y-21,p.x+10,p.y-10,'#ab8a62',2);s.ellipse(p.x-6,p.y-10,5,3,'#b58360');s.ellipse(p.x+5,p.y-11,4,4,'#a17793');return true;}
  if(o.type==='alchemist_table'){
   s.shadow(p.x,p.y,20,6);for(let dx of [-12,12])s.line(p.x+dx,p.y,p.x+dx,p.y-18,'#a28a65',3);

@@ -495,6 +495,10 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
             from . import land_fests
             need(land_fests.owns(me,typ),'land_fest_locked','Эту вещь дарят жители дальних земель за праздник своей земли.')
             need(not any(o['type']==typ for o in me['objects']),'land_fest_placed','Эта вещь уже стоит на ферме.')
+        if c.get('shop'):
+            from . import feather_shop
+            need(feather_shop.owns(me,typ),'shop_locked',f'«{c["name"]}» продаётся в «Лавке Филиныча» за золотые перья.')
+            need(not any(o['type']==typ for o in me['objects']),'shop_placed',f'«{c["name"]}» уже стоит на ферме.')
         need(len(me['objects'])<object_limit(me['size']),'object_limit','Достигнут лимит объектов для этого участка.')
         place(me,data['x'],data['y'],c['w'],c['h'])
         free_caravan = not gift_credit and c.get('decor') and not c.get('secret') and expansion.market.free_decor(me,typ)
@@ -716,6 +720,8 @@ def validate_state(farm):
     economy.validate(farm)
     from . import village_quests
     village_quests.validate(farm)
+    from . import feather_shop
+    feather_shop.validate(farm)
     from . import meadow
     record=farm.get('meadow')
     if record is not None:
@@ -838,6 +844,9 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['festival']=festivals.public_calendar(farm,now)
     from . import login_week
     login_week.dress_statue(farm,result['objects'])   # owner and guests see the same tier
+    if own:
+        from . import feather_shop
+        result['feather_shop']=feather_shop.public(farm)   # «Лавка Филиныча»: what is bought, what Филиныч wears
     result.update(is_owner=own,level=level(farm['xp']),server_time=now)
     if own:result.setdefault('fields',[]);result.setdefault('field_machines',{})
     if own:result['xp_bonus']=progression.status(farm,now);result['economy_status']=economy.status(farm,now,upkeep_config)

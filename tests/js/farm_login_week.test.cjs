@@ -54,7 +54,7 @@ test('the statue waits for 30 days in the catalogue, then is free once',async()=
  const placed=entry(account('bronze','Бронзовый Филиныч'),[{type:'owl_statue',x:1,y:1,w:1,h:1}]);
  assert.equal(placed.locked,true);assert.equal(placed.lock,'Уже стоит на ферме');
  assert.match(app,/if\(e\.spec\?\.statue\)return `\$\{e\.spec\.tierName\} · бесплатно`;/);
- assert.match(app,/const repeatable=[^\n]*!b\.curio[^\n]*!b\.statue\)/,'a one-per-farm piece closes the placement mode');
+ assert.match(app,/const repeatable=[^\n]*!b\.curio[^\n]*!b\.statue[^\n]*\)/,'a one-per-farm piece closes the placement mode');
 });
 
 test('the scene draws the statue in the tier the server put on it',async()=>{
@@ -76,7 +76,7 @@ test('«Золотые перья»: the week card shows the wallet and where th
  const fn=app.slice(app.indexOf('function renderFeathers'),app.indexOf('function syncWeekHint'));
  assert.match(fn,/if\(!gf\)return;/,'no wallet (an old server, a guest) — no block');
  assert.match(fn,/icon\('gold_feather'\)/);assert.match(fn,/`Золотые перья: \$\{gf\.balance\}`/);
- assert.match(fn,/el\('summary','Откуда перья'\)/);
+ assert.match(fn,/el\('summary','Откуда перья и куда ушли'\)/);
  assert.match(icons,/<symbol id="gold_feather"/);
  assert.match(fs.readFileSync(path.join(root,'qw_farm/static/style.css'),'utf8'),/\.week-feathers-journal summary\{[^}]*min-height:44px/,'a 44 px tap');
 });

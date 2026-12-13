@@ -12,7 +12,7 @@ from .expansion import upgrade_state, settle
 from . import economy, invites, undo, minigames, oleg, progression, trip_games, festivals
 from .sharing import (invite_digest, invite_secret, link_token, new_invite_nonce, MAX_ACTIVE_SHARE_INVITES_PER_FARM,
                       SHARE_INVITE_MAX_USES, SHARE_INVITE_TTL)
-from . import wagers, friend_requests, construction, tavern, daily_bonus, alchemy_notes, feathers
+from . import wagers, friend_requests, construction, tavern, daily_bonus, alchemy_notes, feathers, feather_shop
 from application import farm_village_games
 from .upkeep_config import effective_values as effective_upkeep_config
 
@@ -393,6 +393,9 @@ class FarmService:
     async def _feathers(self, projection, farm, now):
         """«Золотые перья»: grant what the farm has earned (also before feathers existed), show the account's wallet."""
         granted=await feathers.sync(self.u,self.p.account_id,farm,now)
+        before=feather_shop.state(farm)
+        await feather_shop.reconcile(self.u,self.p.account_id,farm)      # purchases moved here by an account merge
+        if feather_shop.state(farm)!=before and 'feather_shop' in projection:projection['feather_shop']=feather_shop.public(farm)
         wallet=await feathers.view(self.u,self.p.account_id)
         if wallet is not None:projection['golden_feathers']=wallet
         return granted
@@ -482,7 +485,7 @@ class FarmService:
             target_id=str(UUID(str(target_id or me['id'])))
         except (ValueError,TypeError,AttributeError):
             raise FarmError('not_found','Ферма не найдена.',404)
-        if kind in {'wager_start','wager_choose','oleg_start','oleg_answer'} | farm_village_games.COMMANDS | tavern.SCHEMAS.keys():
+        if kind in {'wager_start','wager_choose','oleg_start','oleg_answer'} | farm_village_games.COMMANDS | tavern.SCHEMAS.keys() | feather_shop.COMMANDS:
             need(target_id==me['id'],'not_owner','Это не твоя ферма.',403)
         # UUID spelling must not create two different advisory locks for the
         # same row (uppercase/lowercase or alternate UUID notation).
@@ -524,6 +527,7 @@ class FarmService:
         await wagers.claim_pending(self.u,me,self.p.account_id,self.clock())
         if other is not me:
             await self._settle(other,await self.u.owner_account(other['id']))
+        await feather_shop.reconcile(self.u,self.p.account_id,me)   # the farm's copy of «Лавка Филиныча» purchases
         before=deepcopy(me);before_other=deepcopy(other)
         now=self.clock()
         # The month may change while paid work is being settled. Manual planting
@@ -581,6 +585,9 @@ class FarmService:
                 return result
             progression.touch(me,now)
             economy.bill(me,now,upkeep_config)
+        elif kind in feather_shop.COMMANDS:
+            need(other is me,'not_owner','Это не твоя ферма.',403)
+            notice=await feather_shop.command(self.u,me,self.p.account_id,kind,data,now)
         elif kind in construction.COMMANDS:
             notice,ledger_kind=await construction.command(self.u,me,other,self.p.account_id,kind,data,now,self.speed)
             event(me,now,notice,kind)
@@ -628,7 +635,7 @@ class FarmService:
         granted=await feathers.sync(self.u,self.p.account_id,me,now)   # a chest, a statue tier, a level, a land, a fair
         notice+=feathers.notice(granted)
         result=dict(command_id=key,notice=notice,server_time=now,revision=me['revision'])
-        wallet=await feathers.view(self.u,self.p.account_id) if granted else None
+        wallet=await feathers.view(self.u,self.p.account_id) if granted or kind=='shop_buy' else None
         if wallet is not None:result['golden_feathers']=wallet
         result['daily_cash_bonus']=daily_bonus.public(me,now)
         if mini_kind:result['minigames']=minigames.public(me,now)

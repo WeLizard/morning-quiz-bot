@@ -84,13 +84,14 @@ export function catalogEntries(catalog,me,objects=[],orchardRows=[]){
   if(b.curio&&!(me.merchant?.curios||[]).includes(b.id))continue;
   if(b.keepsake&&!(me.star_map?.keepsakes||[]).includes(b.id))continue;   // «Карта звездочёта»: a resident's gift
   if(b.land_fest&&!(me.land_fests?.gifts||[]).includes(b.id))continue;   // «События земель»: a resident's festival gift
+  if(b.shop&&!(me.feather_shop?.items||[]).some(i=>i.id===b.id&&i.owned))continue;   // «Лавка Филиныча»: bought for feathers
   const section=sectionOf(b.id,catalog);if(!section)continue;
   const giftQty=b.decor?(me.farm_reward_decor?.[b.id]||0):0;
   const secret=!!b.secret&&!(me.secrets||[]).includes(b.secret),reward=!giftQty&&!!b.reward&&!(me.economy?.unlocked||[]).includes(b.id),low=!giftQty&&(b.level||1)>me.level;
   // Филиныч's statue: opens at 30 days of the week, one per farm, drawn in the tier the days have reached
-  const st=b.statue?me.login_week?.statue:null,statue=!!b.statue&&(!st?.tier||!!placed[b.id]);
+  const st=b.statue?me.login_week?.statue:null,statue=!!b.statue&&(!st?.tier||!!placed[b.id])||!!b.shop&&!!placed[b.id];
   const lock=low?`С ${b.level} ур.`:secret?'Найди в «Находках»':reward?`Награда фонда деревни${b.source?`: ${b.source}`:''}`:
-   statue?(st?.tier?'Уже стоит на ферме':b.source):'';
+   statue?(b.shop||st?.tier?'Уже стоит на ферме':b.source):'';
   out.push({key:'b:'+b.id,kind:b.id==='plot'?'plot':'building',section,id:b.id,name:b.name,cost:b.cost,level:b.level||1,w:b.w||1,h:b.h||1,
    have:placed[b.id]||0,giftQty,locked:low||secret||reward||statue,lock,poor:!giftQty&&!low&&!secret&&!reward&&!statue&&b.cost>me.coins,
    spec:b.statue?{...b,tier:st?.tier||'plaque',tierName:st?.name||''}:b});

@@ -1254,6 +1254,109 @@ def scenario_week(page, tag, full):
 
 
 
+def _place(page, name, type_, shot_name, tag):
+    """Place a catalogue entry (the catalogue is open and searched) by tapping the farm until «Поставить» is allowed;
+    returns the screen point, None when nowhere fit."""
+    page.locator('#panel-content .catalog-cell button', has_text=name).first.click()
+    page.wait_for_timeout(800)
+    box = page.locator('#farm-canvas').bounding_box()
+    for fx, fy in ((.5, .55), (.45, .6), (.55, .5), (.4, .5), (.6, .6), (.5, .45), (.35, .6), (.65, .5), (.3, .45), (.7, .65)):
+        x, y = box['x'] + box['width'] * fx, box['y'] + box['height'] * fy
+        page.mouse.click(x, y)
+        page.wait_for_timeout(400)
+        put = page.locator('#placement button', has_text='Поставить')
+        if put.count() and put.first.is_enabled():
+            shot(page, shot_name, tag)
+            put.first.click()
+            page.wait_for_timeout(1500)
+            if any(o['type'] == type_ for o in farm_state(page)['objects']):
+                return (x, y)
+    return None
+
+
+def _village(page):
+    if page.locator('#village-scene').is_visible():
+        return
+    if page.locator('#farm-menu-button').is_visible():
+        page.locator('#farm-menu-button').click()
+    page.locator('#rail button[data-tab="village"]').click()
+    page.wait_for_timeout(1500)
+
+
+def scenario_shop(page, tag, full):
+    """«Лавка Филиныча» (owner 2026-12-13): with 365 days of feathers the week card shows the shop; the top hat is bought
+    through the asking dialog, the rest by command; Филиныч wears them in the hint bubble and in the village; the bought
+    decor waits in the catalogue and goes on the farm for free."""
+    _stand_state('--level', '10', '--login-days', '365', '--reset-shop')
+    page.evaluate("d => localStorage.setItem('qw-farm.week-hint', String(d))", farm_state(page)['login_week']['day'])
+    reload(page)
+    open_tab(page, 'orders')
+    shop = page.locator('#panel-content .card.login-week .feather-shop').first
+    shop.scroll_into_view_if_needed()
+    shot(page, 'shop', tag)
+    shop.locator('li', has_text='Цилиндр').locator('button', has_text='Купить').click()
+    page.wait_for_timeout(500)
+    shot(page, 'shop-confirm', tag)
+    page.locator('#dialog button', has_text='Купить за 20').click()
+    page.wait_for_timeout(1500)
+    print(tag, 'shop: wear', farm_state(page).get('feather_shop', {}).get('wear'))
+    shop = page.locator('#panel-content .card.login-week .feather-shop').first
+    shop.scroll_into_view_if_needed()
+    shot(page, 'shop-bought', tag)
+    for item in ('outfit_scarf', 'outfit_glasses', 'dog_statue', 'bear_statue', 'golden_peacock', 'golden_fountain'):
+        command(page, 'shop_buy', {'item': item})
+    reload(page)
+    open_tab(page, 'orders')
+    page.locator('#panel-content .card.login-week .feather-shop').first.scroll_into_view_if_needed()
+    shot(page, 'shop-all', tag)
+    page.evaluate("() => localStorage.removeItem('qw-farm.week-hint')")   # Филиныч's bubble again, now dressed
+    reload(page)
+    shot(page, 'shop-hint', tag)
+    hint = page.locator('.owl-hint-face').first
+    if hint.count():
+        b = hint.bounding_box()
+        page.screenshot(path=str(OUT / f'shop-hint-closeup-{tag}.png'), clip=dict(x=max(0, b['x'] - 8), y=max(0, b['y'] - 8), width=b['width'] + 16, height=b['height'] + 16))
+    page.evaluate("d => localStorage.setItem('qw-farm.week-hint', String(d))", farm_state(page)['login_week']['day'])
+    reload(page)
+    page.click('#catalog-button')
+    page.wait_for_timeout(800)
+    page.fill('.catalog-search input', 'Золот')
+    page.wait_for_timeout(600)
+    shot(page, 'shop-catalog', tag)
+    placed = {}
+    for name, type_ in (('Золотой фонтан', 'golden_fountain'), ('Золотой павлин', 'golden_peacock'),
+                        ('Статуя Пса', 'dog_statue'), ('Статуя Медведя', 'bear_statue')):
+        if not page.locator('.catalog-search input').is_visible():
+            page.click('#catalog-button')
+            page.wait_for_timeout(800)
+        page.fill('.catalog-search input', name.split()[1][:5])
+        page.wait_for_timeout(600)
+        placed[type_] = _place(page, name, type_, f'shop-placing-{type_}', tag)
+    print(tag, 'shop: placed', placed)
+    reload(page)
+    shot(page, 'shop-farm', tag)
+    for type_, spot in placed.items():
+        if spot:
+            page.screenshot(path=str(OUT / f'shop-{type_}-closeup-{tag}.png'),
+                            clip=dict(x=max(0, spot[0] - 100), y=max(0, spot[1] - 150), width=200, height=200))
+    _village(page)
+    fil = page.locator('[data-village-npc="Филиныч"]').first
+    if fil.count():
+        fil.dispatch_event("click")            # he roams (never stable for a tap): the player walks up, his card opens
+        page.wait_for_timeout(9000)
+        shot(page, 'shop-village-card', tag)
+        print(tag, 'shop: village figure dressed', page.evaluate(
+            "() => document.querySelector('[data-village-npc=\"Филиныч\"] .village-walker')?.innerHTML.includes('#454a5c')"))
+        # the walker's own markup (figure + bought overlays), enlarged on village grass: he roams under the badges and sheets
+        page.evaluate("""() => {const w = document.querySelector('[data-village-npc="Филиныч"] .village-walker'), d = document.createElement('div');
+            d.id = 'shots-filinych'; d.innerHTML = w.innerHTML; Object.assign(d.style, {position: 'fixed', left: '0', top: '0', width: '144px',
+            height: '216px', background: '#c1d5a3', zIndex: 99999}); d.firstElementChild.setAttribute('width', '144');
+            d.firstElementChild.setAttribute('height', '216'); document.body.append(d);}""")
+        page.screenshot(path=str(OUT / f'shop-village-closeup-{tag}.png'), clip=dict(x=0, y=0, width=144, height=216))
+        page.evaluate("() => document.getElementById('shots-filinych').remove()")
+    shot(page, 'shop-village', tag)
+
+
 def scenario_statue(page, tag, full):
     """Филиныч's statue (owner 2026-12-12): at 100 days the catalogue offers it free in its bronze look, the player
     places it by hand, then the same statue as a stone plaque, bronze, silver and gold, with a close-up of each."""
@@ -1266,22 +1369,7 @@ def scenario_statue(page, tag, full):
     page.fill('.catalog-search input', 'Филин')
     page.wait_for_timeout(600)
     shot(page, 'statue-catalog', tag)
-    page.locator('#panel-content .catalog-cell button', has_text='Статуя Филиныча').first.click()
-    page.wait_for_timeout(800)
-    box = page.locator('#farm-canvas').bounding_box()
-    spot = None
-    for fx, fy in ((.5, .55), (.45, .6), (.55, .5), (.4, .5), (.6, .6), (.5, .45), (.35, .6), (.65, .5)):
-        x, y = box['x'] + box['width'] * fx, box['y'] + box['height'] * fy
-        page.mouse.click(x, y)
-        page.wait_for_timeout(400)
-        put = page.locator('#placement button', has_text='Поставить')
-        if put.count() and put.first.is_enabled():
-            shot(page, 'statue-placing', tag)
-            put.first.click()
-            page.wait_for_timeout(1500)
-            if any(o['type'] == 'owl_statue' for o in farm_state(page)['objects']):
-                spot = (x, y)
-                break
+    spot = _place(page, 'Статуя Филиныча', 'owl_statue', 'statue-placing', tag)
     print(tag, 'statue: placed at', spot, '; placement open:', page.locator('#placement:not([hidden])').count())
     assert spot, 'the statue was not placed'
     for days, tier in ((30, 'plaque'), (100, 'bronze'), (200, 'silver'), (365, 'gold')):

@@ -548,7 +548,7 @@ def gap_scenarios(base):
         # neighbours, the farm menu sheet and a village resident with an errand.
         *[(f'farm-{tab}', farm, f"document.querySelector('#rail [data-tab={tab}]')?.click()")
           for tab in ('orders', 'inventory', 'team', 'production', 'orchard', 'dyeworks', 'lake', 'fields', 'plantations',
-                      'village', 'neighbors', 'land', 'festival', 'secrets', 'journal')],
+                      'cooperative', 'village', 'neighbors', 'land', 'festival', 'secrets', 'journal')],
         ('farm-workshop', farm, "document.querySelector('#rail [data-tab=production]')?.click(); await wait(800); "
                                               "document.querySelector('#panel-content .object-card')?.click()"),
         ('farm-expeditions', farm, "document.querySelector('#farm-menu-button')?.click(); await wait(800); "

@@ -8,6 +8,35 @@ const W = 1500, H = 820, SC = 1.15;
 const ARCH = [[0, 0], [.08, .42], [.22, .76], [.5, 1], [.78, .76], [.92, .42], [1, 0]];
 const NIGHT = 'rgba(12,24,43,.56)';     // FarmScene.paintLighting at full darkness
 
+function rrect(c, x, y, w, h, r) {   // a rounded rectangle path the SVG recorder can keep (no roundRect there)
+  c.beginPath(); c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r); c.lineTo(x + w, y + h - r);
+  c.quadraticCurveTo(x + w, y + h, x + w - r, y + h); c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+  c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
+}
+
+/* ---------- a building site: 0 — the pit with stakes and a cord, 1 — the frame of posts and beams ---------- */
+function site(s, x0, y0, x1, y1, stage, H) {
+  B.ground(s, x0 - .05, y0 - .05, x1 + .05, y1 + .05, stage ? 'rgba(205,198,170,.5)' : 'rgba(150,120,85,.55)');
+  if (stage === 0) {
+    B.Q(s, '#8d6f4f', [x0 + .2, y0 + .2, 0, x1 - .2, y0 + .2, 0, x1 - .2, y1 - .2, 0, x0 + .2, y1 - .2, 0]);
+    B.Q(s, '#6f563d', [x0 + .2, y0 + .2, 0, x1 - .2, y0 + .2, 0, x1 - .2, y0 + .32, -6, x0 + .32, y0 + .32, -6]);
+    for (const [x, y, rx] of [[x0, y1 + .1, 13], [x1 + .05, y0 + .3, 11]]) { s.ellipse(B.px(x, y), B.py(x, y, 4), rx, rx * .5, '#a3835c'); s.ellipse(B.px(x, y) - 3, B.py(x, y, 6), rx * .55, rx * .28, '#b8986c') }
+    for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) B.L(s, x, y, 0, x, y, 12, '#a88a62', 2.4);
+    B.L(s, x0, y1, 10, x1, y1, 10, '#d9c27a', 1); B.L(s, x1, y0, 10, x1, y1, 10, '#d9c27a', 1);
+    return;
+  }
+  B.plinth(s, '#bdb7a2', x0, y0, x1, y1, 5);
+  const xs = [x0, (x0 + x1) / 2, x1], zs = [H / 2, H];
+  for (const x of xs) B.L(s, x, y0, 5, x, y0, H, '#957852', 2.2);
+  for (const y of [y0, (y0 + y1) / 2]) B.L(s, x0, y, 5, x0, y, H, '#957852', 2.2);
+  for (const z of zs) { B.L(s, x0, y0, z, x1, y0, z, '#957852', 2); B.L(s, x0, y0, z, x0, y1, z, '#957852', 2) }
+  for (const x of xs) B.L(s, x, y1, 5, x, y1, H, '#a88a62', 2.6);
+  B.L(s, x1, (y0 + y1) / 2, 5, x1, (y0 + y1) / 2, H, '#a88a62', 2.6);
+  for (const z of zs) { B.L(s, x0, y1, z, x1, y1, z, '#a88a62', 2); B.L(s, x1, y0, z, x1, y1, z, '#957852', 2) }
+  B.L(s, x0, y1, 5, (x0 + x1) / 2, y1, H / 2, '#bfa477', 1.2); B.L(s, x1, y0, H / 2, x1, y1, H, '#bfa477', 1.2);
+  B.crate(s, x1 + .25, y1 + .2, .32, 11); B.crate(s, x1 + .25, y1 - .25, .28, 9);
+}
+
 function frontRing(s, x, y, r, z, col, w = 1) {
   const c = s.c; c.beginPath(); c.ellipse(B.px(x, y), B.py(x, y, z), r * B.TW * 1.4142, r * B.TH * 1.4142, 0, 0, Math.PI);
   c.strokeStyle = col; c.lineWidth = w; c.stroke();
@@ -73,7 +102,8 @@ function elevator(s, x0, y0, stage = 2) {
 }
 
 /* ---------- flour mill: a three-storey brick house, its gable to the yard ---------- */
-function flourMill(s, x0, y0) {
+function flourMill(s, x0, y0, stage = 2) {
+  if (stage < 2) return site(s, x0 + .1, y0 + .1, x0 + 2.5, y0 + 1.9, stage, 46);
   const g = B.gparams({x0: x0 + .1, y0: y0 + .1, x1: x0 + 2.5, y1: y0 + 1.9, H: 50, col: '#cf9f7c', roof: '#7d6a5e', axis: 'y',
     prof: B.GABLE, R: 26, ov: .12, base: '#9b7f66', baseH: 6, trim: '#f2e8d2'}, {});
   B.ground(s, x0, y0, x0 + 2.6, y0 + 2.6, 'rgba(215,200,165,.45)');
@@ -100,7 +130,8 @@ function flourMill(s, x0, y0) {
 }
 
 /* ---------- garage: a long hangar with an arched roof and two gates ---------- */
-function hangar(s, x0, y0) {
+function hangar(s, x0, y0, stage = 2) {
+  if (stage < 2) return site(s, x0 + .1, y0 + .1, x0 + 3.3, y0 + 2.2, stage, 40);
   const g = B.gparams({x0: x0 + .1, y0: y0 + .1, x1: x0 + 3.3, y1: y0 + 2.2, H: 26, col: '#c4c7bb', roof: '#7f8e8e', axis: 'y',
     prof: ARCH, R: 34, ov: .1, base: '#9aa097', baseH: 4}, {});
   B.ground(s, x0, y0, x0 + 3.4, y0 + 2.8, 'rgba(190,195,175,.5)');
@@ -127,9 +158,9 @@ function hangar(s, x0, y0) {
 /* ---------- truck: in the same isometric axes as the buildings, along x, the cab toward the road to the city ---------- */
 function wheel(s, x, y, z, r = 8) {   // a wheel standing in a Y-plane: a circle sheared onto the wall like the windows
   const c = s.c; c.save(); c.translate(B.px(x, y), B.py(x, y, z)); c.transform(1, .5, 0, 1, 0, 0);
-  c.fillStyle = '#4d5a52'; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
-  c.fillStyle = '#d6d1ab'; c.beginPath(); c.arc(0, 0, r * .45, 0, Math.PI * 2); c.fill();
-  c.fillStyle = '#8f9a86'; c.beginPath(); c.arc(0, 0, r * .18, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#4d5a52'; c.beginPath(); c.ellipse(0, 0, r, r, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#d6d1ab'; c.beginPath(); c.ellipse(0, 0, r * .45, r * .45, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#8f9a86'; c.beginPath(); c.ellipse(0, 0, r * .18, r * .18, 0, 0, Math.PI * 2); c.fill();
   c.restore();
 }
 function truck(s, x0, y0, load = 6) {
@@ -162,8 +193,8 @@ function truck(s, x0, y0, load = 6) {
 function coopSign(s, x, y, night) {
   const c = s.c, q = P(x, y), w = 176, top = q.y - 52;
   for (const k of [-1, 1]) { const px = q.x + k * (w / 2 - 10); s.line(px, q.y, px, top + 4, '#5f4630', 5); s.line(px - 1, q.y - 1, px - 1, top + 4, '#8c6c4a', 2.6) }
-  c.fillStyle = '#7a5530'; c.beginPath(); c.roundRect(q.x - w / 2 - 2, top - 2, w + 4, 36, 7); c.fill();
-  c.fillStyle = '#ead6a6'; c.beginPath(); c.roundRect(q.x - w / 2, top, w, 32, 6); c.fill();
+  c.fillStyle = '#7a5530'; rrect(c, q.x - w / 2 - 2, top - 2, w + 4, 36, 7); c.fill();
+  c.fillStyle = '#ead6a6'; rrect(c, q.x - w / 2, top, w, 32, 6); c.fill();
   c.textAlign = 'center'; c.font = '700 14px "Segoe UI", sans-serif'; c.fillStyle = night ? '#5a3f22' : '#6b4a28'; c.fillText('Кооператив', q.x, top + 15);
   c.font = 'italic 600 9px "Segoe UI", sans-serif'; c.fillText('элеватор · мукомольня · гараж', q.x, top + 27);
 }
@@ -179,19 +210,30 @@ function farmSide(s) {
   for (const x of [1, 3.5, 6]) s.lantern(P(x, 6.9));
 }
 
+// The land in three layers the game puts together by the state of the build (build_coop_art.py): the ground, the buildings
+// (each by its stage, the truck when it is home) and the front (the sign and the lanterns). Fixed places on the land:
+const AT = {elevator: [.2, .2], mill: [.3, 3.1], garage: [5.2, .3], truck: [5.5, 3.0], sign: [8.7, 5.6]};
+export const DRAW = {
+  land(s) {
+    for (let y = 0; y < 7; y++) for (let x = 0; x < 9; x++) s.tile(x, y, (x + y) % 2 ? '#bfd39e' : '#c6d9a9');
+    for (let y = 0; y < 6; y++) for (let x = 0; x < 9; x++) if (x < 4.5 || y > 2) s.tile(x, y, (x + y) % 2 ? '#d6ceb0' : '#dcd4b6');
+    for (let x = 0; x < 12; x++) s.tile(x, 6, '#dbd3ae');     // the road goes on to the city
+  },
+  elevator: (s, st) => elevator(s, ...AT.elevator, st),
+  mill: (s, st) => flourMill(s, ...AT.mill, st),
+  garage: (s, st) => hangar(s, ...AT.garage, st),
+  truck: s => truck(s, ...AT.truck, 6),
+  front(s, night = false) {
+    coopSign(s, ...AT.sign, night);
+    for (const x of [1, 3.8, 6.3]) s.lantern(P(x, 6.9));
+  },
+};
+
 function coopSide(s, night, stage = 2) {
-  for (let y = 0; y < 7; y++) for (let x = 0; x < 9; x++) s.tile(x, y, (x + y) % 2 ? '#bfd39e' : '#c6d9a9');
-  for (let y = 0; y < 6; y++) for (let x = 0; x < 9; x++) if (x < 4.5 || y > 2) s.tile(x, y, (x + y) % 2 ? '#d6ceb0' : '#dcd4b6');
-  for (let x = 0; x < 9; x++) s.tile(x, 6, '#dbd3ae');
-  for (let x = 9; x < 12; x++) s.tile(x, 6, '#dbd3ae');   // the road goes on to the city
-  elevator(s, .2, .2, stage);
-  if (stage === 2) {
-    flourMill(s, .3, 3.1);
-    hangar(s, 5.2, .3);
-    truck(s, 5.5, 3.0, 6);   // out of the open gate, the cab toward the road
-  }
-  coopSign(s, 8.7, 5.6, night);
-  for (const x of [1, 3.8, 6.3]) s.lantern(P(x, 6.9));
+  DRAW.land(s);
+  DRAW.elevator(s, stage); DRAW.mill(s, stage); DRAW.garage(s, stage);
+  if (stage === 2) DRAW.truck(s);
+  DRAW.front(s, night);
 }
 
 function caption(c, x, y, text, night) {
@@ -232,15 +274,13 @@ function sheet(night) {
   return cv.toDataURL('image/png');
 }
 
-function stages() {   // the elevator as the land shows the shared build: pit → frame → done
-  const cv = document.createElement('canvas'); cv.width = 1500; cv.height = 520;
+function stages() {   // the whole land as the shared build shows it: pit → frame → done (the truck comes with the garage)
+  const cv = document.createElement('canvas'); cv.width = 1500; cv.height = 560;
   const c = cv.getContext('2d'), s = makeS(c);
   c.fillStyle = '#c1d5a3'; c.fillRect(0, 0, cv.width, cv.height);
   ['Котлован', 'Каркас', 'Готово'].forEach((name, i) => {
-    c.save(); c.translate(250 + i * 500, 250); c.scale(1.3, 1.3);
-    for (let y = -1; y < 4; y++) for (let x = -1; x < 5; x++) s.tile(x, y, (x + y) % 2 ? '#bfd39e' : '#c6d9a9');
-    elevator(s, 0, 0, i); c.restore();
-    caption(c, 250 + i * 500, cv.height - 24, name, false);
+    c.save(); c.translate(i * 500 + 222, 110); c.scale(.8, .8); coopSide(s, false, i); c.restore();
+    caption(c, 250 + i * 500, cv.height - 18, name, false);
   });
   return cv.toDataURL('image/png');
 }

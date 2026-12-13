@@ -12,7 +12,7 @@ from .expansion import upgrade_state, settle
 from . import economy, invites, undo, minigames, oleg, progression, trip_games, festivals
 from .sharing import (invite_digest, invite_secret, link_token, new_invite_nonce, MAX_ACTIVE_SHARE_INVITES_PER_FARM,
                       SHARE_INVITE_MAX_USES, SHARE_INVITE_TTL)
-from . import wagers, friend_requests, construction, tavern, daily_bonus, alchemy_notes, feathers, feather_shop
+from . import wagers, friend_requests, construction, tavern, daily_bonus, alchemy_notes, feathers, feather_shop, coop
 from application import farm_village_games
 from .upkeep_config import effective_values as effective_upkeep_config
 
@@ -64,6 +64,7 @@ class FarmService:
         projection=project(farm,farm,now,upkeep_config,tower);projection['wager']=await wagers.projection(self.u,farm,self.p.account_id,now)
         projection['friend_requests']=requests
         projection['village_build']=await construction.projection(self.u,farm,self.p.account_id,self.clock())
+        projection['cooperative']=await coop.projection(self.u,farm,self.p.account_id,self.clock())
         await self._feathers(projection,farm,now)
         return dict(farm=projection,catalog=dict(public_catalog(upkeep_config),undo=undo.public_rules(),trip_games=trip_games.public_rules()),speed=self.speed,village=await self._village(farm),
                     invites=await self._invites(farm),address_form=self.p.address_form,**self._account_prefs())
@@ -344,6 +345,7 @@ class FarmService:
         baseline=upgrade_state(deepcopy(before))
         if own:await daily_bonus.bootstrap(self.u,farm,self.clock())
         if own:await construction.tick_account(self.u,farm,self.p.account_id,self.clock())
+        if own:await coop.tick_account(self.u,farm,self.p.account_id,self.clock())
         if own:await alchemy_notes.refresh(self.u,farm,self.p.account_id,self.clock())
         settle(farm,self.clock())
         if own:await self._claim_village(farm,self.clock())
@@ -384,6 +386,7 @@ class FarmService:
             projected['wager']=await wagers.projection(self.u,me,self.p.account_id,self.clock())
             projected['friend_requests']=requests
             projected['village_build']=await construction.projection(self.u,me,self.p.account_id,self.clock())
+            projected['cooperative']=await coop.projection(self.u,me,self.p.account_id,self.clock())
             await self._feathers(projected,me,now)
         return dict(farm=projected,catalog=dict(public_catalog(upkeep_config),undo=undo.public_rules(),trip_games=trip_games.public_rules()),
                     speed=self.speed,village=await self._village(me) if farm is me else None,
@@ -485,7 +488,7 @@ class FarmService:
             target_id=str(UUID(str(target_id or me['id'])))
         except (ValueError,TypeError,AttributeError):
             raise FarmError('not_found','Ферма не найдена.',404)
-        if kind in {'wager_start','wager_choose','oleg_start','oleg_answer'} | farm_village_games.COMMANDS | tavern.SCHEMAS.keys() | feather_shop.COMMANDS:
+        if kind in {'wager_start','wager_choose','oleg_start','oleg_answer'} | farm_village_games.COMMANDS | tavern.SCHEMAS.keys() | feather_shop.COMMANDS | coop.COMMANDS:
             need(target_id==me['id'],'not_owner','Это не твоя ферма.',403)
         # UUID spelling must not create two different advisory locks for the
         # same row (uppercase/lowercase or alternate UUID notation).
@@ -588,6 +591,12 @@ class FarmService:
         elif kind in feather_shop.COMMANDS:
             need(other is me,'not_owner','Это не твоя ферма.',403)
             notice=await feather_shop.command(self.u,me,self.p.account_id,kind,data,now)
+        elif kind in coop.COMMANDS:   # «Кооператив» (qw_farm/coop.py): the shared row is locked after the farm
+            need(other is me,'not_owner','Это не твоя ферма.',403)
+            notice=await coop.command(self.u,me,self.p.account_id,kind,data,now)
+            event(me,now,notice,kind)
+            progression.touch(me,now)
+            economy.bill(me,now,upkeep_config)
         elif kind in construction.COMMANDS:
             notice,ledger_kind=await construction.command(self.u,me,other,self.p.account_id,kind,data,now,self.speed)
             event(me,now,notice,kind)

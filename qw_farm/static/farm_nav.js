@@ -9,7 +9,7 @@ import {cropLock,callingOpen} from './farm_runs.js?v=20261213-goods';
 export const MENU=[
  {id:'farm',title:'Хозяйство',items:[['orders','orders','Заказы'],['inventory','shop','Склад'],['team','tractor','Команда'],['land','home','Участок'],['calling','calling','Призвание','calling'],['farm-rewards','gift','Награды','farmRewards']]},
  {id:'production',title:'Производство',items:[['production','workshop','Мастерские'],['orchard','orchard','Сад'],['dyeworks','dyed_linen','Красильня','dyeworks']]},
- {id:'outside',title:'За околицей',art:true,items:[['forest','forest','Лес'],['lake','lake','Озеро'],['fields','tractor','Поля'],['plantations','grape','План\u00adтации','plantations'],['expeditions','woad','Экспе\u00adдиции']]},
+ {id:'outside',title:'За околицей',art:true,items:[['forest','forest','Лес'],['lake','lake','Озеро'],['fields','tractor','Поля'],['plantations','grape','План\u00adтации','plantations'],['expeditions','woad','Экспе\u00adдиции'],['cooperative','tractor','Коопе\u00adратив']]},
  {id:'village',title:'Деревня и соседи',items:[['village','coin','Деревня'],['neighbors','friends','Соседи'],['festival','coin','Праздник','festival']]},
  {id:'info',title:'Сведения',items:[['secrets','discovery','Находки'],['journal','journal','Журнал']]}
 ];
@@ -34,6 +34,7 @@ export function menuSections(f={}){
   lake:f.lakeReady?'улов':f.lakeBusy?'клюёт':'',
   expeditions:f.expeditionsLocked?`С ${f.expeditionsLocked} ур.`:f.caravanInvite?'зовут в караван':f.packTurn?'твой ход у верблюда':f.expeditionsReady?'обоз вернулся':f.expeditionsBusy?'в пути':'',
   fields:f.fieldsLocked?`С ${f.fieldsLocked} ур.`:'',
+  cooperative:f.coopStatus||'',
   plantations:f.plantationsLocked?`С ${f.plantationsLocked} ур.`:f.plantationHectares?`${f.plantationHectares} га`:'',
   village:'',
   neighbors:f.requests?`ждут ответа: ${f.requests}`:'',
@@ -41,12 +42,12 @@ export function menuSections(f={}){
   secrets:f.secretsTotal?`${f.secretsFound||0} из ${f.secretsTotal}`:'',
   journal:'что было на ферме'
  };
- const badge={calling:f.callingWait||0,orders:f.ordersReady||0,production:f.workshopsReady||0,orchard:f.saplings||0,neighbors:f.requests||0,'farm-rewards':f.farmRewards||0,expeditions:(f.caravanInvite||0)+(f.packTurn||0)};
- const locked={fields:!!f.fieldsLocked,plantations:!!f.plantationsLocked,expeditions:!!f.expeditionsLocked};
+ const badge={calling:f.callingWait||0,orders:f.ordersReady||0,production:f.workshopsReady||0,orchard:f.saplings||0,neighbors:f.requests||0,'farm-rewards':f.farmRewards||0,expeditions:(f.caravanInvite||0)+(f.packTurn||0),cooperative:f.coopBadge||0};
+ const locked={fields:!!f.fieldsLocked,plantations:!!f.plantationsLocked,expeditions:!!f.expeditionsLocked,cooperative:!!f.coopLocked};
  return MENU.map(s=>({...s,items:s.items.filter(([, , ,when])=>!when||f[when]).map(([id,icon,label])=>({id,icon,label,status:status[id]||'',badge:badge[id]||0,locked:!!locked[id]}))}));
 }
 /** The number on the phone «Меню» button: things that wait for the player. */
-export const menuTotal=f=>(f.callingWait||0)+(f.ordersReady||0)+(f.workshopsReady||0)+(f.saplings||0)+(f.requests||0)+(f.farmRewards||0)+(f.caravanInvite||0)+(f.packTurn||0);
+export const menuTotal=f=>(f.callingWait||0)+(f.ordersReady||0)+(f.workshopsReady||0)+(f.saplings||0)+(f.requests||0)+(f.farmRewards||0)+(f.caravanInvite||0)+(f.packTurn||0)+(f.coopBadge||0);
 
 // Steps are keyed by purchase order. Each can add more than one independently managed hectare.
 export function nextPlantationStep(steps,hectares){

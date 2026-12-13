@@ -25,6 +25,7 @@ The joint work «Шафрановая стоянка» (route ``caravan_camp``, 
 invitation with ``{route, play}``. With ``play`` both halves get one shared «Вьюк на двоих» game (``land_games`` PACK); a move is
 ``pack_move {trip, bundle, col}`` (target: the partner's farm), checked for the turn and written to both copies at once.
 """
+import math
 from copy import deepcopy
 from hashlib import sha256
 
@@ -207,14 +208,14 @@ def _land_known(farm, route, who):
          f'{who}: «{route["name"]}» откроется после первого похода «{ROUTES[land]["name"] if land else ""}».')
 
 
-def _pack_game(lead_trip, guest_trip, route, command_id, speed, play, farms):
+def _pack_game(lead_trip, guest_trip, route, command_id, play):
     """The joint work's «Вьюк на двоих»: one plan from the shared trip id for both halves, moves until the earlier end; without
-    the game the caravan master loads and the work is 20 % shorter, like a guide's."""
-    from .expansion import duration
+    the game the caravan master loads and the work is 20 % shorter, like a guide's — on top of what ``new_trip`` has already
+    taken off each half (the cartographer's rank, a land's guide, a trail map spent on it)."""
     from .trip_games import Q_AUTO
     if not play:
-        for trip, farm in zip((lead_trip, guest_trip), farms):
-            trip['ready_at'] = trip['started_at'] + duration(route['seconds'] * .8, speed, farm)
+        for trip in (lead_trip, guest_trip):
+            trip['ready_at'] = trip['started_at'] + max(1, math.ceil((trip['ready_at'] - trip['started_at']) * .8))
         return
     seed = sha256(f'{command_id}:{route["id"]}:pack'.encode()).hexdigest()[:24]
     until = min(lead_trip['ready_at'], guest_trip['ready_at'])
@@ -287,7 +288,7 @@ def apply_social(me, other, kind, data, now, command_id, speed=1):
         trip.update(partner=mate['id'], partner_name=mate['name'])
         made.append(trip)
     if route.get('game') == 'pack':
-        _pack_game(made[0], made[1], route, command_id, speed, lead.get('play', True), (other, me))
+        _pack_game(made[0], made[1], route, command_id, lead.get('play', True))
     for farm, trip in zip((other, me), made):
         farm['trips'].append(trip)
         farm['trip_seq'] += 1

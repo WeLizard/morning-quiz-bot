@@ -377,3 +377,13 @@ test('a calling good stays out of sight of other farms: catalogue, building info
  assert.match(frame[0].text,/«Мастер-строитель» с 3-го ранга\. У соседей — подарком или в их лавке\./);
  assert.deepEqual(N.itemSources('carved_frame',cat).map(s=>s.kind),['building','note'],'the maker sees the workshop');
 });
+
+// Owner 2026-12-13: every picture item of the menu («За околицей») also has its card in the header strip.
+test('every picture item of the menu has a card in the header strip',async()=>{
+ const {MENU}=await load(),src=read('app.js')+read('index.html');
+ const DOOR={forest:'forest-door',lake:'lake-door',fields:'fields-door',plantations:'plantations-door',expeditions:'expeditions-door',cooperative:'coop-door'};
+ for(const s of MENU.filter(x=>x.art))for(const [tab] of s.items){
+  assert.ok(DOOR[tab],`menu picture item «${tab}» has no header card`);
+  assert.ok([`id:'${DOOR[tab]}'`,`id="${DOOR[tab]}"`,`.id='${DOOR[tab]}'`].some(x=>src.includes(x)),`header card ${DOOR[tab]} is missing`);
+ }
+});

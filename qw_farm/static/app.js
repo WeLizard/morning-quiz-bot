@@ -20,7 +20,7 @@ import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261213-coop6';
-import {renderCooperative,coopFacts,coopCardInner} from './coop_view.js?v=20261213-coop9';
+import {renderCooperative,coopFacts} from './coop_view.js?v=20261213-coop10';
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
 import {drawPlotCard} from './lumberjack_art.js';
 import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261213-landfest';
@@ -729,7 +729,7 @@ function menuArt(id){
  if(id==='lake')return lakeDoorArt();
  if(id==='expeditions')return headerCardArt('menu-expeditions',EXPEDITION_CARD_ART);
  if(id==='plantations')return plantationArt('plantation-card','0 0 160 68','forest-door-art');
- if(id==='cooperative')return headerCardArt('menu-cooperative',coopCardInner(S.me?.cooperative?.coop));
+ if(id==='cooperative')return headerCardArt('menu-cooperative',COOP_CARD_ART);
  return headerCardArt('menu-'+id,id==='forest'?FOREST_CARD_ART:FIELDS_CARD_ART);
 }
 function renderRail(){
@@ -2888,6 +2888,8 @@ function headerCardArt(id,inner){
  return n;
 }
 const VILLAGE_CARD_ART='<circle cx="132" cy="14" r="8" fill="#f7d579" opacity=".8"/><path d="M0 44 36 28l34 16 38-18 52 20v22H0Z" fill="#a9c597"/><path d="M0 55c30-8 60-4 90-2s50 2 70-5v20H0Z" fill="#8fb27f"/><path d="M70 68c2-9 9-13 17-17s13-7 14-12" fill="none" stroke="#e8dcb4" stroke-width="7" stroke-linecap="round"/><path d="M13 57V43l16-10 16 10v14Z" fill="#efe5c8"/><path d="M10 44 29 30l19 14Z" fill="#c98b6a"/><rect x="25" y="48" width="7" height="9" rx="1" fill="#8b6a4a"/><rect x="16" y="46" width="5" height="5" rx="1" fill="#9fc1c4"/><rect x="36" y="46" width="5" height="5" rx="1" fill="#9fc1c4"/><path d="M100 56V44l14-9 14 9v12Z" fill="#f2e8cd"/><path d="M97 45l17-12 17 12Z" fill="#8fa78a"/><rect x="111" y="48" width="6" height="8" rx="1" fill="#8b6a4a"/><rect x="104" y="47" width="4" height="4" rx="1" fill="#9fc1c4"/><path d="M60 56 62 38h8l2 18Z" fill="#e6dbc0"/><path d="M59 39 66 30l7 9Z" fill="#b6926c"/><g stroke="#f6efd6" stroke-width="2" stroke-linecap="round"><path d="M66 38 56 30M66 38l9-8M66 38l-8 9M66 38l9 8"/></g><g fill="#7f9e69"><circle cx="50" cy="52" r="5"/><circle cx="143" cy="52" r="7"/></g><path d="M141 59v-6M50 58v-5" stroke="#9e8a60" stroke-width="2"/>';
+// «Кооператив» in the header strip and the menu: the same flat landscape as the other cards — elevator, mill, truck with sacks.
+const COOP_CARD_ART='<circle cx="140" cy="13" r="8" fill="#f7d579" opacity=".8"/><path d="M0 42c28-9 56-8 84-4s52 4 76-3v33H0Z" fill="#a9c597"/><path d="M0 54c36-7 74-5 110-2l50 3v13H0Z" fill="#8fb27f"/><path d="M0 63c40-3 100-3 160-1" fill="none" stroke="#e8dcb4" stroke-width="6" stroke-linecap="round"/><g fill="#e3dccb"><rect x="10" y="27" width="10" height="33" rx="2"/><rect x="21" y="27" width="10" height="33" rx="2"/><rect x="32" y="27" width="10" height="33" rx="2"/></g><g fill="#c9bfa5"><path d="M10 29c0-6 10-6 10 0Z"/><path d="M21 29c0-6 10-6 10 0Z"/><path d="M32 29c0-6 10-6 10 0Z"/></g><path d="M10 40h32M10 50h32" stroke="#c9bfa5" stroke-width="1.2"/><rect x="43" y="16" width="11" height="44" rx="1.5" fill="#efe5c8"/><path d="M41 17 48.5 10 56 17Z" fill="#8fa78a"/><rect x="46" y="21" width="5" height="5" rx="1" fill="#9fc1c4"/><rect x="46" y="49" width="5" height="11" rx="1" fill="#8b6a4a"/><path d="M62 60V42h30v18Z" fill="#efe5c8"/><path d="M59 43 77 31l18 12Z" fill="#c98b6a"/><rect x="73" y="49" width="8" height="11" rx="1" fill="#8b6a4a"/><rect x="65" y="46" width="5" height="5" rx="1" fill="#9fc1c4"/><rect x="84" y="46" width="5" height="5" rx="1" fill="#9fc1c4"/><g fill="#f2e6cf" stroke="#b9a27a" stroke-width=".8"><ellipse cx="96" cy="58" rx="3.4" ry="2.6"/><ellipse cx="100" cy="58.4" rx="3.4" ry="2.6"/><ellipse cx="98" cy="55.4" rx="3.4" ry="2.6"/></g><rect x="112" y="47" width="25" height="10" rx="1.5" fill="#b5874f"/><g fill="#f2e6cf" stroke="#b9a27a" stroke-width=".8"><ellipse cx="117" cy="46" rx="4" ry="3"/><ellipse cx="125" cy="46" rx="4" ry="3"/><ellipse cx="121" cy="42.5" rx="4" ry="3"/><ellipse cx="132" cy="46" rx="3.6" ry="3"/></g><path d="M137 57V44h9l6 7v6Z" fill="#7d9b8a"/><path d="M139 46h6l4 5h-10Z" fill="#9fc1c4"/><g fill="#57695b"><circle cx="119" cy="58" r="4"/><circle cx="145" cy="58" r="4"/></g><g fill="#d6d1ab"><circle cx="119" cy="58" r="1.8"/><circle cx="145" cy="58" r="1.8"/></g><g fill="#7f9e69"><circle cx="5" cy="55" r="5"/><circle cx="155" cy="40" r="6"/></g>';
 const FARM_CARD_ART='<circle cx="30" cy="15" r="8" fill="#f7d579" opacity=".8"/><path d="M0 44c30-10 60-8 90-3s50 4 70-2v29H0Z" fill="#a9c597"/><path d="M0 56c40-9 80-6 120-2l40 4v10H0Z" fill="#8fb27f"/><g fill="none" stroke-width="3" stroke-linecap="round"><path d="M92 62c14-5 34-8 62-9" stroke="#d6bd78"/><path d="M88 57c16-5 36-8 66-9" stroke="#b9c27c"/><path d="M96 51c14-4 32-6 56-7" stroke="#d6bd78"/></g><path d="M22 60V40l20-10 20 10v20Z" fill="#b55a4d"/><path d="M19 41 42 28l23 13Z" fill="#7a4a3c"/><path d="M33 60V48h18v12Z" fill="#f2e6cf"/><path d="M33 48 51 60M51 48 33 60" stroke="#b55a4d" stroke-width="1.6"/><rect x="38" y="36" width="8" height="6" rx="1" fill="#f2e6cf"/><rect x="68" y="34" width="10" height="26" rx="4" fill="#e3dccb"/><path d="M67 36c0-6 12-6 12 0Z" fill="#c9bfa5"/><path d="M0 62h160" stroke="#9e8a60" stroke-width="1.4" opacity=".7"/><g stroke="#a89063" stroke-width="2"><path d="M86 66v-8M104 66v-8M122 66v-8M140 66v-8M84 61h60"/></g>';
 function bindDestinationCarousel(nav, win=window){
  const canScroll=()=>nav.scrollWidth>nav.clientWidth+1;
@@ -2942,20 +2944,24 @@ for(const id of ['forest-door','lake-door']){const n=$(id);if(n){n.classList.add
  door.setAttribute('aria-controls','panel');
  $('fields-door').after(door);
 }
-// «Кооператив» (FARM_COOPERATIVE.md): the land beyond the fields, from its level; the picture follows the build (coopDoorArt).
+// «Экспедиции» (tester's request 2026-12-13): the far trips get a card in the strip like the forest and the lake, from their level.
 {
- const door=addDestinationCard({id:'coop-door',label:'Кооператив',art:coopCardInner(null),hidden:true,run:safe(()=>openMenuTab('cooperative'))});
- door.dataset.tab='cooperative';
+ const door=addDestinationCard({id:'expeditions-door',label:'Экспедиции',art:EXPEDITION_CARD_ART,hidden:true,run:safe(()=>openMenuTab('expeditions'))});
+ door.dataset.tab='expeditions';
  door.setAttribute('aria-controls','panel');
  $('plantations-door').after(door);
+}
+// «Кооператив» (FARM_COOPERATIVE.md): the land beyond the fields, from its level (coopDoorArt shows both cards).
+{
+ const door=addDestinationCard({id:'coop-door',label:'Кооператив',art:COOP_CARD_ART,hidden:true,run:safe(()=>openMenuTab('cooperative'))});
+ door.dataset.tab='cooperative';
+ door.setAttribute('aria-controls','panel');
+ $('expeditions-door').after(door);
 }
 function coopDoorArt(){
  const door=$('coop-door'),v=S.me?.cooperative;if(!door)return;
  door.hidden=!own()||!v||S.me.level<v.rules.level;
- if(door.hidden)return;
- const c=v.coop,key=JSON.stringify([c?.build&&Object.values(c.build).map(b=>b.stage),!!c?.truck]);
- if(door.dataset.art===key)return;
- door.dataset.art=key;door.querySelector('svg')?.replaceWith(headerCardArt('coop-door',coopCardInner(c)));
+ const exp=$('expeditions-door');if(exp)exp.hidden=!own()||!expeditionLevel()||S.me.level<expeditionLevel();
 }
 // On a narrow window the cards form a carousel: the mouse wheel scrolls it sideways and a held mouse button drags it (touch already pans natively).
 {const nav=document.querySelector('.header-destinations');
@@ -3032,12 +3038,13 @@ syncUITimers();document.addEventListener('visibilitychange',syncUITimers);window
 // A new build after a deploy (owner 2026-12-13): an open Telegram mini app keeps the code it loaded until it is closed. On every
 // return to the app and every 10 minutes the page asks which app.js the farm page names now (index.html is no-store); another
 // version reloads the page once nothing is in flight — no command waiting for the server (an unconfirmed one is kept in
-// localStorage and resent after the reload anyway), no mini-game or trip game open, no text being typed. Found on the timer while
+// sessionStorage and resent after the reload anyway), no mini-game or trip game open, no text being typed, no object being
+// placed and no dialog open. Found on the timer while
 // the player plays, it also waits for a minute without a touch; found on a return to the app, it reloads at once.
 const APP_BUILD=(()=>{try{return new URL(import.meta.url).searchParams.get('v')||'';}catch{return '';}})();
 let buildCheckAt=0,buildReloading=false,lastTouchAt=Date.now();
 document.addEventListener('pointerdown',()=>{lastTouchAt=Date.now();},{capture:true,passive:true});document.addEventListener('keydown',()=>{lastTouchAt=Date.now();},{capture:true,passive:true});
-function buildBusy(){return !!(S.busy||S.pending||S.fieldGame||dashaGameOpen||olegGameOpen||ballistaGameOpen||pieGameOpen||santaGameOpen||document.activeElement?.matches?.('input,textarea,select,[contenteditable]'));}
+function buildBusy(){return !!(S.busy||S.pending||S.fieldGame||S.placing||document.querySelector('dialog[open]')||dashaGameOpen||olegGameOpen||ballistaGameOpen||pieGameOpen||santaGameOpen||document.activeElement?.matches?.('input,textarea,select,[contenteditable]'));}
 function reloadWhenIdle(quiet=0){if(document.hidden)return;if(buildBusy()||Date.now()-lastTouchAt<quiet){setTimeout(()=>reloadWhenIdle(quiet),5000);return;}location.reload();}
 async function checkBuild(returned=false){
  if(!APP_BUILD||buildReloading||document.hidden||Date.now()-buildCheckAt<30000)return;buildCheckAt=Date.now();

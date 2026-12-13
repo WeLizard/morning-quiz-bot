@@ -22,6 +22,7 @@ import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261213-coop6';
 import {renderCooperative,coopFacts} from './coop_view.js?v=20261213-coop10';
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
+import {WINTER as WINTER_CLOTHES} from './winter_outfits.js?v=20261213-winter';
 import {drawPlotCard} from './lumberjack_art.js';
 import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261213-landfest';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261212-stars';
@@ -93,7 +94,19 @@ const VILLAGE_RESIDENT_FIGURES={"Филиныч":[[1056,767],"<svg xmlns=\"http:
 // «Лавка Филиныча»: Филиныч wears what the player bought, in the hint bubble, on the cards and in the village
 // (feather_outfits.js: SVG overlays in the avatar's own viewBox 0 0 40 40 and in the resident figure's).
 const filinychLooks=()=>S.me?.feather_shop?.wear||[];
-const dressFilinych=svg=>{const looks=filinychLooks();return looks.length?svg.replace('</svg>',looks.map(l=>OUTFIT_FIGURE[l]||'').join('')+'</svg>'):svg;};
+// New Year (FARM_GOLDEN_FEATHERS.md): while the festival decoration is on, the residents in the village wear their winter
+// clothes (winter_outfits.js, overlays in the figure's viewBox). Филиныч's festival hat and scarf take the place of a
+// bought hat and scarf for those days; his glasses stay, and after the festival he wears what he wore before.
+const winterOn=()=>{const d=globalThis.document?.documentElement?.dataset;return d?.festivalDecor==='on'&&d?.festival==='new_year';};
+const WINTER_SWAP=['scarf','top_hat','star_hat'];
+// What Филиныч wears from the shop right now (the hint avatar has no winter hat, so on those days it shows the glasses only).
+const filinychWorn=()=>filinychLooks().filter(l=>!winterOn()||!WINTER_SWAP.includes(l));
+const dressResident=(npc,svg)=>{
+ const winter=winterOn()&&WINTER_CLOTHES[npc]||'';
+ const looks=npc==='Филиныч'?filinychWorn():[];
+ const add=looks.map(l=>OUTFIT_FIGURE[l]||'').join('')+winter;
+ return add?svg.replace('</svg>',add+'</svg>'):svg;
+};
 const VILLAGE_SPOTS={'Филиныч':[44.0,41.0],'Агата':[62.6,47.9],'Почтальон Ёж':[33.2,54.6],'Механик Крот':[72.7,57.0],'Кошка Кая':[24.8,44.6],'Кошка Соня':[55.6,59.2],'Суслик Игорь':[42.1,60.0],'Неведома Зверушка':[78.1,23.5],'Медведь Пух':[36.041667,78.633333],'Лиса Даша':[69.0,72.0],'Петух Олег':[49.0,32.0]};
 // VILLAGE_SPOTS supplies the generator's original approach percentages; the live figures use their approved foot anchors above.
 // The world is 2400x1800 art units. VILLAGE_C is the back corner of the plaza.
@@ -213,7 +226,7 @@ const icon=id=>{const n=document.createElementNS('http://www.w3.org/2000/svg','s
 const displayDate=(date,options)=>globalThis.QW?.prefs?.formatDate?.(date,'ru-RU',options)??date.toLocaleString('ru-RU',options);
 function lakeDoorArt(){const n=document.createElementNS('http://www.w3.org/2000/svg','svg');n.setAttribute('class','lake-door-art');n.setAttribute('viewBox','0 0 160 68');n.setAttribute('preserveAspectRatio','xMidYMid slice');n.setAttribute('aria-hidden','true');n.setAttribute('focusable','false');n.innerHTML='<defs><clipPath id="lake-card-clip"><rect width="160" height="68" rx="13"/></clipPath><linearGradient id="lake-sky" x2="0" y2="1"><stop stop-color="#dcebd1"/><stop offset="1" stop-color="#f3eacb"/></linearGradient><linearGradient id="lake-water" x2="0" y2="1"><stop stop-color="#8ec7c1"/><stop offset="1" stop-color="#5d9d9c"/></linearGradient></defs><g clip-path="url(#lake-card-clip)"><rect width="160" height="68" fill="url(#lake-sky)"/><circle cx="125" cy="15" r="8" fill="#f6d47d" opacity=".82"/><path d="M0 34 24 16l25 19 28-22 34 24 23-15 26 17v29H0Z" fill="#9bb68b"/><path d="M0 43q25-11 48 0t47 0 65 0v34H0Z" fill="#6f966d"/><path d="M0 47q25-9 49 0t47 0 64 0v25H0Z" fill="url(#lake-water)"/><path d="M8 52q12-4 23 0t23 0m18 0q12-4 23 0t23 0m-73 9q11-3 22 0t22 0m36-7q10-3 20 0" fill="none" stroke="#d4ebe1" stroke-width="1.7" stroke-linecap="round" opacity=".85"/><path d="M8 45V29m0 11-5-7m5 4 5-7m-1 15V33m0 8 5-7m-5 4-4-6m135 12V28m0 13-5-7m5 4 5-7m-1 11V34m0 8 5-7m-5 4-4-6" fill="none" stroke="#547952" stroke-width="2" stroke-linecap="round"/><path d="M65 45q10-7 20 0-10 7-20 0Z" fill="#f0d39a" stroke="#7c795a" stroke-width="1.2"/><path d="m82 44 5-4v10l-5-4" fill="#e7c27a"/><circle cx="72" cy="45" r="1" fill="#365b4c"/><path d="M73 23q5-5 10 0m-7 5q4-4 8 0" fill="none" stroke="#fff8df" stroke-width="1.5" stroke-linecap="round" opacity=".9"/></g>';return n;}
 // Филиныч dressed from «Лавка Филиныча» on the cards and in the hint bubble (filinychLooks: next to the village figures).
-function npcIcon(name,fallback){const id=AVATARS[name]||fallback,n=icon(id),looks=id==='avatar_filinych'?filinychLooks():[];
+function npcIcon(name,fallback){const id=AVATARS[name]||fallback,n=icon(id),looks=id==='avatar_filinych'?filinychWorn():[];
  if(looks.length){n.setAttribute('viewBox','0 0 40 40');n.insertAdjacentHTML('beforeend',looks.map(l=>OUTFIT_AVATAR[l]||'').join(''));}return n;}
 const button=(text,fn,cls='primary',disabled=false)=>{let b=el('button',text,cls);b.type='button';b.disabled=disabled;b.onclick=fn;return b;};
 const itemName=id=>S.catalog?.items[id]?.name||id;
@@ -3596,7 +3609,7 @@ function syncVillageScene(){
   const foot=workingNames.includes(npc)?VILLAGE_BUILD.crew[workSite][VILLAGE_CREW_NAMES.indexOf(npc)]:VILLAGE_RESIDENT_FIGURES[npc]?.[0];
   return foot&&[foot[0]/24,foot[1]/18];
  };
- const sig=JSON.stringify([S.me.id,stage,villageSheet,villageResident,jack,santaGuests,workSite,names.map(n=>[n,repInfo(n).lv,villageOrders(n).map(o=>[o.id,villageReady(o)]),villageQuestPhase(n)]),filinychLooks()]);
+ const sig=JSON.stringify([S.me.id,stage,villageSheet,villageResident,jack,santaGuests,workSite,names.map(n=>[n,repInfo(n).lv,villageOrders(n).map(o=>[o.id,villageReady(o)]),villageQuestPhase(n)]),filinychLooks(),winterOn()]);
  // The world (image, lights, effects, player) is built once; only the actors layer changes with game state.
  if(!villageWorldEl||root.children?.[0]!==villageWorldEl){villageWorldEl=villageBuildWorld();root.replaceChildren(villageWorldEl);villageCenter(villagePos,false);}
  syncVillageSites();syncVillageBuild(workingNames);syncVillageContrast();syncVillageStage(stage);
@@ -3625,7 +3638,7 @@ function syncVillageScene(){
   b.dataset.residentMode=mode;if(pooh)b.dataset.pooh=mode;
   b.dataset.villageNpc=npc;b.dataset.edge=spot[0]<8?'left':'';b.setAttribute('aria-pressed',String(selected));b.setAttribute('aria-controls','panel-content');b.setAttribute('aria-label',`${npc}${orders.length?` · есть просьба${ready?', можно доставить':''}`:''}`);
   const walker=el('span',null,'village-walker');walker.setAttribute('aria-hidden','true');
-  walker.innerHTML=working?VILLAGE_CREW[VILLAGE_CREW_KEYS[VILLAGE_CREW_NAMES.indexOf(npc)]]:npc==='Филиныч'?dressFilinych(roamingArt):roamingArt;
+  walker.innerHTML=working?VILLAGE_CREW[VILLAGE_CREW_KEYS[VILLAGE_CREW_NAMES.indexOf(npc)]]:dressResident(npc,roamingArt);
   b.append(walker);
   if(!orders.length&&!selected){const thought=el('span',VILLAGE_LIFE[npc],'village-thought');thought.setAttribute('aria-hidden','true');b.append(thought);}
   if(selected){const label=el('span',null,'village-npc-name');label.append(el('b',npc));if(!quest){const max=Math.max(1,(S.catalog.market.rep_points?.length||4)-1),lv=Math.min(max,repInfo(npc).lv);label.append(el('i','♥'.repeat(lv)+'♡'.repeat(max-lv),'village-hearts'));}b.append(label);}

@@ -65,7 +65,19 @@ test('the shop sits in the week card under the wallet; buying asks first, outfit
 test('Филиныч wears the outfits in the hint bubble, on the cards and in the village',()=>{
  assert.match(app,/face\.append\(npcIcon\('Филиныч'\)\)/);
  assert.match(app,/AVATARS\[title\]\?npcIcon\(title\):/);
- assert.match(app,/npc==='Филиныч'\?dressFilinych\(roamingArt\):roamingArt/);
- assert.match(app,/const sig=JSON\.stringify\(\[S\.me\.id,[^\n]*,filinychLooks\(\)\]\);/,'the village redraws when he changes');
+ assert.match(app,/:dressResident\(npc,roamingArt\);/);
+ assert.match(app,/const sig=JSON\.stringify\(\[S\.me\.id,[^\n]*,filinychLooks\(\),winterOn\(\)\]\);/,'the village redraws when he changes');
  assert.match(app,/n\.setAttribute\('viewBox','0 0 40 40'\);n\.insertAdjacentHTML\('beforeend'/,'the avatar overlay in the symbol\'s own units');
+});
+
+test('New Year: every village resident has winter clothes, worn only while the New Year decoration is on',async()=>{
+ const {WINTER}=await import(pathToFileURL(path.join(STATIC,'winter_outfits.js')).href);
+ const figures=app.slice(app.indexOf('const VILLAGE_RESIDENT_FIGURES='),app.indexOf('\n',app.indexOf('const VILLAGE_RESIDENT_FIGURES=')));
+ const names=[...figures.matchAll(/"([^"]+)":\[\[/g)].map(m=>m[1]);
+ assert.ok(names.length>=11);
+ assert.deepEqual(Object.keys(WINTER).sort(),names.slice().sort(),'one overlay per resident figure, by the game name');
+ for(const [n,svg] of Object.entries(WINTER))assert.match(svg,/^<path /,`${n}: plain SVG markup`);
+ assert.match(app,/d\?\.festivalDecor==='on'&&d\?\.festival==='new_year'/);
+ assert.match(app,/const WINTER_SWAP=\['scarf','top_hat','star_hat'\]/,'the festival hat and scarf replace bought ones; glasses stay');
+ assert.ok(fs.readFileSync(path.join(root,'qw_farm/api.py'),'utf8').includes("'winter_outfits.js'"),'the module is served');
 });

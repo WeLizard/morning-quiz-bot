@@ -8,7 +8,6 @@ const W = 1500, H = 820, SC = 1.15;
 const ARCH = [[0, 0], [.08, .42], [.22, .76], [.5, 1], [.78, .76], [.92, .42], [1, 0]];
 const NIGHT = 'rgba(12,24,43,.56)';     // FarmScene.paintLighting at full darkness
 
-function rect(c, x, y, w, h, col, r = 3) { c.fillStyle = col; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); }
 function frontRing(s, x, y, r, z, col, w = 1) {
   const c = s.c; c.beginPath(); c.ellipse(B.px(x, y), B.py(x, y, z), r * B.TW * 1.4142, r * B.TH * 1.4142, 0, 0, Math.PI);
   c.strokeStyle = col; c.lineWidth = w; c.stroke();
@@ -125,21 +124,38 @@ function hangar(s, x0, y0) {
   return g.H + g.R + 20;
 }
 
-/* ---------- truck: side view in the style of the farm's vehicle() (rounded blocks, muted colours) ---------- */
-function truck(s, x, y, load = 4) {
-  const c = s.c; c.save(); c.translate(x, y); s.shadow(0, 0, 50, 11);
-  rect(c, -46, -20, 72, 9, '#6f6457', 3);                       // chassis
-  rect(c, -46, -36, 62, 17, '#b79163', 2);                      // bed with plank sides
-  for (const yy of [-31, -25]) { c.fillStyle = '#9b7a52'; c.fillRect(-45, yy, 60, 1.2) }
-  for (let i = 0; i < load; i++) { const sx = -38 + i * 13, sy = -40; s.ellipse(sx, sy, 7, 6, '#efe9da'); s.ellipse(sx - 1, sy - 1.5, 4, 3.5, '#f7f3e8'); s.line(sx - 3, sy - 5, sx + 3, sy - 5, '#c9bfa6', 1.4) }
-  rect(c, 17, -46, 24, 32, '#c97f5d', 5);                       // cab
-  rect(c, 21, -42, 16, 12, '#8db5b1', 2);                       // window
-  rect(c, 38, -22, 8, 9, '#c97f5d', 3);                         // bonnet
-  s.ellipse(45, -18, 1.8, 1.8, '#f3e6b0');                     // headlight
-  rect(c, 15, -48, 28, 4, '#a9654a', 2);                        // roof edge
-  s.line(19, -30, 39, -30, '#a9654a', 1.2);                     // door seam
-  for (const dx of [-32, -16, 30]) { s.ellipse(dx, -2, 9, 9, '#57695b'); s.ellipse(dx, -2, 4.3, 4.3, '#d6d1ab') }
+/* ---------- truck: in the same isometric axes as the buildings, along x, the cab toward the road to the city ---------- */
+function wheel(s, x, y, z, r = 8) {   // a wheel standing in a Y-plane: a circle sheared onto the wall like the windows
+  const c = s.c; c.save(); c.translate(B.px(x, y), B.py(x, y, z)); c.transform(1, .5, 0, 1, 0, 0);
+  c.fillStyle = '#4d5a52'; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#d6d1ab'; c.beginPath(); c.arc(0, 0, r * .45, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#8f9a86'; c.beginPath(); c.arc(0, 0, r * .18, 0, Math.PI * 2); c.fill();
   c.restore();
+}
+function truck(s, x0, y0, load = 6) {
+  const y1 = y0 + .56, bx1 = x0 + 1.02, cx0 = x0 + 1.08, cx1 = x0 + 1.5, hx1 = x0 + 1.72, wood = '#b79163', cab = '#c97f5d';
+  s.shadow(B.px(x0 + .86, y0 + .28), B.py(x0 + .86, y0 + .28, 0), 46, 14);
+  for (const x of [x0 + .28, x0 + .62, x0 + 1.4]) wheel(s, x, y0 + .04, 8);   // far wheels peek under the chassis
+  B.fullBox(s, '#6f6457', x0 + .02, y0 + .06, hx1 - .02, y1 - .06, 6, 10, '#7f7466');
+  // bed: back walls, floor, the sacks, then the front walls over their lower half
+  B.wallY(s, B.sh(wood, -.08), y0, x0, bx1, 10, 22, 22); B.wallX(s, B.sh(wood, -.22), x0, y0, y1, 10, 22, 22);
+  B.top(s, '#9b7a52', x0, y0, bx1, y1, 11);
+  for (let i = 0; i < load; i++) {
+    const x = x0 + .2 + (i % 3) * .3, y = y0 + .17 + Math.floor(i / 3) * .24, X = B.px(x, y), Y = B.py(x, y, 17);
+    s.ellipse(X, Y, 7.5, 5.5, '#e9e2cf'); s.ellipse(X - 1.5, Y - 1.5, 4.5, 3, '#f7f3e8'); s.line(X - 3, Y - 4.5, X + 3, Y - 4.5, '#c9bfa6', 1.3);
+  }
+  B.wallY(s, wood, y1, x0, bx1, 10, 22, 22); B.wallX(s, B.sh(wood, -.16), bx1, y0, y1, 10, 22, 22);
+  B.boards(s, 'y', y1, x0, bx1, 10, 22, 4, B.sh(wood, -.3)); B.boards(s, 'x', bx1, y0, y1, 10, 22, 4, B.sh(wood, -.38));
+  B.L(s, x0, y1, 22, bx1, y1, 22, B.sh(wood, .18), 1.4); B.L(s, bx1, y0, 22, bx1, y1, 22, B.sh(wood, .1), 1.4);
+  // cab with a windscreen toward the road and a side window, then the bonnet and its lamps
+  B.fullBox(s, cab, cx0, y0 + .02, cx1, y1 - .02, 10, 36, B.sh(cab, .14));
+  B.Q(s, '#8db5b1', [cx1, y0 + .1, 22, cx1, y1 - .1, 22, cx1, y1 - .1, 33, cx1, y0 + .1, 33], '#efe5cb', 1);
+  B.Q(s, '#9fc0bc', [cx0 + .06, y1 - .02, 22, cx1 - .08, y1 - .02, 22, cx1 - .08, y1 - .02, 32, cx0 + .06, y1 - .02, 32], '#efe5cb', 1);
+  B.L(s, cx0 + .04, y1 - .02, 12, cx0 + .04, y1 - .02, 33, B.sh(cab, -.25), 1);
+  B.fullBox(s, cab, cx1, y0 + .08, hx1, y1 - .08, 10, 22, B.sh(cab, .14));
+  B.Q(s, '#6f6457', [hx1, y0 + .14, 12, hx1, y1 - .14, 12, hx1, y1 - .14, 18, hx1, y0 + .14, 18]);
+  for (const y of [y0 + .14, y1 - .14]) B.E(s, hx1, y, 15, 2, 2, '#f3e6b0');
+  for (const x of [x0 + .28, x0 + .62, x0 + 1.4]) wheel(s, x, y1 - .02, 8);    // near wheels
 }
 
 /* ---------- the coop sign ---------- */
@@ -172,7 +188,7 @@ function coopSide(s, night, stage = 2) {
   if (stage === 2) {
     flourMill(s, .3, 3.1);
     hangar(s, 5.2, .3);
-    truck(s, P(6.4, 3.5).x, P(6.4, 3.5).y, 4);   // backed out of the open gate
+    truck(s, 5.5, 3.0, 6);   // out of the open gate, the cab toward the road
   }
   coopSign(s, 8.7, 5.6, night);
   for (const x of [1, 3.8, 6.3]) s.lantern(P(x, 6.9));

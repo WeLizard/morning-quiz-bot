@@ -383,6 +383,34 @@ def scenario_goods(page, tag, full):
     if full:
         _hd(page, 'goods-farm-after', tag)
 
+
+def scenario_coop(page, tag, full):
+    """«Кооператив» (FARM_COOPERATIVE.md): the menu card, the land picture and members, the elevator, the mill and the garage
+    cards, the grain dialog. It only looks: found and build the coop on the stand first (the panel's own buttons)."""
+    menu = page.locator('button[aria-label^="Меню фермы"]:visible')
+    if menu.count():
+        menu.first.click()
+        page.wait_for_timeout(600)
+        page.locator('[data-tab=cooperative]').first.scroll_into_view_if_needed()
+        shot(page, 'coop-menu', tag)
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(400)
+    open_tab(page, 'cooperative')
+    shot(page, 'coop-land', tag)
+    for part, text in (('elevator', 'Сдать зерно'), ('mill', 'Мукомольня'), ('garage', 'Заказы города')):
+        el = page.locator('#panel-content :is(button, h2, h3, strong):visible', has_text=text).first
+        if el.count():
+            el.evaluate("e => e.scrollIntoView({block: 'start'})")
+            shot(page, f'coop-{part}', tag)
+    grain = page.locator('#panel-content button:visible', has_text='Сдать зерно').first
+    if grain.count():
+        grain.click()
+        page.wait_for_timeout(600)
+        shot(page, 'coop-grain', tag)
+        page.locator('dialog[open] button', has_text='Закрыть').first.click()
+        page.wait_for_timeout(300)
+
+
 def scenario_main(page, tag, full):
     shot(page, 'farm', tag)
     menu = page.locator('button[aria-label^="Меню фермы"]:visible')

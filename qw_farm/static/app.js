@@ -19,7 +19,8 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261213-rows-market';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261213-goods';
+import * as NAV from './farm_nav.js?v=20261213-coop6';
+import {renderCooperative,coopFacts,coopCardInner} from './coop_view.js?v=20261213-coop5';
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
 import {drawPlotCard} from './lumberjack_art.js';
 import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261213-landfest';
@@ -700,7 +701,8 @@ function navFacts(){
  const states=work.map(o=>[o,readyInfo(o,t,S.catalog).state]),ready=states.filter(([,st])=>st==='ready').map(([o])=>o),busy=states.filter(([,st])=>st==='busy').length;
  const step=S.catalog.land?.steps?.find(x=>x.size===me.size+2),trips=me.trips||[],tripsOf=kind=>trips.filter(x=>tripCategory(x)===kind);
  const goods=Object.values(me.inventory||{}).reduce((n,q)=>n+(q>0?q:0),0),fieldsLevel=S.catalog.fields?.min_level,plantationsLevel=plantationLevel();
- return {orders:(me.orders||[]).length,ordersReady:(me.orders||[]).filter(o=>enough(o.needs)).length,goods,
+ const cf=coopFacts(me.cooperative,me.level,t);   // «Кооператив»: its menu line, badge and lock (coop_view.js)
+ return {coopStatus:cf.status,coopBadge:cf.badge,coopLocked:cf.locked,orders:(me.orders||[]).length,ordersReady:(me.orders||[]).filter(o=>enough(o.needs)).length,goods,
   size:me.size,canExpand:!!step&&me.level>=step.level&&me.coins>=step.cost,
   workshopsReady:ready.length,readyWorkshop:ready[0]?objName(ready[0]):'',workshopsBusy:busy,
   saplings:ORCH.pendingCount(ORCH.view(me),me,S.catalog),trees:objs.filter(o=>o.type==='tree').length,
@@ -726,6 +728,7 @@ function menuArt(id){
  if(id==='lake')return lakeDoorArt();
  if(id==='expeditions')return headerCardArt('menu-expeditions',EXPEDITION_CARD_ART);
  if(id==='plantations')return plantationArt('plantation-card','0 0 160 68','forest-door-art');
+ if(id==='cooperative')return headerCardArt('menu-cooperative',coopCardInner(S.me?.cooperative?.coop));
  return headerCardArt('menu-'+id,id==='forest'?FOREST_CARD_ART:FIELDS_CARD_ART);
 }
 function renderRail(){
@@ -893,7 +896,7 @@ function renderPanel(){
  syncVillageScene();syncLandsScene();if(typeof syncFestivalWorld==='function')syncFestivalWorld();if(typeof syncCallingHint==='function')syncCallingHint();if(typeof syncPrankHint==='function')syncPrankHint();if(!S.me)return;let p=$('panel-content');const villageFocus=S.tab==='village'?document.activeElement?.dataset?.villageFocus:null;const villageServices=S.tab==='village'?[...p.querySelectorAll('.village-services[open]')].map(n=>n.dataset.villageService):[];const villagePanelKey=S.tab==='village'?JSON.stringify([villageSheet,villageResident]):null;const oldScroll=S.lastRenderedTab===S.tab&&(S.tab!=='village'||S.lastRenderedVillageSheet===villagePanelKey)?p.scrollTop:0;S.lastRenderedTab=S.tab;S.lastRenderedVillageSheet=villagePanelKey;p.replaceChildren();
  if(!own()&&S.tab!=='object'&&S.tab!=='neighbors'){renderVisit(p);panelRenderSignature=panelSnapshot();return;}
  scene.zones=null;scene.areaPreview=null;scene.dirty=true;
- if(S.tab==='lake')renderLake(p);else if(S.tab==='arbor')renderArbor(p);else if(S.tab==='plantations')renderPlantations(p);else{const fn={orders:renderOrders,inventory:renderInventory,land:renderLand,catalog:renderCatalog,production:renderProduction,neighbors:renderNeighbors,journal:renderJournal,settings:renderSettings,object:renderObject,objects:renderObjects,team:renderTeam,forest:renderForest,expeditions:typeof renderExpeditions==='function'?renderExpeditions:undefined,secrets:renderSecrets,village:renderVillage,fields:renderFields,orchard:typeof renderOrchard==='function'?renderOrchard:undefined,dyeworks:typeof renderDyeworks==='function'?renderDyeworks:undefined,calling:typeof renderCalling==='function'?renderCalling:undefined,festival:typeof renderFestivalTab==='function'?renderFestivalTab:undefined}[S.tab]||renderOrders;fn(p);}if(S.tab==='orders'&&typeof festivalBanner==='function')festivalBanner(p);for(const n of p.querySelectorAll('.village-services'))n.open=villageServices.includes(n.dataset.villageService);document.body.classList.toggle('catalog-open',S.tab==='catalog');p.scrollTop=oldScroll;if(villageFocus){const target=[...p.querySelectorAll('[data-village-focus]')].find(n=>n.dataset.villageFocus===villageFocus)||p.querySelector('[data-village-focus=resident]');target?.focus({preventScroll:true});}panelRenderSignature=panelSnapshot();
+ if(S.tab==='lake')renderLake(p);else if(S.tab==='arbor')renderArbor(p);else if(S.tab==='plantations')renderPlantations(p);else{const fn={orders:renderOrders,inventory:renderInventory,land:renderLand,catalog:renderCatalog,production:renderProduction,neighbors:renderNeighbors,journal:renderJournal,settings:renderSettings,object:renderObject,objects:renderObjects,team:renderTeam,forest:renderForest,expeditions:typeof renderExpeditions==='function'?renderExpeditions:undefined,secrets:renderSecrets,village:renderVillage,fields:renderFields,cooperative:q=>renderCooperative(q,coopUI()),orchard:typeof renderOrchard==='function'?renderOrchard:undefined,dyeworks:typeof renderDyeworks==='function'?renderDyeworks:undefined,calling:typeof renderCalling==='function'?renderCalling:undefined,festival:typeof renderFestivalTab==='function'?renderFestivalTab:undefined}[S.tab]||renderOrders;fn(p);}if(S.tab==='orders'&&typeof festivalBanner==='function')festivalBanner(p);for(const n of p.querySelectorAll('.village-services'))n.open=villageServices.includes(n.dataset.villageService);document.body.classList.toggle('catalog-open',S.tab==='catalog');p.scrollTop=oldScroll;if(villageFocus){const target=[...p.querySelectorAll('[data-village-focus]')].find(n=>n.dataset.villageFocus===villageFocus)||p.querySelector('[data-village-focus=resident]');target?.focus({preventScroll:true});}panelRenderSignature=panelSnapshot();
 }
 /* ---- building upgrades 1 -> 3: all numbers come from the server catalog (S.catalog.upgrades) ---- */
 const UP=()=>S.catalog.upgrades;
@@ -2876,6 +2879,8 @@ $('forest-door').onclick=safe(async()=>{if(!own())await backHome();selectTab('fo
 const lakeDoor=button(null,safe(async()=>{if(!S.me)return;if(!own())backHome();selectTab('lake');}),'forest-door lake-door');
 lakeDoor.id='lake-door';lakeDoor.hidden=true;lakeDoor.setAttribute('aria-label','Перейти к озеру и рыбалке');lakeDoor.setAttribute('aria-controls','panel');lakeDoor.append(lakeDoorArt());$('forest-door').after(lakeDoor);
 // Desktop header cards in the same painted style as the forest and lake doors: "to the village" and, inside the village, "to the farm".
+// «Кооператив» (coop_view.js): the panel gets the app's own UI helpers.
+function coopUI(){return {S,el,button,card,note,heading,meter,growthMeter,timer,fmt,itemName,stock,command,safe,modal,goods,field,toast,duration:MERCH.duration,now,request,API,close:()=>$('dialog').close()};}
 function headerCardArt(id,inner){
  const n=document.createElementNS('http://www.w3.org/2000/svg','svg');n.setAttribute('class','forest-door-art');n.setAttribute('viewBox','0 0 160 68');n.setAttribute('preserveAspectRatio','xMidYMid slice');n.setAttribute('aria-hidden','true');n.setAttribute('focusable','false');
  n.innerHTML=`<defs><clipPath id="${id}-clip"><rect width="160" height="68" rx="13"/></clipPath><linearGradient id="${id}-sky" x2="0" y2="1"><stop stop-color="#dcebd1"/><stop offset="1" stop-color="#f3eacb"/></linearGradient></defs><g clip-path="url(#${id}-clip)"><rect width="160" height="68" fill="url(#${id}-sky)"/>${inner}</g>`;

@@ -240,8 +240,10 @@ CONTENT = {
             _g('fest_posid_wreath', 'Венок из пряжи на калитку', 'wall', 'fence', 5, 40),
             _g('fest_posid_window', 'Свет в окнах деревни', 'village', 'village', 5, 60, note='ячейка площади'),
             _g('fest_posid_rowan', 'Рябинка в вязаном чехле', 'tree_decor', 'farm1', 10, 150, note='декор, вне лимита сада'),
-            _g('fest_posid_graft', 'Прививка «Яблоня в уютном чехле»', 'graft', 'orchard', 10, 10, note='облик дерева; ждёт сад'),
-            _g('fest_posid_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 10, 2, note='ждёт сад'),
+            _g('fest_posid_graft', 'Прививка «Яблоня в уютном чехле»', 'graft', 'orchard', 10, 10, note='облик дерева; ждёт сад',
+               wired=ORCHARD_WIRED),
+            _g('fest_posid_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 10, 2, note='ждёт сад', wired=ORCHARD_WIRED,
+               ref='voucher_orchard'),
             _g('fest_posid_snowman', 'Снеговик в шарфе', 'mascot', 'mascot', 12, 200, seller='sonya'),
             _g('fest_posid_lantern', 'Заморский фонарик-клубок', 'curio', 'farm1', 10, 250, seller='magpie',
                note='диковинка Сороки'),  # TODO: Сорокины красители dye_*, когда они появятся в каталоге

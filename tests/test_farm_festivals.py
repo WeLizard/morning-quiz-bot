@@ -173,7 +173,7 @@ def test_content_contract_and_pilot_shape():
     assert 3 <= len(c['tasks']) <= 5
     sold = [g for g in c['goods'] if g['source'] == 'fair']
     assert {g['kind'] for g in sold} >= {'decor_big', 'tree_decor', 'graft', 'voucher', 'mascot', 'curio'}
-    assert all(g['bound'] and not g['wired'] for g in c['goods'])           # placeholders: nothing is wired to the scene yet
+    assert all(g['bound'] and (g['orchard'] or not g['wired']) for g in c['goods'])   # decor is a placeholder; orchard lots go with the orchard
     assert any(g['seller'] == 'magpie' for g in sold) and any(g['seller'] == 'sonya' for g in sold)
     assert all(F.CONTENT[f] for f in F.FESTIVALS)                                    # every festival of the calendar has its content
     for g in sold:
@@ -699,3 +699,19 @@ def test_player_facing_festival_texts_carry_no_developer_notes():
         for g in F.content(fid)['goods']:
             for text in (g['name'], g['note'] or ''):
                 assert 'TODO' not in text and '_*' not in text, (fid, g['id'], text)
+
+
+def test_every_orchard_lot_is_wired_with_the_orchard():
+    """A voucher or graft lot of any festival gives its warehouse item once the orchard exists (a «Посиделки» voucher was once
+    sold for coins with nothing delivered, because only the later festivals carried ``wired``)."""
+    from qw_farm.catalog import ORCHARD_WIRED
+    lots = [g for fid in F.CONTENT for g in F.content(fid)['goods'] if g['orchard']]
+    assert lots and all(g['wired'] == ORCHARD_WIRED for g in lots), [g['id'] for g in lots if g['wired'] != ORCHARD_WIRED]
+
+
+def test_buying_the_posidelki_voucher_in_the_past_shop_delivers_it():
+    f = farm(at=AFTER)
+    cmd(f, 'festival_buy', buy('fest_posid_voucher'), AFTER)
+    cmd(f, 'festival_buy', buy('fest_posid_graft'), AFTER)
+    assert f['inventory'].get('voucher_orchard') == 1 and f['inventory'].get('fest_posid_graft') == 1
+    validate_state(f)

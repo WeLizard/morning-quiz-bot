@@ -16,6 +16,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots starmap   # «Карта звездочёта»: chapters, a keepsake, the finale
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots rows      # the residents' stalls on «Торговые ряды»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hintwait  # the bubble waits while a panel or the menu is open
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots crew      # every helper hired: the crew by the barn, Дружок's kennel
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots landfest  # «События земель» (stand up with --date 2027-07-06)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots calling   # «Призвания»: the choice, the rank, the title
 
@@ -1229,6 +1230,85 @@ def _find_points(page):
         return s.findsToday().map(f => { const q = f.c || f.m; return {id: f.id, x: r.left + q.x * s.scale + o.x, y: r.top + q.y * s.scale + o.y}; })
             .filter(q => q.x > r.left + 8 && q.x < r.right - 8 && q.y > r.top + 60 && q.y < r.bottom - 160);
     }""", [API, identity(page)])
+
+
+CREW = ['rabbit_gardener', 'mole_gardener', 'raccoon', 'shepherd', 'watchdog', 'hedgehog', 'squirrel', 'fox_picker', 'hamster_reaper',
+        'cat_keeper', 'beaver_artisan', 'badger_artisan', 'lumberjack']
+CREW_SPOTS = {}
+
+
+def _scarves(png, k):
+    """Points (CSS px) of the crew's green neckerchiefs (#6f9a64, crew_art.js TEAM) in a day frame taken at ``k`` device px per CSS px."""
+    from io import BytesIO
+    from PIL import Image
+    img = Image.open(BytesIO(png)).convert('RGB')
+    px, clusters = img.load(), []
+    for y in range(0, img.size[1], 2):
+        for x in range(0, img.size[0], 2):
+            r, g, b = px[x, y]
+            if abs(r - 111) <= 3 and abs(g - 154) <= 3 and abs(b - 100) <= 3:
+                near = next((c for c in clusters if abs(c[0] - x) < 8 * k and abs(c[1] - y) < 6 * k), None)
+                if near:
+                    near[2].append((x, y))
+                else:
+                    clusters.append([x, y, [(x, y)]])
+    return [(sum(q[0] for q in c[2]) / len(c[2]) / k, sum(q[1] for q in c[2]) / len(c[2]) / k) for c in clusters if 6 <= len(c[2]) <= 400]
+
+
+def scenario_crew(page, tag, full):
+    """The farm crew redrawn 2026-12-13 (crew_art.js) and Дружок's kennel (kennel_art.js): every helper hired on a farm one
+    land step larger, the farm frame, and a close-up of each figure from a second page at 3x pixel density. The close-ups
+    are found by the green neckerchiefs by day; the night frames crop the same places (the layout does not change)."""
+    _stand_state('--level', '40', '--coins', '50000')
+    if farm_state(page).get('size', 0) < 10:
+        print(tag, 'crew: land step', command(page, 'expand', {})[0])
+    hired = [command(page, 'hire_helper', {'helper': h})[0] for h in CREW]
+    print(tag, 'crew: hired', sum(code == 200 for code in hired), 'now, the rest were in the team already')
+    reload(page)
+    shot(page, 'crew', tag)
+    size, k = tag.split('-')[0], 3
+    ctx = page.context.browser.new_context(viewport=page.viewport_size, device_scale_factor=k, storage_state=page.context.storage_state())
+    try:
+        p3 = ctx.new_page()
+        p3.goto(page.url, wait_until='load')
+        p3.wait_for_timeout(3000)
+        if INSET['top']:
+            p3.evaluate("v => document.documentElement.style.setProperty('--qw-safe-top', v + 'px')", INSET['top'])
+            p3.wait_for_timeout(300)
+        png = p3.screenshot()
+        (OUT / f'crew-hd-{tag}.png').write_bytes(png)            # the whole frame at 3x for a look of one's own
+        if tag.endswith('-day'):
+            CREW_SPOTS[size] = _scarves(png, k)
+        from io import BytesIO
+        from PIL import Image
+        img = Image.open(BytesIO(png))
+        spots = CREW_SPOTS.get(size, [])
+        print(tag, 'crew: figures found by their neckerchiefs', len(spots))
+        for i, (x, y) in enumerate(spots):
+            img.crop((int((x - 40) * k), int((y - 52) * k), int((x + 40) * k), int((y + 30) * k))).save(OUT / f'crew-closeup{i:02d}-{tag}.png')
+    finally:
+        ctx.close()
+
+
+def _sparkles(page):
+    """Screen points of the find sparkles: clusters of their golden fill (#f2c24a, painted after the night tint) on the canvas.
+    The app has no debug hook for the scene, so the frame check looks for them the way a player does."""
+    from io import BytesIO
+    from PIL import Image
+    img = Image.open(BytesIO(page.screenshot())).convert('RGB')
+    k = img.size[0] / page.viewport_size['width']
+    px, clusters = img.load(), []
+    for y in range(0, img.size[1], 2):
+        for x in range(0, img.size[0], 2):
+            r, g, b = px[x, y]
+            if abs(r - 242) <= 14 and abs(g - 194) <= 16 and abs(b - 74) <= 22:
+                near = next((c for c in clusters if abs(c[0] - x) < 14 * k and abs(c[1] - y) < 14 * k), None)
+                if near:
+                    near[2].append((x, y))
+                else:
+                    clusters.append([x, y, [(x, y)]])
+    points = [(sum(q[0] for q in c[2]) / len(c[2]) / k, sum(q[1] for q in c[2]) / len(c[2]) / k) for c in clusters if len(c[2]) >= 4]
+    return [q for q in points if page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS'", list(q))]
 
 
 def scenario_finds(page, tag, full):

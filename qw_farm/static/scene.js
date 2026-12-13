@@ -1,4 +1,4 @@
-import {drawTeamZones,teamSprites,smallAnimal,specialDecor,machineAt,resetWalkingGeese,reactWalkingGeese,releaseWalkingGeese,drawTeaArbor,resetLivestock,livestockMoves} from './scene_expansion.js';
+import {drawTeamZones,teamSprites,smallAnimal,specialDecor,machineAt,resetWalkingGeese,reactWalkingGeese,releaseWalkingGeese,drawTeaArbor,resetLivestock,livestockMoves} from './scene_expansion.js?v=20261213-crew';
 import {drawBuilding,drawUpgrade,drawBadge,drawRoad,drawBirdhouse} from './scene_buildings.js?v=20261124-coffee-cotton';
 import {drawTree} from './scene_orchard.js';
 import {Minimap,viewRect,overlaps,objectBounds,panToCenter,clampWorldPoint,sortByDepth,spriteSlots,compareDepth,isoInverse,todayFinds} from './scene_map.js';

@@ -5,7 +5,7 @@
  * Pure helpers come first and touch no DOM, so tests/js/farm_trip_game.test.cjs can run them in a bare vm context.
  * Fishing v2 (docs/tasks/FARM_TRIP_MINIGAMES.md §10): the fight is a 50 ms integer simulation over the fish's pull schedule.
  */
-import {smallAnimal} from './scene_expansion.js';
+import {smallAnimal} from './scene_expansion.js?v=20261213-crew';
 import {drawFellScene,fellVerdict,FELL_ANIM} from './lumberjack_art.js';
 import {openLandGame,LAND_KINDS} from './land_games.js?v=20261212-stars';
 export const FISH2={v:2,tick:50,fly:600,land_pause:1000,scare_pause:600,toggle_gap:40,max_toggles:200,rare_acc:800,

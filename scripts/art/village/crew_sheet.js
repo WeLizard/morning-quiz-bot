@@ -1,11 +1,12 @@
-// Preview sheet of the redrawn farm crew (qw_farm/static/crew_art.js) for the owner: each helper as the game draws it
-// today (scene_expansion.js, through teamSprites), the new figure at rest and at work, then a corner of the farm — the
-// barn with the crew resting by it — today and redrawn. Run by preview_crew.py.
+// Preview sheet of the farm crew (qw_farm/static/crew_art.js): each helper as the game draws it (scene_expansion.js,
+// through teamSprites), the figure at rest and at work, then a corner of the farm with the crew by the barn, as the game lays
+// it out and with Дружок's kennel drawn directly. Run by preview_crew.py; --zoom gives the close-ups.
 import {makeS, B} from './common.js';
 import {teamSprites, crewLayout} from '/static/scene_expansion.js';
 import {compareDepth} from '/static/scene_map.js';
 import {crewFigure} from '/static/crew_art.js';
 import {kennelWithDog} from '/static/kennel_art.js';
+import {dogFigure} from '/static/feather_shop_art.js';
 
 const IDS = ['rabbit_gardener', 'mole_gardener', 'raccoon', 'shepherd', 'hedgehog', 'squirrel', 'fox_picker',
   'hamster_reaper', 'cat_keeper', 'beaver_artisan', 'badger_artisan'];
@@ -44,7 +45,31 @@ function corner(s, fresh) {
   for (const it of [...items].sort(compareDepth)) it.draw();
 }
 
-export async function render({scale = 2} = {}) {
+// Close-ups for the careful check (preview_crew.py --zoom): each helper at rest and at work, side by side, at 8x,
+// so a part poking out of a silhouette or hanging loose shows plainly. A dark contrasting ground: every sliver and gap
+// between parts shows against it.
+function closeups(zoom) {
+  const out = {}, w = 50, h = 56;
+  for (const id of [...IDS, 'watchdog']) {
+    const cv = document.createElement('canvas'); cv.width = 2 * w * zoom; cv.height = h * zoom;
+    const c = cv.getContext('2d'), s = makeS(c);
+    c.fillStyle = '#20264a'; c.fillRect(0, 0, cv.width, cv.height);
+    for (const working of [false, true]) {
+      c.save(); c.translate((working ? 1.5 : .5) * w * zoom, (h - 6) * zoom); c.scale(zoom, zoom);
+      Object.assign(s, {motion: working, time: 0.45});
+      if (id !== 'watchdog') crewFigure(s, id, working);
+      else if (working) { c.translate(4, 0); kennelWithDog(s); } else dogFigure(s);   // Дружок alone, then at his kennel
+      Object.assign(s, {motion: false, time: 0});
+      c.restore();
+    }
+    c.fillStyle = '#5a6090'; c.fillRect(w * zoom - 1, 0, 2, cv.height);
+    out[id] = cv.toDataURL('image/png');
+  }
+  return out;
+}
+
+export async function render({scale = 2, zoom = 0} = {}) {
+  if (zoom) return closeups(zoom);
   const cw = 104, W = cw * IDS.length, head = 22, rowH = 120, cornerH = 380;
   const H = head + 3 * rowH + head + cornerH;
   const cv = document.createElement('canvas'); cv.width = W * scale; cv.height = H * scale;
@@ -56,8 +81,8 @@ export async function render({scale = 2} = {}) {
     c.fillStyle = '#3b3a36'; c.font = '600 12px system-ui,sans-serif'; c.textBaseline = 'middle'; c.fillText(text, 8, y + head / 2);
     c.textBaseline = 'alphabetic';
   };
-  title('Помощники фермы: сейчас (верхний ряд), новые в покое, новые за работой', 0);
-  const rows = [['сейчас', (id) => today(s, id)], ['новый', (id) => { s.shadow(0, 0, 10, 5); crewFigure(s, id, false); }],
+  title('Помощники фермы: в игре (верхний ряд), в покое, за работой', 0);
+  const rows = [['в игре', (id) => today(s, id)], ['в покое', (id) => { s.shadow(0, 0, 10, 5); crewFigure(s, id, false); }],
     ['за работой', (id) => { s.shadow(0, 0, 10, 5); crewFigure(s, id, true); }]];
   rows.forEach(([label, draw], r) => {
     const y0 = head + r * rowH;
@@ -75,7 +100,7 @@ export async function render({scale = 2} = {}) {
     });
   });
   const y1 = head + 3 * rowH;
-  title('Угол фермы в масштабе игры: сейчас (слева) и новые (справа, с будкой Дружка)', y1);
+  title('Угол фермы в масштабе игры: раскладка игры (слева) и фигуры напрямую (справа, с будкой Дружка)', y1);
   for (const [i, fresh] of [false, true].entries()) {
     c.save(); c.beginPath(); c.rect(i * W / 2, y1 + head, W / 2, cornerH); c.clip();
     c.translate(i * W / 2 + W / 4 - 36, y1 + head + 40); c.scale(1.3, 1.3);

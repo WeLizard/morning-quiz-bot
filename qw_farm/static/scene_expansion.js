@@ -4,7 +4,9 @@ import {drawFigure} from './lumberjack_art.js';
 import {KEEPSAKE_ART} from './keepsake_art.js';
 import {owlStatue} from './owl_statue_art.js';
 import {LAND_FEST_ART} from './land_fest_art.js';
-import {SHOP_DECOR} from './feather_shop_art.js';
+import {SHOP_DECOR} from './feather_shop_art.js?v=20261213-crew';
+import {crewFigure} from './crew_art.js?v=20261213-crew';
+import {kennelWithDog} from './kennel_art.js?v=20261213-crew';
 const P=(x,y,z=0)=>({x:(x-y)*36,y:(x+y)*18-z});
 function rect(s,x,y,w,h,color,r=3){const c=s.c;c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill();}
 export function vehicle(s,x,y,id,active=false){
@@ -75,10 +77,17 @@ function lateAnimal(s,id){
  s.shadow(0,1,21,5);for(let k=0;k<4;k++)s.line(-7,-9,-34-k*2,-17+k*2+Math.sin(s.time)*2,['#ab8254','#d8b268'][k%2],3);for(let dx of [-3,6])s.line(dx,-3,dx,3,'#bd9a63',1.8);s.ellipse(0,-10,12,8,'#c08855');s.ellipse(-3,-10,8,5,'#ba9c64');s.line(9,-13,11,-22,'#bb874f',4);s.ellipse(12,-24,5,5,'#ddb553');s.ellipse(13,-25,1,1,'#435142');s.poly([{x:16,y:-24},{x:21,y:-22},{x:16,y:-21}],'#d7bd87');for(let k=0;k<3;k++)s.line(7,-21+k*2,15,-18+k*2,'#7f694b',1);
 }
 function helper(s,x,y,id,working){
- const c=s.c;c.save();c.translate(x,y);s.shadow(0,0,10,5);
+ const c=s.c;c.save();c.translate(x,y);
+ // The watchdog lives in his kennel by the barn: awake in front of it by day, asleep in the doorway at night (kennel_art.js).
+ if(id==='watchdog'){kennelWithDog(s,{night:!!s.nightFlag});c.restore();return;}
+ s.shadow(0,0,10,5);
  // Lumberjack Stepan is a person, not a forest animal: the approved figure from lumberjack_art.js, saw on the shoulder,
  // a little smaller than in the mini-game so he stands with the other helpers by the barn.
  if(id==='lumberjack'){drawFigure(c,0,0,'stepan','stand',{scale:.8,shadow:false});c.restore();return;}
+ // The crew drawn 2026-12-13 (crew_art.js), a tenth larger than at first so they read beside the barn.
+ c.save();c.scale(1.1,1.1);const drawn=crewFigure(s,id,working);c.restore();
+ if(drawn){c.restore();return;}
+ // A helper without its own figure yet keeps the plain placeholder below.
  const visualId={beaver_artisan_2:'beaver_artisan',badger_artisan_2:'badger_artisan',watchdog:'shepherd'}[id]||id;
  let col={rabbit_gardener:'#d5bb94',mole_gardener:'#a79786',raccoon:'#a8afa4',shepherd:'#bb9d72',hedgehog:'#ad9073',squirrel:'#c2966d',fox_picker:'#e0955a',hamster_reaper:'#e3c9a2',cat_keeper:'#c5bdb0',beaver_artisan:'#a37c58',badger_artisan:'#8f9388'}[visualId]||'#c4b79a';
  if(visualId==='beaver_artisan')s.ellipse(-10,-4,9,4,'#6f5a46');
@@ -109,7 +118,10 @@ const ZONE_COLORS=[['#7fb59a22','#4f8f77'],['#d8a35a22','#b9803a'],['#8aa6d822',
 // A crew member works from clear ground beside its task, never from the bed itself. Layout uses the farm
 // snapshot only; animation is a small movement within that reserved space, not a route through buildings.
 const intersects=(a,b)=>a.x0<b.x1&&a.x1>b.x0&&a.y0<b.y1&&a.y1>b.y0;
-function crewBox(p,machine,pad=0){return {x0:p.x-(machine?30:18)-pad,x1:p.x+(machine?40:29)+pad,y0:p.y-(machine?49:48)-pad,y1:p.y+11+pad};}
+// Helpers reach ~20px left (tails, the beaver's trestle on the right); the watchdog's kennel stands up to ~30px left and ~52px up.
+// Where a figure stands: its feet and the hem above them, the part a fence post in front would cut.
+const feet=p=>({x0:p.x-12,x1:p.x+12,y0:p.y-20,y1:p.y+4});
+function crewBox(p,machine,pad=0,kennel=false){return {x0:p.x-(machine?30:kennel?32:20)-pad,x1:p.x+(machine?40:29)+pad,y0:p.y-(machine?49:kennel?54:48)-pad,y1:p.y+11+pad};}
 function taskBox(o){
  const p=P(o.x+(o.w||1)/2,o.y+(o.h||1)/2),half=((o.w||1)+(o.h||1))*18;
  if(o.type==='road')return {x0:p.x-36,x1:p.x+36,y0:p.y-18,y1:p.y+18};
@@ -118,7 +130,9 @@ function taskBox(o){
  return {x0:p.x-Math.max(half,46),x1:p.x+Math.max(half,46),y0:p.y-(o.type==='mill'?150:100),y1:p.y+half/2+14};
 }
 function crewMembers(farm,catalog,now){
- return ['equipment','helpers'].flatMap(kind=>Object.entries(farm[kind]||{}).sort(([a],[b])=>a.localeCompare(b)).map(([id,v])=>({
+ // Дружок's kennel is placed first: it is a small building by the barn, the rest of the crew stands round it.
+ const order=([a],[b])=>(a==='watchdog'?0:1)-(b==='watchdog'?0:1)||a.localeCompare(b);
+ return ['equipment','helpers'].flatMap(kind=>Object.entries(farm[kind]||{}).sort(order).map(([id,v])=>({
   id,machine:kind==='equipment',role:catalog?.[kind]?.[id]?.role,zone:v.zone,
   active:!!(v.shift?.status==='working'&&v.shift.until>now||v.active||(kind==='equipment'&&v.last_run_at&&now-v.last_run_at<12))
  })));
@@ -135,6 +149,8 @@ export function crewLayout(farm,catalog,now){
  const size=farm.size||8,objects=farm.objects||[],members=crewMembers(farm,catalog,now),reserved=[],out=[];
  const occupied=new Set();for(const o of objects)for(let x=o.x;x<o.x+(o.w||1);x++)for(let y=o.y;y<o.y+(o.h||1);y++)occupied.add(`${x},${y}`);
  const blockers=objects.map(taskBox),workshops=new Set(Object.values(catalog?.recipes||{}).map(r=>r.building));
+ // The fence along the front edges (scene.js drawScene, same bounds): feet on its line would seem to stand on a post.
+ const fences=[];for(let i=0;i<size;i++)if(i!==2)for(const [x,y,w,h] of [[i,size+.08,1,0],[size+.08,i,0,1]]){const a=P(x,y),b=P(x+w,y+h);fences.push({x0:Math.min(a.x,b.x)-5,x1:Math.max(a.x,b.x)+5,y0:Math.min(a.y,b.y)-24,y1:Math.max(a.y,b.y)+5});}
  for(const patch of farm.meadow_view?.patches||[]){const [x,y]=patch.cell.split(',').map(Number);occupied.add(patch.cell);const p=P(x+.5,y+.5);blockers.push({x0:p.x-19,x1:p.x+19,y0:p.y-18,y1:p.y+8});}
  const cells=[];for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(!occupied.has(`${x},${y}`))cells.push({x:x+.5,y:y+.5,p:P(x+.5,y+.5)});
  const barn=objects.find(o=>o.type==='barn')||objects.find(o=>o.type==='house'),rest=barn?{x:barn.x+(barn.w||1)/2,y:barn.y+(barn.h||1)/2}:{x:.5,y:size-.5};
@@ -142,8 +158,8 @@ export function crewLayout(farm,catalog,now){
   const targets=member.active?crewTargets(farm,member,workshops):[],active=member.active&&targets.length>0;
   let best=null,bestScore=Infinity,targetId=null;
   for(const cell of cells){
-   const box=crewBox(cell.p,member.machine,5);
-   if(blockers.some(b=>intersects(box,b))||reserved.some(b=>intersects(box,b)))continue;
+   const box=crewBox(cell.p,member.machine,5,member.id==='watchdog');
+   if(blockers.some(b=>intersects(box,b))||reserved.some(b=>intersects(box,b))||fences.some(f=>intersects(feet(cell.p),f)))continue;
    let distance=Infinity,nearest=null;
    for(const target of active?targets:[rest]){const x=target.x+(target.w||0)/2,y=target.y+(target.h||0)/2,d=(cell.x-x)**2+(cell.y-y)**2;if(d<distance){distance=d;nearest=target.id||null;}}
    // Large vehicles prefer the outer service area; helpers rest close to the barn.
@@ -152,7 +168,7 @@ export function crewLayout(farm,catalog,now){
   }
   // With no clear space the crew stays inside, instead of covering crops, doors or another crew member.
   if(!best)continue;
-  reserved.push(crewBox(best.p,member.machine,5));
+  reserved.push(crewBox(best.p,member.machine,5,member.id==='watchdog'));
   out.push({...member,active,x:best.x,y:best.y,targetId});
  }
  return out;

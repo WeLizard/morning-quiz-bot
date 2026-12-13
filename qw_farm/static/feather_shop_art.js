@@ -20,6 +20,16 @@ export function bend(s, x0, y0, cx, cy, x1, y1, color, width) {   // a curved st
   const c = s.c; c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(cx, cy, x1, y1);
   c.strokeStyle = color; c.lineWidth = width; c.stroke();
 }
+
+// A tail of three quadratic segments (root -> outer side, the tip arc, inner side -> root) with a coloured tip: the
+// whole shape in the tip colour, then the root part over it, cut from the same curves so both share one outline.
+export function tippedTail(s, [p0, c1, p1, c2, p2, c3, p3], base, tip, u1 = .78, u3 = .3) {
+  const L = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  const Q = (a, c, b, u) => L(L(a, c, u), L(c, b, u), u);
+  curve(s, ['M', ...p0, 'Q', ...c1, ...p1, 'Q', ...c2, ...p2, 'Q', ...c3, ...p3], tip);
+  const a = Q(p0, c1, p1, u1), b = Q(p2, c3, p3, u3), m = L(L(a, b, .5), L(p1, p2, .5), .45);
+  curve(s, ['M', ...p0, 'Q', ...L(p0, c1, u1), ...a, 'Q', ...m, ...b, 'Q', ...L(c3, p3, u3), ...p3], base);
+}
 export function ring(s, x, y, r, color, width) {
   const c = s.c; c.beginPath(); c.ellipse(x, y, r, r, 0, 0, Math.PI * 2);
   c.strokeStyle = color; c.lineWidth = width; c.stroke();
@@ -41,30 +51,7 @@ export function goldFeather(s, x, y, len, w) {
 // ---------- residents' statues (cast bronze on Филиныч's statue pedestal) ----------------------------------------------
 const TOP = -22;                                  // the bronze statue's pedestal height
 
-// Пёс Дружок sitting up, three-quarters to the right: the farm's shepherd helper (scene_expansion.js, watchdog) —
-// round head, long floppy ears, a collar — as a sitting dog.
-function dog(s, [base, light, dark, shine, pupil]) {
-  s.line(-6.6, -2.2, -10.6, -3.2, dark, 2.4); s.line(-10.6, -3.2, -12, -7.4, dark, 2.2);        // tail along the plinth
-  s.ellipse(-3.4, -5.4, 6.6, 5.2, base);                                                      // haunch
-  s.ellipse(-4.6, -1, 3.4, 1.4, dark);                                                        // hind paw
-  s.ellipse(1, -12.6, 6.4, 9.6, base);                                                        // upright body
-  s.ellipse(2.6, -11.4, 3.4, 6.6, light);                                                     // chest
-  s.line(.8, -8, .8, -1.4, base, 2.8); s.line(5, -8, 5, -1.4, base, 2.8);                     // front legs
-  s.ellipse(1.4, -.9, 2.1, 1.1, light); s.ellipse(5.6, -.9, 2.1, 1.1, light);                 // paws
-  s.line(-3, -18.2, 6.4, -17.6, dark, 1.7); s.ellipse(3.6, -16.2, 1.2, 1.2, shine);           // collar and its tag
-  s.ellipse(2.4, -24.4, 7.2, 6.6, base);                                                      // head
-  s.ellipse(7.4, -22, 3.8, 2.9, light);                                                       // muzzle
-  s.ellipse(10.2, -22.8, 1.3, 1.05, pupil);                                                   // nose
-  s.line(8.6, -20.4, 6.6, -19.8, dark, .7);                                                   // mouth
-  s.ellipse(-3.6, -22.6, 2.5, 5.6, dark);                                                     // far ear
-  s.ellipse(5.4, -27.8, 1.8, 3.2, dark);                                                      // near ear, lifted
-  s.ellipse(1, -25.6, .95, 1.05, pupil); s.ellipse(5.2, -25.8, .85, 1, pupil);
-  // cast metal: a shade down the right, light streaks on the left (as on Филиныч's statue)
-  s.ellipse(6.4, -12, 1.4, 6.4, dark);
-  s.ellipse(-3.2, -14.4, 1.3, 4.6, shine); s.ellipse(-.6, -29.8, 2.6, .9, shine);
-}
-
-// Пёс Дружок, redrawn 2026-12-13 for the owner's review (python scripts/art/village/preview_kennel.py): sitting, facing
+// Пёс Дружок, redrawn 2026-12-13 (close-ups: python scripts/art/village/preview_crew.py --zoom): sitting, facing
 // the viewer like the village residents (host-residents.js), with the silhouette built from curves — floppy ears that
 // hang past the cheeks, a pear-shaped body over two haunches, front legs as columns with toes, a white blaze on the
 // forehead and chest, a red collar with a gold tag. One figure for the live dog by the kennel (kennel_art.js) and,
@@ -79,8 +66,7 @@ export function dogFigure(s, p = DOG_FUR, {metal = false, tail = 0} = {}) {
   const c = s.c;
   // tail: curls up from behind the left haunch, its tip white
   c.save(); c.translate(-5.4, -3.6); c.rotate(tail);
-  curve(s, ['M', 0, 0, 'Q', -7.6, -.6, -7.4, -8.4, 'Q', -6.2, -10.6, -5, -8.6, 'Q', -5.6, -3.6, .6, -2.6], p.dark);
-  curve(s, ['M', -7.5, -7.2, 'Q', -6.6, -10.8, -5, -8.6, 'Q', -6, -8.2, -6.2, -7], p.light);
+  tippedTail(s, [[0, 0], [-7.6, -.6], [-7.4, -8.4], [-6.6, -11.4], [-5, -8.6], [-5.6, -3.6], [.6, -2.6]], p.dark, p.light, .82, .22);
   c.restore();
   // haunches and hind paws
   s.ellipse(-5.2, -4.8, 4.6, 4.4, p.base); s.ellipse(5.2, -4.8, 4.6, 4.4, p.base);
@@ -108,7 +94,7 @@ export function dogFigure(s, p = DOG_FUR, {metal = false, tail = 0} = {}) {
       'Q', k * 6.2, -19.4, k * 6.4, -23.6, 'Q', k * 6.2, -27.6, k * 3.4, -28.6], p.dark);
   }
   // muzzle, tongue, nose, mouth
-  if (p.tongue) curve(s, ['M', -1.2, -19.8, 'Q', -1.4, -17.6, 0, -17.5, 'Q', 1.4, -17.6, 1.2, -19.8], p.tongue);
+  if (p.tongue) curve(s, ['M', -1, -19.8, 'Q', -1.1, -18.1, 0, -18.05, 'Q', 1.1, -18.1, 1, -19.8], p.tongue);   // stops above the collar
   s.ellipse(-1.6, -21, 2.7, 2.3, p.light); s.ellipse(1.6, -21, 2.7, 2.3, p.light);
   curve(s, ['M', -1.8, -23.2, 'Q', 0, -24, 1.8, -23.2, 'Q', 1.4, -21.4, 0, -21.2, 'Q', -1.4, -21.4, -1.8, -23.2], p.nose);
   if (!metal) s.ellipse(-.6, -23.1, .55, .3, p.shine);
@@ -148,7 +134,7 @@ function bear(s, [base, light, dark, shine, pupil]) {
   s.ellipse(-4.4, -14.6, 1.4, 4.8, shine); s.ellipse(-1, -31.2, 2.4, .8, shine);
 }
 
-export const STATUES = {dog_statue: ['Статуя Пса Дружка', dog], bear_statue: ['Статуя Медведя Пуха', bear]};
+export const STATUES = {dog_statue: ['Статуя Пса Дружка', (s, pal) => dogFigure(s, metalDog(pal), {metal: true})], bear_statue: ['Статуя Медведя Пуха', bear]};
 
 // One resident statue at the local origin (the tile centre), the caller translates.
 export function residentStatue(s, id) {

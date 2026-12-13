@@ -3,8 +3,8 @@
  "scenarios": {
   "idle": {
    "total": {
-    "avg": 26412,
-    "max": 32927
+    "avg": 26778,
+    "max": 33293
    },
    "stats": {
     "staticPaints": 0,
@@ -33,6 +33,7 @@
     "building:rabbit_hutch": 703,
     "building:cannery": 675,
     "building:syrupery": 672,
+    "drawSprite": 649,
     "building:teahouse": 631,
     "building:apiary": 627,
     "building:pigsty": 604,
@@ -43,7 +44,6 @@
     "paintTrees": 460,
     "plotMarkers": 440,
     "building:house": 310,
-    "drawSprite": 283,
     "building:kitchen": 276,
     "lakeLife": 205,
     "welcomeSign": 131,
@@ -79,8 +79,8 @@
   },
   "pan": {
    "total": {
-    "avg": 5601,
-    "max": 25720
+    "avg": 5967,
+    "max": 26086
    },
    "stats": {
     "staticPaints": 1,
@@ -95,11 +95,11 @@
     "paintFields": 1003,
     "fence": 816,
     "perimeterLantern": 728,
+    "drawSprite": 596,
     "animals": 493,
     "plotMarkers": 440,
     "paintTrees": 393,
     "trees": 358,
-    "drawSprite": 230,
     "lakeLife": 205,
     "welcomeSign": 131,
     "paintStatic": 118,
@@ -156,8 +156,8 @@
   },
   "zoom": {
    "total": {
-    "avg": 19144,
-    "max": 42035
+    "avg": 19510,
+    "max": 42401
    },
    "stats": {
     "staticPaints": 60,
@@ -173,11 +173,11 @@
     "paintStatic": 7046,
     "fence": 801,
     "perimeterLantern": 723,
+    "drawSprite": 597,
     "animals": 493,
     "plotMarkers": 440,
     "paintTrees": 387,
     "trees": 276,
-    "drawSprite": 231,
     "lakeLife": 205,
     "welcomeSign": 76,
     "building:mill": 29,
@@ -233,8 +233,8 @@
   },
   "night": {
    "total": {
-    "avg": 25969,
-    "max": 32484
+    "avg": 26335,
+    "max": 32850
    },
    "stats": {
     "staticPaints": 0,
@@ -269,12 +269,12 @@
     "building:pigsty": 599,
     "building:feedmill": 583,
     "building:dairy": 571,
+    "drawSprite": 564,
     "building:spinnery": 561,
     "paintTrees": 460,
     "building:house": 310,
     "building:kitchen": 276,
     "lakeLife": 227,
-    "drawSprite": 198,
     "decor:birdhouse": 124,
     "welcomeSign": 85,
     "paintLanternLights": 27,

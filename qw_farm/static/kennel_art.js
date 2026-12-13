@@ -1,5 +1,5 @@
-// Пёс Дружок's kennel (docs/tasks/FARM_FEEDBACK_2026-12-11.md: «пёс в будке»). Preview for the owner:
-// python scripts/art/village/preview_kennel.py. Not wired into the scene yet (waits for the owner's approval).
+// Пёс Дружок's kennel (docs/tasks/FARM_FEEDBACK_2026-12-11.md: «пёс в будке»).
+// Approved 2026-12-13 and drawn by scene_expansion.js helper() for the watchdog; close-ups: preview_crew.py --zoom.
 //
 // The kennel is a tiny farm building: the same isometric solids and the barn's palette (scene_buildings.js barn:
 // walls #c18b70, roof #85685a, trim #f2e8d2), a gable roof with the door in its gable end. The door faces +x
@@ -7,7 +7,7 @@
 // so the statue and the live dog are one character.
 // Everything is drawn at a local origin (the helper's anchor, a cell centre); the caller translates.
 
-import {dogFigure, DOG_FUR, curve, bend} from './feather_shop_art.js';
+import {dogFigure, DOG_FUR, curve, bend} from './feather_shop_art.js?v=20261213-crew';
 
 const TW = 36, TH = 18;
 const I = (x, y, z = 0) => ({x: (x - y) * TW, y: (x + y) * TH - z});            // tile space -> screen, like scene_buildings.js

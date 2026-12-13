@@ -102,3 +102,27 @@ test('calm draws with time fixed at zero refresh expired shifts, while a tap use
  const next=E.teamSprites(s).find(x=>x.machine==='tractor');
  assert.deepEqual([next.x,next.y,next.wx,next.wy],[resting.x,resting.y,resting.wx,resting.wy],'calm frames remain stationary after the status change');
 });
+
+test('Дружок\'s kennel gets its place by the barn first, so a crowded farm leaves the crew out, not the kennel',async()=>{
+ const E=await import('../../qw_farm/static/scene_expansion.js'),f=farm();
+ const crew=['rabbit_gardener','mole_gardener','raccoon','shepherd','hedgehog','squirrel','fox_picker','hamster_reaper','cat_keeper','beaver_artisan','badger_artisan','lumberjack','watchdog'];
+ f.size=10;f.equipment={};f.helpers=Object.fromEntries(crew.map(id=>[id,{}]));
+ const layout=E.crewLayout(f,catalog,100);
+ assert.equal(layout[0].id,'watchdog','the kennel is placed before the rest of the crew');
+ const kennel=iso(layout[0].x,layout[0].y);
+ for(const other of layout.slice(1)){const p=iso(other.x,other.y);assert.ok(!intersects({x0:kennel.x-32,x1:kennel.x+29,y0:kennel.y-54,y1:kennel.y+11},{x0:p.x-20,x1:p.x+29,y0:p.y-48,y1:p.y+11}),'nobody stands in the kennel');}
+});
+
+test('nobody stands on the front fence line, where a post would poke up under the figure',async()=>{
+ const E=await import('../../qw_farm/static/scene_expansion.js'),f=farm();
+ f.size=10;f.equipment={};   // beds fill the middle: only the land along the fence is left for the crew
+ f.objects=[{id:'barn',type:'barn',x:8,y:8,w:2,h:2,jobs:[]},...Array.from({length:36},(_,i)=>({id:`p${i}`,type:'plot',x:i%6,y:Math.floor(i/6),w:1,h:1}))];
+ f.helpers=Object.fromEntries(['rabbit_gardener','mole_gardener','raccoon','shepherd','hedgehog','squirrel','fox_picker','hamster_reaper','cat_keeper','beaver_artisan','badger_artisan'].map(id=>[id,{}]));
+ const layout=E.crewLayout(f,catalog,100);
+ assert.ok(layout.length>0,'some of the crew still finds room');
+ for(const person of layout)for(let i=0;i<f.size;i++)if(i!==2)for(const [x,y,w,h] of [[i,f.size+.08,1,0],[f.size+.08,i,0,1]]){
+  const a=iso(x,y),b=iso(x+w,y+h),post={x0:Math.min(a.x,b.x)-5,x1:Math.max(a.x,b.x)+5,y0:Math.min(a.y,b.y)-24,y1:Math.max(a.y,b.y)+5};
+  const p=iso(person.x,person.y);
+  assert.ok(!intersects({x0:p.x-12,x1:p.x+12,y0:p.y-20,y1:p.y+4},post),`${person.id} at ${person.x},${person.y} stands on the fence line`);
+ }
+});

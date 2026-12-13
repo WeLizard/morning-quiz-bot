@@ -27,6 +27,7 @@ export class SvgCtx {
   setTransform(a, b, c, d, e, f) { this.st.m = [a, b, c, d, e, f] }
   translate(x, y) { this.transform(1, 0, 0, 1, x, y) }
   scale(x, y) { this.transform(x, 0, 0, y, 0, 0) }
+  rotate(a) { const c = Math.cos(a), s = Math.sin(a); this.transform(c, s, -s, c, 0, 0) }
   setLineDash() {}
   beginPath() { this.d = '' }
   moveTo(x, y) { this.d += `M${n(x)} ${n(y)}` }

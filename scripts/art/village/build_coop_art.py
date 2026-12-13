@@ -14,7 +14,6 @@ import harness
 TARGET = harness.STATIC / 'coop_art.js'
 OUT = harness.ROOT / '.local' / 'coop-preview'
 VIEW = '-261 -113 591 487'          # the whole land with the road to the city
-CARD_VIEW = '-300 -96 706 300'     # the buildings, for the 160x68 card of «За околицей»
 ORDER = ['land', 'elevator', 'mill', 'garage', 'sign', 'truck', 'lamps']
 ROAD = (4.4, 12.5)                  # the truck's tail on the road: from the yard to past the picture's edge
 
@@ -61,7 +60,7 @@ export function coopSvg(stages,road,view=COOP_VIEW,label='Земля коопе�
 
 
 def source(layers: dict, night: dict) -> str:
-    return (HEAD + f"export const COOP_VIEW='{VIEW}';\nexport const COOP_CARD_VIEW='{CARD_VIEW}';\n"
+    return (HEAD + f"export const COOP_VIEW='{VIEW}';\n"
             + 'export const COOP_LAYERS=' + json.dumps(layers, ensure_ascii=False, separators=(',', ':')) + ';\n'
             + 'export const COOP_NIGHT=' + json.dumps(night, separators=(',', ':')) + ';\n'
             + f"export const COOP_ROAD={{from:{ROAD[0]},to:{ROAD[1]}}};\n" + BODY)
@@ -92,9 +91,8 @@ def main():
     cells = [svg(layers, {b: s for b in full}) for s in (0, 1)] + [svg(layers, full), svg(layers, full, truck=False),
              svg(layers, full, road=(6.5, False)), svg(layers, full, road=(8.6, True))]
     html = ('<meta charset="utf-8"><body style="margin:0;background:#c1d5a3;display:grid;grid-template-columns:repeat(2,600px)">'
-            + ''.join(f'<div style="width:600px;height:494px">{c}</div>' for c in cells)
-            + f'<div style="width:480px;height:204px;background:#fffdf3">{svg(layers, full, view=CARD_VIEW)}</div></body>')
-    harness.screenshot(html.replace('<svg ', '<svg width="100%" height="100%" '), OUT / 'svg-layers.png', (1200, 1686))
+            + ''.join(f'<div style="width:600px;height:494px">{c}</div>' for c in cells) + '</body>')
+    harness.screenshot(html.replace('<svg ', '<svg width="100%" height="100%" '), OUT / 'svg-layers.png', (1200, 1482))
     print(OUT / 'svg-layers.png')
 
 

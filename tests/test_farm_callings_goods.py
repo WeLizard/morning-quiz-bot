@@ -140,6 +140,25 @@ def test_the_cartographer_finds_a_map_every_third_expedition_and_keeps_it():
     assert plain['inventory'].get('trail_map', 0) == 0
 
 
+def test_a_second_calling_cartographer_keeps_his_maps_too():
+    f = calling(farm(), 'breeder', cl.RANKS[4], 'cartographer', R3)
+    f['inventory']['trail_map'] = 2
+    for item in ('bread', 'cheese', 'tea'):
+        f['inventory'][item] = 60
+    cmd(f, 'start_trip', dict(route='flood_meadows', guide=''))
+    assert 'map' not in f['trips'][-1] and f['inventory']['trail_map'] == 2
+
+
+def test_the_loom_branch_adds_nothing_to_another_callings_own_good():
+    from qw_farm.expansion import craft_bonus
+    f = calling(farm(), 'dyer', cl.RANKS[-1], 'builder', R3)
+    loom = dict(id='o1', type='loom')
+    assert craft_bonus(f, loom, dict(id='j1', recipe='carved_frame', outputs={'carved_frame': 100})) == {}
+    plain = next(r for r in RECIPES.values() if r['building'] == 'loom' and not r.get('calling'))
+    out = next(iter(plain['outputs']))
+    assert craft_bonus(f, loom, dict(id='j2', recipe=plain['id'], outputs={out: 100})).get(out, 0) > 0
+
+
 def test_a_gifted_map_makes_the_next_trip_a_quarter_shorter_and_comes_back_on_undo():
     plain, mapped = farm(), farm()
     mapped['inventory']['trail_map'] = 1

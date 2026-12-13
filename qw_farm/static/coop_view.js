@@ -1,6 +1,6 @@
 /* «Кооператив» panel (docs/tasks/FARM_COOPERATIVE.md, stage 1; rules on the server: qw_farm/coop.py). The land picture is
    composed from the generated layers (coop_art.js) by the state of the build. app.js passes its UI helpers in `ui`. */
-import {coopSvg,coopTruckRoad,COOP_VIEW,COOP_CARD_VIEW} from './coop_art.js?v=20261213-coop7';
+import {coopSvg,coopTruckRoad,COOP_VIEW} from './coop_art.js?v=20261213-coop8';
 
 const BUILD_ORDER=['elevator','mill','garage'];
 const STEPS=[10000,50000];
@@ -8,15 +8,10 @@ const STEPS=[10000,50000];
 export function coopStages(c){
  const b=c?.build;return {elevator:b?.elevator?.stage??2,mill:b?.mill?.stage??2,garage:b?.garage?.stage??2};
 }
-/** Inner markup for the 160×68 menu card (app.js headerCardArt clips it): the land as the coop has it, or built. */
-export function coopCardInner(c){
- return coopSvg(coopStages(c),c?.truck?null:undefined,COOP_CARD_VIEW).replace('<svg ','<svg width="160" height="68" preserveAspectRatio="xMidYMid slice" ');
-}
 /** The land picture; on a run the truck is on the road by the time t (coopTruckRoad) or away in the city. */
-export function coopPicture(c,card=false,t=Date.now()/1000){
- const w=document.createElement('div');w.className=card?'coop-card-art':'coop-land';
- w.innerHTML=coopSvg(coopStages(c),c?.truck?coopTruckRoad(c.truck,t):undefined,card?COOP_CARD_VIEW:COOP_VIEW,c?.name||'Земля кооператива');
- const svg=w.firstElementChild;if(card){svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.setAttribute('preserveAspectRatio','xMidYMid slice');}
+export function coopPicture(c,t=Date.now()/1000){
+ const w=document.createElement('div');w.className='coop-land';
+ w.innerHTML=coopSvg(coopStages(c),c?.truck?coopTruckRoad(c.truck,t):undefined,COOP_VIEW,c?.name||'Земля кооператива');
  return w;
 }
 /** The menu line and the badge: what waits for the player in «Кооператив». */
@@ -40,9 +35,9 @@ export function renderCooperative(p,ui){
  const v=S.me.cooperative;
  if(!v){note('Кооператив пока недоступен.',p);return;}
  const R=v.rules,c=v.coop,t=now();
- const pic=coopPicture(c,false,t);p.append(pic);
+ const pic=coopPicture(c,t);p.append(pic);
  if(c?.truck){   // the truck drives while the panel is open; the timer ends with the picture
-  const tick=setInterval(()=>{if(!pic.isConnected){clearInterval(tick);return;}pic.replaceChildren(...coopPicture(c,false,now()).childNodes);},20000);
+  const tick=setInterval(()=>{if(!pic.isConnected){clearInterval(tick);return;}pic.replaceChildren(...coopPicture(c,now()).childNodes);},20000);
  }
  const act=(label,kind,data,cls='qw-btn primary wide',disabled=false)=>button(label,safe(()=>command(kind,data)),cls,disabled);
  if(!c){

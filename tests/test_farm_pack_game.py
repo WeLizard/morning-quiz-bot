@@ -137,6 +137,17 @@ def test_without_the_game_the_master_loads_and_it_is_shorter():
     assert a['inventory']['saffron_stigma'] == 2
 
 
+def test_without_the_game_a_trail_map_still_shortens_its_half():
+    a, b = pair()
+    b['inventory']['trail_map'] = 1
+    cmd(a, 'caravan_invite', dict(route='caravan_camp', play=False), T0, other=b)
+    cmd(b, 'caravan_join', {}, T0 + 10, other=a)
+    ta, tb = a['trips'][0], b['trips'][0]
+    assert tb['map'] and b['inventory'].get('trail_map', 0) == 0
+    assert ta['ready_at'] - ta['started_at'] == CAMP['seconds'] * 8 // 10
+    assert tb['ready_at'] - tb['started_at'] == CAMP['seconds'] * 75 // 100 * 8 // 10
+
+
 def test_turns_alternate_and_a_perfect_load_pays_x16_to_both():
     a, b, ta, tb = start()
     moves = perfect_moves(ta['game']['plan'])

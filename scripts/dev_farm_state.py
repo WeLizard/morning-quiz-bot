@@ -13,7 +13,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --level 36 --build dairy,teahouse,smokehouse,cannery      # workshops for new recipes
     python scripts/dev_farm_state.py --trip-age steppe_kurgan=0.3     # the cart of a trip under way a third of the road out
     python scripts/dev_farm_state.py --farm <neighbour> --ripe-beds --reset-daily --item wheat=40    # a neighbour to steal from
-    python scripts/dev_farm_state.py --reset-finds --duck 6 --item bread=3   # sparkles back, one feeding before the ducklings
+    python scripts/dev_farm_state.py --reset-finds --duck 6 --item bread=3   # today's finds back, one feeding before the ducklings
     python scripts/dev_farm_state.py --login-days 29             # today's gift waits; the claim brings the plaque
     python scripts/dev_farm_state.py --login-days 365 --reset-shop   # «Лавка Филиныча» with enough feathers, nothing bought
     python scripts/dev_farm_state.py --rows --reset-rows --level 30 --coins 50000   # the residents' stalls open, nothing bought today
@@ -221,7 +221,7 @@ async def main(args):
                     obj['revision'] = obj.get('revision', 0) + 1
         if args.reset_daily:
             farm['daily'] = {'day': now // 86400, 'counts': {}}
-        if args.reset_finds:               # today's finds and the duck's meal forgotten: the sparkles and «Покормить» are back
+        if args.reset_finds:               # today's finds and the duck's meal forgotten: the finds and «Покормить» are back
             farm.pop('finds', None)
             if 'duck' in farm:
                 farm['duck']['day'] = -1
@@ -311,7 +311,7 @@ if __name__ == '__main__':
     parser.add_argument('--harvests', type=int, metavar='N', help='harvests counted on the farm (mischief opens after 4)')
     parser.add_argument('--ripe-beds', action='store_true', help='every bed gets ripe wheat (3 pieces), nothing stolen from it yet')
     parser.add_argument('--reset-daily', action='store_true', help='forget today\'s per-day limits (theft, pranks, help, gifts)')
-    parser.add_argument('--reset-finds', action='store_true', help='forget today\'s finds and the duck\'s meal (sparkles and feeding come back)')
+    parser.add_argument('--reset-finds', action='store_true', help='forget today\'s finds and the duck\'s meal (the finds and feeding come back)')
     parser.add_argument('--login-days', type=int, metavar='N', help='«Неделя Филиныча»: N gift days claimed, today\'s gift waiting')
     parser.add_argument('--reset-shop', action='store_true', help='«Лавка Филиныча»: undo every purchase (feathers back, bought decor removed)')
     parser.add_argument('--rows', action='store_true', help='«Торговые ряды» built in the village: the residents\' stalls open')

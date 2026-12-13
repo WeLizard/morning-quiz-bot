@@ -162,7 +162,11 @@ def help_room(row):
     if row.get('status') == 'collecting':
         return max(0, HELP_MAX - got.get('_help', 0)), 0
     if row.get('status') == 'working':
-        return 0, max(0, (HELP_WORK_CAP - got.get('_work', 0)) // HELP_WORK)
+        # Energy and the fund may already have brought the end down to the MIN_WORK floor: then a help would burn the
+        # player's rest for nothing. A help that still takes part of an hour off counts.
+        floor = row['work_until'] - STAGE_WORK[row['stage']] + MIN_WORK
+        left = -(-max(0, effective_end(row) - floor) // HELP_WORK)
+        return 0, min(left, max(0, (HELP_WORK_CAP - got.get('_work', 0)) // HELP_WORK))
     return 0, 0
 
 

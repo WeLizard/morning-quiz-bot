@@ -122,8 +122,12 @@ def detect_secrets(farm, now):
 
 
 def craft_bonus(farm, obj, job):
-    """«Призвания»: a workshop of a calling's branch gives the calling's extra output (both collect paths)."""
+    """«Призвания»: a workshop of a calling's branch gives the calling's extra output (both collect paths). Another calling's own
+    good made there (the builder's frame, the mechanic's grease, the trader's boxes in the «Мастерская») is not of that branch."""
     calling = catalog.CALLING_CRAFT.get(obj['type'])
+    own = catalog.RECIPES.get(job.get('recipe'), {}).get('calling')
+    if own and own != calling:
+        return {}
     return bonus_outputs(farm, calling, job['outputs'], lambda: f'j:{obj["id"]}:{job["id"]}') if calling else {}
 
 

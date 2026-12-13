@@ -207,9 +207,9 @@ def on_expedition(farm, total):
 
 def trip_map(farm):
     """Spend one trail map on a trip start: ``True`` when the trip is ``MAP_CUT`` percent shorter. The cartographer keeps
-    his maps for the neighbours (his own trips are shorter by his rank anyway)."""
+    his maps for the neighbours (his own trips are shorter by his rank anyway), as the main calling or the second."""
     st = state(farm)
-    if farm['inventory'].get('trail_map', 0) <= 0 or (st and st['main'] == 'cartographer'):
+    if farm['inventory'].get('trail_map', 0) <= 0 or (st and 'cartographer' in (st['main'], st['second'])):
         return False
     inventory(farm, {'trail_map': 1}, -1)
     return True

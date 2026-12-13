@@ -407,6 +407,27 @@ def test_a_help_can_finish_the_stage_and_then_shortens_the_work():
     run(scenario())
 
 
+def test_no_help_while_energy_has_already_brought_the_work_down_to_the_floor():
+    async def scenario():
+        w = World()
+        await w.player('a')
+        await w.build('a')
+        await w.force('stalls', status='working', work_until=T0 + DAY, speedup=cn.ENERGY_CAP,
+                      need={'wood': 40, 'coins': 10}, got={'_sized': 1, 'wood': 40, 'coins': 10})
+        proj = (await w.build('a'))['projects'][0]
+        assert proj['work_until'] == T0 + cn.MIN_WORK and proj['help']['work'] == 0
+        with pytest.raises(FarmError) as error:
+            await w.cmd('a', 'build_help', {'project': 'stalls'})
+        assert error.value.code == 'help_full'
+        async with w.db.transaction() as unit:                                                 # the rest is not spent
+            assert 'village_help' not in await unit.by_account(w.players['a'].aid)
+        await w.force('stalls', speedup=DAY - cn.MIN_WORK - cn.HELP_WORK // 2)                 # half an hour above the floor
+        assert (await w.build('a'))['projects'][0]['help']['work'] == 1
+        await w.cmd('a', 'build_help', {'project': 'stalls'})
+        assert (await w.build('a'))['projects'][0]['work_until'] == T0 + cn.MIN_WORK
+    run(scenario())
+
+
 def test_a_fulfilled_fund_goal_speeds_the_current_stage_up_by_a_day_once():
     async def scenario():
         w = World()

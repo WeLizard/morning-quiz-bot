@@ -86,7 +86,7 @@ def upgrade_state(farm, now=None):
         farm['stats'].setdefault(key, 0)
     market.upgrade_market(farm)
     swans.state(farm)
-    festivals.state(farm)       # festivals engine: empty mapping for old farms
+    festivals.upgrade(farm, now)  # festivals engine: empty mapping for old farms; one-time «Посиделки» orchard delivery
     textile.upgrade(farm)       # lessons ledger, setdefault only
     merchant.state(farm)        # Сорока: empty record for old farms
     from . import request_rules

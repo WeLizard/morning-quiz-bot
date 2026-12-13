@@ -27,7 +27,7 @@ from functools import lru_cache
 import re
 
 from .catalog import ITEMS, ORCHARD_WIRED, income_ref, level, tick
-from .domain import need, inventory, pay
+from .domain import need, inventory, pay, event
 from . import economy, village_effects
 
 DAY = 86400
@@ -707,8 +707,43 @@ def state(farm):
     return farm.setdefault('festivals', {})
 
 
+# «Посиделки» sold its orchard voucher and graft for coins while they were not wired: nothing reached the warehouse (fixed
+# 2026-12-13). ``upgrade`` delivers such purchases once; ``repaired`` marks an entry whose orchard lots are settled, and an
+# entry created after the fix is marked at birth (``entry``), so a lot bought now is never delivered twice.
+REPAIR_FESTIVAL = 'posidelki'
+REPAIR_LOTS = ('fest_posid_voucher', 'fest_posid_graft')
+
+
+def _repair_due(key):
+    m = KEY_RE.match(key)
+    return m is not None and m.group(1) == REPAIR_FESTIVAL
+
+
+def upgrade(farm, now=None):
+    """Old farms get the empty mapping; «Посиделки» orchard lots bought before they were wired are delivered once."""
+    at = now if now is not None else (farm['events'][0]['at'] if farm.get('events') else farm.get('created_at', 0))
+    for key, e in state(farm).items():
+        if not _repair_due(key) or e.get('repaired'):
+            continue
+        e['repaired'] = True
+        if not ORCHARD_WIRED:
+            continue
+        from . import orchard
+        got = []
+        for lot in REPAIR_LOTS:
+            g = good_of(REPAIR_FESTIVAL, lot)
+            for _ in range(e['bought'].get(lot, 0)):
+                orchard.deliver_festival_good(farm, g)
+                got.append(g['name'])
+        if got:
+            event(farm, at, f'«Посиделки»: на склад довезли купленное — {", ".join(got)}.', 'festival')
+
+
 def entry(farm, key):
+    fresh = key not in state(farm)
     e = state(farm).setdefault(key, blank())
+    if fresh and _repair_due(key):
+        e['repaired'] = True     # created after the fix: its orchard lots are delivered on purchase, never by ``upgrade``
     for k, v in blank().items():
         e.setdefault(k, v)
     return e
@@ -756,9 +791,10 @@ def validate(farm):
         c = content(m.group(1))
         tasks = {t['id'] for t in c['tasks']}
         goods = {g['id']: g for g in c['goods']}
-        need(isinstance(e, dict) and set(e) in ({'tasks', 'bought', 'rewards', 'keepsake'},
-                                                       {'tasks', 'bought', 'rewards', 'keepsake', 'tower'})
+        base = {'tasks', 'bought', 'rewards', 'keepsake'}
+        need(isinstance(e, dict) and base <= set(e) <= base | {'tower', 'repaired'}
              and type(e['keepsake']) is bool and type(e.get('tower', False)) is bool
+             and e.get('repaired', True) is True and (not e.get('repaired') or _repair_due(key))
              and isinstance(e['tasks'], dict) and isinstance(e['bought'], dict) and isinstance(e['rewards'], dict),
              'invalid_festivals', 'Некорректное состояние праздников.', 500)
         need(all(k in tasks and type(v) is int and v >= 0 for k, v in e['tasks'].items()), 'invalid_festivals',

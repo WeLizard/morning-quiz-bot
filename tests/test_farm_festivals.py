@@ -715,3 +715,35 @@ def test_buying_the_posidelki_voucher_in_the_past_shop_delivers_it():
     cmd(f, 'festival_buy', buy('fest_posid_graft'), AFTER)
     assert f['inventory'].get('voucher_orchard') == 1 and f['inventory'].get('fest_posid_graft') == 1
     validate_state(f)
+
+
+def test_posidelki_orchard_lots_bought_before_the_fix_are_delivered_once():
+    f = farm(at=AFTER)
+    F.state(f)['posidelki-2026'] = dict(tasks={}, bought={'fest_posid_voucher': 1, 'fest_posid_graft': 1, 'fest_posid_lantern': 1},
+                                        rewards={}, keepsake=False, tower=False)     # the shape a pre-fix purchase left
+    upgrade_state(f, AFTER)
+    assert f['inventory'].get('voucher_orchard') == 1 and f['inventory'].get('fest_posid_graft') == 1
+    assert 'довезли' in f['events'][0]['text'] and F.state(f)['posidelki-2026']['repaired'] is True
+    validate_state(f)
+    upgrade_state(f, AFTER + 60)                                                        # a later load gives nothing more
+    assert f['inventory'].get('voucher_orchard') == 1 and f['inventory'].get('fest_posid_graft') == 1
+
+
+def test_a_posidelki_lot_bought_after_the_fix_is_never_delivered_twice():
+    f = farm(at=AFTER)
+    cmd(f, 'festival_buy', buy('fest_posid_voucher'), AFTER)
+    upgrade_state(f, AFTER + 60)
+    assert f['inventory'].get('voucher_orchard') == 1 and F.state(f)['posidelki-2026']['repaired'] is True
+    g = farm(at=AFTER)
+    F.state(g)['posidelki-2026'] = dict(tasks={}, bought={}, rewards={}, keepsake=False, tower=False)
+    upgrade_state(g, AFTER)                                                             # settled with nothing owed
+    cmd(g, 'festival_buy', buy('fest_posid_graft'), AFTER)
+    upgrade_state(g, AFTER + 60)
+    assert g['inventory'].get('fest_posid_graft') == 1
+
+
+def test_the_repair_mark_is_only_valid_on_posidelki_entries():
+    f = farm(at=AFTER)
+    F.state(f)['new_year-2027'] = dict(tasks={}, bought={}, rewards={}, keepsake=False, tower=False, repaired=True)
+    with pytest.raises(FarmError):
+        validate_state(f)

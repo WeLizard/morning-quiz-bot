@@ -8,7 +8,7 @@ const figures=JSON.parse(source.match(/const VILLAGE_RESIDENT_FIGURES=(.*);/)[1]
 const block=source.slice(source.indexOf('// Living village uses existing personal orders'),source.indexOf('/* ---- r9 stage 15B:'));
 const declarations=source.slice(source.indexOf('const VILLAGE_VOICES='),source.indexOf('const fmt='));
 class Node{
- constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.attrs={};this.style={};this.hidden=false;this.replaces=0;this.classList={add(){},remove(){}};}
+ constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.attrs={};this.style={};this.hidden=false;this.replaces=0;const cls=new Set();this.classList={add:k=>cls.add(k),remove:k=>cls.delete(k),toggle:(k,v)=>(v??!cls.has(k))?cls.add(k):cls.delete(k),contains:k=>cls.has(k)};}
  append(...nodes){this.children.push(...nodes);}
  replaceChildren(...nodes){this.children=nodes;this.replaces++;}
  setAttribute(k,v){this.attrs[k]=v;}
@@ -70,10 +70,12 @@ test('construction moves the three residents to their tools and Pukh keeps acces
  assert.doesNotMatch(idle.children[0].innerHTML,/bc-hammer/);
  play(idle);assert.equal(walking.at(-1).key,name);
  const sites=new Set(['stalls','tavern']);
- h.ctx.CONSTR={art:id=>({stage:sites.has(id)?'pit':'soon',crew:sites.has(id)}),siteLabel:(_id,name)=>name,rowsOpen:()=>false};
+ h.ctx.CONSTR={art:id=>({stage:sites.has(id)?'pit':'soon',crew:sites.has(id)}),siteLabel:(_id,name)=>name,rowsOpen:()=>false,
+  ask:id=>id==='stalls'};
  h.ctx.syncVillageScene();
  const plaques=()=>scene.querySelectorAll('[data-village-site]');
  assert.deepEqual(plaques().filter(n=>n.dataset.working==='true').map(n=>n.dataset.villageSite),['stalls','tavern']);
+ assert.deepEqual(plaques().filter(n=>n.classList.contains('qw-ask')).map(n=>n.dataset.villageSite),['stalls']);   // «?»: help is ready
  const worker=pooh();assert.equal(worker.dataset.pooh,'working');assert.match(worker.children[0].innerHTML,/class="bc-hammer"/);
  assert.equal(worker.style.left,`${1005/24}%`);assert.equal(worker.style.top,`${985/18}%`);
  const minimap=h.nodes.get('village-hud').children.find(n=>n.dataset.villageMinimap);

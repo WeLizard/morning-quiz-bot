@@ -17,6 +17,8 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --login-days 29             # today's gift waits; the claim brings the plaque
     python scripts/dev_farm_state.py --login-days 365 --reset-shop   # «Лавка Филиныча» with enough feathers, nothing bought
     python scripts/dev_farm_state.py --rows --reset-rows --level 30 --coins 50000   # the residents' stalls open, nothing bought today
+    python scripts/dev_farm_state.py --village stalls=done,tavern=legacy --reset-help   # the tavern pit as frozen before the goods cap
+    python scripts/dev_farm_state.py --village stalls=done,tavern=done,greenhouse=working   # the tavern open, the crew at the greenhouse
     python scripts/dev_farm_state.py --camps flood_meadows=2:9 --star flood_meadows=4/1   # «Карта звездочёта»: chapters 2-4 to read
     python scripts/dev_farm_state.py --star all=4/4 --star-finale   # every sheet given, the finale read (the globe, the trail)
     python scripts/dev_farm_state.py --fest flood_meadows=2      # «События земель» (stand up with --date 2027-07-06): third task
@@ -236,6 +238,20 @@ async def main(args):
             await conn.execute("""insert into farm_village_projects (id, status, stage, need, got, speedup, fund_speed, version)
                                   values ('stalls', 'done', 2, '{}', '{}', 0, 0, 0)
                                   on conflict (id) do update set status='done', stage=2, version=farm_village_projects.version+1""")
+        for spec in filter(None, (args.village or '').split(',')):   # a village project's state (construction.py)
+            pid, _, state = spec.partition('=')
+            values = VILLAGE_STATES.get(state)
+            if pid not in ('stalls', 'tavern', 'greenhouse', 'fairground', 'road') or values is None:
+                raise SystemExit(f'bad --village {spec}: PROJECT={"|".join(VILLAGE_STATES)}')
+            values = dict(values, work_until=now + 86400 if state == 'working' else None)
+            await conn.execute("""insert into farm_village_projects (id, status, stage, need, got, work_until, speedup, fund_speed, version)
+                                  values ($1, $2, $3, $4::jsonb, $5::jsonb, $6, 0, 0, 0)
+                                  on conflict (id) do update set status=$2, stage=$3, need=$4::jsonb, got=$5::jsonb, work_until=$6,
+                                  speedup=0, fund_speed=0, version=farm_village_projects.version+1""",
+                               pid, values['status'], values['stage'], json.dumps(values['need']), json.dumps(values['got']),
+                               values['work_until'])
+        if args.reset_help:                # «Помочь бригаде»: the three-hour rest forgotten
+            farm.pop('village_help', None)
         if args.reset_rows:                # the residents' stalls: today's purchases forgotten (every good back to ten)
             farm.pop('rows_market', None)
         if args.build:                     # through the game's command, on the farm as the app sees it (persistence.unpack)
@@ -256,6 +272,16 @@ async def main(args):
               f'{len(farm.get("plantations", []))} ha, notes {[k for k in alchemy_notes.keys() if k in farm]}')
     finally:
         await conn.close()
+
+
+# --village: done (open), soon, working (stage 0, a day of work left), legacy (the stage frozen before the goods cap of
+# 2026-12-13: the sandbox's tavern pit; the first visit shrinks it)
+VILLAGE_STATES = dict(
+    done=dict(status='done', stage=2, need={}, got={}),
+    soon=dict(status='soon', stage=0, need={}, got={}),
+    working=dict(status='working', stage=0, need={'wood': 40, 'coins': 100}, got={'wood': 40, 'coins': 100, '_sized': 1}),
+    legacy=dict(status='collecting', stage=0, need={'wood': 1146, 'coins': 7640}, got={}),
+)
 
 
 if __name__ == '__main__':
@@ -281,6 +307,8 @@ if __name__ == '__main__':
     parser.add_argument('--reset-shop', action='store_true', help='«Лавка Филиныча»: undo every purchase (feathers back, bought decor removed)')
     parser.add_argument('--rows', action='store_true', help='«Торговые ряды» built in the village: the residents\' stalls open')
     parser.add_argument('--reset-rows', action='store_true', help='the residents\' stalls: forget today\'s purchases')
+    parser.add_argument('--village', metavar='PROJECT=STATE,...', help='village projects: done, soon, working or legacy (the pre-cap need)')
+    parser.add_argument('--reset-help', action='store_true', help='«Помочь бригаде»: forget the three-hour rest')
     parser.add_argument('--duck', type=int, metavar='N', help='the duck fed N times in all (7 or more: ducklings on the pond)')
     parser.add_argument('--camps', action='append', default=[], metavar='LAND=CAMP:REP', help='a resident\'s camp stage 0-2 and friendship points')
     parser.add_argument('--star', action='append', default=[], metavar='LAND=CH/READ', help='«Карта звездочёта»: chapters open / read (LAND may be all)')

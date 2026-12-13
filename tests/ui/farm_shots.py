@@ -20,6 +20,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots landfest  # «События земель» (stand up with --date 2027-07-06)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots calling   # «Призвания»: the choice, the rank, the title
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots goods     # «Призвания», stage 2: «Своё изделие», the storehouse, the carved frames
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots build     # village construction: «?», «Помочь бригаде», the open tavern
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -1600,6 +1601,81 @@ def scenario_rows(page, tag, full):
     page.wait_for_timeout(600)
     page.locator('#panel-content .rows-stall[data-rows-stall="krot"]').scroll_into_view_if_needed()
     shot(page, 'rows-krot', tag)
+
+
+def _site(page, pid):
+    """Centre a village site's plaque in the scrolling scene and return it."""
+    plaque = page.locator(f'[data-village-site="{pid}"]').first
+    plaque.evaluate("n => n.scrollIntoView({block: 'center', inline: 'center'})")
+    page.wait_for_timeout(500)
+    return plaque
+
+
+def _plaque_closeups(page, name, tag, pids, k=3):
+    """Close-ups of village plaques (with the «?» above them) from a second page at k× pixel density."""
+    ctx = page.context.browser.new_context(viewport=page.viewport_size, device_scale_factor=k, storage_state=page.context.storage_state())
+    try:
+        p3 = ctx.new_page()
+        p3.goto(page.url, wait_until='load')
+        p3.wait_for_timeout(2500)
+        _village(p3)
+        for pid in pids:
+            box = _site(p3, pid).bounding_box()
+            if not box:
+                continue
+            x0, y0 = max(0, box['x'] - 40), max(0, box['y'] - 60)
+            x1 = min(page.viewport_size['width'], box['x'] + box['width'] + 40)
+            y1 = min(page.viewport_size['height'], box['y'] + box['height'] + 60)
+            p3.screenshot(path=str(OUT / f'{name}-{pid}-closeup-{tag}.png'), clip=dict(x=x0, y=y0, width=x1 - x0, height=y1 - y0))
+    finally:
+        ctx.close()
+
+
+def scenario_build(page, tag, full):
+    """Village construction (owner 2026-12-13): the tavern pit frozen before the goods cap shrinks on the visit; the «?» hangs
+    over a site where the crew can be helped; «Помочь бригаде» brings a share of the wood and the «?» goes away for three
+    hours; an open tavern keeps its «?» while today's free action waits, and the crew at the greenhouse takes an hour off."""
+    _stand_state('--village', 'stalls=done,tavern=legacy,greenhouse=soon,fairground=soon,road=soon', '--reset-help',
+                 '--level', '30', '--coins', '50000')
+    reload(page)
+    _village(page)
+    tavern = _site(page, 'tavern')
+    need = next(p for p in farm_state(page)['village_build']['projects'] if p['id'] == 'tavern')['need']
+    print(tag, 'build: tavern need after the cap', need, 'ask', 'qw-ask' in (tavern.get_attribute('class') or ''))
+    shot(page, 'build-map', tag)
+    _plaque_closeups(page, 'build-map', tag, ['tavern'])
+    tavern.dispatch_event('click')
+    page.wait_for_timeout(3500)                 # the player walks to the site, then the sheet opens
+    shot(page, 'build-site', tag)
+    helper = page.locator('#panel-content button[data-build-help="tavern"]')
+    helper.scroll_into_view_if_needed()
+    print(tag, 'build: help button', repr(helper.inner_text()), 'enabled', helper.is_enabled())
+    _panel_shot(page, 'build-site-help', tag, page.evaluate("() => document.getElementById('panel-content').scrollTop"))
+    if full:
+        helper.click()
+        page.wait_for_timeout(1500)
+        got = next(p for p in farm_state(page)['village_build']['projects'] if p['id'] == 'tavern')['got']
+        print(tag, 'build: after the help got', got)
+        page.locator('#panel-content button[data-build-help="tavern"]').scroll_into_view_if_needed()
+        shot(page, 'build-helped', tag)
+    _stand_state('--village', 'stalls=done,tavern=done,greenhouse=working', '--reset-help')
+    reload(page)
+    _village(page)
+    _site(page, 'greenhouse')
+    shot(page, 'build-greenhouse-map', tag)
+    asks = page.evaluate("() => [...document.querySelectorAll('[data-village-site].qw-ask')].map(n => n.dataset.villageSite)")
+    print(tag, 'build: «?» over', asks)
+    _plaque_closeups(page, 'build-open', tag, ['tavern', 'greenhouse'])
+    _site(page, 'tavern').dispatch_event('click')
+    page.wait_for_timeout(3500)
+    shot(page, 'build-tavern', tag)
+    toasts = page.locator('#panel-content [data-tavern-toast]')
+    if full and toasts.count():                 # the free mug of the day, once a Moscow day: the first full size drinks it
+        toasts.first.scroll_into_view_if_needed()
+        shot(page, 'build-tavern-toast', tag)
+        toasts.first.click()
+        page.wait_for_timeout(1500)
+        print(tag, 'build: tavern toast', farm_state(page)['village_build']['tavern']['toast'])
 
 
 def scenario_hintwait(page, tag, full):

@@ -16,7 +16,7 @@ import * as MERCH from './merchant.js';
 import * as ORCH from './orchard.js';
 const REFUND=ORCH;   // demolition / cancel-sowing refund helpers live in orchard.js (the ASSETS list of qw_farm/api.py)
 import {createFriendRequests} from './friend_requests.js';
-import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261213-rows-market';
+import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261213-build-help';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261213-coop6';

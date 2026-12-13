@@ -621,7 +621,7 @@ async def help_crew(unit, farm, account_id, data, now):
         need(res.rowcount == 1, 'stage_closed', 'Этап уже изменился. Обнови ферму.')
         value = economy.goods_value(share)
         old_tier, new_tier = await _bump_contrib(unit, pid, account_id, farm, value, now)
-        text = 'Ты помог(ла) бригаде Крота: ' + ', '.join(f'{ITEMS[k]["name"].lower()} +{q}' for k, q in share.items()) + '.'
+        text = 'Крот с бригадой благодарят за помощь: ' + ', '.join(f'{ITEMS[k]["name"].lower()} +{q}' for k, q in share.items()) + '.'
         if full:
             text += f' Этап «{stage_names(pid)[row["stage"]].lower()}» собран, жители взялись за работу!'
             await _note(unit, farm, account_id, f"v:{pid}:{row['stage']}:funded", 'village_stage', now)
@@ -635,7 +635,7 @@ async def help_crew(unit, farm, account_id, data, now):
         res = await unit.execute(t.update().where(t.c.id == pid, t.c.status == 'working', t.c.stage == row['stage'],
                                                   t.c.version == row['version']).values(got=got, version=row['version'] + 1))
         need(res.rowcount == 1, 'stage_closed', 'Этап уже изменился. Обнови ферму.')
-        text = f'Ты помог(ла) жителям на стройке: этап будет готов на {HELP_WORK // 3600} ч раньше.'
+        text = f'Жители благодарят за помощь: этап будет готов на {HELP_WORK // 3600} ч раньше.'
     farm['village_help'] = dict(at=int(now))
     return text
 

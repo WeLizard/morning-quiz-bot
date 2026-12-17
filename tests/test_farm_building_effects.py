@@ -57,6 +57,30 @@ def test_month_snapshot_does_not_apply_to_another_month_or_closed_project():
     assert effects.crop_multiplier(f,crop,T0) == 1
 
 
+def test_solved_tray_pays_one_percent_from_the_daily_premium_budget():
+    from qw_farm import daily_bonus
+    from qw_farm.catalog import income_ref, level
+    f = farm()
+    day = tavern.market.moscow_day(T0)
+    pay = max(10, income_ref(level(f['xp'])) // 100)
+    assert tavern.tray_nominal(f) == pay
+    assert tavern.projection(f, T0)['puzzle']['coins'] == pay
+    before = f['coins']
+    notice = tavern.command(f, 'tavern_serve', dict(day=day, cells=list(tavern.puzzle(day)['solution'])), T0)
+    assert f['coins'] - before == pay and f'+{pay} монет' in notice
+    assert f['tavern']['stamps'] == 1 and f['daily_cash_bonus']['by_source'] == {'tray': pay}
+    assert tavern.projection(f, T0)['puzzle'] == dict(tavern.projection(f, T0)['puzzle'], done=True, coins=pay)
+    daily_bonus.validate(f)
+    # The next day the budget is spent: the stamp still comes, the coins do not.
+    T1 = T0 + 86400
+    f['daily_cash_bonus'] = dict(daily_bonus.blank(f, T1), paid=daily_bonus.blank(f, T1)['cap'])
+    assert tavern.projection(f, T1)['puzzle']['coins'] == 0
+    before = f['coins']
+    notice = tavern.command(f, 'tavern_serve', dict(day=day + 1, cells=list(tavern.puzzle(day + 1)['solution'])), T1)
+    assert f['coins'] == before and 'монет сегодня нет' in notice and f['tavern']['stamps'] == 2
+    assert tavern.projection(f, T1)['puzzle']['coins'] == 0
+
+
 def test_two_same_dish_slots_pay_dinner_once_and_legacy_is_consumed():
     f = farm()
     f['objects'].append(dict(type='bakery'))

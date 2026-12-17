@@ -122,6 +122,21 @@ test('tavern keeps tray placements through reload and resets them on the next da
  assert.equal(by('tavernServe','').disabled,true);
 });
 
+test('tavern tray shows its coin reward before and after serving, and only the stamp when the budget is spent',async()=>{
+ const {createConstruction}=await load();
+ const shown=puzzle=>{
+  const tavern={day:5,order:null,puzzle:{done:false,stamps:3,...puzzle},toast:null};
+  const {h}=harness(build({projects:[project({id:'tavern',name:'Трактир',status:'done'})],tavern}));
+  createConstruction(h).render(h.panel,'site:tavern');
+  return texts(h.panel);
+ };
+ assert.match(shown({coins:890}),/награда 890 мон\. и печать/);
+ assert.match(shown({coins:0}),/награда — печать/);
+ const done=shown({done:true,coins:890});
+ assert.match(done,/Поднос пережил смену · \+890 мон\./);
+ assert.doesNotMatch(done,/награда/);
+});
+
 test('tavern separate order slots, dinner and favorite use the server projection',async()=>{
  const {createConstruction}=await load();
  const tavern={day:5,orders:[{slot:0,id:'5:0',item:'bread',qty:2,coins:40,done:true},{slot:1,id:'5:1',item:'bread',qty:2,coins:40,done:false}],

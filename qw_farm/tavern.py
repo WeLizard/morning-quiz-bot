@@ -6,7 +6,7 @@ import math
 import random
 
 from . import market, textile, village_effects, daily_bonus
-from .catalog import ITEMS, RECIPES, level
+from .catalog import ITEMS, RECIPES, income_ref, level
 from .domain import inventory, need, reachable
 
 
@@ -17,6 +17,15 @@ SCHEMAS = {
     'tavern_favorite': {'day', 'item'},
 }
 TOASTS = {'harvest', 'dill', 'foam'}
+
+
+# The solved tray pays TRAY_PCT % of the day's income in coins, like «Ужин дня», inside the shared daily premium budget
+# (daily_bonus): the balance pass of 2026-12-17 found the stamp alone too weak for a daily riddle (FARM_ECONOMY_AUDIT.md §7).
+TRAY_PCT = 1
+
+
+def tray_nominal(farm):
+    return max(10, income_ref(level(farm['xp'])) * TRAY_PCT // 100)
 
 
 # «Поднос с характером» (FARM_VILLAGE_CONSTRUCTION.md §3.2): a new tray of the day for the whole village. The tray is two rows
@@ -162,6 +171,8 @@ def projection(farm, now):
                 dishes=[dict(id=k,name=ITEMS[k]['name']) for k in dishes(farm)],
                 can_favorite=village_effects.perk(farm, 'tavern', 3),
                 puzzle=dict(done=state.get('puzzle_day') == day, stamps=state.get('stamps', 0), day=day,
+                            coins=state.get('puzzle_paid', 0) if state.get('puzzle_day') == day
+                            else daily_bonus.quote(farm, now, tray_nominal(farm)),
                             dishes=puzzle(day)['dishes'], rules=[r[4] for r in puzzle(day)['rules']],
                             hard=weekday(day) >= 2),
                 toast=toast['key'] if toast and toast['day'] == day else None)
@@ -224,7 +235,10 @@ def command(farm, kind, data, now):
         _serve(data['cells'], day)
         state['puzzle_day'] = day
         state['stamps'] = state.get('stamps', 0) + 1
-        notice = 'Печать «Поднос пережил смену» получена!'
+        paid = daily_bonus.grant(farm, 'tray', tray_nominal(farm), now)
+        state['puzzle_paid'] = paid
+        notice = 'Печать «Поднос пережил смену» получена!' + (f' +{paid} монет.' if paid else
+                                                               ' Дневной запас премий уже исчерпан, монет сегодня нет.')
     else:
         toast = data['toast']
         need(isinstance(toast, str) and toast in TOASTS, 'invalid_command', 'Выбери готовый тост.', 422)

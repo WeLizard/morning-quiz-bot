@@ -941,6 +941,8 @@ def merge_effect_state(main, secondary, now=None):
         other = right.get(field)
         if other and other.get('day', -1) > left.get(field, {}).get('day', -1):
             left[field] = deepcopy(other)
+    if right.get('puzzle_day', -1) > left.get('puzzle_day', -1):
+        left['puzzle_paid'] = right.get('puzzle_paid', 0)
     left['puzzle_day'] = max(left.get('puzzle_day', -1), right.get('puzzle_day', -1))
     left['stamps'] = left.get('stamps', 0) + right.get('stamps', 0)
     if 'favorite' not in left and right.get('favorite'):

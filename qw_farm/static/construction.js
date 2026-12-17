@@ -208,12 +208,14 @@ export function createConstruction(h){
  }
 
  function renderTray(parent,day,puzzle){
-  const card=h.card('Поднос с характером',`Новая задача каждый день · бесплатно${puzzle.hard?' · посложнее':''}`,'pie');
+  // A solved tray pays 1 % of the day's income from the shared premium budget (tavern.TRAY_PCT); 0 once the budget is spent.
+  const coins=puzzle.coins||0;
+  const card=h.card('Поднос с характером',`Новая задача каждый день${puzzle.done?'':coins?` · награда ${h.fmt(coins)} мон. и печать`:' · награда — печать'}${puzzle.hard?' · посложнее':''}`,'pie');
   const left=10-(puzzle.stamps||0)%10;
   const stamps=h.el('p',`Печатей собрано: ${h.fmt(puzzle.stamps)}. До золотого пера: ${left}.`,'note');
   stamps.dataset.tavernStamps='';
   if(puzzle.done){
-   const success=tavernStatus('✓ Поднос пережил смену','tavern-serve');
+   const success=tavernStatus(`✓ Поднос пережил смену${coins?` · +${h.fmt(coins)} мон.`:''}`,'tavern-serve');
    success.dataset.tavernStamp='';
    card.append(success,stamps);
    parent.append(card);

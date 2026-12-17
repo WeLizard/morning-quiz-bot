@@ -681,9 +681,9 @@ def tray(day):
     return list(tavern.puzzle(day)['solution'])
 
 
-def puzzle_view(day, done, stamps):
+def puzzle_view(day, done, stamps, coins):
     p = tavern.puzzle(day)
-    return {'done': done, 'stamps': stamps, 'day': day, 'dishes': p['dishes'], 'rules': [r[4] for r in p['rules']],
+    return {'done': done, 'stamps': stamps, 'day': day, 'coins': coins, 'dishes': p['dishes'], 'rules': [r[4] for r in p['rules']],
             'hard': tavern.weekday(day) >= 2}
 
 
@@ -700,8 +700,9 @@ def test_tavern_opens_to_an_old_farm_and_cosmetics_follow_moscow_days():
         initial = await w.farm('a')
         assert 'tavern' not in initial
         initial_tavern = (await w.build('a'))['tavern']
+        pay = tavern.tray_nominal(initial)                              # the solved tray pays from the daily premium budget
         assert {k:initial_tavern[k] for k in ('day','order','puzzle','toast')} == {
-            'day': day, 'order': None, 'puzzle': puzzle_view(day, False, 0), 'toast': None,
+            'day': day, 'order': None, 'puzzle': puzzle_view(day, False, 0, pay), 'toast': None,
         }
         wrong = tray(day)[::-1]                                         # the tray turned round breaks a resident's wish
         with pytest.raises(FarmError, match='Не сходится'):
@@ -720,16 +721,17 @@ def test_tavern_opens_to_an_old_farm_and_cosmetics_follow_moscow_days():
         assert 'tavern' not in owner
         assert owner['village_build']['tavern']['toast'] == 'dill'
         after = await w.farm('a')
-        assert {k: after[k] for k in ('coins', 'xp', 'inventory')} == {k: initial[k] for k in ('coins', 'xp', 'inventory')}
+        assert {k: after[k] for k in ('xp', 'inventory')} == {k: initial[k] for k in ('xp', 'inventory')}
+        assert after['coins'] == initial['coins'] + pay
 
         w.now[0] = (day + 1) * DAY - market.TZ_OFFSET
         fresh = (await w.build('a'))['tavern']
         assert fresh['day'] == day + 1 and fresh['toast'] is None
-        assert fresh['puzzle'] == puzzle_view(day + 1, False, 1)
+        assert fresh['puzzle'] == puzzle_view(day + 1, False, 1, pay)
         with pytest.raises(FarmError, match='новый день'):
             await w.cmd('a', 'tavern_serve', data)
         await w.cmd('a', 'tavern_serve', {'day': day + 1, 'cells': tray(day + 1)})
-        assert (await w.build('a'))['tavern']['puzzle'] == puzzle_view(day + 1, True, 2)
+        assert (await w.build('a'))['tavern']['puzzle'] == puzzle_view(day + 1, True, 2, pay)
 
     run(scenario())
 

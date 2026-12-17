@@ -49,11 +49,12 @@ def _test_database_url():
     scheme = parsed.scheme.split("+", 1)[0]
     hostname = (parsed.hostname or "").lower()
     in_dev_container = os.getenv("MQB_DEV_CONTAINER") == "1" and Path("/.dockerenv").is_file()
-    expected_endpoint = ("postgres", 5432) if in_dev_container else ("127.0.0.1", 55433)
+    from tests.local_database import LOOPBACK_PORTS
+    expected_endpoint = {("postgres", 5432)} if in_dev_container else {("127.0.0.1", port) for port in LOOPBACK_PORTS}
     if (scheme not in {"postgres", "postgresql"}
             or parsed.username != "mqb_dev"
             or parsed.path != "/morning_quiz_test"
-            or (hostname, parsed.port) != expected_endpoint):
+            or (hostname, parsed.port) not in expected_endpoint):
         pytest.fail(
             "Farm migration rehearsal requires TEST_DATABASE_URL for "
             "mqb_dev@morning_quiz_test on loopback or the local postgres service"

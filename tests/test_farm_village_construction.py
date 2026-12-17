@@ -808,7 +808,7 @@ def test_postgres_tavern_replays_and_two_tabs_grant_each_daily_action_once(farm_
                 await unit.save(farm)
 
             current = (await view(actor))['village_build']['tavern']
-            day, order = current['day'], current['order']
+            day, order, pay = current['day'], current['order'], current['puzzle']['coins']
             async with env.db.transaction() as session:
                 unit = Unit(session, env.schema)
                 farm = await unit.by_account(actor.account_id)
@@ -836,20 +836,20 @@ def test_postgres_tavern_replays_and_two_tabs_grant_each_daily_action_once(farm_
                 assert not await receipts(env, actor.account_id, keys[1 - winner])
                 entries = await ledger(env, key=keys[winner])
                 assert len(entries) == 1 and entries[0]['kind'] == kind
-                assert entries[0]['coins_delta'] == (order['coins'] if kind == 'tavern_order' else 0)
+                assert entries[0]['coins_delta'] == {'tavern_order': order['coins'], 'tavern_serve': pay}.get(kind, 0)
                 assert entries[0]['xp_delta'] == 0
 
             after = await raw_farm(env, actor)
             assert after['inventory'][order['item']] == before['inventory'][order['item']] - 1
             persisted = (await view(actor))['village_build']['tavern']
             assert {k:persisted[k] for k in ('day','order','puzzle','toast')} == dict(day=day, order={**order, 'done': True},
-                                     puzzle=dict(done=True, stamps=1, variant=0), toast='harvest')
+                                     puzzle=puzzle_view(day, True, 1, pay), toast='harvest')
             env.now[0] = (day + 1) * DAY - market.TZ_OFFSET
             stale = await command(actor, 'tavern_order', {'day': day, 'item': order['item']})
             assert stale.status_code == 409 and stale.json()['code'] == 'tavern_stale_day'
             next_day = (await view(actor))['village_build']['tavern']
             assert next_day['day'] == day + 1 and next_day['toast'] is None and not next_day['order']['done']
-            assert next_day['puzzle'] == dict(done=False, stamps=1, variant=0)
+            assert next_day['puzzle'] == puzzle_view(day + 1, False, 1, next_day['puzzle']['coins'])
 
     run(scenario())
 

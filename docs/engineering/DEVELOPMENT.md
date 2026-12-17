@@ -140,7 +140,14 @@ node --test tests/js/mini_navigation.test.cjs tests/js/alchemy_sync.test.cjs
 pwsh -File scripts/Test-LocalMilestone.ps1
 ```
 
-Он собирает образ, пересоздаёт только `morning_quiz_test`, применяет миграции,
+Без полного gate PG-тесты гоняет `python scripts/farm_pg_tests.py [pytest-аргументы]`
+(без путей — тесты фермы). Если на `127.0.0.1:55433` никто не слушает, скрипт поднимает
+одноразовый `postgres:17-alpine` в памяти на `127.0.0.1:54433` и удаляет его после прогона.
+Запасной порт нужен потому, что Windows (Hyper-V/WSL) резервирует диапазон с 55433
+(`netsh int ipv4 show excludedportrange protocol=tcp`). Тестовая защита пускает только
+эти два loopback-порта (`tests/local_database.LOOPBACK_PORTS`).
+
+`Test-LocalMilestone.ps1` собирает образ, пересоздаёт только `morning_quiz_test`, применяет миграции,
 выполняет Alembic check, pytest и проверки backup/restore согласно конфигурации.
 Не направляй этот скрипт на dev/production БД. Проверяй итоговые skipped и причины.
 По решению владельца проекта от 2026-10-18 обычные изменения после локального Docker gate и соразмерных JS/UI- и sandbox-проверок интегрируются в `main` без PR; PR создаётся только по его явной просьбе. Работа ведётся в основной dev-копии проекта; дополнительные worktree создаются только по явной просьбе владельца проекта. Чужие незакоммиченные изменения сохраняются. Разрешение на production остаётся отдельным.

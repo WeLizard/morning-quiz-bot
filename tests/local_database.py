@@ -12,13 +12,19 @@ from storage.database import Database, DatabaseSettings
 from storage.models import Base
 
 
+# The shared local PostgreSQL listens on 55433. Windows (Hyper-V/WinNAT) may reserve that port in a dynamic excluded range
+# (seen 2026-12-17: 55397-55496), so the disposable server of scripts/farm_pg_tests.py may take 54433 instead. Both stay
+# loopback-only, mqb_dev, morning_quiz_test: a remote or persistent database is never accepted.
+LOOPBACK_PORTS = (55433, 54433)
+
+
 def disposable_endpoint_allowed(url):
     parsed = urlsplit(url)
     in_dev_container = os.getenv('MQB_DEV_CONTAINER') == '1' and Path('/.dockerenv').is_file()
-    expected_endpoint = ('postgres', 5432) if in_dev_container else ('127.0.0.1', 55433)
+    expected_endpoint = {('postgres', 5432)} if in_dev_container else {('127.0.0.1', port) for port in LOOPBACK_PORTS}
     owned_night = (url == os.getenv('NIGHT_CASE_TEST_DATABASE_URL')
                    and parsed.hostname in ('127.0.0.1', 'localhost') and parsed.port == 55434)
-    return (((parsed.hostname, parsed.port) == expected_endpoint or owned_night)
+    return (((parsed.hostname, parsed.port) in expected_endpoint or owned_night)
             and parsed.path == '/morning_quiz_test' and parsed.username == 'mqb_dev')
 
 

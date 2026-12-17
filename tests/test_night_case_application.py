@@ -692,6 +692,14 @@ class NightApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
 
 
 class NightOwnedDatabaseGuardTests(unittest.TestCase):
+    def test_the_spare_loopback_port_is_the_only_extra_endpoint(self):
+        from tests.local_database import disposable_endpoint_allowed
+        url='postgresql+asyncpg://mqb_dev:local-development-only@127.0.0.1:54433/morning_quiz_test'
+        self.assertTrue(disposable_endpoint_allowed(url))
+        for bad in (url.replace('54433','54434'),url.replace('127.0.0.1','192.168.0.33'),
+                    url.replace('morning_quiz_test','morning_quiz_dev'),url.replace('mqb_dev:','owner:')):
+            self.assertFalse(disposable_endpoint_allowed(bad),bad)
+
     def test_owned_optin_cannot_redirect_host_port_user_database_or_url(self):
         from unittest.mock import patch
         from tests.local_database import disposable_endpoint_allowed

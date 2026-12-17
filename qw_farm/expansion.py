@@ -151,7 +151,7 @@ def plant(farm, obj, crop, at, speed, seed=None, manual=False):
     """The one place that plants a bed: a seed-pack planting (``seed`` = the pack item, no coins) and a coin planting alike.
     Only the player's own planting (``manual``: the plant and plant_many commands) may spend a fertilizer unit; a machine never does.
     A bed crop with its own ``seed`` (woad, madder) spends one seed from the expedition besides the coins."""
-    if seed is None and crop.get('seed'):
+    if seed is None and bed_seed_crop(crop):
         need_bed_seeds(farm, crop, 1)
         need(farm['coins'] >= crop.get('cost', 0), 'insufficient_coins', 'Недостаточно монет. Можно продать урожай или выполнить заказ.')
         inventory(farm, {crop['seed']: 1}, -1)
@@ -172,14 +172,21 @@ def plant(farm, obj, crop, at, speed, seed=None, manual=False):
     obj['revision'] += 1
 
 
+def bed_seed_crop(crop):
+    """Woad and madder: bed crops whose seeds come from an expedition (BED_SEED_ROUTE). A foreign crop has a ``seed`` too,
+    but that is the merchant's pack, spent by its own planting path."""
+    from .catalog import BED_SEED_ROUTE
+    return crop['id'] in BED_SEED_ROUTE
+
+
 def bed_seeds(farm, crop):
-    """How many plantings of ``crop`` the farm's seeds allow: unlimited for a crop without its own seed."""
-    return farm['inventory'].get(crop['seed'], 0) if crop.get('seed') else 10 ** 9
+    """How many plantings of ``crop`` the farm's seeds allow: unlimited for a crop without expedition seeds."""
+    return farm['inventory'].get(crop['seed'], 0) if bed_seed_crop(crop) else 10 ** 9
 
 
 def need_bed_seeds(farm, crop, count):
     from .catalog import BED_SEED_ROUTE
-    if not crop.get('seed'):
+    if not bed_seed_crop(crop):
         return
     need(bed_seeds(farm, crop) >= count, 'missing_seeds',
          f'Нет семян: {ITEMS[crop["seed"]]["name"].lower()}. Их приносит экспедиция «{ROUTES[BED_SEED_ROUTE[crop["id"]]]["name"]}».')

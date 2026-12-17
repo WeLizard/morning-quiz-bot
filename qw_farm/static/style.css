@@ -1416,6 +1416,11 @@ body.catalog-open .panel-close{display:block;min-width:44px;min-height:44px}
 .placement .placement-purpose{text-align:left;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .placement .qw-btn-group{gap:0;margin-top:8px}
 .placement .qw-btn-group>button{min-height:44px;font-size:13px}
+/* «Перепланировка»: the pocket holds any number of objects, so its buttons wrap instead of one segmented row. */
+.placement .layout-pocket{flex-wrap:wrap;gap:8px;max-height:112px;overflow-y:auto}
+.placement .layout-pocket>button{flex:1 1 30%;border-radius:12px}
+.scene-area.layout-mode .scene-dock,.scene-area.layout-mode .object-list-button{display:none}
+.placement.layout-panel{top:auto;bottom:max(10px,var(--qw-safe-bottom))}
 
 /* -- night -- */
 :root[data-farm-theme=night] .rail.farm-menu{background:var(--paper)}

@@ -57,7 +57,7 @@ const lightingColor=(day,night,darkness,warmth=0)=>`rgb(${day.map((v,i)=>Math.ro
 export class FarmScene {
  constructor(canvas,callbacks={}){
   this.canvas=canvas;this.c=canvas.getContext('2d');this.cb=callbacks;this.farm=null;this.catalog=null;
-  this.dirty=true;this.scale=1;this.pan={x:0,y:0};this.hover=null;this.hoverId=null;this.selected=null;this.placement=null;this.pointers=new Map();this.dragging=false;
+  this.dirty=true;this.scale=1;this.pan={x:0,y:0};this.hover=null;this.hoverId=null;this.selected=null;this.placement=null;this.relayout=null;this.pointers=new Map();this.dragging=false;
   this.motion=!matchMedia('(prefers-reduced-motion: reduce)').matches;this.lastFrame=0;this.particles=[];this.serverOffset=0;
   this.farmToken=0;this.layout=null;this.cache=null;this.sorted=null;this.anim=null;this.keys=new Set();this.cost=0;this.frameInterval=32;this.lastTick=0;this.pinch=null;
   this.stats={objects:0,drawn:0,staticPaints:0,staticBlits:0,frames:0};
@@ -514,7 +514,7 @@ export class FarmScene {
   const G=this.grid();
   this.forestFog(G,view);
   if(this.c)this.lakeLife(view);
-  const {plots,roads=[],crops,entries}=this.standingOrder(),visible=b=>overlaps(b,view),lit=this.placement?null:this.hoverId,drawnObjects=new Set();
+  const {plots,roads=[],crops,entries}=this.standingOrder(),visible=b=>overlaps(b,view),lit=this.relayout?.selectedId??(this.placement?null:this.hoverId),drawnObjects=new Set();
   for(const r of roads)if(visible(r.bounds)){this.drawObject(r.object);if(r.object.id===lit)this.footprint(r.object,'#fffbe130','#fff6b8');drawnObjects.add(r.object.id)}
   // Soil is a ground surface: no later bed can paint over a vehicle, animal or fence.
   for(const p of plots)if(visible(p.bounds))drawnObjects.add(p.object.id);
@@ -541,6 +541,9 @@ export class FarmScene {
  // Small passes of draw() kept as methods so the profiler (scene_profiler.js, ?debug=perf) can time them apart.
  drawSprite(sp){sp.draw()}
  paintHover(area){
+  // «Перепланировка» (app.js renderLayout): overlapping objects in red, the selected one pale, its size under the finger.
+  if(this.relayout){const L=this.relayout;for(const o of L.conflicts)this.footprint(o,'#e3857570','#c96c5e');if(L.selected)this.footprint(L.selected,'#f9f8d076','#fff8c4');
+   const cell=this.hover;if(L.hold&&cell&&cell.x>=0&&cell.y>=0&&cell.x<area&&cell.y<area)this.footprint({x:cell.x,y:cell.y,w:L.hold.w,h:L.hold.h},'#bfe8a040','#e6ffcf');return;}
   if(this.placement){let cell=this.placement.cell||this.hover;if(cell){let spec=this.placement.spec,obj={...cell,w:spec.w,h:spec.h};let busy=this.farm.objects.some(o=>o.id!==this.placement.ignore&&o.x<obj.x+obj.w&&o.x+o.w>obj.x&&o.y<obj.y+obj.h&&o.y+o.h>obj.y);let valid=obj.x>=0&&obj.y>=0&&obj.x+obj.w<=area&&obj.y+obj.h<=area&&!busy;if(valid&&this.placement.buff){const b=this.placement.buff;this.footprint(decorAura(b,obj,area),'#9fd67a2a','#bfe8a0');for(const o of decorReached(b,obj,this.farm.objects,this.placement.ignore))this.footprint(o,'#8fd06a70','#e6ffcf');}this.footprint(obj,valid?'#f9f8d076':'#e3857570',valid?'#fff8c4':'#c96c5e');}}
   else if(this.hover&&!this.hoverId&&this.hover.x>=0&&this.hover.y>=0&&this.hover.x<area&&this.hover.y<area)this.tile(this.hover.x,this.hover.y,'#fffbe124','#faf7cb99',2);
  }

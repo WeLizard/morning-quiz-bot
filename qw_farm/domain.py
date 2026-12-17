@@ -300,7 +300,7 @@ SCHEMAS={
  'cancel_job_and_forget_recipe':{'object','job'},'forget_recipe':{'object'},
  'feed':{'object'},'collect_animal':{'object'},'buy_animal':{'object','animal'},
  'mow':{'cell'},'mow_all':set(),
- 'build':{'type','x','y'},'move':{'object','x','y','revision'},'rotate':{'object','revision'},'demolish':{'object','revision'},'upgrade':{'object','revision'},
+ 'build':{'type','x','y'},'move':{'object','x','y','revision'},'relayout':{'moves'},'rotate':{'object','revision'},'demolish':{'object','revision'},'upgrade':{'object','revision'},
  'rescue':set(),'expand':set(),'sell':{'item','qty'},'order':{'order'},'skip_order':{'order'},'quest':{'quest'},
  'village_quest':{'npc','action'},
  'settings':{'name','visibility','allow_help','allow_gifts','allow_trade'},
@@ -532,6 +532,9 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
     elif kind=='move':
         place(me,data['x'],data['y'],obj['w'],obj['h'],obj['id'])
         obj['x']=data['x'];obj['y']=data['y'];obj['revision']+=1;text='Новое место сохранено.'
+    elif kind=='relayout':
+        from . import relayout
+        text=relayout.apply(me,data)
     elif kind=='rotate':
         need(rotatable(obj['type']),'cannot_rotate','Эту постройку поворачивать не нужно.')
         try:place(me,obj['x'],obj['y'],obj['h'],obj['w'],obj['id'])

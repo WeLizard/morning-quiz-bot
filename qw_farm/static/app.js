@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261217-buffs';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261217-relayout';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -28,6 +28,7 @@ import {drawPlotCard} from './lumberjack_art.js';
 import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261213-landfest';
 import {openTripGame,canPlay,finalOutputs,bonusLine,quality as tripQuality,grams as tripGrams} from './trip_game.js?v=20261212-stars';
 import {CLASS_LABEL,LONG_HINT,cropLock,callingOpen,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261213-goods';
+import * as LAYOUT from './layout_edit.js?v=20261217-relayout';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
 // The Telegram bridge (SDK, safe-area, fullscreen, BackButton, header colors) is the shared shell: window.QW from /app/shell/qw-shell.js.
 const QW=globalThis.QW;
@@ -573,7 +574,8 @@ async function refresh({render=true}={}){
  S.form=me.address_form||'n';try{globalThis.QW?.prefs?.applyAccount?.(me);}catch{}S.me=me.farm;S.village=me.village||null;S.speed=me.speed;S.offset=S.me.server_time-Date.now()/1000;S.farm=lostAccess?S.me:farm;syncFarmMotion();dashaGame?.render();olegGame?.render();ballistaGame?.render();pieGame?.render();santaGame?.render();
  queueNeighborGifts(S.me);FRIEND_REQUESTS.notify();syncMenuBadges();orchardNotices(prevLevel);
  if(lostAccess){farmViewEpoch++;S.tab='neighbors';toast(gf('Хозяин закрыл доступ. Ты вернулся на свою ферму.','Хозяин закрыл доступ. Ты вернулась на свою ферму.','Доступ закрыт владельцем. Открыта твоя ферма.'));}
- if(beforeScene!==sceneSnapshot()||catalogChanged)scene.set(S.farm,S.catalog);
+ if(S.layout&&S.farm===S.me)syncLayout();
+ else if(beforeScene!==sceneSnapshot()||catalogChanged)scene.set(S.farm,S.catalog);
  else scene.serverOffset=S.farm.server_time-Date.now()/1000;
  if(beforeHUD!==hudSnapshot()||plantationsChanged)updateHUD();
  if(beforeSeeds!==seedsSnapshot()||catalogChanged)renderSeeds();
@@ -882,6 +884,7 @@ function updateReady(){
  document.querySelectorAll('[data-until]').forEach(updateTime);document.querySelectorAll('[data-progress-until]').forEach(updateGrowthMeter);updateWineAgingDeadline();syncFarmRewardsDialog();
 }
 function clickObject(o,cell){hideStoneSpeech();
+ if(S.layout){layoutTap(o,cell);return;}
  if(S.placing){
   const p=S.placing;if(p.committing)return;
   const sameCell=!!cell&&!!p.cell&&cell.x===p.cell.x&&cell.y===p.cell.y;
@@ -1127,7 +1130,10 @@ function landExpansion(p){
 // «Участок» (menu → Хозяйство): land expansion from the former «Строить» tab. Moving is started on the object itself.
 function renderLand(p){
  heading('Участок','ЗЕМЛЯ ПОД ХОЗЯЙСТВО');landExpansion(p);
- note('Переставить постройку, грядку или дерево можно бесплатно: нажми на неё на карте и выбери «Переместить».',p);
+ const relayout=el('section',null,'land-expansion'),copy=el('div',null,'land-expansion-copy');
+ copy.append(el('strong','Перепланировка'),el('small','Переставь сразу много построек, грядок и деревьев, даже местами. Урожай, очереди и животные не сбрасываются.'));
+ relayout.append(copy,button('Перепланировка',beginLayout,'secondary small'));p.append(relayout);
+ note('Одну постройку, грядку или дерево можно переставить бесплатно: нажми на неё на карте и выбери «Переместить».',p);
  note('Новое ставится из ленты внизу: культуры — сразу, всё остальное — через «Всё».',p);
 }
 /* ---- E1 catalogue: everything that goes on the map, in one panel with sections and search. The seed bar keeps the crops,
@@ -1368,6 +1374,50 @@ function confirmUproot(o){
 const decorGiftQty=id=>S.me?.farm_reward_decor?.[id]||0;
 function beginPlacement(spec,obj=null){if(villageVisible())exitVillage();S.placing={spec,obj,cell:null,gift:!obj&&decorGiftQty(spec.id)>0};scene.placement={spec,ignore:obj?.id,buff:S.catalog?.decor_buffs?.[obj?.type||spec.id]||null};closePanel();renderPlacement();}
 function cancelPlacement(){S.placing=null;scene.placement=null;$('placement').hidden=true;}
+/* «Перепланировка» (layout_edit.js): a draft of the whole layout on the map, saved by one `relayout` command. */
+function beginLayout(){if(!S.me||!own())return;cancelPlacement();closeFarmMenu();closePanel();S.layout=LAYOUT.begin();navPush('layout',()=>{cancelLayout();});syncLayout();}
+function cancelLayout(){if(!S.layout)return;S.layout=null;scene.relayout=null;navPop('layout');layoutChrome(false);$('placement').hidden=true;scene.set(S.farm,S.catalog);}
+// While the draft is open its panel sits at the bottom instead of the seed bar and the buttons: the top of the map, where
+// the house and the workshops stand, stays free to tap.
+function layoutChrome(on){$('farm-canvas').parentElement.classList.toggle('layout-mode',on);$('placement').classList.toggle('layout-panel',on);}
+function layoutObject(id){return S.me.objects.find(o=>o.id===id)||null;}
+function syncLayout(){
+ const st=S.layout;if(!st)return;LAYOUT.prune(st,S.me.objects);
+ const objects=LAYOUT.draft(st,S.me.objects),bad=LAYOUT.conflicts(st,S.me.objects,S.me.size),sel=st.selected!=null?layoutObject(st.selected):null;
+ scene.set({...S.me,objects},S.catalog);
+ scene.relayout={selectedId:sel&&!st.pocket.has(sel.id)?sel.id:null,conflicts:objects.filter(o=>bad.has(o.id)),selected:sel&&!st.pocket.has(sel.id)?{...LAYOUT.place(st,sel)}:null,hold:sel?LAYOUT.place(st,sel):null};
+ renderLayout();
+}
+function layoutTap(o,cell){
+ const st=S.layout,sel=st.selected!=null?layoutObject(st.selected):null,hit=o&&o.id?layoutObject(o.id):null;
+ if(sel&&hit?.id===sel.id){LAYOUT.select(st,sel.id);}
+ else if(sel&&cell){LAYOUT.moveTo(st,sel,cell);}
+ else if(hit){LAYOUT.select(st,hit.id);}
+ syncLayout();
+}
+function renderLayout(){
+ const n=$('placement'),st=S.layout;if(!st){n.hidden=true;return;}n.hidden=false;layoutChrome(true);
+ const sel=st.selected!=null?layoutObject(st.selected):null,count=LAYOUT.moved(st,S.me.objects),why=LAYOUT.blocker(st,S.me.objects,S.me.size);
+ const head=el('header',null,'placement-head'),copy=el('span',null,'placement-copy');
+ copy.append(el('strong','Перепланировка'),el('small',count?`Изменено: ${count}`:'Урожай и работа не сбрасываются'));head.append(copy);n.replaceChildren(head);
+ n.append(el('p',sel?`${objName(sel)}: нажми клетку, куда поставить. Можно и на занятую.`:'Нажми на объект, потом на клетку, куда его поставить.','note'));
+ if(sel){const g=el('div',null,'qw-btn-group placement-options');g.setAttribute('role','group');g.setAttribute('aria-label','Действия с объектом');
+  if(LAYOUT.rotatable(sel.type,S.catalog)&&!st.pocket.has(sel.id))g.append(button('Повернуть',()=>{LAYOUT.turn(st,sel);syncLayout();}));
+  if(!st.pocket.has(sel.id))g.append(button('В карман',()=>{LAYOUT.toPocket(st,sel);syncLayout();}));
+  g.append(button('Вернуть',()=>{LAYOUT.restore(st,sel);syncLayout();}));n.append(g);}
+ if(st.pocket.size){const g=el('div',null,'qw-btn-group placement-options layout-pocket');g.setAttribute('role','group');g.setAttribute('aria-label','Карман');
+  for(const id of st.pocket){const o=layoutObject(id);if(!o)continue;const b=button(objName(o),()=>{LAYOUT.select(st,id);syncLayout();});b.setAttribute('aria-pressed',String(st.selected===id));g.append(b);}
+  n.append(el('p','В кармане — достань и поставь на карту:','note'),g);}
+ if(why&&count)n.append(el('p',why,'note'));
+ const row=el('div',null,'placement-actions');
+ row.append(button('Отмена',cancelLayout,'secondary'),button(S.layout.saving?'Сохраняем…':'Сохранить',safe(saveLayout),'primary',!!why||!!st.saving));n.append(row);
+}
+async function saveLayout(){
+ const st=S.layout;if(!st||st.saving||LAYOUT.blocker(st,S.me.objects,S.me.size))return;
+ st.saving=true;renderLayout();let ok=false;
+ try{ok=await command('relayout',{moves:LAYOUT.changes(st,S.me.objects)});}
+ finally{if(S.layout===st){st.saving=false;if(ok)cancelLayout();else syncLayout();}}
+}
 // Beds and decor can be placed one after another: the mode stays open until «Готово», Esc, or the money/limit runs out.
 // A curio, a keepsake, a festival gift, Филиныч's statue and «Лавка Филиныча» decor stand once per farm: after placing one the mode closes.
 const repeatable=spec=>{const b=spec&&S.catalog.buildings[spec.id];return !!spec&&!spec.obj&&(spec.id==='plot'||!!b?.decor&&!b.curio&&!b.keepsake&&!b.land_fest&&!b.statue&&!b.shop);};
@@ -1575,7 +1625,7 @@ function confirmDemolish(o){
   }}),'primary')
  ]);
 }
-async function visit(id){const epoch=++farmViewEpoch,identity=S.me?.id,tab=S.tab;try{let r=await request(API+'/farms/'+id);if(epoch!==farmViewEpoch||S.me?.id!==identity||S.tab!==tab)return;S.farm=r.farm;S.selected=null;S.tab='neighbors';scene.set(S.farm,S.catalog);scene.fit();updateHUD();renderSeeds();renderPanel();renderRail();showPanel();}catch(e){if(epoch===farmViewEpoch)toast(e.message,true);}}
+async function visit(id){if(S.layout)cancelLayout();const epoch=++farmViewEpoch,identity=S.me?.id,tab=S.tab;try{let r=await request(API+'/farms/'+id);if(epoch!==farmViewEpoch||S.me?.id!==identity||S.tab!==tab)return;S.farm=r.farm;S.selected=null;S.tab='neighbors';scene.set(S.farm,S.catalog);scene.fit();updateHUD();renderSeeds();renderPanel();renderRail();showPanel();}catch(e){if(epoch===farmViewEpoch)toast(e.message,true);}}
 function backHome(){farmViewEpoch++;S.farm=S.me;S.selected=null;S.tab='orders';scene.set(S.me,S.catalog);scene.fit();updateHUD();renderSeeds();renderRail();renderPanel();}
 function renderVisit(p){heading('В гостях','У СОСЕДА ВСЕГДА ЧТО-ТО РАСТЁТ');note('Можно помочь с растущими грядками, а с созревшей — стащить пару штук. Монеты и склад хозяина остаются приватными.',p);renderVisitActions(p);}
 // Owner, 2026-12-12: neighbours' mischief needs no consent; the owner's only protection is the guard dog.
@@ -2886,7 +2936,7 @@ async function retryConnection(){
  else if(S.pending)await sendPending();else await refresh();
 }
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'){if(dashaGameOpen){e.preventDefault();closeDashaGame();return;}if(olegGameOpen){e.preventDefault();closeOlegGame();return;}if(ballistaGameOpen){e.preventDefault();closeBallistaGame();return;}if(pieGameOpen){e.preventDefault();closePieGame();return;}if(santaGameOpen){e.preventDefault();closeSantaGame();return;}if(farmMenuOpen){e.preventDefault();closeFarmMenu();$('farm-menu-button')?.focus({preventScroll:true});return;}if(!S.placing?.committing)cancelPlacement();closePanel();}
+ if(e.key==='Escape'){if(dashaGameOpen){e.preventDefault();closeDashaGame();return;}if(olegGameOpen){e.preventDefault();closeOlegGame();return;}if(ballistaGameOpen){e.preventDefault();closeBallistaGame();return;}if(pieGameOpen){e.preventDefault();closePieGame();return;}if(santaGameOpen){e.preventDefault();closeSantaGame();return;}if(farmMenuOpen){e.preventDefault();closeFarmMenu();$('farm-menu-button')?.focus({preventScroll:true});return;}if(S.layout&&!S.layout.saving){e.preventDefault();cancelLayout();return;}if(!S.placing?.committing)cancelPlacement();closePanel();}
  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)||e.ctrlKey||e.metaKey||e.altKey||$('dialog').open)return;
  if(e.key.toLowerCase()==='f'){e.preventDefault();toggleFullscreen();}
  if(e.key.toLowerCase()==='h'){e.preventDefault();toggleImmersive();}

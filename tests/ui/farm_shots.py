@@ -1533,6 +1533,112 @@ def scenario_buffs(page, tag, full):
         shot(page, 'buffs-panel', tag)
 
 
+def _cell_map(page):
+    """Screen point of a cell centre: tap spread points in the placement of a 1x1 decor, read the cell the hint names and
+    fit the (affine) isometric projection. The placement is left with Escape; the view does not move."""
+    page.locator('#catalog-button').click()
+    page.wait_for_timeout(800)
+    page.locator('#panel-content .catalog-sections button[data-section=decor]').click()
+    page.fill('.catalog-search input', 'Клумба')
+    page.wait_for_timeout(400)
+    page.locator('#panel-content .catalog-cell button', has_text='Клумба').first.click()
+    page.wait_for_timeout(800)
+    box = page.locator('#farm-canvas').bounding_box()
+    pts = []
+    for fy in (.46, .54, .62, .7, .78):
+        for fx in (.2, .35, .5, .65, .8):
+            x, y = box['x'] + box['width'] * fx, box['y'] + box['height'] * fy
+            if page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.id", [x, y]) != 'farm-canvas':
+                continue
+            page.mouse.click(box['x'] + box['width'] * .97, box['y'] + box['height'] * .9)   # another cell first: no placing
+            page.mouse.click(x, y)
+            page.wait_for_timeout(150)
+            m = re.search(r'Клетка (\d+), (\d+)', page.locator('#placement').inner_text())
+            if m:
+                pts.append((x, y, int(m.group(1)) - 1 + .5, int(m.group(2)) - 1 + .5))
+    page.keyboard.press('Escape')
+    page.wait_for_timeout(400)
+    # least squares: cell = a*x + b*y + c for each axis, then invert the 2x2 part
+    def fit(k):
+        n = len(pts)
+        sx = sum(p[0] for p in pts); sy = sum(p[1] for p in pts)
+        sxx = sum(p[0] ** 2 for p in pts); syy = sum(p[1] ** 2 for p in pts); sxy = sum(p[0] * p[1] for p in pts)
+        tx = sum(p[0] * p[k] for p in pts); ty = sum(p[1] * p[k] for p in pts); t = sum(p[k] for p in pts)
+        m = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n]]
+        v = [tx, ty, t]
+        def det(a):
+            return (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+                    + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+        d = det(m)
+        return [det([[v[r] if c == i else m[r][c] for c in range(3)] for r in range(3)]) / d for i in range(3)]
+    (a, b, c), (d, e, f) = fit(2), fit(3)
+    k = a * e - b * d
+    def point(cx, cy):
+        u, v = cx + .5 - c, cy + .5 - f
+        return ((e * u - b * v) / k, (-d * u + a * v) / k)
+    print('  cell map from', len(pts), 'taps')
+    return point
+
+
+def scenario_relayout(page, tag, full):
+    """«Перепланировка» (owner 2026-12-17): from «Участок» the farm goes into a draft. The mill is put half onto the coop
+    (both red), the coop goes to the pocket, the mill takes the coop's place and the coop comes out onto the mill's old
+    place; one save swaps them and the sown beds keep their crops."""
+    _stand_state('--level', '30', '--coins', '200000')
+    reload(page)
+    objs = farm_state(page)['objects']
+    mill = next(o for o in objs if o['type'] == 'mill')
+    coop = next(o for o in objs if o['type'] == 'coop')
+    if (mill['x'], coop['x']) != (3, 6):       # a previous size saved the swap: put them back
+        print(tag, 'relayout: reset', command(page, 'relayout', {'moves': [
+            dict(object=mill['id'], x=3, y=0, orientation=mill.get('orientation', 0)),
+            dict(object=coop['id'], x=6, y=0, orientation=coop.get('orientation', 0))]})[0])
+    command(page, 'plant_many', {'crop': 'wheat', 'area': None})
+    reload(page)
+    beds = {o['id']: o.get('crop') for o in farm_state(page)['objects'] if o['type'] == 'plot'}
+    box = page.locator('#farm-canvas').bounding_box()
+    page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] * .45)
+    for _ in range(3):                          # zoom out: on a phone the coop stands past the right edge
+        page.mouse.wheel(0, 240)
+        page.wait_for_timeout(250)
+    at = _cell_map(page)
+    open_tab(page, 'land')
+    _panel_shot(page, 'relayout-land', tag)
+    _panel_button(page, 'Перепланировка')
+    shot(page, 'relayout-start', tag)
+    tap = lambda x, y: (page.mouse.click(*at(x, y)), page.wait_for_timeout(350))
+    tap(4, 1)
+    shot(page, 'relayout-selected', tag)
+    tap(5, 0)
+    print(tag, 'relayout: conflict note', page.locator('#placement').inner_text().replace('\n', ' | ')[:200])
+    shot(page, 'relayout-conflict', tag)
+    if not full:                                # the narrow sizes show the draft; the whole swap is played on two sizes
+        page.locator('#placement button', has_text='Отмена').first.click()
+        page.wait_for_timeout(600)
+        print(tag, 'relayout: cancelled, panel hidden', page.locator('#placement').is_hidden(),
+              'mill back', next(o for o in farm_state(page)['objects'] if o['type'] == 'mill')['x'] == 3)
+        shot(page, 'relayout-cancelled', tag)
+        return
+    tap(7, 1)
+    page.locator('#placement button', has_text='В карман').first.click()
+    page.wait_for_timeout(400)
+    shot(page, 'relayout-pocket', tag)
+    tap(5, 1)
+    tap(6, 0)
+    page.locator('#placement .layout-pocket button').first.click()
+    page.wait_for_timeout(300)
+    tap(3, 0)
+    print(tag, 'relayout: ready', page.locator('#placement').inner_text().replace('\n', ' | ')[:200])
+    shot(page, 'relayout-ready', tag)
+    page.locator('#placement button', has_text='Сохранить').first.click()
+    page.wait_for_timeout(2000)
+    after = farm_state(page)['objects']
+    got = {o['type']: (o['x'], o['y']) for o in after if o['type'] in ('mill', 'coop')}
+    kept = beds == {o['id']: o.get('crop') for o in after if o['type'] == 'plot'}
+    print(tag, 'relayout: saved', got, 'beds kept', kept, 'panel hidden', page.locator('#placement').is_hidden())
+    shot(page, 'relayout-saved', tag)
+
+
 def scenario_week(page, tag, full):
     """«Неделя Филиныча» (owner 2026-12-12): Филиныч offers today's gift in his corner, the card on the order board shows
     the week and the statue; the claim from the bubble pays day 2 and, on the 30th day, brings the plaque."""

@@ -94,9 +94,13 @@ export function sellBlock(w,sold){
 export function seedPacks(catalog,stock,level){
  return Object.values(catalog?.crops||{}).filter(c=>c.exotic&&c.seed&&c.level<=level&&stock(c.seed)>0).map(c=>({id:c.id,name:c.name,seed:c.seed,left:stock(c.seed),level:c.level}));
 }
+// Woad and madder (owner's decision 2026-12-17): every bed planting spends one seed, and the seeds come from their far expedition.
+export function bedSeedRoute(catalog,seed){return Object.values(catalog?.routes||{}).find(r=>r.outputs?.[seed])?.name||'';}
 export function plantRequest(obj,cropId,catalog,stock){
  const crop=catalog?.crops?.[cropId];
  if(crop?.exotic&&stock(crop.seed)<1)return {error:`${crop.name}: пакет закончился. Новые семена продаёт Сорока.`};
+ if(crop?.seed&&!crop.exotic&&stock(crop.seed)<1){const r=bedSeedRoute(catalog,crop.seed);
+  return {error:`${crop.name}: семена кончились. Их приносит экспедиция${r?` «${r}»`:''}.`};}
  return {command:['plant',{object:obj.id,crop:cropId,revision:obj.revision}]};
 }
 // A scroll recipe that was not bought is not «a level»: the card says where to get the scroll.
@@ -105,6 +109,11 @@ export function scrollLock(recipe,me){
  return {label:'Нужен свиток Сороки',hint:'Свиток этого рецепта продаёт Сорока-коробейница, когда приезжает на рынок.'};
 }
 export const BOUND_NOTE='Вещь от Сороки — только для вашей фермы';
+// The warehouse line of a bound good names where it came from: only the merchant's own kinds are «от Сороки».
+export function boundNote(catalog,id){const k=catalog?.items?.[id]?.kind;
+ if(['exotic_seed','dye','scroll','curio','graft','voucher'].includes(k))return BOUND_NOTE;
+ if(k==='bed_seed')return 'Приносит экспедиция — только для вашей фермы';
+ return 'Только для вашей фермы';}
 export const isBound=(catalog,id)=>!!catalog?.items?.[id]?.bound;
 export function sellQty(w){return w?Math.max(0,Math.min(w.have,w.room)):0;}
 

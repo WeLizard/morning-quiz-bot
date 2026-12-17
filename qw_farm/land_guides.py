@@ -103,7 +103,8 @@ def day_of(now):
 
 # ------------------------------------------------------------------------------------------------------------ the camp
 def _raw(land):
-    return ROUTES[land]['outputs']
+    """The land's raw goods: its expedition's haul without the bound seeds for the own beds (they are never handed over)."""
+    return {k: q for k, q in ROUTES[land]['outputs'].items() if not ITEMS[k].get('bound')}
 
 
 def camp_stages(land):

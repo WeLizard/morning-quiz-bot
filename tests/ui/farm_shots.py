@@ -1444,6 +1444,33 @@ def _drop_statue(page):
             command(page, 'demolish', {'object': o['id'], 'revision': o['revision']})
 
 
+def scenario_dyeseeds(page, tag, full):
+    """Seeds from the expeditions (owner 2026-12-17): woad shows its seeds in the strip and the card names the expedition;
+    madder without seeds shows «семян 0»; the seeds lie under «Дальние края»."""
+    _stand_state('--level', '45', '--expeditions', '10', '--item', 'woad_seed=3', '--item', 'madder_seed=0')
+    reload(page)
+    close_reward(page)
+    woad = page.locator('#seed-track button.seed', has_text='Вайда').first
+    woad.scroll_into_view_if_needed()
+    woad.click()
+    page.wait_for_timeout(500)
+    print(tag, 'dyeseeds: strip', woad.inner_text().replace('\n', ' '), '| card', page.locator('#seedcard').inner_text().replace('\n', ' '))
+    shot(page, 'dyeseeds-woad', tag)
+    madder = page.locator('#seed-track button.seed', has_text='Марена').first
+    madder.scroll_into_view_if_needed()
+    madder.click()
+    page.wait_for_timeout(300)
+    print(tag, 'dyeseeds: madder strip', madder.inner_text().replace('\n', ' '), '| card', page.locator('#seedcard').inner_text().replace('\n', ' '))
+    shot(page, 'dyeseeds-madder', tag)
+    open_tab(page, 'inventory')
+    page.wait_for_timeout(600)
+    far = page.locator('#panel-content button', has_text='Дальние края')
+    if far.count():
+        far.first.click()
+        page.wait_for_timeout(500)
+    shot(page, 'dyeseeds-barn', tag)
+
+
 def scenario_week(page, tag, full):
     """«Неделя Филиныча» (owner 2026-12-12): Филиныч offers today's gift in his corner, the card on the order board shows
     the week and the statue; the claim from the bubble pays day 2 and, on the 30th day, brings the plaque."""

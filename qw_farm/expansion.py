@@ -149,7 +149,13 @@ def harvest(farm, obj, at, owner=True, speed=1):
 
 def plant(farm, obj, crop, at, speed, seed=None, manual=False):
     """The one place that plants a bed: a seed-pack planting (``seed`` = the pack item, no coins) and a coin planting alike.
-    Only the player's own planting (``manual``: the plant and plant_many commands) may spend a fertilizer unit; a machine never does."""
+    Only the player's own planting (``manual``: the plant and plant_many commands) may spend a fertilizer unit; a machine never does.
+    A bed crop with its own ``seed`` (woad, madder) spends one seed from the expedition besides the coins."""
+    if seed is None and crop.get('seed'):
+        need_bed_seeds(farm, crop, 1)
+        need(farm['coins'] >= crop.get('cost', 0), 'insufficient_coins', 'Недостаточно монет. Можно продать урожай или выполнить заказ.')
+        inventory(farm, {crop['seed']: 1}, -1)
+        seed = crop['seed']
     gift = pay(farm, crop.get('cost', 0))
     from .village_effects import crop_multiplier
     obj['crop'] = dict(id=crop['id'], planted_at=at,
@@ -161,6 +167,19 @@ def plant(farm, obj, crop, at, speed, seed=None, manual=False):
     if manual:
         fertilizer.mark(farm, obj['crop'], 'fert_beds')
     obj['revision'] += 1
+
+
+def bed_seeds(farm, crop):
+    """How many plantings of ``crop`` the farm's seeds allow: unlimited for a crop without its own seed."""
+    return farm['inventory'].get(crop['seed'], 0) if crop.get('seed') else 10 ** 9
+
+
+def need_bed_seeds(farm, crop, count):
+    from .catalog import BED_SEED_ROUTE
+    if not crop.get('seed'):
+        return
+    need(bed_seeds(farm, crop) >= count, 'missing_seeds',
+         f'Нет семян: {ITEMS[crop["seed"]]["name"].lower()}. Их приносит экспедиция «{ROUTES[BED_SEED_ROUTE[crop["id"]]]["name"]}».')
 
 
 def owned_worker(farm, worker_id):
@@ -816,11 +835,15 @@ def _bulk(farm, kind, data, now, speed, command_id):
     empty = sorted((o for o in ordered if o['type'] == 'plot' and not o.get('crop') and in_zone(o, box)),
                    key=lambda o: (o['y'], o['x'], o['id']))
     need(bool(empty), 'no_empty_plots', 'В этой области нет свободных грядок.')
-    count = min(len(empty), farm['coins'] // crop['cost'])
+    need_bed_seeds(farm, crop, 1)
+    by_coins, by_seeds = farm['coins'] // crop['cost'], bed_seeds(farm, crop)
+    count = min(len(empty), by_coins, by_seeds)
     need(count > 0, 'insufficient_coins', 'Не хватает монет даже на одну грядку.')
     for obj in empty[:count]:
         plant(farm, obj, crop, now, speed, manual=True)
     text = f'{crop["name"]}: посажено {count} из {len(empty)} свободных грядок.'
+    if count < len(empty) and by_seeds < by_coins:
+        return text + ' Семян хватило не на все — новые приносит экспедиция.'
     return text + (' Монет хватило не на все — остальные ждут.' if count < len(empty) else '')
 
 
@@ -927,6 +950,7 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
             need(not crop.get('orchard'), 'orchard_crop', orchard.BED_MESSAGE)
             need(all(p['crop'] is None for p in selected), 'busy_plot', 'В плане есть занятая грядка.')
             need(farm['coins'] >= crop['cost'] * len(selected), 'insufficient_coins', 'Не хватает монет на весь посев.')
+            need_bed_seeds(farm, crop, len(selected))
             for obj in selected:
                 plant(farm, obj, crop, now, speed)
             text = f'Трактор засеял {len(selected)} грядок: {crop["name"]}.'

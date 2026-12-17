@@ -1319,10 +1319,18 @@ for _id, _n, _p, _col in (('woad', 'Вайда', 14, '#5f7a9a'), ('madder_root',
 # them on its beds. Two hours and thin on purpose: the beds are a steady trickle for the dyeworks, the expeditions stay the
 # rich source with finds and notes. Medium class, so not a field crop (the field loop above has run: ``field`` is set here). Saffron stays an expedition-only good (the caravan with a neighbour).
 # A crop with ``expeditions`` opens by crop_open, never by the plain level.
+# Seeds from the expeditions (owner's decision 2026-12-17): every bed planting of woad or madder spends one seed besides the
+# coins, and the seeds come only from the far expedition of that plant. Unlimited beds had made the expedition pointless;
+# now the beds multiply what an expedition brought instead of replacing it. Bound: never sold, gifted or listed.
 BED_EXPEDITIONS = 10
-for _id, _n, _c, _q, _x, _col in (('woad', 'Вайда', 22, 3, 5, '#5f7a9a'), ('madder_root', 'Марена', 24, 2, 6, '#a8503f')):
+BED_SEED_ROUTE = {'woad': 'flood_meadows', 'madder_root': 'steppe_kurgan'}
+BED_SEEDS_PER_TRIP = 6
+for _id, _n, _c, _q, _x, _col, _sn in (('woad', 'Вайда', 22, 3, 5, '#5f7a9a', 'Семена вайды'),
+                                       ('madder_root', 'Марена', 24, 2, 6, '#a8503f', 'Семена марены')):
+    _seed = _id.split('_')[0] + '_seed'
+    ITEMS[_seed] = dict(id=_seed, name=_sn, price=0, color=_col, kind='bed_seed', bound=True, level=30)
     CROPS[_id] = dict(id=_id, name=_n, cost=_c, seconds=7200, yield_qty=_q, price=ITEMS[_id]['price'], xp=_x, level=30, color=_col,
-                      field=False, expeditions=BED_EXPEDITIONS)
+                      field=False, expeditions=BED_EXPEDITIONS, seed=_seed)
 
 
 def crop_open(crop, lv, expeditions=0):
@@ -1425,11 +1433,11 @@ for _id, _n, _p, _col in (('river_pearl', 'Речная жемчужина', 150
 ROUTES.update({
  'flood_meadows': dict(id='flood_meadows', name='Заливные луга', kind='expedition', category='expedition', level=30, seconds=8 * 3600, cost=400,
     description='Весной река разливается до самого леса. На отмелях синеет вайда, в протоках прячутся ракушки.',
-    inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'woad': 12, 'herbs': 6}, xp=160, specialty='expedition', icon='woad',
+    inputs={'bread': 3, 'cheese': 2, 'tea': 2}, outputs={'woad': 12, 'herbs': 6, 'woad_seed': 6}, xp=160, specialty='expedition', icon='woad',
     game='trek', rare='river_pearl'),
  'steppe_kurgan': dict(id='steppe_kurgan', name='Степной курган', kind='expedition', category='expedition', level=32, seconds=12 * 3600, cost=600,
     description='Ковыль до горизонта и старый курган. Корень марены сидит глубоко: копать придётся долго.',
-    inputs={'bread': 4, 'cheese': 3, 'tea': 2}, outputs={'madder_root': 10, 'hay': 6}, xp=240, specialty='expedition', icon='madder_root',
+    inputs={'bread': 4, 'cheese': 3, 'tea': 2}, outputs={'madder_root': 10, 'hay': 6, 'madder_seed': 6}, xp=240, specialty='expedition', icon='madder_root',
     game='trek', rare='kurgan_bead'),
  'stone_quarry': dict(id='stone_quarry', name='Каменный карьер', kind='expedition', category='expedition', level=33, seconds=10 * 3600,
     cost=500, description='Старый карьер за холмами. Камень там колют клиньями, в отвалах белеют квасцы, а под ногами — жирная глина.',
@@ -1679,7 +1687,9 @@ def validate_merchant():
     assert len(EXOTIC_CROPS) == 6
     for c in EXOTIC_CROPS.values():
         assert c['seconds'] in CROP_K and c['id'] in ITEMS and c['seed'] in ITEMS and ITEMS[c['seed']]['bound']
-    assert all(ITEMS[k].get('bound') for k in ITEMS if ITEMS[k]['kind'] in ('exotic_seed', 'dye', 'graft', 'voucher'))
+    assert all(ITEMS[k].get('bound') for k in ITEMS if ITEMS[k]['kind'] in ('exotic_seed', 'bed_seed', 'dye', 'graft', 'voucher'))
+    assert all(ITEMS[CROPS[c]['seed']]['kind'] == 'bed_seed' and ROUTES[r]['outputs'][CROPS[c]['seed']] == BED_SEEDS_PER_TRIP
+               for c, r in BED_SEED_ROUTE.items())
     assert all(r.get('exclusive') == 'merchant' for r in RECIPES.values() if r['id'] in SCROLL_RECIPES or any(k in DYES for k in r['inputs']))
     assert len(CURIOS) == 20 and len(CURIO_SERIES) >= 5
     return dict(exotic=len(EXOTIC_CROPS), curios=len(CURIOS))

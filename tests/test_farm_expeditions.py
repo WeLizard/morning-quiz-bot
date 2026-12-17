@@ -308,6 +308,7 @@ def test_dye_beds_open_after_ten_expeditions_not_by_level():
     err('locked', cmd, f, 'plant_many', {'crop': 'madder_root', 'area': None})
     assert 'woad' not in reachable(f)
     f['expeditions']['trips']['flood_meadows'] = 7
+    f['inventory']['woad_seed'] = 1
     cmd(f, 'plant', {'object': b, 'crop': 'woad', 'revision': 0})
     plot = next(o for o in f['objects'] if o['id'] == b)
     assert plot['crop']['id'] == 'woad'
@@ -315,6 +316,65 @@ def test_dye_beds_open_after_ten_expeditions_not_by_level():
     cmd(f, 'harvest', {'object': b, 'revision': plot['revision']}, at=plot['crop']['ready_at'] + 1)
     assert f['inventory']['woad'] == before + C.CROPS['woad']['yield_qty']
     validate_state(f)
+
+
+# ---- seeds from the expeditions (owner's decision 2026-12-17): a bed planting spends one, only the far expedition brings them ------
+def open_dye_farm(seeds=0):
+    f = farm(lv=45)
+    f['expeditions'] = dict(ex.blank(), trips={'flood_meadows': 10})
+    if seeds:
+        f['inventory']['woad_seed'] = seeds
+    return f
+
+
+def test_the_expeditions_bring_the_seeds_and_the_land_works_do_not():
+    for cid, route in C.BED_SEED_ROUTE.items():
+        seed = C.CROPS[cid]['seed']
+        assert ITEMS[seed]['kind'] == 'bed_seed' and ITEMS[seed]['bound'] and ITEMS[seed]['price'] == 0
+        assert ROUTES[route]['outputs'][seed] == C.BED_SEEDS_PER_TRIP
+        assert not any(seed in r['outputs'] for r in ROUTES.values() if r['id'] != route)
+    f = farm()
+    collect_expedition(f)
+    assert f['inventory']['woad_seed'] == C.BED_SEEDS_PER_TRIP
+    validate_state(f)
+
+
+def test_a_bed_planting_spends_one_seed_and_coins_and_none_without_seeds():
+    f = open_dye_farm()
+    b = bed(f)
+    with pytest.raises(FarmError) as e:
+        cmd(f, 'plant', {'object': b, 'crop': 'woad', 'revision': 0})
+    assert e.value.code == 'missing_seeds' and 'Заливные луга' in e.value.message
+    f['inventory']['woad_seed'] = 2
+    coins = f['coins']
+    cmd(f, 'plant', {'object': b, 'crop': 'woad', 'revision': 0})
+    plot = next(o for o in f['objects'] if o['id'] == b)
+    assert f['inventory']['woad_seed'] == 1 and f['coins'] == coins - C.CROPS['woad']['cost'] and plot['crop']['seed'] == 'woad_seed'
+    validate_state(f)
+
+
+def test_digging_up_in_the_undo_window_returns_the_seed_and_the_coins():
+    f = open_dye_farm(seeds=1)
+    b = bed(f)
+    coins = f['coins']
+    cmd(f, 'plant', {'object': b, 'crop': 'woad', 'revision': 0})
+    plot = next(o for o in f['objects'] if o['id'] == b)
+    cmd(f, 'dig_up', {'object': b, 'revision': plot['revision']})
+    assert f['inventory']['woad_seed'] == 1 and f['coins'] == coins and plot['crop'] is None
+
+
+def test_plant_many_and_the_tractor_stop_at_the_seeds():
+    f = open_dye_farm(seeds=2)
+    for i in range(4):
+        bed(f, i)
+    out = cmd(f, 'plant_many', {'crop': 'woad', 'area': None})
+    planted = [o for o in f['objects'] if (o.get('crop') or {}).get('id') == 'woad']
+    assert len(planted) == 2 and f['inventory']['woad_seed'] == 0
+    err('missing_seeds', cmd, f, 'plant_many', {'crop': 'woad', 'area': None})
+    g = open_dye_farm(seeds=1)
+    g['equipment']['tractor'] = dict(acquired_at=0, last_run_at=None, total_runs=0)
+    plots = [dict(id=bed(g, i), revision=0) for i in range(2)]
+    err('missing_seeds', cmd, g, 'machine_run', {'machine': 'tractor', 'crop': 'woad', 'replant': False, 'plots': plots})
 
 
 def test_dye_beds_stay_out_of_level_references_and_contracts():

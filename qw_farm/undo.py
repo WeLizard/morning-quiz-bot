@@ -64,6 +64,19 @@ def dig_up(farm, obj, now):
     need(crop is not None, 'empty_plot', 'Грядка уже свободна.')
     need(crop['ready_at'] > now, 'ripe', 'Урожай уже созрел — лучше собрать его.')
     fertilizer.give_back(farm, crop)   # an unripe fertilized bed returns the unit at any moment, even after the undo window
+    if crop.get('seed') and crop['id'] in CROPS and crop_cost(crop):   # woad, madder: coins as any bed, the expedition seed only in the window
+        back = now - crop['planted_at'] <= UNDO_WINDOW
+        if back:
+            inventory(farm, {crop['seed']: 1})
+        refund, full = crop_refund(crop, now)
+        farm['coins'] += refund
+        restore_gift(farm, crop.get('gift', 0), refund)
+        obj['crop'] = None
+        obj['revision'] += 1
+        name = CROPS[crop['id']]['name']
+        if full:
+            return f'{name}: посадка отменена, семена и монеты вернулись: +{refund} монет.'
+        return f'{name}: выкопано. Вернулась половина цены: +{refund} монет, семена не вернулись.'
     if crop.get('seed'):     # a foreign crop: no coins were paid; inside the undo window the seed unit comes back, later it is lost
         back = now - crop['planted_at'] <= UNDO_WINDOW
         if back:

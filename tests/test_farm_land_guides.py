@@ -43,7 +43,7 @@ def test_every_land_has_a_resident_with_goods_the_catalog_knows():
     for land, g in lg.GUIDES.items():
         assert len(g['wants']) == 3 and all(k in ITEMS for k in g['wants']), land
         first, second = lg.camp_stages(land)
-        assert first['coins'] > 0 and set(second) == set(ROUTES[land]['outputs'])
+        assert first['coins'] > 0 and set(second) == {k for k in ROUTES[land]['outputs'] if not ITEMS[k].get('bound')}
         assert all(k in ITEMS for k in first if k != 'coins')
     # lands before the quarry never ask for its stone
     assert 'cut_stone' not in lg.camp_stages('flood_meadows')[0] and 'cut_stone' in lg.camp_stages('sea_coast')[0]

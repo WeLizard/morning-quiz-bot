@@ -178,6 +178,14 @@ test('a seed pack reaches the plant command: bar entry, choice, plot tap',async(
  assert.match(M.plantRequest(plot,seed,catalog,()=>0).error,/пакет закончился/);
 });
 
+test('woad and madder beds plant one expedition seed each and say which expedition brings them',async()=>{
+ const M=await load(),cat={crops:{woad:{id:'woad',name:'Вайда',level:30,seed:'woad_seed'}},
+  routes:{flood_meadows:{name:'Заливные луга',outputs:{woad:12,woad_seed:6}},forest:{name:'Опушка',outputs:{wood:3}}}},plot={id:'plot_1',revision:2};
+ assert.equal(M.bedSeedRoute(cat,'woad_seed'),'Заливные луга');
+ assert.deepEqual(M.plantRequest(plot,'woad',cat,()=>1),{command:['plant',{object:'plot_1',crop:'woad',revision:2}]});
+ assert.match(M.plantRequest(plot,'woad',cat,()=>0).error,/Вайда: семена кончились\. Их приносит экспедиция «Заливные луга»/);
+});
+
 test('app.js plants from packs: bar buttons, request through plantRequest, no card or bulk run for a pack',()=>{
  const app=read('qw_farm/static/app.js');
  assert.ok(app.includes('for(const k of MERCH.seedPacks(S.catalog,stock,S.me.level))'));
@@ -205,7 +213,11 @@ test('bound goods get no sell, list, gift or fund controls and no «0 coins» li
  assert.equal(M.isBound(catalog,'dye_indigo'),true);assert.equal(M.isBound(catalog,'honey'),false);assert.equal(M.isBound(catalog,'nope'),false);
  assert.equal(M.BOUND_NOTE,'Вещь от Сороки — только для вашей фермы');
  const app=read('qw_farm/static/app.js');
- assert.ok(app.includes('MERCH.isBound(S.catalog,id)?MERCH.BOUND_NOTE:'));
+ assert.ok(app.includes('MERCH.isBound(S.catalog,id)?MERCH.boundNote(S.catalog,id):'));
+ const kinds={items:{dye_indigo:{bound:true,kind:'dye'},woad_seed:{bound:true,kind:'bed_seed'},mordant:{bound:true,kind:'product'}}};
+ assert.equal(M.boundNote(kinds,'dye_indigo'),M.BOUND_NOTE);
+ assert.equal(M.boundNote(kinds,'woad_seed'),'Приносит экспедиция — только для вашей фермы');
+ assert.equal(M.boundNote(kinds,'mordant'),'Только для вашей фермы','the dyeworks\' mordant is not the magpie\'s');
  assert.ok(app.includes("if(!MERCH.isBound(S.catalog,id))actions.append(button('−1'"));
  assert.ok(app.includes('filter(([id,q])=>q>0&&!MERCH.isBound(S.catalog,id))'),'gift list');
  assert.ok(app.includes('S.catalog.items[k]&&!MERCH.isBound(S.catalog,k)'),'fund list');

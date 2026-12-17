@@ -158,9 +158,12 @@ def plant(farm, obj, crop, at, speed, seed=None, manual=False):
         seed = crop['seed']
     gift = pay(farm, crop.get('cost', 0))
     from .village_effects import crop_multiplier
+    from . import decor_buffs
+    keys = decor_buffs.crop_keys(crop['id'])
+    seconds = decor_buffs.faster(farm, obj, crop['seconds'] * crop_multiplier(farm, crop['id'], at), keys)
     obj['crop'] = dict(id=crop['id'], planted_at=at,
-                       ready_at=at + duration(crop['seconds'] * crop_multiplier(farm, crop['id'], at), speed, farm),
-                       yield_qty=crop['yield_qty'], xp=crop['xp'], helped=False,
+                       ready_at=at + duration(seconds, speed, farm),
+                       yield_qty=crop['yield_qty'] + decor_buffs.extra(farm, obj, keys, at), xp=crop['xp'], helped=False,
                        watered=False, version=VERSION, cost=crop.get('cost', 0), gift=gift)
     if seed:
         obj['crop']['seed'] = seed
@@ -224,11 +227,17 @@ def recipe_inputs(obj, recipe):
     return recipe['inputs']
 
 
-def make_job(obj, recipe, at, speed, job_id, farm=None):
-    """The one place that builds a queued recipe, used by the manual command and by the artisans."""
+def make_job(obj, recipe, at, speed, job_id, farm=None, site=None):
+    """The one place that builds a queued recipe, used by the manual command and by the artisans. ``farm`` is passed where the
+    PLAYER queues (the upkeep stretch); ``site`` is the farm the workshop stands on, for the decor around it (defaults to ``farm``)."""
+    from . import decor_buffs
     start = max([at] + [j['ready_at'] for j in obj['jobs']])
     level_speed = 1 if recipe.get('no_level_speedup') else RECIPE_SPEED[effective_level(obj.get('level'))]
-    seconds = duration(recipe['seconds'] * level_speed, speed, farm)
+    site = site if site is not None else farm
+    base = recipe['seconds'] * level_speed
+    if site is not None:
+        base = decor_buffs.faster(site, obj, base, {('workshop', obj['type'])})
+    seconds = duration(base, speed, farm)
     return dict(id=job_id, recipe=recipe['id'], starts_at=start, ready_at=start + seconds, seconds=seconds,
                 inputs=deepcopy(recipe_inputs(obj, recipe)), outputs=deepcopy(recipe['outputs']), xp=recipe['xp'], version=VERSION)
 
@@ -415,6 +424,13 @@ def start_feed(farm, obj, at, speed, player=True):
     if grass_used: inventory(farm, {'grass': grass_used}, -1)
     if feed_need - grass_used // 2: inputs['feed'] = feed_need - grass_used // 2
     inventory(farm, inputs, -1)
+    from . import decor_buffs
+    keys = {('animal', obj['type'])}
+    seconds = decor_buffs.faster(farm, obj, seconds, keys)
+    if outputs and decor_buffs.extra(farm, obj, keys, at):
+        outputs = dict(outputs)
+        first = next(iter(outputs))
+        outputs[first] += 1
     obj['animal_job'] = dict(ready_at=at + duration(seconds, speed, farm if player else None), outputs=outputs, xp=animal_xp(ANIMALS[obj['animal']], obj.get('level')),
                           version=VERSION)
     obj['revision'] += 1
@@ -562,7 +578,7 @@ def _craft_collects_fit(farm, ordered, box, shift, at, action_units, candidate):
 
 
 def _start_craft(farm, obj, recipe, at, speed, job_id, log, worker):
-    job = make_job(obj, recipe, at, speed, job_id)
+    job = make_job(obj, recipe, at, speed, job_id, site=farm)
     inventory(farm, job['inputs'], -1)
     obj['jobs'].append(job)
     mark_started(obj, recipe['id'])
@@ -587,7 +603,7 @@ def _work_once(farm, ordered, role, at, shift, box, log=None, worker=None):
         for candidate_obj, recipe_id in _targets(farm, ordered, role, at, box):
             if not isinstance(recipe_id, str):
                 continue
-            preview = make_job(candidate_obj, RECIPES[recipe_id], at, shift['speed'], 'preview')
+            preview = make_job(candidate_obj, RECIPES[recipe_id], at, shift['speed'], 'preview', site=farm)
             if _craft_collects_fit(farm, ordered, box, shift, at, 1, preview):
                 obj, payload = candidate_obj, recipe_id
                 break
@@ -619,14 +635,14 @@ def _work_once(farm, ordered, role, at, shift, box, log=None, worker=None):
             again = restartable(farm, obj, level(farm['xp'])) if shift['remaining'] >= 2 else None
             if again:
                 # Helpers are not slowed by owner upkeep debt; match _start_craft.
-                preview = make_job(obj, again, at, speed, 'preview')
+                preview = make_job(obj, again, at, speed, 'preview', site=farm)
                 if _craft_collects_fit(farm, ordered, box, shift, at, 2, preview):
                     _start_craft(farm, obj, again, at, speed, f'auto-{shift["id"]}-{shift["done"] + 1}', log, worker)
                     units = 2
     elif role == 'craft':
         recipe = RECIPES[payload]
         # Helpers are not slowed by owner upkeep debt; match _start_craft.
-        preview = make_job(obj, recipe, at, speed, 'preview')
+        preview = make_job(obj, recipe, at, speed, 'preview', site=farm)
         if _craft_collects_fit(farm, ordered, box, shift, at, 1, preview):
             _start_craft(farm, obj, recipe, at, speed, f'auto-{shift["id"]}-{shift["done"]}', log, worker)
         else:

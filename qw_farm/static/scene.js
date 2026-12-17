@@ -1,6 +1,7 @@
 import {drawTeamZones,teamSprites,smallAnimal,specialDecor,machineAt,resetWalkingGeese,reactWalkingGeese,releaseWalkingGeese,drawTeaArbor,resetLivestock,livestockMoves} from './scene_expansion.js?v=20261213-crew';
 import {drawBuilding,drawUpgrade,drawBadge,drawRoad,drawBirdhouse} from './scene_buildings.js?v=20261213-frames';
 import {drawTree} from './scene_orchard.js';
+import {reached as decorReached,aura as decorAura} from './decor_buffs.js?v=20261217-buffs';
 import {Minimap,viewRect,overlaps,objectBounds,panToCenter,clampWorldPoint,sortByDepth,spriteSlots,compareDepth,isoInverse,todayFinds} from './scene_map.js';
 const LATE_CROPS={zucchini:['leaf','#8fb86a'],beans:['pod','#a9c079'],currant:['berry','#4b3f6b'],ginger:['root','#d9b87a'],broccoli:['leaf','#6fa65a'],turnip:['root','#e6d9a8'],gooseberry:['berry','#a8c96a'],barley:['grain','#d7bf74'],celery:['stalk','#8fc07a'],apple:['tree','#d9534f'],cherry:['tree','#b3263e'],millet:['grain','#e2c35a'],leek:['stalk','#a7cf8a'],pear:['tree','#c6cf5a'],rosehip:['berry','#d0453c'],chickpea:['pod','#d8b878'],kohlrabi:['root','#b7d68a'],plum:['tree','#6b4a8c'],sea_buckthorn:['berry','#f09a2a'],ginseng:['root','#d8c49a'],asparagus:['stalk','#9bc872'],apricot:['tree','#f0a64a'],viburnum:['berry','#c4232f'],pomegranate:['tree','#b3262f'],artichoke:['leaf','#8fae6a'],peach:['tree','#f2a07a']};
 /* Original procedural farm artwork + isometric renderer. No third-party assets.
@@ -540,7 +541,7 @@ export class FarmScene {
  // Small passes of draw() kept as methods so the profiler (scene_profiler.js, ?debug=perf) can time them apart.
  drawSprite(sp){sp.draw()}
  paintHover(area){
-  if(this.placement){let cell=this.placement.cell||this.hover;if(cell){let spec=this.placement.spec,obj={...cell,w:spec.w,h:spec.h};let busy=this.farm.objects.some(o=>o.id!==this.placement.ignore&&o.x<obj.x+obj.w&&o.x+o.w>obj.x&&o.y<obj.y+obj.h&&o.y+o.h>obj.y);let valid=obj.x>=0&&obj.y>=0&&obj.x+obj.w<=area&&obj.y+obj.h<=area&&!busy;this.footprint(obj,valid?'#f9f8d076':'#e3857570',valid?'#fff8c4':'#c96c5e');}}
+  if(this.placement){let cell=this.placement.cell||this.hover;if(cell){let spec=this.placement.spec,obj={...cell,w:spec.w,h:spec.h};let busy=this.farm.objects.some(o=>o.id!==this.placement.ignore&&o.x<obj.x+obj.w&&o.x+o.w>obj.x&&o.y<obj.y+obj.h&&o.y+o.h>obj.y);let valid=obj.x>=0&&obj.y>=0&&obj.x+obj.w<=area&&obj.y+obj.h<=area&&!busy;if(valid&&this.placement.buff){const b=this.placement.buff;this.footprint(decorAura(b,obj,area),'#9fd67a2a','#bfe8a0');for(const o of decorReached(b,obj,this.farm.objects,this.placement.ignore))this.footprint(o,'#8fd06a70','#e6ffcf');}this.footprint(obj,valid?'#f9f8d076':'#e3857570',valid?'#fff8c4':'#c96c5e');}}
   else if(this.hover&&!this.hoverId&&this.hover.x>=0&&this.hover.y>=0&&this.hover.x<area&&this.hover.y<area)this.tile(this.hover.x,this.hover.y,'#fffbe124','#faf7cb99',2);
  }
  paintParticles(c){let live=0;for(let particle of this.particles){particle.x+=particle.dx;particle.y+=particle.dy;particle.dy+=.08;particle.age++;c.globalAlpha=Math.max(0,1-particle.age/22);this.ellipse(particle.x,particle.y,2,3,particle.color);if(particle.age<22)this.particles[live++]=particle}this.particles.length=live;c.globalAlpha=1}

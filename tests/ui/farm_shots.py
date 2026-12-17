@@ -1471,6 +1471,68 @@ def scenario_dyeseeds(page, tag, full):
     shot(page, 'dyeseeds-barn', tag)
 
 
+def _place_near_beds(page, name, shot_name, tag):
+    """Place a 1x1 catalogue decor on a free cell next to a planted bed: tap a grid over the farm and read the cell the
+    placement hint names until it is such a cell. Returns the screen point, or None."""
+    objs = farm_state(page)['objects']
+    used = {(o['x'] + i, o['y'] + j) for o in objs for i in range(o['w']) for j in range(o['h'])}
+    beds = [o for o in objs if o['type'] == 'plot' and o.get('crop')]
+    want = {(b['x'] + dx, b['y'] + dy) for b in beds for dx in (-1, 0, 1) for dy in (-1, 0, 1)} - used
+    page.locator('#panel-content .catalog-cell button', has_text=name).first.click()
+    page.wait_for_timeout(800)
+    box = page.locator('#farm-canvas').bounding_box()
+    for fy in [i / 40 for i in range(14, 34)]:
+        for fx in [i / 40 for i in range(6, 35)]:
+            x, y = box['x'] + box['width'] * fx, box['y'] + box['height'] * fy
+            if page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.id", [x, y]) != 'farm-canvas':
+                continue                                            # the placement panel covers part of the map
+            # A second tap on the chosen cell places the piece: tap a far cell first so the chosen one always changes.
+            page.mouse.click(box['x'] + box['width'] * .97, box['y'] + box['height'] * .6)
+            page.mouse.click(x, y)
+            page.wait_for_timeout(150)
+            m = re.search(r'Клетка (\d+), (\d+)', page.locator('#placement').inner_text())
+            if m and (int(m.group(1)) - 1, int(m.group(2)) - 1) in want:
+                shot(page, shot_name, tag)
+                page.locator('#placement button', has_text='Поставить').first.click()
+                page.wait_for_timeout(1500)
+                return (x, y)
+    return None
+
+
+def scenario_buffs(page, tag, full):
+    """Decor buffs (owner 2026-12-17): the decor cards carry their buff; placing a flowerbed lights its reach and the flower
+    beds in it; the placed decor's panel says the buff and how many neighbours it reaches now."""
+    _stand_state('--level', '45', '--coins', '500000')
+    reload(page)
+    for o in farm_state(page)['objects']:
+        if o['type'] == 'flowerbed':
+            command(page, 'demolish', {'object': o['id'], 'revision': o['revision']})
+    for o in farm_state(page)['objects']:
+        if o['type'] == 'plot' and o.get('crop') and o['crop']['ready_at'] * 1000 <= page.evaluate('Date.now()'):
+            command(page, 'harvest', {'object': o['id'], 'revision': o['revision']})
+    print(tag, 'buffs: sow', command(page, 'plant_many', {'crop': 'sunflower', 'area': None})[0])
+    reload(page)
+    close_reward(page)
+    page.locator('#catalog-button').click()
+    page.wait_for_timeout(800)
+    page.locator('#panel-content .catalog-sections button[data-section=decor]').click()
+    page.wait_for_timeout(500)
+    print(tag, 'buffs: card lines', page.locator('#panel-content .catalog-buff').count())
+    shot(page, 'buffs-catalog', tag)
+    page.fill('.catalog-search input', 'Клумба')
+    page.wait_for_timeout(400)
+    spot = _place_near_beds(page, 'Клумба', 'buffs-placing', tag)
+    print(tag, 'buffs: placed at', spot)
+    if spot:
+        page.wait_for_timeout(600)
+        page.keyboard.press('Escape')                 # the flowerbed repeats: leave the placement mode
+        page.wait_for_timeout(500)
+        page.mouse.click(*spot)
+        page.wait_for_timeout(900)
+        print(tag, 'buffs: panel', page.locator('#panel-content').inner_text()[:200].replace('\n', ' '))
+        shot(page, 'buffs-panel', tag)
+
+
 def scenario_week(page, tag, full):
     """«Неделя Филиныча» (owner 2026-12-12): Филиныч offers today's gift in his corner, the card on the order board shows
     the week and the statue; the claim from the bubble pays day 2 and, on the 30th day, brings the plaque."""

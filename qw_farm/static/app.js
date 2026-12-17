@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261213-frames';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261217-buffs';
 import {CATEGORIES,CATEGORY_COLOR,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261030c';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -13,6 +13,7 @@ import * as FEST from './festivals.js?v=20261212-settings';
 import {emblemSvg,CALLING_ORDER} from './calling_art.js?v=20261213-callings';
 import {horsemanDisplay,openHorsemanDialog,renderHorsemanCard} from './horseman.js';
 import * as MERCH from './merchant.js';
+import * as DECOR from './decor_buffs.js?v=20261217-buffs';
 import * as ORCH from './orchard.js';
 const REFUND=ORCH;   // demolition / cancel-sowing refund helpers live in orchard.js (the ASSETS list of qw_farm/api.py)
 import {createFriendRequests} from './friend_requests.js';
@@ -1204,6 +1205,7 @@ function catalogCard(e){
  if(e.locked){const lock=el('span',null,'catalog-lock');lock.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>';pic.append(lock);}
  const line=entryLine(e),name=e.kind==='tree'?e.name:e.name;
  b.append(pic,el('strong',name),el('small',line,e.poor?'is-short':''));
+ const buff=S.catalog.decor_buffs?.[e.id];if(buff&&e.kind!=='tree')b.append(el('small',buff.short,'catalog-buff'));
  if(e.kind==='tree'&&!e.locked&&e.row?.first)b.append(el('small',`1-й урожай через ${duration(e.row.first)}`));
  b.setAttribute('aria-label',[name,line,chip,e.poor?'не хватает монет':''].filter(Boolean).join(' · '));
  const cell=el('div',null,'catalog-cell');cell.append(b,infoButton(e));return cell;
@@ -1364,7 +1366,7 @@ function confirmUproot(o){
  }),'primary')]);
 }
 const decorGiftQty=id=>S.me?.farm_reward_decor?.[id]||0;
-function beginPlacement(spec,obj=null){if(villageVisible())exitVillage();S.placing={spec,obj,cell:null,gift:!obj&&decorGiftQty(spec.id)>0};scene.placement={spec,ignore:obj?.id};closePanel();renderPlacement();}
+function beginPlacement(spec,obj=null){if(villageVisible())exitVillage();S.placing={spec,obj,cell:null,gift:!obj&&decorGiftQty(spec.id)>0};scene.placement={spec,ignore:obj?.id,buff:S.catalog?.decor_buffs?.[obj?.type||spec.id]||null};closePanel();renderPlacement();}
 function cancelPlacement(){S.placing=null;scene.placement=null;$('placement').hidden=true;}
 // Beds and decor can be placed one after another: the mode stays open until «Готово», Esc, or the money/limit runs out.
 // A curio, a keepsake, a festival gift, Филиныч's statue and «Лавка Филиныча» decor stand once per farm: after placing one the mode closes.
@@ -1379,7 +1381,7 @@ function renderPlacement(){let n=$('placement'),p=S.placing;if(!p){n.hidden=true
  const sub=p.obj?'Перемещение бесплатно':tree?`Дерево · ${p.spec.cost?`${fmt(p.spec.cost)} мон.`:'саженец'} · 1×1`:`${p.spec.w||1}×${p.spec.h||1} · ${payment}`;
  copy.append(el('strong',p.obj?`Переместить: ${objName(p.obj)}`:tree?tree.name:p.spec.name),el('small',sub));head.append(copy);
  n.replaceChildren(head);
- const purpose=!p.obj&&!tree&&p.spec.id?buildingPurpose(p.spec.id,S.catalog,recipeHidden):[];if(purpose.length)n.append(el('p',purpose.join(' '),'note placement-purpose'));
+ const purpose=!p.obj&&!tree&&p.spec.id?buildingPurpose(p.spec.id,S.catalog,recipeHidden).slice(0,S.catalog.decor_buffs?.[p.spec.id]?1:undefined):[];if(purpose.length)n.append(el('p',purpose.join(' '),'note placement-purpose'));
  if(tree&&!p.obj&&tree.options.length>1){const g=el('div',null,'qw-btn-group placement-options');g.setAttribute('role','group');g.setAttribute('aria-label','Чем оплатить саженец');
   for(const opt of tree.options){const label=opt.voucher==='free'?`Саженец ×${opt.qty}`:opt.voucher?`Талон · ${fmt(opt.price)} мон.`:`${fmt(opt.price)} мон.`,b=button(label,()=>{if(p.committing)return;p.spec=ORCH.plantSpec(tree,opt,S.catalog);if(scene.placement)scene.placement.spec=p.spec;renderPlacement();},'',p.committing||opt.price>S.me.coins);b.setAttribute('aria-pressed',String((p.spec.tree.voucher||null)===(opt.voucher||null)));b.title=opt.label;g.append(b);}
   n.append(g);}
@@ -1505,6 +1507,7 @@ function renderObject(p){let o=S.farm.objects.find(o=>o.id===S.selected);if(!o){
  else if(o.type==='barn'){note('Здесь сохраняется весь урожай. Ограничения вместимости нет: улучшенный склад приносит больше монет при продаже.',p);renderMinigame('barn',p);renderProjectBarnShelf(p);p.append(button('Открыть склад',()=>selectTab('inventory'),'primary wide'));upgradeCard(o,p);}
  else {
   const purpose=buildingPurpose(o.type,S.catalog,recipeHidden);if(purpose.length)note(purpose.join(' '),p);
+  const buff=S.catalog.decor_buffs?.[o.type];if(buff&&own()){const n=DECOR.reached(buff,o,S.me.objects,o.id).length;note(n?`Сейчас рядом под баффом: ${n}.`:'Рядом пока нет подходящих объектов: перемести декор поближе к ним.',p);}
   if(o.type==='cellar')renderWineAging(o,p);
   let animal=Object.values(S.catalog.animals).find(a=>a.building===o.type);
   if(animal){let c=card(animal.name,'Помощник может повторять кормление на активной смене.',Object.keys(animal.outputs)[0]);if(!o.animal)c.append(button(`Поселить за ${animal.cost} монет`,()=>command('buy_animal',{object:o.id,animal:animal.id}),'primary wide',S.me.coins<animal.cost));else{const repeatOn=o.animal_repeat??true,repeat=repeatToggle(`кормления ${animal.name.toLowerCase()}`,repeatOn,()=>command('set_animal_repeat',{object:o.id,enabled:!repeatOn})),usesGrass=!!animal.inputs?.feed;if(usesGrass){const [wrap,toggle]=checkbox('Кормить травой',o.grass_feed!==false);wrap.classList.add('grass-feed-toggle');toggle.onchange=()=>command('grass_feed',{object:o.id,enabled:toggle.checked});c.append(wrap);}if(o.animal_job){c.append(el('p','Продукция будет готова через:','note'),timer(o.animal_job.ready_at),goods(o.animal_job.outputs,false));const actions=el('div',null,'qw-btn-row animal-production-actions');actions.append(repeat,button('Забрать продукцию',()=>command('collect_animal',{object:o.id}),'primary',o.animal_job.ready_at>now()));c.append(actions);}else{let bt=batchOf(animal,o),feed=bt.inputs.feed||0,grassUsed=usesGrass&&o.grass_feed!==false?Math.min(feed,Math.floor(stock('grass')/2)):0,needs={...bt.inputs};if(grassUsed)needs.feed=feed-grassUsed;c.append(goods(bt.inputs));if(grassUsed)c.append(el('p',`Луговая трава ×${grassUsed*2} заменит зерносмесь ×${grassUsed}.`,'note'));c.append(el('p',`Одна порция: ${duration(bt.seconds)} → ${Object.entries(bt.outputs).map(([id,q])=>`${itemName(id)} ×${q}`).join(', ')}`,'note'));const actions=el('div',null,'qw-btn-row animal-production-actions');actions.append(repeat,button('Накормить',()=>command('feed',{object:o.id}),'primary',!enough(needs)));c.append(actions);}note('Повтор выполняет помощник-животновод на активной смене; без него настройка ждёт.',c);}p.append(c);upgradeCard(o,p);}

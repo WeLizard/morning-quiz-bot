@@ -94,7 +94,11 @@ def new_cycle(farm, obj, at, speed=1, player=True):
     if _h(farm['id'], obj['id'], obj['harvests'], 'pest') % 100 < TREE_PEST_PCT:
         pest = TREE_PESTS[_h(farm['id'], obj['id'], obj['harvests'], 'kind') % len(TREE_PESTS)][0]
     gold = _h(farm['id'], obj['id'], obj['harvests'], 'gold') % 1000 < gold_chance(n)
-    fruit = dict(started_at=at, ready_at=at + duration(TREE_CYCLE * cycles, speed, farm if player else None), qty=qty, xp=spec['xp'],
+    from . import decor_buffs
+    keys = {('tree', obj['species']), ('trees', '')}
+    qty += decor_buffs.extra(farm, obj, keys, at)
+    fruit = dict(started_at=at, ready_at=at + duration(decor_buffs.faster(farm, obj, TREE_CYCLE * cycles, keys), speed, farm if player else None),
+                 qty=qty, xp=spec['xp'],
                  pest=pest, golden=gold and pest is None, gold_hidden=gold and pest is not None, helped=False, watered=False, version=VERSION)
     if obj['harvests'] > 0 and player:     # automatic only for an adult tree after the PLAYER's own harvest (a helper's never); golden chance untouched
         fertilizer.mark(farm, fruit, 'fert_trees')

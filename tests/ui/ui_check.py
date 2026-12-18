@@ -1061,7 +1061,7 @@ def run_disabled_buttons(pw_browser):
 
 # Visible enabled buttons of the open screen, by their centre. A button that slides out from under the pointer on hover flickers:
 # the global `button:hover` lift sets `transform` and so replaces a centring `transform:translate(-50%,…)` (far-lands plates,
-# 2026-12-18). Only a computer has hover, so the scan runs at 1280 px.
+# 2026-12-18). Only a computer has hover, so the scan runs at 1280 px over every screen of `gaps`.
 HOVER_TARGETS = r"""() => [...document.querySelectorAll('button')].filter(b => {
     if (b.disabled || b.closest('[hidden],[inert]')) return false;
     const r = b.getBoundingClientRect(), s = getComputedStyle(b);
@@ -1075,22 +1075,26 @@ HOVER_TARGETS = r"""() => [...document.querySelectorAll('button')].filter(b => {
 HOVER_PROBE = r"""([i, x, y]) => { const b = document.querySelector(`[data-qw-hover="${i}"]`); if (!b) return null;
     const r = b.getBoundingClientRect(), top = document.elementFromPoint(x, y);
     return {dx: Math.round(r.left + r.width / 2 - x), dy: Math.round(r.top + r.height / 2 - y), under: Boolean(top && b.contains(top))}; }"""
-HOVER_SCENARIOS = ('farm', 'farm-village', 'farm-cooperative', 'farm-expeditions', 'farm-land', 'farm-orchard', 'farm-lake')
-
-
 def run_hover(pw_browser, base, only=None):
     c = Checks()
     context = pw_browser.new_context(viewport={'width': 1280, 'height': 800})
     page = context.new_page()
     sign_in_dev(page, base)
     for name, url, setup in gap_scenarios(base):
-        if name not in HOVER_SCENARIOS or (only and not name.startswith(only)):
+        if only and not name.startswith(only):
             continue
-        page.goto(url, wait_until='load', timeout=30000)
-        page.wait_for_timeout(1500)
-        if setup:
-            page.evaluate(SETUP_PRELUDE + setup + ' }')
+        try:
+            page.goto(url, wait_until='load', timeout=30000)
             page.wait_for_timeout(1500)
+            if setup:
+                page.evaluate(SETUP_PRELUDE + setup + ' }')
+                page.wait_for_timeout(1500)
+        except Exception as error:  # noqa: BLE001 - report and continue with other screens
+            c.ok(False, f'{name}: could not open ({str(error).splitlines()[0]})')
+            continue
+        if name.startswith('farm') and page.evaluate("document.body.classList.contains('farm-login')"):
+            c.ok(False, f'{name}: the farm shows its sign-in card, the screen was not checked')
+            continue
         targets = page.evaluate(HOVER_TARGETS)
         moved = walking = 0
         for t in targets:

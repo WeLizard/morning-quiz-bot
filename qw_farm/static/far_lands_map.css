@@ -9,8 +9,9 @@
 .lands-carts>*,.lands-plates>*{pointer-events:auto}
 .lands-sails{width:4.46%}
 
-/* name plates: anchored by the middle of their bottom edge */
-.lands-plate{position:absolute;transform:translate(-50%,-100%);display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 10px 4px 6px;border-radius:12px;background:#fff8dcf0;border:2px solid #e0c98c;box-shadow:0 3px 8px #5a4a2a33;color:#5a4424;font:700 13px/1.1 system-ui,sans-serif;text-align:left;white-space:nowrap;cursor:pointer;z-index:2}
+/* name plates: anchored by the middle of their bottom edge. The anchor is `translate`, not `transform`: the global button:hover
+   lift sets transform, and with the anchor in transform a hovered plate jumped off its spot and out from under the pointer. */
+.lands-plate{position:absolute;translate:-50% -100%;display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 10px 4px 6px;border-radius:12px;background:#fff8dcf0;border:2px solid #e0c98c;box-shadow:0 3px 8px #5a4a2a33;color:#5a4424;font:700 13px/1.1 system-ui,sans-serif;text-align:left;white-space:nowrap;cursor:pointer;z-index:2}
 .lands-plate svg{width:28px;height:28px;flex:none}
 .lands-plate-text b{display:block}
 .lands-plate-text small{display:block;font:500 12px/1.2 system-ui,sans-serif;opacity:.82}

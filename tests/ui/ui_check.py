@@ -1059,6 +1059,62 @@ def run_disabled_buttons(pw_browser):
     return checks
 
 
+# Visible enabled buttons of the open screen, by their centre. A button that slides out from under the pointer on hover flickers:
+# the global `button:hover` lift sets `transform` and so replaces a centring `transform:translate(-50%,…)` (far-lands plates,
+# 2026-12-18). Only a computer has hover, so the scan runs at 1280 px.
+HOVER_TARGETS = r"""() => [...document.querySelectorAll('button')].filter(b => {
+    if (b.disabled || b.closest('[hidden],[inert]')) return false;
+    const r = b.getBoundingClientRect(), s = getComputedStyle(b);
+    if (r.width < 4 || r.height < 4 || s.visibility === 'hidden' || +s.opacity === 0 || s.pointerEvents === 'none') return false;
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
+    const top = document.elementFromPoint(x, y);
+    return top && b.contains(top);
+}).map((b, i) => { b.dataset.qwHover = i; const r = b.getBoundingClientRect();
+    return {i, x: r.left + r.width / 2, y: r.top + r.height / 2, name: (b.getAttribute('aria-label') || b.textContent || b.className).trim().replace(/\s+/g, ' ').slice(0, 50)}; })"""
+HOVER_PROBE = r"""([i, x, y]) => { const b = document.querySelector(`[data-qw-hover="${i}"]`); if (!b) return null;
+    const r = b.getBoundingClientRect(), top = document.elementFromPoint(x, y);
+    return {dx: Math.round(r.left + r.width / 2 - x), dy: Math.round(r.top + r.height / 2 - y), under: Boolean(top && b.contains(top))}; }"""
+HOVER_SCENARIOS = ('farm', 'farm-village', 'farm-cooperative', 'farm-expeditions', 'farm-land', 'farm-orchard', 'farm-lake')
+
+
+def run_hover(pw_browser, base, only=None):
+    c = Checks()
+    context = pw_browser.new_context(viewport={'width': 1280, 'height': 800})
+    page = context.new_page()
+    sign_in_dev(page, base)
+    for name, url, setup in gap_scenarios(base):
+        if name not in HOVER_SCENARIOS or (only and not name.startswith(only)):
+            continue
+        page.goto(url, wait_until='load', timeout=30000)
+        page.wait_for_timeout(1500)
+        if setup:
+            page.evaluate(SETUP_PRELUDE + setup + ' }')
+            page.wait_for_timeout(1500)
+        targets = page.evaluate(HOVER_TARGETS)
+        moved = walking = 0
+        for t in targets:
+            # Residents walk and carts drive: a button that moves with the pointer away is animated, not hover-broken.
+            page.wait_for_timeout(220)
+            still = page.evaluate(HOVER_PROBE, [t['i'], t['x'], t['y']])
+            if still and (abs(still['dx']) > 1 or abs(still['dy']) > 1):
+                walking += 1
+                continue
+            page.mouse.move(t['x'], t['y'])
+            page.wait_for_timeout(220)  # past the 0.15 s button transition
+            probe = page.evaluate(HOVER_PROBE, [t['i'], t['x'], t['y']])
+            if probe and (abs(probe['dx']) > 3 or abs(probe['dy']) > 3 or not probe['under']):
+                moved += 1
+                c.ok(False, f"{name}: «{t['name']}» moves {probe['dx']},{probe['dy']} px on hover"
+                            f"{'' if probe['under'] else ' and leaves the pointer'}")
+        page.mouse.move(1, 1)
+        c.ok(len(targets) > walking, f'{name}: {len(targets) - walking} buttons hovered, {walking} moving on their own skipped')
+        if not moved:
+            c.ok(True, f'{name}: no button moves on hover')
+    context.close()
+    return c
+
+
 def main(argv):
     command = argv[1] if len(argv) > 1 else 'nav'
     try:
@@ -1095,6 +1151,12 @@ def main(argv):
                 checks, report = run_gaps(pw_browser, base, only)
                 if '--json' in argv:
                     print(json.dumps(report, ensure_ascii=False))
+            elif command == 'hover':
+                base = argv[argv.index('--base') + 1].rstrip('/') if '--base' in argv else None
+                if not base:
+                    print('SKIP: hover needs --base URL of a running app')
+                    return 0
+                checks = run_hover(pw_browser, base, argv[argv.index('--only') + 1] if '--only' in argv else None)
             elif command == 'dasha':
                 base = argv[argv.index('--base') + 1].rstrip('/') if '--base' in argv else None
                 if not base:

@@ -98,8 +98,8 @@ export async function render(opts = {}) {
   // random sequence), then the small things standing on a track (trees, bushes, stones, flowers) are taken away.
   const RAILS_PX = !opts.rail ? {} : {
     main: [[3360, 2330], [2900, 2290], [2450, 2240], [2150, 2200], [1960, 2170]],
-    west: [[1960, 2170], [1820, 2280], [1600, 2330], [1380, 2300], [1160, 2255], [980, 2230], [760, 2160], [580, 2040], [440, 1880], [330, 1700], [320, 1500], [410, 1345], [585, 1268]],
-    east: [[1960, 2170], [2100, 2080], [2250, 1995], [2500, 1960], [2760, 1870], [2900, 1720], [2975, 1560], [2990, 1420]],
+    west: [[1960, 2170], [1820, 2280], [1600, 2330], [1380, 2300], [1160, 2255], [980, 2230], [800, 2210], [600, 2150], [400, 2090], [230, 1990], [160, 1820], [180, 1650], [290, 1520], [430, 1410], [585, 1268]],
+    east: [[1960, 2170], [2100, 2080], [2250, 2010], [2450, 1995], [2640, 2040], [2880, 2130], [3060, 2080], [3140, 1950], [3110, 1780], [2980, 1640], [2830, 1560], [2690, 1500]],
   };
   const rails = Object.fromEntries(Object.entries(RAILS_PX).map(([k, pts]) => [k, catmull(pts.map(p => T(...p)))]));
   const RW = 1.7;
@@ -938,9 +938,10 @@ export async function render(opts = {}) {
   for (const id of Object.keys(CAMPS)) claimPx(...festAt(id), 2);   // and the festival dressing too
   wilds();
   groundTiles(); shore(); riverDraw(); mountains(); beyondTrail(); roadsDraw(); if (opts.rail) railsDraw();
+  const cut = [];   // opts.audit: the small props a railway took away, canvas px
   if (opts.rail) {   // small props on a track go; around the village halt a wider yard is kept clear
     const halt = rails.main.slice(rails.main.length - 16);
-    for (let i = items.length - 1; i >= 0; i--) { const at = items[i].at; if (at && (Object.entries(rails).some(([k, l]) => dist(l, ...at) < (k === 'main' ? 1.0 : .8)) || dist(halt, ...at) < 2.4)) items.splice(i, 1); }
+    for (let i = items.length - 1; i >= 0; i--) { const at = items[i].at; if (at && (Object.entries(rails).some(([k, l]) => dist(l, ...at) < (k === 'main' ? 1.0 : .8)) || dist(halt, ...at) < 2.4)) { if (opts.audit) cut.push(toPx(...at)); items.splice(i, 1); } }
   }
   items.sort((a, b) => a.key - b.key); for (const it of items) it.fn();
   for (const [, x, y] of s.win) meta.lights.push(scr({x, y}).concat('window'));   // the village windows the farm's buildings recorded
@@ -998,6 +999,8 @@ export async function render(opts = {}) {
   if (opts.audit) {   // claims over a road (its half width .75) or the river's water; bridges and rails stand there on purpose
     const near = (r, l, m) => l.some(([x, y]) => x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m);
     meta.audit = taken.filter(r => !/timberBridge|railsDraw/.test(r[4])).flatMap(r => [...Object.entries(roads).filter(([, l]) => near(r, l, .75)).map(([k]) => 'road ' + k), ...(near(r, river, RW / 2) ? ['river'] : [])].map(w => ({on: w, box: r.slice(0, 4).map(v => +v.toFixed(2)), px: toPx((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), by: r[4]})));
+    // the railways (opts.rail): every claim within 2 tiles of a line (what it passes by) and the props it took away
+    if (opts.rail) meta.railAudit = {cut, near: taken.filter(r => !/timberBridge|railsDraw/.test(r[4])).flatMap(r => Object.entries(rails).filter(([, l]) => near(r, l, 2)).map(([k]) => ({rail: k, px: toPx((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), size: +Math.max(r[2] - r[0], r[3] - r[1]).toFixed(1), by: r[4]})))};
   }
   return {world: cv.toDataURL('image/png'), meta, size: [W, H]};
 }

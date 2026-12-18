@@ -164,26 +164,29 @@ function textile(s, x0, y0, stage = 2) {
   return g.H + g.R + 30;
 }
 
-/* ---------- the railway: a ballast bank with sleepers and rails, a buffer stop, a level crossing, a semaphore ---------- */
-export const RAIL_Y = 5.35, GAUGE = .32, RAIL_Z = 7.5;   // the near rail at RAIL_Y + GAUGE; wheels stand on z = RAIL_Z
+/* ---------- the railway: a passing loop (разъезд, docs/tasks/FARM_KOMBINAT.md «Железная дорога через всю игру»):
+   the main line runs through along the road on to the cooperative and the village, the loading siding leaves it by a
+   switch at the city end and runs along the platform to a buffer stop; a level crossing over both, a semaphore ---------- */
+export const RAIL_Y = 5.35, GAUGE = .32, RAIL_Z = 7.5;   // the siding: the near rail at RAIL_Y + GAUGE; wheels stand on z = RAIL_Z
+const MAIN_Y = RAIL_Y + .8, SWITCH = [9.0, 11.6];   // the main line's far rail; the siding leaves it between these x
 const rnd = i => { const v = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return v - Math.floor(v) };
 
 function spot(s, x, y, z, col, r = 16) { (s.spots ||= []).push([B.px(x, y), B.py(x, y, z), col, r]) }   // a coloured night light
 
-function crossingRoad(s) {   // the outskirts' own road crosses the spur to the main road (drawn under the bank)
-  B.ground(s, 3.5, 4.7, 4.15, 6.02, '#dbd3ae');
-  B.L(s, 3.5, 4.7, .3, 3.5, 6, .3, 'rgba(150,130,95,.35)', 1); B.L(s, 4.15, 4.7, .3, 4.15, 6, .3, 'rgba(150,130,95,.35)', 1);
+function crossingRoad(s) {   // the outskirts' own road crosses both tracks to the main road (drawn under the banks)
+  B.ground(s, 3.5, 4.7, 4.15, 6.82, '#dbd3ae');
+  B.L(s, 3.5, 4.7, .3, 3.5, 6.8, .3, 'rgba(150,130,95,.35)', 1); B.L(s, 4.15, 4.7, .3, 4.15, 6.8, .3, 'rgba(150,130,95,.35)', 1);
 }
 
-function rails(s, xa = -.4, xb = 12) {
-  const y0 = RAIL_Y, y1 = RAIL_Y + GAUGE, bt0 = y0 - .16, bt1 = y1 + .16, bb0 = y0 - .3, bb1 = y1 + .3, zt = 4;
+function rails(s, xa = -.4, xb = 12, y0 = RAIL_Y) {   // a straight track along x
+  const y1 = y0 + GAUGE, bt0 = y0 - .16, bt1 = y1 + .16, bb0 = y0 - .3, bb1 = y1 + .3, zt = 4;
   // the ballast bank: the near slope, the crest, the end toward the city
   B.Q(s, '#a39a86', [xa, bt1, zt, xb, bt1, zt, xb, bb1, 0, xa, bb1, 0]);
   B.Q(s, '#b5ac97', [xa, bt0, zt, xb, bt0, zt, xb, bt1, zt, xa, bt1, zt]);
   B.Q(s, '#978e7a', [xb, bb0, 0, xb, bt0, zt, xb, bt1, zt, xb, bb1, 0]);
   B.Q(s, '#aaa18c', [xa, bb0, 0, xb, bb0, 0, xb, bt0, zt, xa, bt0, zt]);
   for (let i = 0; i < 260; i++) {   // gravel
-    const x = xa + rnd(i) * (xb - xa), u = rnd(i + 500), onTop = u < .55;
+    const x = xa + rnd(i + y0 * 97) * (xb - xa), u = rnd(i + 500 + y0 * 97), onTop = u < .55;
     const y = onTop ? bt0 + u / .55 * (bt1 - bt0) : bt1 + (u - .55) / .45 * (bb1 - bt1), z = onTop ? zt : zt * (1 - (y - bt1) / (bb1 - bt1));
     s.ellipse(B.px(x, y), B.py(x, y, z), 1.1, .7, rnd(i + 900) < .5 ? '#8d8573' : '#cbc3ae');
   }
@@ -195,6 +198,17 @@ function rails(s, xa = -.4, xb = 12) {
     B.L(s, xa, y - .015, RAIL_Z, xb, y - .015, RAIL_Z, '#e1e4dd', 1.2);
     B.L(s, xa, y + .012, zt + 1.7, xb, y + .012, zt + 1.7, '#474b49', 1.1);   // the foot and its rail plates
   }
+}
+
+function switchTrack(s) {   // the siding's diverging stretch: from the main line at SWITCH[1] to the siding's straight at SWITCH[0]
+  const [xa, xb] = SWITCH, zt = 4, n = 14, at = t => [xa + (xb - xa) * t, RAIL_Y + (MAIN_Y - RAIL_Y) * (3 * t * t - 2 * t * t * t)];
+  const pts = Array.from({length: n + 1}, (_, i) => at(i / n));
+  const side = (d, z) => pts.map(([x, y], i) => { const [a, b] = pts[Math.max(0, i - 1)], [c, e] = pts[Math.min(n, i + 1)], L = Math.hypot(c - a, e - b); return [x - (e - b) / L * d, y + (c - a) / L * d, z]; });
+  const strip = (d0, d1, z0, z1, col, upto = n) => { const A = side(d0, z0), Bq = side(d1, z1); for (let i = 0; i < upto; i++) B.Q(s, col, [...A[i], ...A[i + 1], ...Bq[i + 1], ...Bq[i]]); };
+  const m = GAUGE / 2;   // offsets from the track's middle
+  strip(-m - .3, -m - .16, 0, zt, '#aaa18c', n - 3); strip(-m - .16, m + .16, zt, zt, '#b5ac97');   // the near slope lies under the main bank
+  for (let i = 1; i < n; i += 1) { const A = side(-m - .1, zt), Bq = side(m + .1, zt); B.L(s, ...A[i], ...Bq[i], '#7a5f44', 3); }
+  for (const d of [-m, m]) { const r = side(d, RAIL_Z); for (let i = 0; i < n; i++) { B.L(s, ...r[i], ...r[i + 1], '#5a5f5c', 1.8); B.L(s, r[i][0], r[i][1] - .015, RAIL_Z, r[i + 1][0], r[i + 1][1] - .015, RAIL_Z, '#e1e4dd', 1.1); } }
 }
 
 function bufferStop(s, x) {   // the spur ends at the farm side: a timber stop braced from behind, a striped board facing the track
@@ -220,12 +234,19 @@ function semaphore(s, x, y) {   // a signal mast beside the track with its arm r
   B.L(s, x, y, 30, x, y + .12, 30, '#2f3533', 1.4); B.L(s, x, y + .12, 30, x, y + .12, 6, '#2f3533', 1.2);   // the ladder rail
 }
 
-function crossingDeck(s) {   // planks between and beside the rails, a raised barrier and the St Andrew's cross
-  const xa = 3.55, xb = 4.1, y0 = RAIL_Y, y1 = RAIL_Y + GAUGE;
+function crossingDeck(s, y0 = RAIL_Y) {   // planks between and beside the rails of one track
+  const xa = 3.55, xb = 4.1, y1 = y0 + GAUGE;
   for (const [a, b] of [[y0 - .2, y0 - .03], [y0 + .03, y1 - .03], [y1 + .03, y1 + .2]]) {
     B.Q(s, '#a88a62', [xa, a, RAIL_Z, xb, a, RAIL_Z, xb, b, RAIL_Z, xa, b, RAIL_Z]);
     for (let x = xa + .11; x < xb; x += .11) B.L(s, x, a, RAIL_Z, x, b, RAIL_Z, '#8c7356', .8);
   }
+}
+
+function switchLever(s) {   // beside the main line at the switch: a stand with a weighted handle, painted like the barrier
+  const lx = SWITCH[1] + .6, ly = MAIN_Y + GAUGE + .42;
+  s.shadow(B.px(lx, ly), B.py(lx, ly, 0), 6, 2.5);
+  B.fullBox(s, '#6f7472', lx - .05, ly - .05, lx + .05, ly + .05, 0, 6, '#8a8f8c');
+  B.L(s, lx, ly, 6, lx - .18, ly, 16, '#2f3533', 1.8); B.E(s, lx - .18, ly, 16, 2.4, 2.4, '#c9564a');
 }
 
 function barrier(s) {   // drawn after the buildings: the St Andrew's cross on the far side, the raised barrier on the near side
@@ -236,7 +257,7 @@ function barrier(s) {   // drawn after the buildings: the St Andrew's cross on t
     B.L(s, cx - .14, cy, 34 - k * 8, cx + .14, cy, 34 + k * 8, '#c9564a', 4.2);
     B.L(s, cx - .12, cy, 34 - k * 7, cx + .12, cy, 34 + k * 7, '#f1ece0', 1.6);
   }
-  const x = 4.25, y = RAIL_Y + GAUGE + .55;
+  const x = 4.25, y = MAIN_Y + GAUGE + .5;
   s.shadow(B.px(x, y), B.py(x, y, 0), 8, 3);
   B.fullBox(s, '#6f7472', x - .06, y - .06, x + .06, y + .06, 0, 14, '#8a8f8c');
   B.fullBox(s, '#55595a', x - .09, y - .05, x - .02, y + .05, 10, 18, '#6c7071');   // counterweight
@@ -376,7 +397,7 @@ function kombinatSign(s, x, y, night) {
   for (const k of [-1, 1]) { const px = q.x + k * (w / 2 - 10); s.line(px, q.y, px, top + 4, '#5f4630', 5); s.line(px - 1, q.y - 1, px - 1, top + 4, '#8c6c4a', 2.6) }
   c.fillStyle = '#7a5530'; rrect(c, q.x - w / 2 - 2, top - 2, w + 4, 36, 7); c.fill();
   c.fillStyle = '#ead6a6'; rrect(c, q.x - w / 2, top, w, 32, 6); c.fill();
-  c.textAlign = 'center'; c.font = '700 14px "Segoe UI", sans-serif'; c.fillStyle = night ? '#5a3f22' : '#6b4a28'; c.fillText('Заводская окраина', q.x, top + 15);
+  c.textAlign = 'center'; c.font = '700 14px "Segoe UI", sans-serif'; c.fillStyle = night ? '#5a3f22' : '#6b4a28'; c.fillText('Заводская слобода', q.x, top + 15);
   c.font = 'italic 600 9px "Segoe UI", sans-serif'; c.fillText('комбинаты · фабрика · станция', q.x, top + 27);
 }
 
@@ -393,23 +414,23 @@ function farmSide(s) {
 
 // Fixed places on the land; the game puts the layers together by разряд (each building by its build stage).
 const AT = {canning: [.2, .3], dairy: [4.4, .4], textile: [.3, 3.0], platform: [4.6, 8.6], tank: 4.45, wagon: 6.15, loco: 8.15,
-  semaphore: [10.4, RAIL_Y - .45], sign: [11, 1.2]};
+  semaphore: [12.25, MAIN_Y - .4], sign: [11, 1.2]};
 export const DRAW = {
   land(s) {
-    for (let y = 0; y < 7; y++) for (let x = 0; x < 9; x++) s.tile(x, y, (x + y) % 2 ? '#bfd39e' : '#c6d9a9');
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 9; x++) s.tile(x, y, (x + y) % 2 ? '#bfd39e' : '#c6d9a9');
     for (let y = 0; y < 5; y++) for (let x = 0; x < 9; x++) s.tile(x, y, (x + y) % 2 ? '#d6ceb0' : '#dcd4b6');
-    for (let x = 0; x < 12; x++) s.tile(x, 6, '#dbd3ae');     // the road goes on to the city
+    for (let x = 0; x < 12; x++) s.tile(x, 7, '#dbd3ae');     // the road goes on to the city
   },
   canning: (s, st) => canning(s, ...AT.canning, st),
   dairy: (s, st) => dairy(s, ...AT.dairy, st),
   textile: (s, st) => textile(s, ...AT.textile, st),
-  railway(s) { crossingRoad(s); rails(s); bufferStop(s, -.4); crossingDeck(s); semaphore(s, ...AT.semaphore) },
+  railway(s) { crossingRoad(s); rails(s, -.4, SWITCH[0] + .05); switchTrack(s); rails(s, -.4, 12.6, MAIN_Y); bufferStop(s, -.4); crossingDeck(s); crossingDeck(s, MAIN_Y); semaphore(s, ...AT.semaphore) },
   platform: s => platform(s, ...AT.platform),
   train(s, razryad = 3) { if (razryad >= 2) tankWagon(s, AT.tank); wagon(s, AT.wagon, true); locomotive(s, AT.loco) },   // the milk tank comes with the dairy
-  barrier: s => barrier(s),
-  truck: s => truck(s, 10.1, 6.2, 6, 'boxes'),   // the factory's truck on the road to the city
+  barrier: s => { barrier(s); switchLever(s) },
+  truck: s => truck(s, 10.1, 7.2, 6, 'boxes'),   // the factory's truck on the road to the city
   sign: (s, night = false) => kombinatSign(s, ...AT.sign, night),
-  lamps: s => { for (const x of [1, 3.8, 9.5]) s.lantern(P(x, 6.9)); },
+  lamps: s => { for (const x of [1, 3.8, 9.5]) s.lantern(P(x, 7.9)); },
 };
 
 // razryad: 0 — the canning combine as a pit, 1..3 — the buildings open one by one (the railway comes with разряд 1)
@@ -466,7 +487,7 @@ function sheet(night) {
   if (night) nightLayer(c, s, lit);
   c.strokeStyle = night ? '#4f6a86' : '#9fb88a'; c.setLineDash([6, 8]); c.beginPath(); c.moveTo(640, 40); c.lineTo(640, H - 60); c.stroke(); c.setLineDash([]);
   caption(c, 320, H - 24, 'Ферма — как сейчас', night);
-  caption(c, 1060, H - 24, 'Заводская окраина — новое', night);
+  caption(c, 1060, H - 24, 'Заводская слобода — новое', night);
   return cv.toDataURL('image/png');
 }
 

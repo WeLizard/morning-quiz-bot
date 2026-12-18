@@ -1,5 +1,5 @@
 import {drawTeamZones,teamSprites,smallAnimal,specialDecor,machineAt,resetWalkingGeese,reactWalkingGeese,releaseWalkingGeese,drawTeaArbor,resetLivestock,livestockMoves} from './scene_expansion.js?v=20261213-crew';
-import {drawBuilding,drawUpgrade,drawBadge,drawRoad,drawBirdhouse} from './scene_buildings.js?v=20261213-frames';
+import {drawBuilding,drawUpgrade,drawBadge,drawRoad,drawBirdhouse} from './scene_buildings.js?v=20261218-callings6';
 import {drawTree} from './scene_orchard.js';
 import {reached as decorReached,aura as decorAura} from './decor_buffs.js?v=20261217-buffs';
 import {Minimap,viewRect,overlaps,objectBounds,panToCenter,clampWorldPoint,sortByDepth,spriteSlots,compareDepth,isoInverse,todayFinds} from './scene_map.js';

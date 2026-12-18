@@ -968,3 +968,51 @@ def test_postgres_migration_matches_metadata_and_refuses_to_drop_history(farm_pg
                     sync.execute(sa.text("INSERT INTO farm_village_projects (id,status,stage,need,got) VALUES ('x','soon',0,'{}','{}')"))
                 await connection.run_sync(roundtrip)
     asyncio.run(run_())
+
+
+# ------------------------------------------------------------------------- rank-6 buildings of the callings (FARM_CALLINGS.md)
+async def place(world, name, typ):
+    """Put a calling's building straight on the farm: the build gate is tested in test_farm_callings_buildings.py."""
+    async with world.db.transaction() as unit:
+        farm = await unit.by_account(world.players[name].aid)
+        taken = {(o['x'] + dx, o['y'] + dy) for o in farm['objects'] for dx in range(o.get('w', 1)) for dy in range(o.get('h', 1))}
+        x, y = next((x, y) for y in range(farm['size'] - 2) for x in range(farm['size'] - 2)
+                    if not taken & {(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)})
+        farm['objects'].append(dict(id=f'{typ}-{name}', type=typ, x=x, y=y, w=2, h=2, revision=0, level=1, jobs=[],
+                                    animal=None, animal_job=None))
+        await unit.save(farm)
+
+
+def test_a_stage_a_joinery_owner_put_something_into_works_ten_percent_shorter():
+    async def scenario():
+        w = World()
+        await w.player('a', coins=2_000_000)
+        await w.player('b', coins=2_000_000)
+        await place(w, 'a', 'joinery')
+        await fund_stage(w, 'a')
+        row = await w.project('stalls', raw=True)
+        assert row['got']['_joinery'] == 10 and row['work_until'] == w.now[0] + DAY * 9 // 10
+        assert (await w.build('a'))['projects'][0]['work_total'] == DAY * 9 // 10
+        assert '_joinery' not in (await w.build('b'))['projects'][0]['got']               # a service counter, not a good
+        w.now[0] += DAY * 9 // 10
+        await w.build('b')
+        await fund_stage(w, 'b')                                                          # the next stage: nobody with a joinery
+        row = await w.project('stalls', raw=True)
+        assert row['stage'] == 1 and '_joinery' not in row['got'] and row['work_until'] == w.now[0] + 2 * DAY
+    run(scenario())
+
+
+def test_the_trade_house_gives_five_places_in_the_own_stall():
+    async def scenario():
+        w = World()
+        await w.player('a', items={'bread': 100})
+        await open_rows(w)
+        await place(w, 'a', 'trade_house')
+        bread = ITEMS['bread']['price']
+        assert (await w.build('a'))['rows']['max_lots'] == 5
+        for i in range(5):
+            await w.cmd('a', 'stall_list', {'item': 'bread', 'qty': 1, 'unit_price': bread})
+        with pytest.raises(FarmError) as e:
+            await w.cmd('a', 'stall_list', {'item': 'bread', 'qty': 1, 'unit_price': bread})
+        assert e.value.code == 'stall_full' and 'пяти' not in e.value.message and '5 мест' in e.value.message
+    run(scenario())

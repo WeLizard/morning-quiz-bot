@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 import math
 import sqlalchemy as sa
 
-from . import economy, fair_weekend, tavern, village_effects
+from . import callings, economy, fair_weekend, tavern, village_effects
 from .catalog import ITEMS, CROPS, EXOTIC_BY_FRUIT, FUND_LEVEL, FUND_MARKUP, VILLAGE_GOAL_FLOOR, LEVELS, income_ref, level
 from .domain import FarmError, need, inventory, unbound, event, named
 
@@ -164,7 +164,7 @@ def help_room(row):
     if row.get('status') == 'working':
         # Energy and the fund may already have brought the end down to the MIN_WORK floor: then a help would burn the
         # player's rest for nothing. A help that still takes part of an hour off counts.
-        floor = row['work_until'] - STAGE_WORK[row['stage']] + MIN_WORK
+        floor = row['work_until'] - stage_work(row) + MIN_WORK
         left = -(-max(0, effective_end(row) - floor) // HELP_WORK)
         return 0, min(left, max(0, (HELP_WORK_CAP - got.get('_work', 0)) // HELP_WORK))
     return 0, 0
@@ -195,11 +195,25 @@ def complete(need_, got):
     return all(got.get(k, 0) >= v for k, v in need_.items())
 
 
+def stage_work(row, got=None):
+    """Length of the stage's work: STAGE_WORK, shorter by the joinery's cut when a farm with a «Столярный двор» put something
+    into it while it collected (``got['_joinery']``, percent; callings.stage_cut)."""
+    got = row.get('got') if got is None else got
+    return STAGE_WORK[row['stage']] * (100 - (got or {}).get('_joinery', 0)) // 100
+
+
+def joinery_mark(farm, got):
+    """Mark a collecting stage with the joinery's cut of the farm that just put something into it."""
+    cut = callings.stage_cut(farm)
+    if cut > got.get('_joinery', 0):
+        got['_joinery'] = cut
+
+
 def effective_end(row):
     if row['work_until'] is None:
         return None
     cut = min(row['speedup'], ENERGY_CAP) + row['fund_speed'] + min((row.get('got') or {}).get('_work', 0), HELP_WORK_CAP)
-    return max(row['work_until'] - STAGE_WORK[row['stage']] + MIN_WORK, row['work_until'] - cut)
+    return max(row['work_until'] - stage_work(row) + MIN_WORK, row['work_until'] - cut)
 
 
 def bonus_state(farm):
@@ -308,7 +322,7 @@ async def _resize(unit, farm, account_id, row, now):
     values = dict(need=need_, got=got, version=row['version'] + 1)
     full = complete(need_, got)
     if full:
-        values.update(status='working', work_until=int(now) + STAGE_WORK[row['stage']])
+        values.update(status='working', work_until=int(now) + stage_work(row, got))
     t = unit.t['projects']
     res = await unit.execute(t.update().where(t.c.id == row['id'], t.c.status == 'collecting', t.c.stage == row['stage'],
                                               t.c.version == row['version']).values(**values))
@@ -532,11 +546,12 @@ async def contribute(unit, farm, account_id, data, now):
         new_got[k] = new_got.get(k, 0) + q
     if coins_ok:
         new_got['coins'] = new_got.get('coins', 0) + coins_ok
+    joinery_mark(farm, new_got)
     full = complete(need_, new_got)
     t = unit.t['projects']
     values = dict(got=new_got, version=row['version'] + 1)
     if full:
-        values.update(status='working', work_until=int(now) + STAGE_WORK[row['stage']])
+        values.update(status='working', work_until=int(now) + stage_work(row, new_got))
     res = await unit.execute(t.update().where(t.c.id == pid, t.c.status == 'collecting', t.c.stage == row['stage'],
                                               t.c.version == row['version']).values(**values))
     need(res.rowcount == 1, 'stage_closed', 'Этап уже собран.')
@@ -613,10 +628,11 @@ async def help_crew(unit, farm, account_id, data, now):
         for k, q in share.items():
             got[k] = got.get(k, 0) + q
         got['_help'] = got.get('_help', 0) + 1
+        joinery_mark(farm, got)
         full = complete(row['need'], got)
         values = dict(got=got, version=row['version'] + 1)
         if full:
-            values.update(status='working', work_until=int(now) + STAGE_WORK[row['stage']])
+            values.update(status='working', work_until=int(now) + stage_work(row, got))
         res = await unit.execute(t.update().where(t.c.id == pid, t.c.status == 'collecting', t.c.stage == row['stage'],
                                                   t.c.version == row['version']).values(**values))
         need(res.rowcount == 1, 'stage_closed', 'Этап уже изменился. Обнови ферму.')
@@ -693,7 +709,8 @@ async def stall_list(unit, farm, account_id, data, now):
     need(type(price) is int and item['price'] <= price <= item['price'] * PRICE_MAX_PCT // 100, 'invalid_price',
          'Цена в лавке на площади — от 1 до 1,5 цены товара.', 422)
     mine = await _open_lots(unit, account_id, now)
-    need(len(mine) < STALL_LOTS, 'stall_full', 'В лавке три места. Продай или убери один лот.')
+    lots = callings.stall_lots(farm, STALL_LOTS)
+    need(len(mine) < lots, 'stall_full', f'В лавке {lots} мест{"а" if lots < 5 else ""}. Продай или убери один лот.')
     if mine:
         paid_until = mine[0]['rent_paid_until']
     else:
@@ -808,7 +825,7 @@ async def projection(unit, farm, account_id, now):
             need=r['need'], got={k: v for k, v in r['got'].items() if not k.startswith('_')}, pct=pct,
             help=dict(collect=collect, work=work, share=help_share(r['need'], r['got']) if collect else {},
                       work_seconds=HELP_WORK), work_until=effective_end(r) if r['status'] == 'working' else None,
-            work_total=STAGE_WORK[r['stage']], speedup=r['speedup'], fund_speed=r['fund_speed'],
+            work_total=stage_work(r), speedup=r['speedup'], fund_speed=r['fund_speed'],
             speedup_room=max(0, ENERGY_CAP - r['speedup']), opened_at=r['opened_at'],
             mine=dict(value=mc['value'], share_bp=mc['share_bp'], tier=mc['tier']) if mc else dict(value=0, share_bp=0, tier=0),
             bonus=BONUS_TEXT[pid]))
@@ -858,7 +875,7 @@ async def rows_projection(unit, farm, account_id, now):
     own = [o for o in out if o['mine']]
     return dict(open=True, lots=[o for o in out if not o['mine']], own=own, access=stall_access(farm), rent=rent_for(farm),
                 rent_period=RENT_PERIOD, paid_until=min((r['rent_paid_until'] for r in lots if r['seller_account'] == me), default=None),
-                max_lots=STALL_LOTS, price_min_pct=100, price_max_pct=PRICE_MAX_PCT, commission_pct=COMMISSION_PCT,
+                max_lots=callings.stall_lots(farm, STALL_LOTS), price_min_pct=100, price_max_pct=PRICE_MAX_PCT, commission_pct=COMMISSION_PCT,
                 buys_per_day=BUYS_PER_DAY, level=STALL_LEVEL)
 
 

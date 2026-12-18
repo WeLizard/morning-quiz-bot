@@ -1657,6 +1657,23 @@ for _id, _about in (
     ITEMS[_id]['about'] = _about
 CALLING_GOODS = {cid: [k for k, v in ITEMS.items() if v.get('calling') == cid] for cid in (c['id'] for c in CALLINGS)}
 
+# «Призвания», stage 2, part 2 (FARM_CALLINGS.md §2, owner 2026-12-18): a building of one's own from CALLING_BUILDING_RANK of
+# the main or the second calling, one per farm, drawn by scene_buildings.js. Only buildings whose effect works are here; the
+# nursery, the show yard, the tapestry house and the map tower wait for their mechanics. The innkeeper has no building of his
+# own: the village already has its «Трактир». ``passive``: no recipes, the effect works while the building stands
+# (callings.py: helper_seconds, workshop_seconds, stage_cut, stall_lots).
+CALLING_BUILDING_RANK = 6
+CALLING_BUILDINGS = {}
+for _id, _n, _cid, _about in (
+        ('smithy', 'Кузница', 'mechanic', 'Кузнец куёт инструмент помощникам: всё, что помощники ставят на смене, — работы мастерских '
+                                          'и кормление животных — идёт на 10 % быстрее.'),
+        ('joinery', 'Столярный двор', 'builder', 'Этап стройки деревни, в который ты вложился, идёт на 10 % быстрее, когда начнёт работу.'),
+        ('vigor_lab', 'Лаборатория бодрости', 'energy', 'Мельница, кормоцех и маслобойня на этой ферме работают на 15 % быстрее.'),
+        ('trade_house', 'Торговый дом', 'trader', 'В твоей лавке на Торговых рядах пять мест вместо трёх.')):
+    BUILDINGS[_id] = dict(id=_id, name=_n, cost=150_000, level=50, w=2, h=2, decor=False, calling=_cid,
+                          calling_rank=CALLING_BUILDING_RANK, passive=True, about=_about)
+    CALLING_BUILDINGS[_cid] = _id
+
 # Orchard hooks (FARM_ORCHARD.md; rules in qw_farm/orchard.py): bound goods of the merchant, live since the orchard exists.
 ORCHARD_WIRED = True
 ORCHARD_ROWS = [

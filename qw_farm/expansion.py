@@ -243,6 +243,9 @@ def make_job(obj, recipe, at, speed, job_id, farm=None, site=None):
     base = recipe['seconds'] * level_speed
     if site is not None:
         base = decor_buffs.faster(site, obj, base, {('workshop', obj['type'])})
+        base = callings.workshop_seconds(site, obj['type'], base)
+        if farm is None:                         # a helper's job: no player, so no upkeep stretch (and the smithy's tools)
+            base = callings.helper_seconds(site, base)
     seconds = duration(base, speed, farm)
     return dict(id=job_id, recipe=recipe['id'], starts_at=start, ready_at=start + seconds, seconds=seconds,
                 inputs=deepcopy(recipe_inputs(obj, recipe)), outputs=deepcopy(recipe['outputs']), xp=recipe['xp'], version=VERSION)
@@ -433,6 +436,8 @@ def start_feed(farm, obj, at, speed, player=True):
     from . import decor_buffs
     keys = {('animal', obj['type'])}
     seconds = decor_buffs.faster(farm, obj, seconds, keys)
+    if not player:
+        seconds = callings.helper_seconds(farm, seconds)
     if outputs and decor_buffs.extra(farm, obj, keys, at):
         outputs = dict(outputs)
         first = next(iter(outputs))

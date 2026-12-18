@@ -387,3 +387,18 @@ test('every picture item of the menu has a card in the header strip',async()=>{
   assert.ok([`id:'${DOOR[tab]}'`,`id="${DOOR[tab]}"`,`.id='${DOOR[tab]}'`].some(x=>src.includes(x)),`header card ${DOOR[tab]} is missing`);
  }
 });
+
+test('a calling\'s own building: hidden from other callings, locked below rank 6, once per farm (FARM_CALLINGS stage 2)',async()=>{
+ const N=await load();
+ const cat={crops:{},buildings:{smithy:{id:'smithy',name:'Кузница',level:50,cost:150000,w:2,h:2,calling:'mechanic',calling_rank:6,passive:true}}};
+ const me=(callings)=>({level:60,coins:1e6,callings});
+ const find=(m,objects=[])=>N.catalogEntries(cat,m,objects).find(e=>e.id==='smithy');
+ assert.equal(find(me(null)),undefined);
+ assert.equal(find(me({main:'trader',second:null,all:{trader:{rank:9}}})),undefined);
+ const low=find(me({main:'mechanic',second:null,all:{mechanic:{rank:5}}}));
+ assert.ok(low.locked);assert.equal(low.lock,'С 6-го ранга');
+ const open=find(me({main:'breeder',second:'mechanic',all:{breeder:{rank:8},mechanic:{rank:6}}}));
+ assert.ok(!open.locked&&!open.poor);
+ const twice=find(me({main:'mechanic',second:null,all:{mechanic:{rank:7}}}),[{type:'smithy'}]);
+ assert.ok(twice.locked);assert.equal(twice.lock,'Уже стоит на ферме');
+});

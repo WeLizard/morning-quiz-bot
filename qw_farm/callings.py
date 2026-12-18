@@ -41,6 +41,9 @@ STAR_UPKEEP, STAR_UPKEEP_MAX = 2, 5
 SECOND_RANK = 5
 CRAFT_RANK = CALLING_CRAFT_RANK
 MAP_EVERY, MAP_CUT = 3, 25
+HELPER_CUT, STAGE_CUT, LAB_CUT = 10, 10, 15     # percent: the smithy, the joinery, the vigor lab (stage 2, part 2)
+LAB_SHOPS = ('mill', 'feedmill', 'oil_press')
+STALL_LOTS_TRADE_HOUSE = 5
 GREASE_SECONDS, GREASE_MAX = 86400, 7 * 86400
 BOONS = 'boons'
 BONUS_PM = 10                 # permille per rank of the main calling; the second gets half
@@ -213,6 +216,31 @@ def trip_map(farm):
         return False
     inventory(farm, {'trail_map': 1}, -1)
     return True
+
+
+# ---------------------------------------------------------------- rank-6 buildings: the effect works while the building stands
+def has_building(farm, typ):
+    return any(o['type'] == typ for o in farm.get('objects') or ())
+
+
+def helper_seconds(site, seconds):
+    """The smithy: work a helper starts on this farm (a workshop job, a feeding) is ``HELPER_CUT`` percent shorter."""
+    return seconds * (100 - HELPER_CUT) / 100 if has_building(site, 'smithy') else seconds
+
+
+def workshop_seconds(site, typ, seconds):
+    """The vigor lab: the mill, the feed mill and the oil press of this farm are ``LAB_CUT`` percent faster."""
+    return seconds * (100 - LAB_CUT) / 100 if typ in LAB_SHOPS and has_building(site, 'vigor_lab') else seconds
+
+
+def stage_cut(farm):
+    """The joinery: a village stage this farm puts something into works ``STAGE_CUT`` percent shorter (marks the stage)."""
+    return STAGE_CUT if has_building(farm, 'joinery') else 0
+
+
+def stall_lots(farm, base):
+    """The trade house: more places in the own stall."""
+    return STALL_LOTS_TRADE_HOUSE if has_building(farm, 'trade_house') else base
 
 
 def boons(farm):

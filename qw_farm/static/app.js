@@ -4,7 +4,7 @@ import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
-import {FarmScene,farmLightingAt} from './scene.js?v=20261217-relayout';
+import {FarmScene,farmLightingAt} from './scene.js?v=20261218-callings6';
 import {CATEGORIES,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261218-mow';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
@@ -20,7 +20,7 @@ import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261217-tray';
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
-import * as NAV from './farm_nav.js?v=20261213-coop6';
+import * as NAV from './farm_nav.js?v=20261218-callings6';
 import {renderCooperative,coopFacts} from './coop_view.js?v=20261213-coop10';
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
 import {WINTER as WINTER_CLOTHES} from './winter_outfits.js?v=20261213-winter';
@@ -2469,10 +2469,10 @@ function renderCalling(p){
  else{const star=v.ranks[9]+v.star*(m.stars+1);top.append(meter(m.points-(star-v.star),v.star),el('p',`Звёзды мастерства: ${m.stars}. Следующая — на ${fmt(star)} очков. Первые пять снижают содержание фермы на 2 % каждая.`,'note'));}
  top.append(el('p',`Сейчас: ${callingBonus(main,m.bonus_pm)}${v.upkeep_pct?`, содержание −${v.upkeep_pct} %`:''}.`,'note calling-now'));
  if(m.rank<10){
-  const ol=el('ol',null,'calling-ranks'),steps=[m.rank+1];
+  const ol=el('ol',null,'calling-ranks'),steps=[m.rank+1],home=Object.values(S.catalog.buildings).find(b=>b.calling===main.id);
   if(m.rank+1<v.second_rank)steps.push(v.second_rank);
-  for(const r of [v.craft_rank,4,7,10])if(r>m.rank+1&&!steps.includes(r)&&steps.length<3)steps.push(r);
-  for(const r of steps.sort((a,b)=>a-b)){const li=el('li'),what=[`+${r} %`];if(r===v.second_rank)what.unshift('второе призвание');if(r===4||r===7||r===10)what.push(`титул «${callingTitle(main,r)}»`);if(r===v.craft_rank)what.push(`своё изделие «${callingGoods(main.id).map(itemName).join('», «')}»`);what.push('5 золотых перьев');li.append(el('b',`Ранг ${r}`),el('span',what.join(', ')));ol.append(li);}
+  for(const r of [v.craft_rank,4,home?.calling_rank,7,10])if(r&&r>m.rank+1&&!steps.includes(r)&&steps.length<3)steps.push(r);
+  for(const r of steps.sort((a,b)=>a-b)){const li=el('li'),what=[`+${r} %`];if(r===v.second_rank)what.unshift('второе призвание');if(r===4||r===7||r===10)what.push(`титул «${callingTitle(main,r)}»`);if(r===v.craft_rank)what.push(`своё изделие «${callingGoods(main.id).map(itemName).join('», «')}»`);if(home&&r===home.calling_rank)what.push(`своё здание «${home.name}»`);what.push('5 золотых перьев');li.append(el('b',`Ранг ${r}`),el('span',what.join(', ')));ol.append(li);}
   top.append(el('h3','Следующие ранги','subheading'),ol);
  }
  p.append(top);

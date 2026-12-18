@@ -142,6 +142,8 @@ export function buildingPurpose(type,catalog,hidden=null){
  if(!catalog)return [];
  const buff=catalog.decor_buffs?.[type];   // decor (owner 2026-12-17): every piece has its own buff on its neighbours
  if(buff)return [`${buff.text}.`,'Действует на то, что начинает расти или работать, пока декор стоит рядом. Одинаковые не складываются.'];
+ const own=catalog.buildings?.[type];   // a calling's own building (FARM_CALLINGS.md stage 2): its effect, no recipes
+ if(own?.passive)return [own.about,'Действует, пока здание стоит на ферме.'];
  const items=catalog.items||{},nm=id=>String(items[id]?.name||id).toLowerCase();
  const recipes=Object.values(catalog.recipes||{}).filter(r=>r.building===type&&!hidden?.(r));
  const animals=Object.values(catalog.animals||{}).filter(a=>a.building===type);
@@ -187,7 +189,7 @@ export function categoryOf(o,catalog){
 /** {state:'ready'|'busy'|'idle'|'none', at} — `at` is the earliest ready time of work in progress. */
 export function readyInfo(o,t,catalog){
  const cat=categoryOf(o,catalog);
- if(cat==='decor'||cat==='other')return {state:'none',at:0};
+ if(cat==='decor'||cat==='other'||catalog?.buildings?.[o.type]?.passive)return {state:'none',at:0};   // a calling's own building
  if(cat==='orchard'){const f=o.fruit;if(!f)return {state:'idle',at:0};return f.ready_at<=t?{state:'ready',at:0}:{state:'busy',at:f.ready_at};}
  if(cat==='plots'){
   if(!o.crop)return {state:'idle',at:0};

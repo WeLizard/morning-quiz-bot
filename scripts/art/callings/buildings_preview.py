@@ -32,7 +32,7 @@ NEW_AT = [(3 * (k % 5), 3 + 3 * (k // 5)) for k in range(len(NEW))]   # two rows
 # the farm's own workshops of the same weight (levels 2-38) for the side-by-side sheet
 PEERS = (("mill", "Мельница"), ("bakery", "Пекарня"), ("dairy", "Молочная"), ("oil_press", "Маслобойня"),
          ("smokehouse", "Коптильня"), ("confectionery", "Кондитерская"), ("creamery", "Сыроварня"),
-         ("tea_factory", "Чайная фабрика"), ("coffee_roastery", "Кофейня"))
+         ("tea_factory", "Чайная фабрика"), ("coffee_roastery", "Обжарочная"))
 THUMBS = ((200, 150), (120, 90), (72, 54))   # catalog card, entry info, seed bar / recent (app.js thumbCanvas)
 
 

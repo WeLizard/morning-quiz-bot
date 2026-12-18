@@ -457,6 +457,12 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         need(type(gift_only) is bool,'invalid_command','Некорректный режим размещения.',422)
         need(not gift_only or gift_credit,'farm_reward_decor_unavailable','Этот подарок уже размещён.')
         need(gift_credit or lv>=c['level'],'locked',f'Нужен уровень {c["level"]}.')
+        if c.get('calling'):    # «Призвания», stage 2: a building of one's own from rank 6 of the main or the second calling
+            from . import callings
+            spec=callings.CALLINGS_BY_ID[c['calling']]
+            need(callings.has_rank(me,c['calling'],c['calling_rank']),'calling_locked',
+                 f'«{c["name"]}» строит {spec["name"]} с {c["calling_rank"]}-го ранга.')
+            need(not any(o['type']==typ for o in me['objects']),'calling_building_placed',f'«{c["name"]}» уже стоит на ферме.')
         need(not c.get('secret') or c['secret'] in me['secrets'],'secret_locked','Этот декор нужно сначала найти в кабинете находок.')
         need(gift_credit or not c.get('reward') or economy.reward_allowed(me,typ),
              'reward_locked','Этот декор выдаётся наградой фонда деревни.')

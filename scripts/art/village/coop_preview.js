@@ -156,14 +156,14 @@ function hangar(s, x0, y0, stage = 2) {
 }
 
 /* ---------- truck: in the same isometric axes as the buildings, along x, the cab toward the road to the city ---------- */
-function wheel(s, x, y, z, r = 8) {   // a wheel standing in a Y-plane: a circle sheared onto the wall like the windows
+export function wheel(s, x, y, z, r = 8) {   // a wheel standing in a Y-plane: a circle sheared onto the wall like the windows
   const c = s.c; c.save(); c.translate(B.px(x, y), B.py(x, y, z)); c.transform(1, .5, 0, 1, 0, 0);
   c.fillStyle = '#4d5a52'; c.beginPath(); c.ellipse(0, 0, r, r, 0, 0, Math.PI * 2); c.fill();
   c.fillStyle = '#d6d1ab'; c.beginPath(); c.ellipse(0, 0, r * .45, r * .45, 0, 0, Math.PI * 2); c.fill();
   c.fillStyle = '#8f9a86'; c.beginPath(); c.ellipse(0, 0, r * .18, r * .18, 0, 0, Math.PI * 2); c.fill();
   c.restore();
 }
-function truck(s, x0, y0, load = 6) {
+export function truck(s, x0, y0, load = 6, cargo = 'sacks') {   // cargo: 'sacks' (the coop) or 'boxes' (the factory outskirts)
   const y1 = y0 + .56, bx1 = x0 + 1.02, cx0 = x0 + 1.08, cx1 = x0 + 1.5, hx1 = x0 + 1.72, wood = '#b79163', cab = '#c97f5d';
   s.shadow(B.px(x0 + .86, y0 + .28), B.py(x0 + .86, y0 + .28, 0), 46, 14);
   for (const x of [x0 + .28, x0 + .62, x0 + 1.4]) wheel(s, x, y0 + .04, 8);   // far wheels peek under the chassis
@@ -173,6 +173,7 @@ function truck(s, x0, y0, load = 6) {
   B.top(s, '#9b7a52', x0, y0, bx1, y1, 11);
   for (let i = 0; i < load; i++) {
     const x = x0 + .2 + (i % 3) * .3, y = y0 + .17 + Math.floor(i / 3) * .24, X = B.px(x, y), Y = B.py(x, y, 17);
+    if (cargo === 'boxes') { B.fullBox(s, '#c9a672', x - .12, y - .1, x + .12, y + .1, 11, 24, '#dcc08e'); continue }
     s.ellipse(X, Y, 7.5, 5.5, '#e9e2cf'); s.ellipse(X - 1.5, Y - 1.5, 4.5, 3, '#f7f3e8'); s.line(X - 3, Y - 4.5, X + 3, Y - 4.5, '#c9bfa6', 1.3);
   }
   B.wallY(s, wood, y1, x0, bx1, 10, 22, 22); B.wallX(s, B.sh(wood, -.16), bx1, y0, y1, 10, 22, 22);

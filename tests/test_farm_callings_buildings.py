@@ -46,7 +46,8 @@ def err(code, fn, *a):
 
 
 def test_the_working_buildings_are_one_per_calling_from_rank_6_and_the_innkeeper_has_none():
-    assert CALLING_BUILDINGS == dict(mechanic='smithy', builder='joinery', energy='vigor_lab', trader='trade_house')
+    assert CALLING_BUILDINGS == dict(mechanic='smithy', builder='joinery', energy='vigor_lab', trader='trade_house',
+                                     cartographer='map_tower')
     ids = {c['id'] for c in CALLINGS}
     for cid, typ in CALLING_BUILDINGS.items():
         b = BUILDINGS[typ]
@@ -126,3 +127,15 @@ def test_the_effects_follow_the_building_not_the_calling():
     place(f, 'trade_house')
     place(f, 'joinery')
     assert cl.stall_lots(f, 3) == 5 and cl.stage_cut(f) == 10
+
+
+def test_the_map_tower_makes_friendship_with_the_residents_grow_half_as_fast_again():
+    from qw_farm.catalog import REP_POINTS
+    f = farm()
+    assert cl.rep_gain(f, 0) == 1
+    place(f, 'map_tower')
+    rep, steps = 0, []
+    while rep < REP_POINTS[-1]:
+        rep += cl.rep_gain(f, rep)
+        steps.append(rep)
+    assert steps[:4] == [2, 3, 5, 6] and len(steps) == REP_POINTS[-1] * 2 // 3     # «Друг» after 20 orders, not 30

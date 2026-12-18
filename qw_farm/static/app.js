@@ -2267,7 +2267,7 @@ function renderLandResident(p,id){
  const sm=S.me.star_map?.lands?.[id];
  if(sm&&sm.read<sm.ch)c.append(button(`Новая глава · ${sm.read+1} из 4`,()=>openLand(`story:${id}:${sm.read+1}`),'qw-btn primary wide star-new'));
  else if(sm?.read)c.append(button(`Карта звездочёта · глав ${sm.read} из 4`,()=>openLand(`story:${id}:1`),'qw-btn secondary wide'));
- if(r.next!=null){c.append(meter(r.points,r.next),el('p',`Дружба: ${r.points} из ${r.next} — за каждый выполненный заказ +1.`,'note'));}
+ if(r.next!=null){c.append(meter(r.points,r.next),el('p',g.tower?`Дружба: ${r.points} из ${r.next} — Башня картографа: следующий заказ даст +${g.gain}, потом по очереди +2 и +1.`:`Дружба: ${r.points} из ${r.next} — за каждый выполненный заказ +1.`,'note'));}
  if(g.camp<2&&g.camp_need){
   const {coins=0,...items}=g.camp_need,first=g.camp===0;
   c.append(el('h3',first?'Стоянка · первый этап: срубы и навес':'Стоянка · второй этап: обжить','subheading'));
@@ -2279,7 +2279,7 @@ function renderLandResident(p,id){
  }else if(g.order){
   const o=g.order,raw=Object.entries(o.raw||{}).map(([k,q])=>`${itemName(k)} ×${q}`).join(', ');
   c.append(el('h3','Заказ на сегодня','subheading'),goods({[o.item]:o.qty}));
-  note(`Награда: ${fmt(o.coins)} мон., ${fmt(o.xp)} опыта${raw?`, ${raw}`:''} и +1 к дружбе.`,c);
+  note(`Награда: ${fmt(o.coins)} мон., ${fmt(o.xp)} опыта${raw?`, ${raw}`:''}${o.done?"":` и +${g.gain||1} к дружбе`}.`,c);
   if(o.done)c.append(el('p','Заказ на сегодня выполнен. Новый будет завтра.','note lands-done'));
   else{const why=stock(o.item)<o.qty?`Не хватает: ${itemName(o.item)}.`:'';c.append(button('Отдать',()=>command('land_order',{land:id,day:o.day,item:o.item}),'qw-btn primary wide',!!why));if(why)c.append(el('p',why,'qw-btn-hint'));}
  }

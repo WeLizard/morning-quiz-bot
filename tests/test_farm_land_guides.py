@@ -185,3 +185,20 @@ def test_a_helper_of_the_road_packs_one_bread_less_and_gets_it_back_on_abort():
     f['village_bonus'] = dict(tiers={'road': 1}, open=[])                # the perk works only while the road is open
     cmd(f, 'start_trip', dict(route='flood_meadows', guide=''))
     assert f['inventory']['bread'] == bread - ROUTES['flood_meadows']['inputs']['bread']
+
+
+def test_with_the_map_tower_the_orders_give_two_points_and_one_in_turn():
+    f = farm()
+    f['objects'].append(dict(id='map_tower-1', type='map_tower', x=0, y=0, w=2, h=2, revision=0, level=1, jobs=[],
+                             animal=None, animal_job=None))
+    at = built(f)
+    seen = []
+    for d in range(4):
+        day = at + d * 86400
+        o = project(f, f, day)['land_guides']['flood_meadows']['order']
+        f['inventory'][o['item']] = o['qty']
+        cmd(f, 'land_order', dict(land='flood_meadows', day=o['day'], item=o['item']), day)
+        seen.append(f['land_guides']['flood_meadows']['rep'])
+    assert seen == [2, 3, 5, 6]
+    row = project(f, f, at + 4 * 86400)['land_guides']['flood_meadows']
+    assert row['tower'] is True and row['gain'] == 2                 # 6 points: the next order gives two

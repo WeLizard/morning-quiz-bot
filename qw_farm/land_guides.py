@@ -183,7 +183,8 @@ def deliver(farm, land, day, item, now):
     inventory(farm, o['raw'])
     progression.grant_xp(farm, o['xp'], 'order', now, True, tag='land')
     e['day'] = today
-    e['rep'] += 1
+    from . import callings
+    e['rep'] += callings.rep_gain(farm, e['rep'])   # the map tower: friendship half as fast again
     after = rep_info(e['rep'])
     who = GUIDES[land]['name']
     text = f'{who} благодарит: +{o["coins"]} монет, +{o["xp"]} XP, ' + \
@@ -259,7 +260,9 @@ def public(farm, now):
         if not met(farm, land):
             continue
         e = (farm.get(KEY) or {}).get(land) or dict(camp=0, rep=0, day=None)
+        from . import callings
         row = dict(name=g['name'], who=g['who'], camp=e['camp'], rep=rep_info(e['rep']),
+                   gain=callings.rep_gain(farm, e['rep']), tower=callings.has_building(farm, 'map_tower'),
                    text=g['camp'] if e['camp'] >= 2 else g['hello'])
         if e['camp'] < 2:
             row['camp_need'] = camp_need(farm, land, e['camp'])

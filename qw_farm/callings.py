@@ -243,6 +243,13 @@ def stall_lots(farm, base):
     return STALL_LOTS_TRADE_HOUSE if has_building(farm, 'trade_house') else base
 
 
+def rep_gain(farm, rep):
+    """The map tower: friendship with the residents of the far lands grows half as fast again. An order gives one point;
+    with the tower the orders alternate two and one (two when the points so far divide by three), 1.5 on average, with
+    nothing more to store. The ladder counts ``points >= step``, so a double point never skips a step's reward."""
+    return 2 if has_building(farm, 'map_tower') and rep % 3 == 0 else 1
+
+
 def boons(farm):
     return farm.get(BOONS) or {}
 

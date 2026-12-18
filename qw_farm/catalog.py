@@ -1293,7 +1293,7 @@ def _av(seconds, lv):
 # id, name, price (workshop law, FARM_TEXTILE_CHAIN.md), level, colour, (result id, result name, recipe name)
 DYE_ROWS = [
     ('dye_indigo', 'Индиго', 100, 17, '#3b4f8f', ('indigo_linen', 'Индиго-полотно', 'Окрасить в индиго')),
-    ('dye_madder', 'Марена', 120, 19, '#b0463c', ('madder_linen', 'Мареновое полотно', 'Окрасить мареной')),
+    ('dye_madder', 'Мареновая краска', 120, 19, '#b0463c', ('madder_linen', 'Мареновое полотно', 'Окрасить мареной')),
     ('dye_saffron', 'Шафранная краска', 150, 22, '#e0a93f', ('saffron_linen', 'Шафрановое полотно', 'Окрасить шафраном')),
 ]
 DYES = tuple(r[0] for r in DYE_ROWS)

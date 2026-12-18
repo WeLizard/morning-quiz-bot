@@ -259,11 +259,22 @@ function bearDen(X,Y){// Bear Pukh's den: a half-buried log house under a turf r
   B.cyl(s,x1+.95,y1+.35,.16,0,7,'#9c7a58','#d9bd8a');for(const [dx,dz,c] of [[-.05,7,'#e9e2d0'],[.06,7,'#c9604f'],[0,11,'#e9e2d0']]){B.cyl(s,x1+.95+dx,y1+.35-dx,.05,dz,dz+4,c,'#f6f0e2')}
   B.fullBox(s,'#c9a672',x0+.2,y1+.2,x0+.8,y1+.5,0,6,'#d8b886');['#c25a6a','#e3b04a','#7fa36a','#c25a6a'].forEach((c,k)=>B.cyl(s,x0+.28+k*.15,y1+.35,.045,6,10,c,'#f1ead8'));
  })}
-function bridge(x0,x1,y0,y1){BRIDGES.push([x0,y0,x1,y1]);add(x1+y1+.5,()=>{const Z=8;
- for(const xx of [x0+1.1,x1-1.1])for(const yy of [y0+.15,y1-.15]){const t=P(xx,yy,Z),b=P(xx,yy,-8);s.line(t.x,t.y,b.x,b.y,'#5d4733',3.6);s.ellipse(b.x,b.y,4.6,1.9,'#8fbab0')}
- B.Q(s,'#6c5039',[x1,y0,Z,x1,y1,Z,x1,y1,Z-5,x1,y0,Z-5]);B.Q(s,'#7e6044',[x0,y1,Z,x1,y1,Z,x1,y1,Z-5,x0,y1,Z-5]);
- B.Q(s,'#bb9365',[x0,y0,Z,x1,y0,Z,x1,y1,Z,x0,y1,Z]);for(let xx=x0+.25;xx<x1;xx+=.25)B.L(s,xx,y0,Z,xx,y1,Z,'#8c6a46',1);
- for(const yy of [y0+.05,y1-.05]){for(let i=0;i<=5;i++){const xx=x0+(x1-x0)*i/5;B.L(s,xx,yy,Z,xx,yy,Z+13,'#75583c',2.6)}B.L(s,x0,yy,Z+13,x1,yy,Z+13,'#d3ad78',2);B.L(s,x0,yy,Z+7,x1,yy,Z+7,'#c4a072',1.2)}})}
+// the road bridge over the river, along x: the deck rises from the road on gentle ramps at both ends to Z over the water, so it
+// meets the road instead of hanging over it; painted in short pieces, each sorted by its own front corner, so a thing standing
+// in front of one end covers that end and nothing else (the far lands' bridges do the same)
+function bridge(x0,x1,y0,y1){BRIDGES.push([x0,y0,x1,y1]);const Z=8,RL=1.2,sm=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t)};
+ const zAt=x=>Z*sm((x-x0)/RL)*sm((x1-x)/RL),N=Math.round((x1-x0)/.1),xs=Array.from({length:N+1},(_,i)=>x0+(x1-x0)*i/N),PIECE=6;
+ for(let a=0;a<N;a+=PIECE){const b=Math.min(N,a+PIECE),run=xs.slice(a,b+1),xa=run[0],xb=run[run.length-1];
+  add(xb+y1+.5,()=>{
+   for(const xx of [x0+1.1,x1-1.1])if(xx>=xa&&xx<xb)for(const yy of [y0+.15,y1-.15]){const z=zAt(xx),t=P(xx,yy,z),bt=P(xx,yy,-8);s.line(t.x,t.y,bt.x,bt.y,'#5d4733',3.6);if(inWater(xx,yy))s.ellipse(bt.x,bt.y,4.6,1.9,'#8fbab0')}
+   const rail=(yy,dz,col,w)=>{for(let k=1;k<run.length;k++)B.L(s,run[k-1],yy,zAt(run[k-1])+dz,run[k],yy,zAt(run[k])+dz,col,w)};
+   const posts=yy=>{for(let i=0;i<=5;i++){const xx=x0+(x1-x0)*i/5;if(xx>=xa-1e-6&&xx<xb+(b===N?1e-6:0)){const z=zAt(xx);B.L(s,xx,yy,z,xx,yy,z+13,'#75583c',2.6)}}};
+   // the far railing, the deck with its near beam face and planks, the near railing
+   posts(y0+.05);rail(y0+.05,13,'#d3ad78',2);rail(y0+.05,7,'#c4a072',1.2);
+   for(let k=1;k<run.length;k++){const [u,v]=[run[k-1],run[k]],zu=zAt(u),zv=zAt(v);
+    B.Q(s,'#7e6044',[u,y1,zu,v,y1,zv,v,y1,Math.max(0,zv-5),u,y1,Math.max(0,zu-5)]);B.Q(s,'#bb9365',[u,y0,zu,v,y0,zv,v,y1,zv,u,y1,zu])}
+   for(let xx=x0+.25;xx<x1;xx+=.25)if(xx>=xa&&xx<xb){const z=zAt(xx);B.L(s,xx,y0,z,xx,y1,z,'#8c6a46',1)}
+   posts(y1-.05);rail(y1-.05,13,'#d3ad78',2);rail(y1-.05,7,'#c4a072',1.2)})}}
 function pier(x0,x1,y0,y1){anchor(x1,(y0+y1)/2,'pier land end');anchor(x0,(y0+y1)/2,'pier water end',true);if(inWater(x1+.1,(y0+y1)/2))problems.push('pier does not reach the bank');
  const bx=x0+.85,by=y1+.75;anchor(bx,by,'boat',true);if(!inWater(bx,by))problems.push('boat not on water');
  add(x1+y1,()=>{const Z=5;
@@ -335,7 +346,7 @@ for(const [x,y] of [[14.4,14.6],[23.6,14.4],[14.4,23.6],[23.6,23.6]])flowers(x,y
 for(const [x,y] of [[13.6,18.6],[9,18.6],[6.9,18.6],[-1,18.6],[18.6,13.6],[18.6,9],[18.6,4],[18.6,-1],[15.6,24.6],[15.6,30],[15.6,33.4],[18.4,40],[24.6,15.6],[34,15.6],[39,15.6],[24.6,24.6],[24.6,30],[21.6,34.6],[27,34.6],[33,34.6],[40,34.6],[45,37.4],[29,18.4],[44,15.6],[11.6,21.4],[21.4,11.6],[10,21.4]])lamp(x,y);
 gate(36,36);site('tavern',27.4,42.2,2.8,2.4,'Трактир');site('greenhouse',4.8,9.4,2.6,2.4,'Оранжерея');site('fairground',44.2,29.4,2.6,2.4,'Ярмарка');
 // village details
-bales(43,18.4);haystack(48.6,29);haystack(42.6,31);haystack(32.6,8.6);laundry(12.2,25.0);laundry(28.4,23.0);laundry(17.9,38.6);
+bales(43,18.4);haystack(48.6,29);haystack(42.6,31);haystack(32.6,8.6);laundry(12.2,25.0);laundry(33.2,20.6);laundry(17.9,38.6);
 shed(9.4,28.4);shed(23.2,31.6);shed(32.4,22.2);shed(28,15);playground(36,29.6);well(29.6,24.8);
 fence(9.6,18.3,12.6,18.3);fence(6.6,18.3,8.4,18.3);
 // trees: forest edges, orchards, groves; never on roads, water, plaza or buildings

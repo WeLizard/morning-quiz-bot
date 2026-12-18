@@ -4,7 +4,7 @@ The farm's FarmScene (qw_farm/static/scene.js) paints a farm snapshot in headles
 scene_buildings.js: on the left the farm's existing workshops (garage, Бодрильня, oil press, bakery), on the right the new
 buildings, so style and scale read side by side. Every building is busy (smoke, glow, the saw); frames at 375x812,
 390x844 and 1280x800, day and night, regular and contrast mode, a close-up of each new building (busy day and night,
-idle) and thumbs.png — the catalog miniatures at 200x150, 120x90 and 72x54, drawn the way app.js thumbCanvas does.
+idle) compare_day/night.png — the farm's workshops left, the new nine right — and thumbs.png — the catalog miniatures at 200x150, 120x90 and 72x54, drawn the way app.js thumbCanvas does.
 
     python scripts/art/callings/buildings_preview.py [--out DIR]
 
@@ -29,6 +29,10 @@ NEW = (("nursery", "Питомник"), ("show_yard", "Выставочный д
        ("map_tower", "Башня картографа"), ("joinery", "Столярный двор"), ("smithy", "Кузница"),
        ("vigor_lab", "Лаборатория бодрости"), ("trade_house", "Торговый дом"))
 NEW_AT = [(3 * (k % 5), 3 + 3 * (k // 5)) for k in range(len(NEW))]   # two rows under the old workshops
+# the farm's own workshops of the same weight (levels 2-38) for the side-by-side sheet
+PEERS = (("mill", "Мельница"), ("bakery", "Пекарня"), ("dairy", "Молочная"), ("oil_press", "Маслобойня"),
+         ("smokehouse", "Коптильня"), ("confectionery", "Кондитерская"), ("creamery", "Сыроварня"),
+         ("tea_factory", "Чайная фабрика"), ("coffee_roastery", "Кофейня"))
 THUMBS = ((200, 150), (120, 90), (72, 54))   # catalog card, entry info, seed bar / recent (app.js thumbCanvas)
 
 
@@ -95,6 +99,25 @@ def thumbs(r, path: Path, catalog: dict) -> None:
         raise RuntimeError("thumbs: " + "\n".join(errors))
 
 
+def compare(r, out: Path) -> None:
+    """compare_day.png / compare_night.png: the farm's workshops on the left, the nine new buildings on the right, one scene,
+    one scale, everything at work, a label over each half."""
+    from PIL import Image, ImageDraw
+    objs = [building(k, t, 3 * (k % 3), 9 + 3 * (k // 3)) for k, (t, _) in enumerate(PEERS)]
+    objs += [building(20 + k, t, 9 + 3 * (k % 3), 3 * (k // 3)) for k, (t, _) in enumerate(NEW)]
+    snap = dict(id="calling-compare", name="Ферма", size=18, level=80, server_time=T0, is_owner=True, objects=objs,
+                home_projects={"entries": {}}, coins=0, xp=0)
+    for tag, night, _ in farm.MODES[:2]:
+        path = out / f"compare_{tag}.png"
+        r.shot(path, (1600, 900), snap, night=night, cam={"scale": 1.2, **farm.P(8.5, 8.5)}, motion=True, time=1.3)
+        im = Image.open(path).convert("RGB")
+        d = ImageDraw.Draw(im)
+        for x, text in ((40, "Сейчас в игре: мастерские фермы"), (1000, "Новое: здания 6-го ранга")):
+            d.rounded_rectangle((x - 14, 20, x + 16 + d.textlength(text, font=farm.font(26)), 66), 12, fill=(255, 250, 238))
+            d.text((x, 28), text, fill=(74, 65, 54), font=farm.font(26))
+        im.save(path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / ".local" / "callings-buildings"))
@@ -116,6 +139,7 @@ def main():
                        time=1.3)
             r.shot(out / "close" / f"{typ}_idle.png", (900, 700), snapshot(False), cam=cam)
         thumbs(r, out / "thumbs.png", catalog)
+        compare(r, out)
     print("frames:", out)
     return 0
 

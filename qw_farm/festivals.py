@@ -19,8 +19,9 @@ Commands (owner only, idempotent by ``command_id`` in the service):
   finishing every task of the fair and is never sold.
 
 Decor, saplings and graftings here are COLLECTION/DECOR-ONLY placeholders: ``wired`` is False, ``place`` names the drawing slot
-the designer will fill (farm cell, fence, roof, path, village square, mascot). The orchard does not exist yet: a voucher or a
-graft is only recorded here and flagged ``orchard`` so it can be wired to ``farm['orchard']`` later.
+the designer will fill (farm cell, fence, roof, path, village square, mascot). Orchard lots (a voucher, a graft) are wired with
+the orchard and deliver a warehouse item (``orchard.deliver_festival_good``). A recipe scroll that opens nothing yet is not sold
+(``for_sale``).
 """
 from datetime import date, timedelta
 from functools import lru_cache
@@ -240,9 +241,9 @@ CONTENT = {
             _g('fest_posid_wreath', 'Венок из пряжи на калитку', 'wall', 'fence', 5, 40),
             _g('fest_posid_window', 'Свет в окнах деревни', 'village', 'village', 5, 60, note='ячейка площади'),
             _g('fest_posid_rowan', 'Рябинка в вязаном чехле', 'tree_decor', 'farm1', 10, 150, note='декор, вне лимита сада'),
-            _g('fest_posid_graft', 'Прививка «Яблоня в уютном чехле»', 'graft', 'orchard', 10, 10, note='облик дерева; ждёт сад',
+            _g('fest_posid_graft', 'Прививка «Яблоня в уютном чехле»', 'graft', 'orchard', 10, 10, note='облик дерева',
                wired=ORCHARD_WIRED),
-            _g('fest_posid_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 10, 2, note='ждёт сад', wired=ORCHARD_WIRED,
+            _g('fest_posid_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 10, 2, wired=ORCHARD_WIRED,
                ref='voucher_orchard'),
             _g('fest_posid_snowman', 'Снеговик в шарфе', 'mascot', 'mascot', 12, 200, seller='sonya'),
             _g('fest_posid_lantern', 'Заморский фонарик-клубок', 'curio', 'farm1', 10, 250, seller='magpie',
@@ -280,8 +281,8 @@ CONTENT['new_year'] = dict(
         _g('fest_ny_lights', 'Фонарики вдоль дорожки', 'path', 'path', 8, 90),
         _g('fest_ny_toy', 'Именная ёлочная игрушка', 'village', 'village', 5, 60, note='ячейка площади, на большой ёлке'),
         _g('fest_ny_bullfinch', 'Снегирь', 'mascot', 'mascot', 12, 200, note='ходит за игроком по деревне'),
-        _g('fest_ny_graft', 'Прививка «Яблоня в инее»', 'graft', 'orchard', 16, 10, note='облик дерева; ждёт сад', wired=ORCHARD_WIRED),
-        _g('fest_ny_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 16, 2, note='ждёт сад', wired=ORCHARD_WIRED,
+        _g('fest_ny_graft', 'Прививка «Яблоня в инее»', 'graft', 'orchard', 16, 10, note='облик дерева', wired=ORCHARD_WIRED),
+        _g('fest_ny_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 16, 2, wired=ORCHARD_WIRED,
            ref='voucher_orchard'),
         _g('fest_ny_scarf_post', 'Шарф с оленями на столбик', 'wall', 'fence', 7, 50, seller='sonya'),
         _g('fest_ny_scroll', 'Свиток «Варежки и шарф с оленями»', 'scroll', 'none', 7, 25, seller='sonya',
@@ -315,7 +316,7 @@ CONTENT['maslenitsa'] = dict(
         _g('fest_mas_samovar', 'Самовар с баранками', 'decor', 'farm1', 8, 150),
         _g('fest_mas_effigy', 'Чучело у грядок', 'decor', 'farm1', 5, 80),
         _g('fest_mas_ribbons', 'Ленты на забор', 'wall', 'fence', 5, 40),
-        _g('fest_mas_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 16, 2, note='ждёт сад', wired=ORCHARD_WIRED,
+        _g('fest_mas_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 16, 2, wired=ORCHARD_WIRED,
            ref='voucher_orchard'),
         _g('fest_mas_scroll', 'Свиток «Блины с вареньем»', 'scroll', 'none', 5, 25,
            note='рецепт для пекарни; откроется, когда его подключат'),
@@ -339,7 +340,7 @@ CONTENT['spring_flowers'] = dict(
         _g('fest_flw_tulips', 'Тюльпаны вдоль дорожки', 'path', 'path', 8, 90),
         _g('fest_flw_pots', 'Цветочные горшки', 'decor', 'farm1', 5, 60),
         _g('fest_flw_arch', 'Цветочная арка', 'village', 'village', 5, 60, note='ячейка площади'),
-        _g('fest_flw_graft', 'Прививка «Яблоня в цвету»', 'graft', 'orchard', 16, 10, note='облик дерева; ждёт сад', wired=ORCHARD_WIRED),
+        _g('fest_flw_graft', 'Прививка «Яблоня в цвету»', 'graft', 'orchard', 16, 10, note='облик дерева', wired=ORCHARD_WIRED),
         _g('fest_flw_gift', 'Букет в праздничной упаковке', 'decor', 'farm1', 7, 80, seller='sonya'),
         _g('fest_flw_bulb', 'Заморская луковица «Огненный тюльпан»', 'curio', 'farm1', 10, 250, seller='magpie',
            note='диковинка Сороки'),  # TODO: сама заморская культура, когда появится в каталоге
@@ -393,7 +394,7 @@ CONTENT['cosmonautics'] = dict(
         _g('fest_cosm_scroll', 'Свиток «Космический энергетос»', 'scroll', 'none', 11, 25,
            note='рецепт Пуха для бодрильни; откроется, когда его подключат'),
         _g('fest_cosm_meteor', 'Заморский метеорит', 'curio', 'farm1', 10, 250, seller='magpie', note='диковинка Сороки'),
-        _g('fest_cosm_graft', 'Прививка «Звёздная груша»', 'graft', 'orchard', 16, 10, note='облик груши; ждёт сад', wired=ORCHARD_WIRED),
+        _g('fest_cosm_graft', 'Прививка «Звёздная груша»', 'graft', 'orchard', 16, 10, note='облик груши', wired=ORCHARD_WIRED),
         _g('fest_cosm_flags', 'Звёздные флажки на забор', 'wall', 'fence', 2, 60, source='task:barrel'),
         _g('fest_cosm_birdhouse', 'Ракета-скворечник у сарая', 'decor', 'farm1', 5, 60, source='task:fuel'),
         _g('fest_cosm_stars', 'Карта созвездий над площадью', 'village', 'village', 5, 60, source='task:ration', note='ячейка площади'),
@@ -411,7 +412,7 @@ CONTENT['spring_sowing'] = dict(
         _g('fest_sow_birch', 'Берёзка', 'tree_decor', 'farm1', 8, 120, note='декор, вне лимита сада'),
         _g('fest_sow_birdhouse', 'Скворечник на столбике', 'decor', 'farm1', 5, 60, seller='host'),
         _g('fest_sow_sprouts', 'Первые всходы вдоль дорожки', 'path', 'path', 8, 90, seller='host'),
-        _g('fest_sow_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 16, 2, seller='host', note='ждёт сад', wired=ORCHARD_WIRED,
+        _g('fest_sow_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 16, 2, seller='host', wired=ORCHARD_WIRED,
            ref='voucher_orchard'),
         _g('fest_sow_seeds', 'Заморская «Весенняя смесь» семян', 'curio', 'farm1', 10, 250, seller='magpie', note='диковинка Сороки'),
         _g('fest_sow_rakes', 'Грабли и тачка у сарая', 'decor', 'farm1', 2, 60, source='task:seeds'),
@@ -612,6 +613,12 @@ for _fid in FESTIVALS:
 
 def content(fid):
     return CONTENT.get(fid) or dict(tasks=[], goods=[])
+
+
+def for_sale(g):
+    """A fair lot the shops offer. A recipe scroll that opens no recipe yet (``wired`` False) is not sold: the coins would buy
+    nothing (audit 2026-12-13, FARM_LOOSE_ENDS 1.3). It stays in the content, so wiring a scroll later puts it back on sale."""
+    return g['source'] == 'fair' and (g['kind'] != 'scroll' or g['wired'])
 
 
 def good_of(fid, item):
@@ -884,7 +891,7 @@ def buy(farm, data, now):
     fid, item = data['festival'], data['item']
     need(isinstance(fid, str) and fid in FESTIVALS, 'unknown_festival', 'Такого праздника нет.', 422)
     g = good_of(fid, item) if isinstance(item, str) else None
-    need(g is not None and g['source'] == 'fair', 'unknown_item', 'Этого нет в продаже.', 422)
+    need(g is not None and for_sale(g), 'unknown_item', 'Этого нет в продаже.', 422)
     cur = fair_access(farm, now, fid)
     fair = cur is not None and cur['id'] == fid and cur['phase'] == 'fair'
     if fair:
@@ -988,7 +995,7 @@ def owner_view(farm, now, tower=None):
                  for t in c['tasks']]
         keep = next((g for g in c['goods'] if g['source'] == 'keepsake'), None)
         goods = [_good_view(g, e, lvl, fair_price(farm,g), dict(base_price=price(g),away=g['seller'] == 'magpie' and not cur['magpie']))
-                 for g in c['goods'] if g['source'] == 'fair']
+                 for g in c['goods'] if for_sale(g)]
         view['fair'] = dict(id=cur['id'], name=cur['name'], key=cur['key'], host=cur['host'], magpie=cur['magpie'],
                             ends_at=cur['fair_ends_at'], tasks=tasks, goods=goods, todo=not c['tasks'] and not c['goods'],
                             keepsake=keep and dict(id=keep['id'], name=keep['name'], got=e['keepsake']),
@@ -1009,7 +1016,7 @@ def owner_view(farm, now, tower=None):
             continue
         e = {**blank(), **s.get(last['key'], {})}
         view['past'].append(dict(id=fid, name=FESTIVALS[fid]['name'], key=last['key'], year=last['year'],
-                                 goods=[_good_view(g, e, lvl, past_price(g)) for g in c['goods'] if g['source'] == 'fair'],
+                                 goods=[_good_view(g, e, lvl, past_price(g)) for g in c['goods'] if for_sale(g)],
                                  live=False))
     return view
 

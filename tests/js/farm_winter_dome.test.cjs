@@ -8,9 +8,9 @@ const P={manual_work:true,auto_quality:90,cultures:{
  vineyard:{name:'Виноград',cost:40000,level:32,item:'grape',winter_pause:true},
  tea_garden:{name:'Чайный куст',cost:30000,level:32,item:'tea_leaf',winter_pause:false}}};
 const OFFER={cost:90000,goods:{wood:120}};
-function setup({offer=OFFER,coins=200000,wood=500,season='summer'}={}){
+function setup({offer=OFFER,coins=200000,wood=500,season='summer',humate=0,plan=P}={}){
  const calls=[],notes=[],modals=[],arts=[];
- const ctx={S:{me:{level:46,coins,inventory:{wood},winter_dome:offer,meadow_view:{season}}},
+ const ctx={S:{me:{level:46,coins,inventory:{wood,humate},winter_dome:offer,meadow_view:{season}}},
   el:(tag,text,cls)=>new Node(text,cls),card:(title,sub)=>Object.assign(new Node(title,'card'),{sub}),
   note:(t,parent)=>{notes.push(t);parent?.append(new Node(t,'note'));},
   button:(text,f,cls,disabled=false)=>{const n=new Node(text,cls);n.disabled=!!disabled;n.onclick=f;return n;},
@@ -18,7 +18,7 @@ function setup({offer=OFFER,coins=200000,wood=500,season='summer'}={}){
   displayDate:()=>'1 марта',plantationArt:(...a)=>{arts.push(a);return new Node('art');},startPlantationWork:()=>{},
   modal:(title,text,actions)=>modals.push({title,text,actions}),$:()=>({close(){}})};
  vm.createContext(ctx);vm.runInContext(fn('humateOffer')+fn('domeOffer')+fn('sleepsBeforeHarvest')+fn('plantationCard'),ctx);
- const render=h=>ctx.plantationCard({id:1,revision:4,harvests:0,run:null,prune_ready:false,prune_remaining:0,ready_at:5000,...h},P);
+ const render=h=>ctx.plantationCard({id:1,revision:4,harvests:0,run:null,prune_ready:false,prune_remaining:0,ready_at:5000,...h},plan);
  return {render,calls,notes,modals,arts};
 }
 const domeButton=c=>c.all().find(n=>n.dataset.plantationAction==='dome');
@@ -63,4 +63,19 @@ test('the dome is built only after confirmation with the hectare revision',()=>{
  assert.match(h.modals[0].text,/останется на гектаре/);
  h.modals[0].actions[0].onclick();
  assert.deepEqual(JSON.parse(JSON.stringify(h.calls)),[['build_dome',{plantation:1,revision:4}]]);
+});
+
+// Гумат никто не делает (завода удобрений нет): кнопка, которая никогда не загорится, — пустое обещание.
+const H={...P,humate:{item:'humate',per_hectare:4,bonus:10}};
+const humateButton=c=>c.all().find(n=>n.dataset.plantationAction==='humate');
+test('the humate offer shows only to a farm that holds humate',()=>{
+ const none=setup({plan:H});
+ const c=none.render({crop:'tea_garden',state:'growing'});
+ assert.equal(humateButton(c),undefined);
+ assert.equal(c.all().some(n=>/гумат/i.test(n.textContent||'')),false,'ни кнопки, ни подсказки про завод');
+ const few=setup({plan:H,humate:2});
+ const b=humateButton(few.render({crop:'tea_garden',state:'growing'}));
+ assert.equal(b.disabled,true);
+ const enough=setup({plan:H,humate:4});
+ assert.equal(humateButton(enough.render({crop:'tea_garden',state:'growing'})).disabled,false);
 });

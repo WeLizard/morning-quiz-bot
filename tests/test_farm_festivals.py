@@ -582,7 +582,11 @@ def test_full_festival_run_tasks_keepsake_once_fair_limits_and_past_shop(fid):
     assert F.collection(f)[keep['id']]['count'] == 1
     assert code(f, 'festival_buy', buy(keep['id'], fid), day) == 'unknown_item'
     # fair: every lot once; the second purchase is refused; the Magpie sells on the first fair day
-    sold = [g for g in c['goods'] if g['source'] == 'fair']
+    sold = [g for g in c['goods'] if F.for_sale(g)]
+    for g in c['goods']:
+        if g['source'] == 'fair' and not F.for_sale(g):   # a scroll that opens no recipe yet is not sold for empty coins
+            assert g['kind'] == 'scroll' and not g['wired']
+            assert code(f, 'festival_buy', buy(g['id'], fid), day) == 'unknown_item'
     before = f['coins']
     for g in sold:
         cmd(f, 'festival_buy', buy(g['id'], fid), day)
@@ -747,3 +751,12 @@ def test_the_repair_mark_is_only_valid_on_posidelki_entries():
     F.state(f)['new_year-2027'] = dict(tasks={}, bought={}, rewards={}, keepsake=False, tower=False, repaired=True)
     with pytest.raises(FarmError):
         validate_state(f)
+
+
+def test_no_lot_on_sale_promises_what_the_game_does_not_have():
+    """Audit 2026-12-13 (FARM_LOOSE_ENDS 1.3, 1.4): no lot for coins says «ждёт сад» or «когда его подключат»."""
+    for fid in F.FESTIVALS:
+        for g in F.content(fid)['goods']:
+            assert 'ждёт сад' not in g['note'], g['id']
+            if F.for_sale(g):
+                assert 'подключат' not in g['note'], g['id']

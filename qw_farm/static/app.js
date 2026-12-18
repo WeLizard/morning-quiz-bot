@@ -3929,13 +3929,15 @@ function plantCulture(h,crop,culture,P){
 }
 
 // Humate on a growing season: a fixed number of units per hectare, +N% to this season's harvest, once a season.
+// No workshop makes humate yet (the fertilizer plant of FARM_FERTILIZERS is not built), so the offer shows only to a farm
+// that already holds some: a button that can never light up is a promise the game cannot keep.
 function humateOffer(h,P,actions){
  const H=P.humate;
- if(!H)return;
- const have=S.me.inventory?.[H.item]||0,short=have<H.per_hectare;
+ const have=H?S.me.inventory?.[H.item]||0:0,short=have<(H?.per_hectare||0);
+ if(!H||!have)return;
  const b=button(`Подкормить гуматом · ${H.per_hectare} шт.`,()=>command('fertilize_plantation',{plantation:h.id,revision:h.revision}),'qw-btn secondary wide',short);
  b.dataset.plantationAction='humate';
- actions.append(b,el('p',`+${H.bonus}% к урожаю этого сезона. На складе: ${fmt(have)}${short?' · гумат делают на заводе удобрений':''}.`,'qw-btn-hint'));
+ actions.append(b,el('p',`+${H.bonus}% к урожаю этого сезона. На складе: ${fmt(have)}${short?` · нужно ${H.per_hectare}`:''}.`,'qw-btn-hint'));
 }
 
 // Winter dome over one hectare: offered only once the farm knows the whole blueprint (S.me.winter_dome).

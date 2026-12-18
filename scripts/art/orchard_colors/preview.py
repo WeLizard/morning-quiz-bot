@@ -8,6 +8,8 @@ Sheets: all species and all graft looks in the phases set, fill (early / late) a
 day and night, regular and contrast mode. Frames: a farm with an orchard at 375x812, 390x844 and 1280x800, the same modes.
 
     python scripts/art/orchard_colors/preview.py [--out DIR]
+    python scripts/art/orchard_colors/preview.py --winter   # left = the orchard as now, right = its winter look
+                                                            # (scene.orchardWinter, FARM_ORCHARD.md question 9)
 
 Everything is written under .local/orchard-colors/ (F:), nothing goes into qw_farm/static.
 """
@@ -106,7 +108,7 @@ import {FarmScene} from '/%(base)s/scene.js';
 const cv=document.getElementById('c'),scene=new FarmScene(cv,{iconSheet:'/%(base)s/icons.svg'});
 scene.now=()=>%(t0)d;
 scene.set(window.FARM,window.CATALOG);scene.now=()=>%(t0)d;
-scene.setPaused(true);scene.motion=%(motion)s;
+scene.setPaused(true);scene.motion=%(motion)s;scene.orchardWinter=%(winter)s;
 scene.setLighting(%(light)s);scene.resize();scene.fit();
 const cam=%(cam)s;if(cam){scene.scale=cam.scale;scene.centerOn(cam.x,cam.y)}
 scene.selected=null;scene.draw(%(time)s);
@@ -136,11 +138,12 @@ class Renderer:
         self.browser.close()
         self.pw.stop()
 
-    def shot(self, path: Path, size, farm, *, head=False, night=False, contrast=False, cam=None, time=0, motion=False):
+    def shot(self, path: Path, size, farm, *, head=False, night=False, contrast=False, cam=None, time=0, motion=False, winter=False):
         html = PAGE % dict(attr=' data-qw-contrast="1"' if contrast else "",
                            filter="filter:saturate(1.18) contrast(1.1)" if contrast else "",
                            farm=json.dumps(farm, ensure_ascii=False), catalog=self.catalog,
                            base="head" if head else "static", t0=T0, motion="true" if motion else "false", time=time,
+                           winter="true" if winter else "false",
                            light=json.dumps({"mode": "night" if night else "day", "phase": "night" if night else "day",
                                              "darkness": 1 if night else 0, "warmth": 0}),
                            cam=json.dumps(cam))
@@ -182,15 +185,15 @@ def font(size=15):
     return ImageFont.load_default()
 
 
-def side_by_side(left: Path, right: Path, out: Path, title: str):
+def side_by_side(left: Path, right: Path, out: Path, title: str, labels=("как сейчас", "новое: цвет плодов по виду")):
     from PIL import Image, ImageDraw
     a, b = Image.open(left).convert("RGB"), Image.open(right).convert("RGB")
     gap, top = 16, 34
     img = Image.new("RGB", (a.width + b.width + gap, max(a.height, b.height) + top), "#f3efe2")
     img.paste(a, (0, top)); img.paste(b, (a.width + gap, top))
     d = ImageDraw.Draw(img); f = font()
-    d.text((8, 8), "как сейчас · " + title, fill="#2b2a22", font=f)
-    d.text((a.width + gap + 8, 8), "новое: цвет плодов по виду · " + title, fill="#2b2a22", font=f)
+    d.text((8, 8), f"{labels[0]} · {title}", fill="#2b2a22", font=f)
+    d.text((a.width + gap + 8, 8), f"{labels[1]} · {title}", fill="#2b2a22", font=f)
     img.save(out)
 
 
@@ -235,10 +238,36 @@ def head_static(dst: Path) -> None:
         (dst / name).write_bytes(data)
 
 
+def winter_frames(r: "Renderer", out: Path) -> None:
+    """The farm with its orchard in the everyday look (left) and the winter look (right), same code on both sides."""
+    raw, frames = out / "raw", out / "frames"
+    farm, labels = farm_snapshot(), ("сад как сейчас", "зимний вид сада")
+    shots = [(f"{w}x{h}", (w, h), None if w >= 650 else {"scale": .85, **P(4, 8.5)}) for w, h in VIEWPORTS]
+    shots.append(("orchard_1280x800_zoom", (1280, 800), {"scale": 1.8, **P(3.5, 8.5)}))
+    for name, size, cam in shots:
+        for tag, night, contrast in MODES:
+            stem = f"{name}_{tag}"
+            for winter in (False, True):
+                r.shot(raw / f"{stem}_{'winter' if winter else 'now'}.png", size, farm, night=night, contrast=contrast, cam=cam,
+                       winter=winter)
+            side_by_side(raw / f"{stem}_now.png", raw / f"{stem}_winter.png", frames / f"{stem}.png", stem, labels)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT / ".local" / "orchard-colors"))
-    out = Path(ap.parse_args().out)
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--winter", action="store_true", help="the orchard's winter look next to the everyday one")
+    args = ap.parse_args()
+    out = Path(args.out or ROOT / ".local" / ("orchard-winter" if args.winter else "orchard-colors"))
+    if args.winter:
+        for d in (out / "raw", out / "frames"):
+            d.mkdir(parents=True, exist_ok=True)
+        from qw_farm.catalog import public_catalog  # noqa: E402
+        catalog = json.loads(json.dumps(public_catalog(), ensure_ascii=False))
+        with Renderer(STATIC, catalog) as r:
+            winter_frames(r, out)
+        print("frames:", out / "frames")
+        return 0
     raw, frames, sheets = out / "raw", out / "frames", out / "sheets"
     for d in (raw, frames, sheets):
         d.mkdir(parents=True, exist_ok=True)

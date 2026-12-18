@@ -49,6 +49,25 @@ class ProjectChecksTests(unittest.TestCase):
         return checks.check_push(self.root, io.StringIO(
             f"refs/heads/test {local} refs/heads/test {remote}\n"), remote_name, remote_url)
 
+    def test_alchemy_report_follows_built_html(self):
+        import hashlib, json
+        self.write(checks.ALCHEMY_HTML, "<html>v1</html>\n")
+        built = (self.root / checks.ALCHEMY_HTML).read_bytes()
+        self.write(checks.ALCHEMY_REPORT, json.dumps({"html_sha256": hashlib.sha256(built).hexdigest()}))
+        base = self.commit()
+        self.write(checks.ALCHEMY_HTML, "<html>v2</html>\n")   # edited by hand, the report not rebuilt
+        self.assertTrue(checks.check_worktree(self.root))
+        self.git("add", "--all")
+        self.assertTrue(checks.check_staged(self.root))
+        head = self.commit()
+        self.assertTrue(checks.check_range(self.root, base, head))
+        built = (self.root / checks.ALCHEMY_HTML).read_bytes()   # rebuilt: the report records the file as written
+        self.write(checks.ALCHEMY_REPORT, json.dumps({"html_sha256": hashlib.sha256(built).hexdigest()}))
+        self.assertFalse(checks.check_worktree(self.root))
+        self.assertFalse(checks.check_range(self.root, base, self.commit()))
+        self.write("README.md", "other\n")   # unrelated changes do not read Alchemy
+        self.assertFalse(checks.check_worktree(self.root))
+
     def test_staged_blob_not_worktree(self):
         self.write("domain/model.py", "import telegram\n")
         self.git("add", "domain/model.py")

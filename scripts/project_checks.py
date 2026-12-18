@@ -3,6 +3,8 @@
 import argparse
 import ast
 import difflib
+import hashlib
+import json
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
@@ -11,6 +13,11 @@ ZERO = "0" * 40
 EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 BRIDGE = ("MiniBridge", "Update.de_json", "process_update")
 SOURCE_SUFFIXES = (".py", ".js", ".mjs", ".cjs")
+# Alchemy ships a built single file; its report records that file's hash, and CI rebuilds both
+# (scripts/check_alchemy_build.py). Editing the built file by hand without rebuilding leaves the
+# report stale, and CI then fails on every push (2026-12-13 .. 2026-12-18): caught here, cheaply.
+ALCHEMY_HTML = "web/mini_client/alchemy.html"
+ALCHEMY_REPORT = "minigames/alchemia-1.0/CONTENT_REPORT.json"
 
 
 def git(root, *args, ok=False):
@@ -81,6 +88,21 @@ def check_file(path, old, new, is_new):
     return errors
 
 
+def check_alchemy(changed, read):
+    """The report's html_sha256 must be the hash of the committed alchemy.html; ``read(path)`` gives a file's bytes."""
+    if not {ALCHEMY_HTML, ALCHEMY_REPORT} & set(changed):
+        return []
+    html, report = read(ALCHEMY_HTML), read(ALCHEMY_REPORT)
+    try:
+        recorded = json.loads(report.decode("utf-8")).get("html_sha256")
+    except (ValueError, UnicodeError, AttributeError):
+        return [ALCHEMY_REPORT + ": unreadable"]
+    if recorded != hashlib.sha256(html).hexdigest():
+        return [ALCHEMY_REPORT + ": html_sha256 does not match " + ALCHEMY_HTML
+                + " (rebuild: python minigames/alchemia-1.0/build.py, then copy index.html to " + ALCHEMY_HTML + ")"]
+    return []
+
+
 def check_range(root, base, head):
     changed = paths(git(root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=ACMT", base, head, "--"))
     existing = set(paths(git(root, "ls-tree", "-r", "--name-only", "-z", base)))
@@ -90,6 +112,7 @@ def check_range(root, base, head):
             errors.extend(check_file(path, b"", b"", path not in existing))
             continue
         errors.extend(check_file(path, blob(root, base, path), blob(root, head, path), path not in existing))
+    errors.extend(check_alchemy(changed, lambda path: blob(root, head, path)))
     return errors
 
 
@@ -102,6 +125,7 @@ def check_staged(root):
             errors.extend(check_file(path, b"", b"", path not in existing))
         else:
             errors.extend(check_file(path, blob(root, "HEAD", path), blob(root, "", path), path not in existing))
+    errors.extend(check_alchemy(changed, lambda path: blob(root, "", path)))
     return errors
 
 
@@ -117,6 +141,8 @@ def check_worktree(root):
                 errors.extend(check_file(path, b"", b"", path not in existing))
                 continue
             errors.extend(check_file(path, blob(root, "HEAD", path), file.read_bytes(), path not in existing))
+    modified = paths(git(root, "diff", "--name-only", "-z", "--no-renames", "HEAD", "--", ALCHEMY_HTML, ALCHEMY_REPORT, ok=True))
+    errors.extend(check_alchemy(modified, lambda path: (root / path).read_bytes() if (root / path).is_file() else b""))
     return errors
 
 

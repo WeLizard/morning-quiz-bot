@@ -3,7 +3,8 @@
 The farm's FarmScene (qw_farm/static/scene.js) paints a farm snapshot in headless Chromium with the working tree's
 scene_buildings.js: on the left the farm's existing workshops (garage, Бодрильня, oil press, bakery), on the right the new
 buildings, so style and scale read side by side. Every building is busy (smoke, glow, the saw); frames at 375x812,
-390x844 and 1280x800, day and night, regular and contrast mode, plus a close-up of each new building.
+390x844 and 1280x800, day and night, regular and contrast mode, a close-up of each new building (busy day and night,
+idle) and thumbs.png — the catalog miniatures at 200x150, 120x90 and 72x54, drawn the way app.js thumbCanvas does.
 
     python scripts/art/callings/buildings_preview.py [--out DIR]
 
@@ -24,7 +25,11 @@ import preview as farm  # noqa: E402  (the orchard preview's FarmScene renderer,
 
 T0 = farm.T0
 OLD = (("garage", "Гараж"), ("energy_shop", "Бодрильня"), ("oil_press", "Маслобойня"), ("bakery", "Пекарня"))
-NEW = (("smithy", "Кузница"), ("joinery", "Столярный двор"), ("vigor_lab", "Лаборатория бодрости"))
+NEW = (("nursery", "Питомник"), ("show_yard", "Выставочный двор"), ("tapestry_house", "Гобеленная"), ("inn", "Трактир"),
+       ("map_tower", "Башня картографа"), ("joinery", "Столярный двор"), ("smithy", "Кузница"),
+       ("vigor_lab", "Лаборатория бодрости"), ("trade_house", "Торговый дом"))
+NEW_AT = [(3 * (k % 5), 3 + 3 * (k // 5)) for k in range(len(NEW))]   # two rows under the old workshops
+THUMBS = ((200, 150), (120, 90), (72, 54))   # catalog card, entry info, seed bar / recent (app.js thumbCanvas)
 
 
 def building(i, typ, x, y, busy=True):
@@ -33,13 +38,61 @@ def building(i, typ, x, y, busy=True):
 
 
 def snapshot(busy=True) -> dict:
-    """Old workshops in a column going left-down, the new ones in a row going right-down, a road between them."""
-    objs = [building(k, t, 0, 3 + 3 * k, busy) for k, (t, _) in enumerate(OLD)]
-    objs += [building(10 + k, t, 3 + 3 * k, 0, busy) for k, (t, _) in enumerate(NEW)]
-    objs += [dict(id=f"r{k}", type="road", x=2, y=k, w=1, h=1, revision=0) for k in range(2, 14)]
-    objs += [dict(id=f"q{k}", type="road", x=k, y=2, w=1, h=1, revision=0) for k in range(3, 12)]
-    return dict(id="calling-buildings", name="Ферма", size=14, level=80, server_time=T0, is_owner=True, objects=objs,
+    """Old workshops in the back row, the nine new ones in two rows in front of them, a road along every row."""
+    objs = [building(k, t, 3 * k, 0, busy) for k, (t, _) in enumerate(OLD)]
+    objs += [building(10 + k, t, x, y, busy) for k, ((t, _), (x, y)) in enumerate(zip(NEW, NEW_AT))]
+    objs += [dict(id=f"r{y}-{x}", type="road", x=x, y=y, w=1, h=1, revision=0) for y in (2, 5) for x in range(0, 15)]
+    return dict(id="calling-buildings", name="Ферма", size=15, level=80, server_time=T0, is_owner=True, objects=objs,
                 home_projects={"entries": {}}, coins=0, xp=0)
+
+
+THUMB_PAGE = """<!doctype html><meta charset="utf-8">
+<style>body{margin:0;padding:12px;background:#f4efe2;font:600 13px system-ui;color:#4a4136}
+.row{display:flex;gap:14px;align-items:flex-end;margin-bottom:10px}.cell{display:flex;flex-direction:column;align-items:center;gap:4px}
+canvas{background:#fffaf0;border-radius:10px;box-shadow:0 1px 3px #0002}.name{width:150px}</style>
+<div id="list"></div>
+<script>window.CATALOG=%(catalog)s;window.KINDS=%(kinds)s;window.SIZES=%(sizes)s;</script>
+<script type="module">
+import {FarmScene} from '/static/scene.js';
+const scene=new FarmScene(document.createElement('canvas'),{iconSheet:'/static/icons.svg'});
+scene.set({id:'t',name:'t',size:4,level:80,server_time:0,is_owner:true,objects:[],home_projects:{entries:{}},coins:0,xp:0},window.CATALOG);
+const list=document.getElementById('list');
+for(const [type,name] of window.KINDS){const row=document.createElement('div');row.className='row';
+  const label=document.createElement('div');label.className='name';label.textContent=name;row.append(label);
+  const img=scene.thumb({type,w:2,h:2});
+  for(const [w,h] of window.SIZES){const c=document.createElement('canvas');c.width=w;c.height=h;   // app.js thumbCanvas
+    const g=c.getContext('2d'),k=Math.min(w/img.width,h/img.height),dw=img.width*k,dh=img.height*k;g.drawImage(img,(w-dw)/2,h-dh,dw,dh);
+    const cell=document.createElement('div');cell.className='cell';cell.append(c);row.append(cell)}
+  list.append(row)}
+window.__done=true;
+</script>"""
+
+
+def thumbs(r, path: Path, catalog: dict) -> None:
+    """The catalog miniatures: scene.thumb() fitted the way app.js thumbCanvas does it, old workshops first for scale."""
+    kinds = list(OLD) + list(NEW)
+    html = THUMB_PAGE % dict(catalog=json.dumps(catalog, ensure_ascii=False), kinds=json.dumps(kinds, ensure_ascii=False),
+                             sizes=json.dumps(THUMBS))
+    page = r.browser.new_page(viewport={"width": 640, "height": 40 + 164 * len(kinds)}, device_scale_factor=1)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    def handle(route):
+        url = route.request.url[len(farm.ORIGIN):].split("?")[0]
+        if url == "/thumbs.html":
+            return route.fulfill(body=html, content_type="text/html")
+        p = STATIC / url[len("/static/"):] if url.startswith("/static/") else None
+        if p and p.is_file():
+            return route.fulfill(body=p.read_bytes(), content_type=farm.harness.TYPES.get(p.suffix, "application/octet-stream"))
+        return route.fulfill(status=404, body="")
+
+    page.route(farm.ORIGIN + "/**", handle)
+    page.goto(farm.ORIGIN + "/thumbs.html")
+    page.wait_for_function("window.__done === true", timeout=30000)
+    page.screenshot(path=str(path), full_page=True)
+    page.close()
+    if errors:
+        raise RuntimeError("thumbs: " + "\n".join(errors))
 
 
 def main():
@@ -53,16 +106,16 @@ def main():
     with farm.Renderer(STATIC, catalog) as r:
         busy = snapshot()
         for w, h in farm.VIEWPORTS:
-            cam = {"scale": .9 if w < 650 else 1.25, **farm.P(4, 3)}
+            cam = {"scale": .62 if w < 650 else 1.0, **farm.P(7.5, 4.5)}
             for tag, night, contrast in farm.MODES:
                 r.shot(out / f"{w}x{h}_{tag}.png", (w, h), busy, night=night, contrast=contrast, cam=cam, motion=True, time=1.3)
-        for k, (typ, _) in enumerate(NEW):
+        for (typ, _), (x, y) in zip(NEW, NEW_AT):
+            cam = {"scale": 3, **farm.P(x + 1, y + 1)}
             for tag, night, contrast in farm.MODES[:2]:
-                cam = {"scale": 3, **farm.P(4 + 3 * k, 1)}
                 r.shot(out / "close" / f"{typ}_{tag}.png", (900, 700), busy, night=night, contrast=contrast, cam=cam, motion=True,
                        time=1.3)
-            cam = {"scale": 3, **farm.P(4 + 3 * k, 1)}
             r.shot(out / "close" / f"{typ}_idle.png", (900, 700), snapshot(False), cam=cam)
+        thumbs(r, out / "thumbs.png", catalog)
     print("frames:", out)
     return 0
 

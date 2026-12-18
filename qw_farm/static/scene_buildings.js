@@ -964,7 +964,7 @@ function energyShop(s,o){
   s.line(px(kx,ky)-2,py(kx,ky,13),px(g.x1+.04,ty+.12)+3,py(g.x1+.04,ty+.12,6),'#5f6b5e',1.6);
   fullBox(s,'#b48f63',kx+.12,ky-.42,kx+.42,ky-.14,0,8,'#c9a57a');fullBox(s,'#c9a672',kx+.15,ky-.4,kx+.39,ky-.16,8,15,'#d8b886');
   return g.H+g.R+30}
-/* ---------- rank-6 calling buildings (FARM_CALLINGS.md stage 2, §2): Кузница, Столярный двор, Лаборатория бодрости ---------- */
+/* ---------- rank-6 calling buildings (FARM_CALLINGS.md stage 2, §2): all nine, one per calling ---------- */
 /* Fieldstone joints on the lit (y) and shaded (x) walls: staggered courses so the wall reads as laid stone, not a plaster box. */
 function stoneWalls(s,x0,y0,x1,y1,H,col){const j=sh(col,-.24);
   for(let z=6,r=0;z<H-1;z+=5,r++){L(s,x0,y1,z,x1,y1,z,j,.8);L(s,x1,y0,z,x1,y1,z,sh(j,-.1),.8);
@@ -1040,15 +1040,6 @@ function vigorLab(s,o){const work=!!o.jobs?.length,t=s.time||0;
   ground(s,o.x+.02,o.y+.02,o.x+o.w-.02,o.y+o.h-.02,'rgba(214,190,150,.42)');
   // both shadows go down before the tower and the house, so neither darkens the other's walls
   shadowAt(s,g.x0,g.y0,g.x1,g.y1);
-  // glass tower at the back right: an octagon of panes with a copper-ribbed glass cap
-  const cx=o.x+o.w-.5,cy=o.y+.52;
-  s.shadow(px(cx,cy)-2,py(cx,cy,0),20,8);
-  T.cx=cx;T.cy=cy;T.n=8;T.rot=PI/8;T.r0=.34;T.r1=.34;T.z0=0;T.z1=9;octBody(s,'#b8735a');
-  T.z0=9;T.z1=40;octBody(s,'#bcd9d4',[18,28]);
-  for(let k=0;k<8;k++){const a=T.rot+k*PI/4;if(Math.cos(a)+Math.sin(a)<-.3)continue;L(s,cx+.34*Math.cos(a),cy+.34*Math.sin(a),9,cx+.34*Math.cos(a),cy+.34*Math.sin(a),40,'#c98c5a',1.2)}
-  octTop(s,'#cfe6e1',.34,40);cone(s,'#a9d0c9',.4,40,58,2);L(s,cx,cy,58,cx,cy,64,'#c98c5a',1.6);E(s,cx,cy,65,2.2,2.2,'#e8b54a');
-  // green sprouts and flasks seen through the glass
-  for(const [dx,dy,z,col] of [[-.12,.18,20,'#86ad70'],[.14,.12,21,'#79a85f'],[0,.24,24,'#e8b54a'],[.1,.04,30,'#c25a6a']])E(s,cx+dx,cy+dy,z,2.4,2.4,col);
   body(s,g);
   const Y=g.y1,xm=(g.x0+g.x1)/2;
   boards(s,'y',Y,g.x0,g.x1,1,8,3,'rgba(120,60,40,.22)');boards(s,'x',g.x1,g.y0,g.y1,1,8,3,'rgba(100,50,35,.22)');
@@ -1062,6 +1053,18 @@ function vigorLab(s,o){const work=!!o.jobs?.length,t=s.time||0;
   E(s,sx,Y+.02,25,3.6,3.4,'#a9d0c9');Q(s,'#a9d0c9',[sx-.03,Y+.02,27,sx+.03,Y+.02,27,sx+.03,Y+.02,29.4,sx-.03,Y+.02,29.4]);
   Q(s,'#e8b54a',[sx+.02,Y+.03,27.6,sx-.05,Y+.03,25,sx,Y+.03,25.3,sx-.03,Y+.03,23,sx+.05,Y+.03,25.8,sx,Y+.03,25.5]);
   roofOf(s,g);
+  // glass tower right of the shop: it stands nearer the viewer than the shaded wall, so it is drawn after the house: an octagon of panes with a copper-ribbed glass cap
+  const cx=o.x+o.w-.5,cy=o.y+.52;
+  s.shadow(px(cx,cy)-2,py(cx,cy,0),20,8);
+  T.cx=cx;T.cy=cy;T.n=8;T.rot=PI/8;T.r0=.34;T.r1=.34;T.z0=0;T.z1=9;octBody(s,'#b8735a');
+  // inside first (the far panes, a shelf of sprouts and tonic flasks), then the near panes as clear glass over it
+  T.z0=9;T.z1=40;octBody(s,'#8fb8b1');
+  cyl(s,cx,cy,.17,9,15,'#9a7550','#b48a62');
+  for(const [dx,dy,z,r,col] of [[-.07,0,19,3.6,'#79a85f'],[.07,.02,18.5,3.4,'#86ad70'],[0,.06,22,3.8,'#9cc27e'],[-.04,.05,25,1.8,'#e7a0b0'],[.05,.06,24,1.7,'#f0c75a']])E(s,cx+dx,cy+dy,z,r,r*.9,col);
+  for(const [dx,dy,col] of [[-.1,.1,'#c25a6a'],[.1,.1,'#6fa3c0']]){cyl(s,cx+dx,cy+dy,.035,15,18,col);L(s,cx+dx,cy+dy,18,cx+dx,cy+dy,20.5,'#eef3ee',1.1)}
+  s.c.save();s.c.globalAlpha=.3;octBody(s,'#e4f3f0',[18,28]);s.c.restore();
+  for(let k=0;k<8;k++){const a=T.rot+k*PI/4;if(Math.cos(a)+Math.sin(a)<-.3)continue;L(s,cx+.34*Math.cos(a),cy+.34*Math.sin(a),9,cx+.34*Math.cos(a),cy+.34*Math.sin(a),40,'#c98c5a',1.2)}
+  octTop(s,'#cfe6e1',.34,40);cone(s,'#a9d0c9',.4,40,58,2);L(s,cx,cy,58,cx,cy,64,'#c98c5a',1.6);E(s,cx,cy,65,2.2,2.2,'#e8b54a');
   // copper still in the yard: pot on a little stove, a swan-neck pipe to a cooling coil over a jar
   const kx=g.x1+.36,ky=Y+.2;
   fullBox(s,'#7d6a58',kx-.13,ky-.13,kx+.13,ky+.13,0,6,'#8f7b68');Q(s,work?'#ffb35c':'#5a4a3e',[kx-.06,ky+.13,1.5,kx+.06,ky+.13,1.5,kx+.06,ky+.13,4.5,kx-.06,ky+.13,4.5]);
@@ -1075,6 +1078,197 @@ function vigorLab(s,o){const work=!!o.jobs?.length,t=s.time||0;
   const bx=g.x0+.66,by=Y+.24;fullBox(s,'#c9a672',bx-.16,by-.12,bx+.16,by+.12,0,6,'#d8b886');
   for(let k=0;k<3;k++)cyl(s,bx-.09+k*.09,by,.035,6,11,'rgba(190,220,215,.9)','#f1ead8');
   return 64+20}
+
+/* Rosette ribbon facing the viewer: a pleated ring with two tails, centre at world (x,y,z), radius r in px. */
+function rosette(s,x,y,z,r,ring,mid){const X=px(x,y),Y=py(x,y,z),tail=sh(ring,-.18);
+  for(const d of [-1,1])s.poly([{x:X+d*r*.2,y:Y},{x:X+d*r*.85,y:Y+r*1.9},{x:X+d*r*.5,y:Y+r*1.55},{x:X+d*r*.2,y:Y+r*1.95}],tail);
+  for(let k=0;k<12;k++){const a=k*PI/6;s.ellipse(X+Math.cos(a)*r*.7,Y+Math.sin(a)*r*.7,r*.36,r*.36,ring)}
+  s.ellipse(X,Y,r*.62,r*.62,sh(ring,.2));s.ellipse(X,Y,r*.4,r*.4,mid)}
+/* A string of flags sagging between two world points; with wind the flags flutter a little. */
+function pennants(s,x1,y1,z1,x2,y2,z2,cols,n,wind){const at=f=>{const x=x1+(x2-x1)*f,y=y1+(y2-y1)*f;return [px(x,y),py(x,y,z1+(z2-z1)*f-Math.sin(f*PI)*4)]};
+  const c=s.c;c.beginPath();for(let k=0;k<=12;k++){const [X,Y]=at(k/12);if(k)c.lineTo(X,Y);else c.moveTo(X,Y)}c.strokeStyle='#7a6a55';c.lineWidth=.8;c.stroke();
+  for(let k=0;k<n;k++){const [X,Y]=at((k+.5)/n),w=wind?Math.sin(wind+k)*.8:0;s.poly([{x:X-2.4,y:Y},{x:X+2.4,y:Y},{x:X+w,y:Y+5.4}],cols[k%cols.length])}}
+/* Watering can standing on the ground. */
+function wateringCan(s,x,y,col='#7f9aa6'){cyl(s,x,y,.07,0,6,col,sh(col,.18));L(s,x+.05,y-.03,3,x+.16,y-.12,8,sh(col,-.1),1.4);s.c.beginPath();s.c.arc(px(x,y),py(x,y,8),2.4,PI,0);s.c.strokeStyle=sh(col,-.2);s.c.lineWidth=1;s.c.stroke()}
+
+/* Питомник (Селекционер): a glasshouse full of seedlings, raised beds of crossed flowers in front, pots and a can at the side. */
+function nursery(s,o){const work=!!o.jobs?.length;
+  const g=gparams({x0:o.x+.14,y0:o.y+.14,x1:o.x+o.w-.34,y1:o.y+o.h-.96,H:20,col:'#cfe6de',roof:'#b3d7cd',base:'#a9865f',baseH:5,corner:'#f6f3e8',axis:'x',prof:GABLE,R:15,ov:.04,trim:'#f6f3e8'},{});
+  ground(s,o.x+.02,o.y+.02,o.x+o.w-.02,o.y+o.h-.02,'rgba(186,206,150,.42)');
+  body(s,g);
+  const Y=g.y1,X=g.x1,green=['#86ad70','#6f9c5a','#9cc27e'],bloom=['#e7a0b0','#f0c75a','#d97a8e','#f3e6c4'];
+  // seedlings behind the glass, a grow light warming them while the breeder works
+  hearthGlow(s,(g.x0+g.x1)/2,Y,13,work,9);
+  for(let k=0,u=g.x0+.07;u<X-.04;u+=.1,k++){E(s,u,Y,8+(k%2),2.8,2.3,green[k%3]);if(k%3===1)E(s,u,Y,11.5,1.6,1.6,bloom[k%4])}
+  for(let k=0,v=g.y0+.07;v<Y-.04;v+=.1,k++)E(s,X,v,8+(k%2),2.4,2.2,sh(green[k%3],-.12));
+  // glazing bars
+  for(let u=g.x0+.2;u<X-.05;u+=.2)L(s,u,Y,g.baseH,u,Y,g.H,'#f6f3e8',1.2);L(s,g.x0,Y,13,X,Y,13,'#f6f3e8',1);
+  for(let v=g.y0+.2;v<Y-.05;v+=.2)L(s,X,v,g.baseH,X,v,g.H,'#e9e6da',1.2);L(s,X,g.y0,13,X,Y,13,'#e9e6da',1);
+  doorX(s,X,(g.y0+g.y1)/2,.24,14,'#bcd9d0','#f6f3e8');
+  roofOf(s,g);
+  // a stack of clay pots and a watering can at the shaded side
+  for(let k=0;k<3;k++)cyl(s,X+.2,g.y0+.3,.07-k*.008,k*3.2,k*3.2+3.6,'#c0704f','#9a5238');
+  wateringCan(s,X+.22,g.y0+.66);
+  // sign: a pot with a sprout that blooms in two colours, on a post at the lit corner
+  const sx=o.x+.2,sy=o.y+o.h-.3;L(s,sx,sy,0,sx,sy,20,'#8a6440',1.8);Q(s,'#f3e6c4',[sx+.02,sy,13,sx+.42,sy,13,sx+.42,sy,22,sx+.02,sy,22],'#8a6440',1);
+  Q(s,'#c0704f',[sx+.14,sy+.01,14,sx+.3,sy+.01,14,sx+.32,sy+.01,17,sx+.12,sy+.01,17]);L(s,sx+.22,sy+.01,17,sx+.22,sy+.01,20,'#6f9a55',1.2);
+  E(s,sx+.18,sy+.01,20.4,1.7,1.5,'#e7a0b0');E(s,sx+.26,sy+.01,20.4,1.7,1.5,'#f0c75a');
+  // raised beds of crossed flowers with white name tags
+  planter(s,o.x+.52,Y+.22,.86,['#e7a0b0','#f0c75a','#d97a8e']);planter(s,o.x+.52,Y+.5,.86,['#f3e6c4','#e7a0b0','#9cc27e']);
+  for(const [x,y] of [[o.x+.7,Y+.29],[o.x+1.16,Y+.57]]){L(s,x,y,4,x,y,10,'#e8e2d2',1);Q(s,'#fbf7ea',[x-.04,y,10,x+.04,y,10,x+.04,y,13,x-.04,y,13])}
+  return g.H+g.R+30}
+
+/* Выставочный двор (Заводчик): a judges' pavilion with a prize rosette, a sanded show ring with the winners' podium, flags. */
+function showYard(s,o){const work=!!o.jobs?.length,t=s.time||0;
+  ground(s,o.x+.02,o.y+.02,o.x+o.w-.02,o.y+o.h-.02,'rgba(205,190,140,.4)');
+  const g=gparams({x0:o.x+.14,y0:o.y+.14,x1:o.x+.84,y1:o.y+.9,H:20,col:'#f1e4c6',roof:'#b9584a',base:'#a98a66',baseH:4,corner:'#fbf3df',axis:'y',prof:GABLE,R:14,ov:.08,trim:'#f3ead2'},{});
+  const ra=o.x+1.0,rb=o.x+o.w-.1,rc=o.y+.18,rd=o.y+o.h-.1;
+  ground(s,ra,rc,rb,rd,'#dcc79a');
+  // flag pole at the back corner of the ring; the flag string runs to the pavilion ridge
+  L(s,rb,rc,0,rb,rc,40,'#8a6440',1.8);E(s,rb,rc,41,1.6,1.6,'#e8b54a');
+  rail(s,ra,rc,rb,rc,9,'#f3ead2');
+  body(s,g);const Y=g.y1;
+  doorY(s,Y,g.x0+.2,.24,13,'#8f6a4a','#fbf3df');winX(s,g.x1,(g.y0+g.y1)/2,9,.3,7);
+  roofOf(s,g);
+  awning(s,g.x0+.36,g.x1+.02,Y,15,.16,5,'#b9584a','#f6eedb',4);
+  rosette(s,g.x0+.58,Y+.18,22,5,'#4f7fb5','#e8b54a');
+  pennants(s,(g.x0+g.x1)/2,Y+.08,g.H+g.R-2,rb,rc,38,['#c25a6a','#e8b54a','#4f7fb5','#7fa36a'],8,work&&s.motion!==false?t*3:0);
+  // winners' podium: second, first and third place, a cup on the top step
+  const pc=o.y+1.02;
+  for(const [x0,x1,h,col] of [[1.16,1.4,8,'#c3c9cf'],[1.4,1.64,13,'#e8b54a'],[1.64,1.88,5,'#c9895a']])fullBox(s,col,o.x+x0,pc-.14,o.x+x1,pc+.14,0,h,sh(col,.2));
+  const cx=o.x+1.52;cyl(s,cx,pc,.04,13,15,'#c99a3a');cyl(s,cx,pc,.03,15,18,'#d9a640');E(s,cx,pc,20,3.4,1.8,'#e8b54a');E(s,cx,pc,20.4,2.4,1.1,'#f6d98a');
+  // hay bale seat for the spectators in front of the pavilion
+  bale(s,o.x+.4,o.y+1.5,.3,9);
+  yardFence(s,ra,rb,rc,rd,'#f3ead2',9);
+  return g.H+g.R+40}
+
+/* Гобеленная (Красильщик-ткач): a plum-roofed weaving house with the loom in its big window, dyed skeins drying on a rack,
+   a finished tapestry on a frame in the yard. */
+function tapestryHouse(s,o){const work=!!o.jobs?.length,t=s.time||0;
+  const yarn=['#c25a6a','#e3b04a','#5f7fb5','#7fa36a','#9a6aa8'];
+  const g=gparams({x0:o.x+.14,y0:o.y+.14,x1:o.x+o.w-.76,y1:o.y+o.h-.66,H:30,col:'#ece2d2',roof:'#7a5a8e',base:'#9a7e6c',baseH:5,corner:'#f7f0e2',axis:'y',prof:GAMBREL,R:20,ov:.1,trim:'#d9cbe3'},{});
+  ground(s,o.x+.02,o.y+.02,o.x+o.w-.02,o.y+o.h-.02,'rgba(206,190,200,.4)');
+  body(s,g);
+  const Y=g.y1,xm=(g.x0+g.x1)/2;
+  // the loom seen through the big window: coloured warp threads on two beams
+  // the big window stands left of the tapestry frame, the door is round the corner on the shaded wall
+  const wx=g.x0+.38;winY(s,Y,wx,7,.46,17,'#c9dad9','#f7f0e2');
+  for(let k=0,u=wx-.18;u<wx+.19;u+=.05,k++)L(s,u,Y+.005,9,u,Y+.005,22,yarn[k%5],1.1);
+  L(s,wx-.21,Y+.01,9,wx+.21,Y+.01,9,'#8a6440',1.6);L(s,wx-.21,Y+.01,22,wx+.21,Y+.01,22,'#8a6440',1.6);
+  doorX(s,g.x1,Y-.42,.24,15,'#6f5a80','#f7f0e2');
+  winX(s,g.x1,g.y0+.3,14,.24,8,'#c9dad9','#f7f0e2');
+  // sign: a shuttle with a thread on an iron bracket at the lit corner
+  L(s,g.x0+.04,Y,27,g.x0-.24,Y,27,'#4b4f56',1.6);const sx=g.x0-.16;L(s,sx-.1,Y,27,sx-.1,Y,24,'#4b4f56',.8);L(s,sx+.1,Y,27,sx+.1,Y,24,'#4b4f56',.8);
+  Q(s,'#f7f0e2',[sx-.16,Y+.01,19,sx+.16,Y+.01,19,sx+.16,Y+.01,24,sx-.16,Y+.01,24],'#7a5a8e',1);
+  Q(s,'#a8774c',[sx-.12,Y+.02,21.5,sx-.04,Y+.02,22.6,sx+.06,Y+.02,22.6,sx+.12,Y+.02,21.5,sx+.06,Y+.02,20.4,sx-.04,Y+.02,20.4]);L(s,sx-.14,Y+.02,21,sx+.14,Y+.02,22,'#c25a6a',.9);
+  roofOf(s,g);
+  // rack of dyed skeins at the shaded side (in front of the shaded wall, so after the house)
+  const rx=o.x+o.w-.36,r0=o.y+.22,r1=o.y+.78;
+  for(const y of [r0,r1])L(s,rx,y,0,rx,y,21,'#8a6440',2);L(s,rx,r0,21,rx,r1,21,'#8a6440',1.8);
+  for(let k=0,v=r0+.1;v<r1-.05;v+=.12,k++){const sw=work&&s.motion!==false?Math.sin(t*2+k)*.012:0;L(s,rx,v,20.5,rx+sw,v,11,yarn[k%5],3.4);L(s,rx,v,20.5,rx+sw,v,11,'rgba(255,255,255,.18)',1)}
+  // the finished tapestry on its frame in the yard: bands, a diamond and a fringe
+  const f0=o.x+1.26,f1=o.x+o.w-.08,fy=o.y+o.h-.16,a=f0+.06,b=f1-.06;
+  for(const x of [f0,f1])L(s,x,fy,0,x,fy,31,'#7b5636',2.2);L(s,f0-.04,fy,31,f1+.04,fy,31,'#7b5636',2);
+  Q(s,'#b9485a',[a,fy,29.5,b,fy,29.5,b,fy,12,a,fy,12]);
+  Q(s,'#e3b04a',[a,fy,27.5,b,fy,27.5,b,fy,25.8,a,fy,25.8]);Q(s,'#5f7fb5',[a,fy,15.7,b,fy,15.7,b,fy,14,a,fy,14]);
+  const m=(a+b)/2,hw=(b-a)*.2;Q(s,'#f3e6c4',[m-hw,fy,20.6,m,fy,24.6,m+hw,fy,20.6,m,fy,16.6]);Q(s,'#5f7fb5',[m-hw*.5,fy,20.6,m,fy,22.6,m+hw*.5,fy,20.6,m,fy,18.6]);
+  for(const d of [-.62,.62])Q(s,'#e3b04a',[m+d*(b-a)/2-.04,fy,20.6,m+d*(b-a)/2,fy,22.2,m+d*(b-a)/2+.04,fy,20.6,m+d*(b-a)/2,fy,19]);
+  for(let u=a+.03;u<b;u+=.05)L(s,u,fy,12,u,fy,10,'#e3b04a',.9);
+  return g.H+g.R+30}
+
+/* Трактир (Трактирщик): a two-storey inn, stone below and half-timber above, a mug on the sign, a table with benches outside. */
+function inn(s,o){const work=!!o.jobs?.length;
+  const g=gparams({x0:o.x+.14,y0:o.y+.14,x1:o.x+o.w-.48,y1:o.y+o.h-.74,H:40,col:'#f1e0bf',roof:'#8e4f3e',base:'#b3a58f',baseH:17,corner:'#6e4a2c',axis:'y',prof:GABLE,R:20,ov:.12,trim:'#c98c5a'},{});
+  ground(s,o.x+.02,o.y+.02,o.x+o.w-.02,o.y+o.h-.02,'rgba(214,190,150,.42)');
+  body(s,g);
+  const Y=g.y1,X=g.x1,xm=(g.x0+g.x1)/2,tim='#6e4a2c',glass=work?'#ffd98a':'#b9cfcf';
+  // stone courses on the ground floor, half-timbering above
+  for(let z=5;z<17;z+=4){L(s,g.x0,Y,z,X,Y,z,'rgba(90,75,60,.25)',.8);L(s,X,g.y0,z,X,Y,z,'rgba(70,60,50,.25)',.8)}
+  L(s,g.x0,Y,17,X,Y,17,tim,2.2);L(s,X,g.y0,17,X,Y,17,sh(tim,-.15),2.2);L(s,g.x0,Y,39,X,Y,39,tim,1.8);
+  for(const u of [g.x0+.05,X-.05])L(s,u,Y,17,u+(u<xm?.3:-.3),Y,39,tim,1.5);L(s,X,g.y0+.05,17,X,g.y0+.35,39,sh(tim,-.15),1.5);L(s,X,Y-.05,17,X,Y-.35,39,sh(tim,-.15),1.5);
+  doorY(s,Y,xm-.08,.3,15,'#7a4f32','#e9d6b0',true);
+  winY(s,Y,g.x0+.22,5,.26,8,glass,'#e9d6b0');winY(s,Y,X-.2,5,.26,8,glass,'#e9d6b0');
+  winY(s,Y,g.x0+.3,23,.3,10,glass,'#f6ead0');winY(s,Y,X-.3,23,.3,10,glass,'#f6ead0');winX(s,X,(g.y0+g.y1)/2,23,.34,10,glass,'#f1e4c8');
+  hearthGlow(s,xm-.08,Y+.04,8,work,10);
+  // sign: a board with a foaming mug on an iron bracket
+  L(s,g.x0+.04,Y,30,g.x0-.26,Y,30,'#4b4f56',1.6);const sx=g.x0-.2;L(s,sx-.06,Y,30,sx-.06,Y,27,'#4b4f56',.8);L(s,sx+.06,Y,30,sx+.06,Y,27,'#4b4f56',.8);
+  Q(s,'#d9b27c',[sx-.13,Y,27,sx+.13,Y,27,sx+.13,Y,19,sx-.13,Y,19],'#7a4f32',1);
+  Q(s,'#e3b04a',[sx-.06,Y+.01,20.5,sx+.04,Y+.01,20.5,sx+.04,Y+.01,24.5,sx-.06,Y+.01,24.5]);E(s,sx-.01,Y+.01,25,2.4,1.5,'#fbf3df');
+  s.c.beginPath();s.c.arc(px(sx+.06,Y),py(sx+.06,Y,22.5),1.6,-PI/2,PI/2);s.c.strokeStyle='#e3b04a';s.c.lineWidth=1.1;s.c.stroke();
+  roofOf(s,g);
+  // kitchen chimney at the back
+  chimney(s,g.x0+.3,g.y0+.28,g.H+8,g.H+34,'#9a5a48',.12);smoke(s,g.x0+.3,g.y0+.28,g.H+34,work,1);
+  // a cask at the shaded side, a table with two benches and mugs in front
+  barrel(s,X+.22,g.y0+.5,.16,13);
+  const tx=xm+.42,ty=Y+.38;
+  fullBox(s,'#8a6440',tx-.32,ty-.24,tx+.32,ty-.16,0,5,'#a8794e');
+  for(const [x,y] of [[tx-.26,ty-.08],[tx+.26,ty-.08],[tx-.26,ty+.08],[tx+.26,ty+.08]])L(s,x,y,0,x,y,8,'#7a5436',1.4);
+  fullBox(s,'#a8794e',tx-.34,ty-.12,tx+.34,ty+.12,8,9.6,'#c4945f');
+  for(const dx of [-.14,.12])cyl(s,tx+dx,ty,.035,9.6,13,'#e3b04a','#fbf3df');
+  fullBox(s,'#8a6440',tx-.32,ty+.16,tx+.32,ty+.24,0,5,'#a8794e');
+  return g.H+g.R+40}
+
+/* Башня картографа (Картограф): a stone tower with a balcony and a telescope, a blue cone roof under a compass vane,
+   a small map room and a map board in the yard. */
+function mapTower(s,o){const work=!!o.jobs?.length,t=s.time||0;
+  ground(s,o.x+.02,o.y+.02,o.x+o.w-.02,o.y+o.h-.02,'rgba(190,182,150,.42)');
+  const cx=o.x+.64,cy=o.y+.64;s.shadow(px(cx,cy),py(cx,cy,0),30,12);
+  T.cx=cx;T.cy=cy;T.n=8;T.rot=PI/8;T.r0=.46;T.r1=.42;T.z0=0;T.z1=40;octBody(s,'#cbbfa8',[10,20,30]);
+  faceQuad(s,PI/2,-.32,.32,0,14,'#7a5a3a','#e9dfca');faceQuad(s,PI/4,-.24,.24,24,32,work?'#ffd98a':'#5d6f80','#efe6d2');
+  // balcony floor, the upper storey and the railing in front of it
+  octTop(s,'#8a6a4a',.58,40);T.r0=.4;T.r1=.37;T.z0=40;T.z1=58;octBody(s,'#d4c9b3',[50]);
+  faceQuad(s,PI/4,-.3,.3,44,53,work?'#ffd98a':'#5d6f80','#efe6d2');
+  for(let k=0;k<8;k++){const a=PI/8+k*PI/4,b=a+PI/4;if(Math.cos(a)+Math.sin(a)<-.2||Math.cos(b)+Math.sin(b)<-.2)continue;
+    L(s,cx+.58*Math.cos(a),cy+.58*Math.sin(a),40,cx+.58*Math.cos(a),cy+.58*Math.sin(a),46,'#6e5236',1.2);L(s,cx+.58*Math.cos(a),cy+.58*Math.sin(a),46,cx+.58*Math.cos(b),cy+.58*Math.sin(b),46,'#6e5236',1.3)}
+  // brass telescope on a tripod, aimed over the far lands
+  const ex=cx+.36,ey=cy+.3;for(const [dx,dy] of [[-.06,.04],[.06,.02],[0,-.06]])L(s,ex+dx,ey+dy,40,ex,ey,47,'#5b4a38',1);
+  L(s,ex-.08,ey-.02,46,ex+.22,ey-.14,52,'#b8893c',3.2);L(s,ex+.14,ey-.1,50.4,ex+.24,ey-.15,52.4,'#e0b45a',3.8);
+  if(work&&s.motion!==false){const f=(Math.sin(t*1.4)+1)/2;E(s,ex+.25,ey-.15,52.5,1+f,1+f,'rgba(255,240,190,.85)')}
+  octTop(s,'#d4c9b3',.37,58);cone(s,'#4f6f8f',.5,58,84,2);
+  // compass vane: a gilded ball, a cross and an arrow
+  L(s,cx,cy,84,cx,cy,96,'#4b4f56',1.4);E(s,cx,cy,86,1.8,1.8,'#e8b54a');L(s,cx-.1,cy,92,cx+.1,cy,92,'#4b4f56',1);L(s,cx,cy-.1,92,cx,cy+.1,92,'#4b4f56',1);
+  L(s,cx-.12,cy+.04,95,cx+.12,cy-.04,95,'#c25a6a',1.6);
+  // the map room at the front right
+  const g=gparams({x0:o.x+1.2,y0:o.y+.5,x1:o.x+o.w-.12,y1:o.y+1.3,H:16,col:'#ece2cf',roof:'#4f6f8f',base:'#a39580',baseH:4,corner:'#f7f0e2',axis:'x',prof:GABLE,R:11,ov:.06,trim:'#dfe6ee',noShadow:true},{});
+  shadowAt(s,g.x0,g.y0,g.x1,g.y1,32,13);body(s,g);doorY(s,g.y1,(g.x0+g.x1)/2,.24,12,'#6a7f94','#f7f0e2');winX(s,g.x1,(g.y0+g.y1)/2,7,.28,6,'#b9cfd9','#f7f0e2');roofOf(s,g);
+  // map board in the yard: parchment, land, a sea, a dashed route to a red cross
+  const mx=o.x+.24,my=o.y+o.h-.24,m1=mx+.74;
+  for(const x of [mx,m1])L(s,x,my,0,x,my,20,'#7b5636',1.8);
+  Q(s,'#f1e3bf',[mx+.03,my,8,m1-.03,my,8,m1-.03,my,19,mx+.03,my,19],'#a8875a',1);
+  Q(s,'#a9cfd6',[mx+.4,my+.005,9,m1-.05,my+.005,9,m1-.05,my+.005,14,mx+.5,my+.005,12]);
+  Q(s,'#9cc08a',[mx+.08,my+.005,10,mx+.42,my+.005,10.5,mx+.52,my+.005,15,mx+.3,my+.005,18,mx+.1,my+.005,16]);
+  for(let k=0;k<4;k++){const f=k/4;L(s,mx+.14+f*.4,my+.01,12+f*3,mx+.18+f*.4,my+.01,12.6+f*3,'#b9485a',1)}
+  L(s,mx+.58,my+.01,15,mx+.64,my+.01,17,'#b9485a',1.3);L(s,mx+.64,my+.01,15,mx+.58,my+.01,17,'#b9485a',1.3);
+  return 96+20}
+
+/* Торговый дом (Торговец): a stately two-storey house under a hip roof, shop arches with a striped awning, golden scales
+   on the sign, a counter with goods and a merchant's flag. */
+function tradeHouse(s,o){const work=!!o.jobs?.length,t=s.time||0;
+  const g={x0:o.x+.14,y0:o.y+.14,x1:o.x+o.w-.38,y1:o.y+o.h-.8,H:34,col:'#efe0c3',base:'#b49a78',baseH:6,corner:'#fbf4e2'};
+  ground(s,o.x+.02,o.y+.02,o.x+o.w-.02,o.y+o.h-.02,'rgba(214,196,150,.42)');
+  body(s,g);
+  const Y=g.y1,X=g.x1,xm=(g.x0+g.x1)/2;
+  L(s,g.x0,Y,18,X,Y,18,'#d8c4a0',1.6);L(s,X,g.y0,18,X,Y,18,'#c8b490',1.6);L(s,g.x0,Y,33,X,Y,33,'#d8c4a0',2);L(s,X,g.y0,33,X,Y,33,'#c8b490',2);
+  for(const u of [g.x0+.24,xm,X-.24])winY(s,Y,u,21,.2,9,'#b9cfd2','#fbf4e2');
+  for(const v of [g.y0+.3,Y-.3])winX(s,X,v,21,.2,9,'#a9c1c4','#f1e6cf');winX(s,X,(g.y0+Y)/2,6,.3,9,'#a9c1c4','#f1e6cf');
+  // shop arches with goods showing inside, under a green-and-cream awning
+  for(const u of [g.x0+.3,X-.3])doorY(s,Y,u,.32,14,'#6a5440','#fbf4e2',true);
+  for(const [u,col] of [[g.x0+.22,'#f0c75a'],[g.x0+.36,'#e3b04a'],[X-.36,'#c25a6a'],[X-.22,'#7fa36a']])E(s,u,Y+.01,4,2.6,2.2,col);
+  awning(s,g.x0+.06,X-.06,Y,17,.2,6,'#5f8f6a','#f6eedb',8);
+  hipRoof(s,g.x0,g.y0,X,Y,g.H,18,'#5f7f6a',.1);
+  // merchant's flag on the roof
+  const fx=xm,fy=(g.y0+Y)/2;L(s,fx,fy,g.H+18,fx,fy,g.H+34,'#5b4a38',1.4);const w=work&&s.motion!==false?Math.sin(t*3)*1.2:0;
+  s.poly([{x:px(fx,fy),y:py(fx,fy,g.H+34)},{x:px(fx,fy)+12,y:py(fx,fy,g.H+33)+w},{x:px(fx,fy)+8,y:py(fx,fy,g.H+30.5)+w},{x:px(fx,fy)+12,y:py(fx,fy,g.H+28)+w},{x:px(fx,fy),y:py(fx,fy,g.H+28)}],'#c25a6a');
+  // sign: golden scales on an iron bracket at the lit corner
+  L(s,g.x0+.04,Y,28,g.x0-.24,Y,28,'#4b4f56',1.6);const sx=g.x0-.18;
+  L(s,sx,Y,28,sx,Y,20,'#b8893c',1.4);L(s,sx-.12,Y,25,sx+.12,Y,25,'#d9a640',1.6);
+  for(const d of [-.12,.12]){L(s,sx+d,Y,25,sx+d-.04,Y,21.5,'#b8893c',.7);L(s,sx+d,Y,25,sx+d+.04,Y,21.5,'#b8893c',.7);E(s,sx+d,Y,21,3,1.2,'#e8b54a')}
+  // counter with a cheese wheel, oil and honey in front of the shop; crates and sacks at the side
+  const cx0=g.x0+.42,cx1=X-.46,cy0=Y+.22,cy1=Y+.38;
+  fullBox(s,'#9a7550',cx0,cy0,cx1,cy1,0,9,'#b48a62');
+  cyl(s,cx0+.12,(cy0+cy1)/2,.08,9,12.5,'#f0c75a','#f6d98a');cyl(s,cx0+.32,(cy0+cy1)/2,.035,9,15,'#d9a640','#e8c070');cyl(s,cx1-.12,(cy0+cy1)/2,.05,9,13,'#c98c5a','#e0ad7c');
+  crate(s,X+.2,g.y0+.36,.26,10);fullBox(s,'#d8b886',X+.1,g.y0+.26,X+.3,g.y0+.46,10,17,'#e6cc9c');sack(s,X+.22,Y-.12,'#cdb48a');barrel(s,X+.2,Y+.24,.15,12);
+  return g.H+18+40}
 
 /* ---------- textile workshops: spinnery (Прядильня) and weavery (Ткацкая) ---------- */
 /* A wheel standing in a plane parallel to the lit wall (x–z): centre (x,y,z), radius r in tiles, spokes at angle turn. */
@@ -1394,7 +1588,7 @@ export function drawBirdhouse(s,o){
     s.ellipse(X+2.8,Z-5-bob*.4,2.1,2,'#454a5a');s.poly([{x:X+4.4,y:Z-5.6-bob*.4},{x:X+7.2,y:Z-4.8-bob*.2},{x:X+4.4,y:Z-4.3-bob*.4}],'#e2b84a');
     for(const [dx,dy] of [[-1,-3],[1,-2],[-.4,-1.8]])s.ellipse(X+dx,Z+dy,.4,.4,'#cfd3dc');s.ellipse(X+3.3,Z-5.4-bob*.4,.45,.45,'#f3f1e8')}
 }
-const TYPES={house,barn,mill,coop,cowshed,sheepfold,apiary,goatshed,rabbit_hutch:rabbit,alpaca_pen:alpaca,goose_house:goose,pigsty,turkey_yard:turkeyYard,quail_house:quailHouse,peacock_aviary:peacockAviary,angora_pen:angoraPen,swan_lake:swanLake,teahouse:tea,tea_factory:teaFactory,coffee_roastery:coffeeRoastery,garage,bakery,feedmill,kitchen,dairy,loom,spinnery,weavery,oil_press:oilPress,juicery,cannery,smokehouse,tailor,confectionery,creamery,sausage_shop:sausageShop,cattle_barn:cattleBarn,syrupery:lateWorkshop,soapery:lateWorkshop,noodle_shop:lateWorkshop,dyeworks:lateWorkshop,ostrich_farm:lateAnimalHouse,silk_house:lateAnimalHouse,yak_pen:lateAnimalHouse,pheasantry:lateAnimalHouse,energy_shop:energyShop,smithy,joinery,vigor_lab:vigorLab,dryer,cellar,compost_heap:compostHeap};
+const TYPES={house,barn,mill,coop,cowshed,sheepfold,apiary,goatshed,rabbit_hutch:rabbit,alpaca_pen:alpaca,goose_house:goose,pigsty,turkey_yard:turkeyYard,quail_house:quailHouse,peacock_aviary:peacockAviary,angora_pen:angoraPen,swan_lake:swanLake,teahouse:tea,tea_factory:teaFactory,coffee_roastery:coffeeRoastery,garage,bakery,feedmill,kitchen,dairy,loom,spinnery,weavery,oil_press:oilPress,juicery,cannery,smokehouse,tailor,confectionery,creamery,sausage_shop:sausageShop,cattle_barn:cattleBarn,syrupery:lateWorkshop,soapery:lateWorkshop,noodle_shop:lateWorkshop,dyeworks:lateWorkshop,ostrich_farm:lateAnimalHouse,silk_house:lateAnimalHouse,yak_pen:lateAnimalHouse,pheasantry:lateAnimalHouse,energy_shop:energyShop,smithy,joinery,vigor_lab:vigorLab,nursery,show_yard:showYard,tapestry_house:tapestryHouse,inn,map_tower:mapTower,trade_house:tradeHouse,dryer,cellar,compost_heap:compostHeap};
 /* ---------- r6 building upgrades (view only; the level comes from the server object) ----------
    level 2: flower boxes, a lantern post with a hanging sign. level 3: adds a lean-to annex with its own chimney and a
    waving flag on the roof. Both levels get a small gold badge. Buildings without a level (older saves) are level 1. */

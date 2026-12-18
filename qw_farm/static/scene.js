@@ -16,6 +16,7 @@ const LATE_CROPS={zucchini:['leaf','#8fb86a'],beans:['pod','#a9c079'],currant:['
    (spriteSlots), and front trees follow it. The loop pauses in a hidden tab and backs off
    its animation rate when frames are slow. */
 const TW=36, TH=18;
+const POOL_BOOST=2.5;   // denser lamp pool sprite for the ground pass under the night tint
 // Mill tap box = its drawn silhouette: tower 100 px, sail tips ~104 px above the footprint centre. The old 125 px reach stole taps from neighbours.
 export const MILL_HIT={hw:40,top:106};
 const P=(x,y,z=0)=>({x:(x-y)*TW,y:(x+y)*TH-z});
@@ -112,7 +113,7 @@ export class FarmScene {
  // One source-over pass on the existing canvas: no extra bitmap, CSS filter,
  // static cache invalidation or changes to animation/detail/camera coordinates.
  paintLighting(){
-  const {darkness=0,warmth=0}=this.lighting||{},alpha=.56*darkness+.12*warmth;
+  const {darkness=0}=this.lighting||{},alpha=this.lightingAlpha();
   if(alpha<=0)return;
   const c=this.c;c.save();c.setTransform(this.dpr,0,0,this.dpr,0,0);
   c.globalAlpha=alpha;c.fillStyle=lightingColor([65,43,36],[12,24,43],darkness);c.fillRect(0,0,this.w,this.h);c.restore();
@@ -606,6 +607,11 @@ export class FarmScene {
  }
  perimeterLantern(p){
   const {x,y}=p;this.shadow(x,y,7,3);
+  // The light pool lies on the ground in the lamp's own depth slot, so a house standing in front hides it
+  // (painted over the whole scene it showed up as a yellow blot on that house's roof). It goes down before
+  // the night tint, so its alpha is raised by the tint's share to keep the same brightness.
+  const pool=this.lanternStrength(),tint=this.lightingAlpha();
+  if(pool&&this.lanternLights){const c=this.c;c.save();c.globalAlpha=Math.min(1,pool/(1-tint)/POOL_BOOST);c.drawImage(this.lanternSprites().groundPool,x-28,y-72,56,88);c.restore()}
   this.ellipse(x,y,5,2.3,'#7c8267');this.line(x,y-2,x,y-40,'#65745f',3);
   this.line(x-1,y-4,x-1,y-36,'#a0a580',.8);
   this.poly([{x:x-5,y:y-49},{x:x+5,y:y-49},{x:x+4,y:y-37},{x:x-4,y:y-37}],lightingColor([229,211,160],[255,237,177],this.lighting?.darkness||0),'#65745f',1.3);
@@ -614,22 +620,26 @@ export class FarmScene {
   this.line(x,y-48,x,y-38,'#a0916a',.9);
   this.poly([{x:x-7,y:y-49},{x,y:y-55},{x:x+7,y:y-49}],'#63765f');
   this.ellipse(x,y-56,1.4,1.6,'#a9ac83');this.line(x-5,y-36,x+5,y-36,'#65745f',2);
-  this.lanternLights?.push(p);
+  this.lanternLights?.push({x,y,ground:true});
+ }
+ lanternStrength(){return clamp(((this.lighting?.darkness||0)-.15)/.85,0,1)}
+ lightingAlpha(){const {darkness=0,warmth=0}=this.lighting||{};return Math.max(0,.56*darkness+.12*warmth)}
+ // Two tiny reusable glow textures: the halo round the lamp head and the pool on the ground under it.
+ // No blur filters, screen-sized light layer or per-frame gradients.
+ lanternSprites(){
+  if(this.lanternGlow)return this.lanternGlow;
+  const pool=(g,k)=>{g.scale(1,.42);const p=g.createRadialGradient(0,0,1,0,0,25);p.addColorStop(0,`rgba(242,201,122,${(72/255*k).toFixed(3)})`);p.addColorStop(1,'rgba(237,195,121,0)');g.fillStyle=p;g.fillRect(-25,-25,50,50)};
+  const make=paint=>{const cv=document.createElement('canvas');cv.width=112;cv.height=176;const g=cv.getContext('2d');g.scale(2,2);g.translate(28,72);paint(g);return cv};
+  return this.lanternGlow={
+   halo:make(g=>{const h=g.createRadialGradient(0,-43,1,0,-43,23);h.addColorStop(0,'#ffdf9270');h.addColorStop(.3,'#f6c76630');h.addColorStop(1,'#f6c76600');g.fillStyle=h;g.fillRect(-24,-67,48,48)}),
+   pool:make(g=>pool(g,1)),groundPool:make(g=>pool(g,POOL_BOOST))};
  }
  paintLanternLights(){
-  const strength=clamp(((this.lighting?.darkness||0)-.15)/.85,0,1);
+  const strength=this.lanternStrength();
   if(!strength||!this.lanternLights?.length)return;
-  // One tiny reusable glow texture. No blur filters, screen-sized light layer or per-frame gradients.
-  if(!this.lanternGlow){
-   const cv=document.createElement('canvas');cv.width=112;cv.height=176;
-   const g=cv.getContext('2d');g.scale(2,2);g.translate(28,72);
-   const halo=g.createRadialGradient(0,-43,1,0,-43,23);halo.addColorStop(0,'#ffdf9270');halo.addColorStop(.3,'#f6c76630');halo.addColorStop(1,'#f6c76600');
-   g.fillStyle=halo;g.fillRect(-24,-67,48,48);
-   g.save();g.scale(1,.42);const pool=g.createRadialGradient(0,0,1,0,0,25);pool.addColorStop(0,'#f2c97a48');pool.addColorStop(1,'#edc37900');g.fillStyle=pool;g.fillRect(-25,-25,50,50);g.restore();
-   this.lanternGlow=cv;
-  }
-  const c=this.c;c.save();c.globalAlpha=strength;
-  for(const p of this.lanternLights)c.drawImage(this.lanternGlow,p.x-28,p.y-72,56,88);
+  const {halo,pool}=this.lanternSprites(),c=this.c;c.save();c.globalAlpha=strength;
+  // Perimeter lamps already laid their pool on the ground in depth order; here they add only the halo.
+  for(const p of this.lanternLights){c.drawImage(halo,p.x-28,p.y-72,56,88);if(!p.ground)c.drawImage(pool,p.x-28,p.y-72,56,88)}
   c.restore();
  }
  pond(x,y){this.ellipse(x+3,y+8,105,57,'#c8d4b3');this.ellipse(x,y,95,49,'#a9c8bb');this.ellipse(x-4,y-5,84,39,'#b1d0c4');this.line(x-38,y-9,x-5,y-9,'#e2eee065',2);this.line(x+5,y+7,x+45,y+7,'#e2eee075',1.5);for(let i=0;i<8;i++){let a=i*.8;this.ellipse(x+Math.cos(a)*88,y+Math.sin(a)*41,7,3,'#b3bd9c')}this.ellipse(x+40,y-15,8,3,'#7aab82');this.ellipse(x+30,y+12,7,3,'#89b48c')}

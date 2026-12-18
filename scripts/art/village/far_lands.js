@@ -69,17 +69,16 @@ export async function render(opts = {}) {
   const inPolyPx = (x, y, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
   const RIVER_PX = [[1800, -120], [1760, 120], [1600, 420], [1520, 700], [1380, 980], [1200, 1260], [1020, 1520], [930, 1780], [1010, 2020], [1160, 2260], [1240, 2460]];
   const ROADS_PX = {
-    west: [VILLAGE, [1380, 2000], [1150, 1960], [968, 1905], [860, 1800], [800, 1700]],
+    west: [VILLAGE, [1380, 2000], [1170, 1950], [1060, 1912], [968, 1905], [878, 1897], [815, 1810], [800, 1700]],
     quarry: [[800, 1700], [760, 1500], [700, 1320], [620, 1120]],
     coast: [[620, 1120], [560, 920], [520, 760], [540, 690]],
     north: [VILLAGE, [1590, 1800], [1540, 1500], [1500, 1240], [1520, 1020], [1600, 860]],
-    taiga: [[1600, 860], [1470, 860], [1400, 860], [1290, 800], [1150, 720]],
+    taiga: [[1600, 860], [1480, 864], [1400, 860], [1318, 852], [1230, 795], [1150, 720]],
     hill: [[1600, 860], [1700, 700], [1800, 560], [1930, 400]],
     east: [VILLAGE, [1840, 2040], [2120, 1880], [2420, 1720]],
     caravan: [[2420, 1720], [2540, 1480], [2620, 1300], [2660, 1160]],
     pasture: [[2660, 1160], [2700, 960], [2720, 780], [2700, 560]],
   };
-  const BRIDGES_PX = [[968, 1905], [1400, 860]];
   const MOUNTAINS = [[1240, 210], [1420, 150], [1640, 90], [2150, 120], [2350, 170], [2560, 230], [2800, 260], [3000, 230], [3200, 280]];
 
   // tile-space polylines (catmull) for the river and the roads
@@ -93,10 +92,29 @@ export async function render(opts = {}) {
   }
   const river = catmull(RIVER_PX.map(p => T(...p)));
   const roads = Object.fromEntries(Object.entries(ROADS_PX).map(([k, pts]) => [k, catmull(pts.map(p => T(...p)))]));
+  // «Агрохолдинг» (docs/tasks/FARM_KOMBINAT.md, «Железная дорога через всю игру»), opts.rail: the main line from the city
+  // ends at the village halt east of the village; narrow-gauge lines run on to the steppe and the caravan
+  // (east, ending below the camp's dunes: the mountain pasture keeps its paddock untouched) and over the river to the quarry (west). Their own courses through open ground; the map is laid out exactly as without them (same
+  // random sequence), then the small things standing on a track (trees, bushes, stones, flowers) are taken away.
+  const RAILS_PX = !opts.rail ? {} : {
+    main: [[3360, 2330], [2900, 2290], [2450, 2240], [2150, 2200], [1960, 2170]],
+    west: [[1960, 2170], [1820, 2280], [1600, 2330], [1380, 2300], [1160, 2255], [980, 2230], [760, 2160], [580, 2040], [440, 1880], [330, 1700], [320, 1500], [410, 1345], [585, 1268]],
+    east: [[1960, 2170], [2100, 2080], [2250, 1995], [2500, 1960], [2760, 1870], [2900, 1720], [2975, 1560], [2990, 1420]],
+  };
+  const rails = Object.fromEntries(Object.entries(RAILS_PX).map(([k, pts]) => [k, catmull(pts.map(p => T(...p)))]));
   const RW = 1.7;
   const dist = (line, x, y) => { let m = 1e9; for (const [a, b] of line) { const d = (a - x) ** 2 + (b - y) ** 2; if (d < m) m = d; } return Math.sqrt(m); };
   const distRiver = (x, y) => dist(river, x, y);
   const distRoad = (x, y) => Math.min(...Object.values(roads).map(l => dist(l, x, y)));
+  // a thing's ground point moved straight away from the nearest road until its centre is `r` tiles from the road's middle
+  // (a road is 1.5 wide: r = its own half size + .75 keeps it off the road)
+  const offRoad = (x, y, r) => {
+    for (let k = 0; k < 60; k++) {
+      let q = null, m = 1e9; for (const l of Object.values(roads)) for (const [a, b] of l) { const d = (a - x) ** 2 + (b - y) ** 2; if (d < m) { m = d; q = [a, b]; } }
+      const d = Math.sqrt(m); if (d >= r) break; x += (x - q[0]) / (d || 1) * .1; y += (y - q[1]) / (d || 1) * .1;
+    }
+    return [x, y];
+  };
   const toPx = (x, y) => scr(P(x, y));
   const inSea = (x, y) => { const [a, b] = toPx(x, y); return inPolyPx(a, b, SEA); };
   // the nearest land and how deep inside it a point is (0 = centre, 1 = its edge)
@@ -119,9 +137,11 @@ export async function render(opts = {}) {
   const seaDist = (x, y) => { for (let r = 1; r <= 4; r++) for (const [dx, dy] of [[r, 0], [0, r], [-r, 0], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) if (inSea(x + dx, y + dy)) return r; return 9; };
 
   /* ---------- depth-sorted things ---------- */
-  const items = []; const add = (key, fn) => items.push({key, fn});
+  // tagAt: the ground point of a small prop (tree, bush, stone, flowers), so a railway can take it away (opts.rail)
+  const items = []; let tagAt = null; const add = (key, fn) => { items.push({key, fn, at: tagAt}); tagAt = null; };
   const taken = [];
-  const claim = (x0, y0, x1, y1) => taken.push([x0, y0, x1, y1]);
+  // opts.audit: who claimed each patch of ground, so a check can list things standing on a road or in the river
+  const claim = (x0, y0, x1, y1) => taken.push(opts.audit ? [x0, y0, x1, y1, (new Error().stack.split('\n')[2] || '').trim()] : [x0, y0, x1, y1]);
   const free = (x, y, m = .5) => !taken.some(r => x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m);
   const open = (x, y, m = .9) => free(x, y, m) && distRiver(x, y) > RW / 2 + m && distRoad(x, y) > .9 + m && !inSea(x, y);
   const claimPx = (cx, cy, rt) => { const [x, y] = T(cx, cy); claim(x - rt, y - rt, x + rt, y + rt); };
@@ -174,41 +194,115 @@ export async function render(opts = {}) {
         const ex = x + nx * (RW / 2 - .05) * sd, ey = y + ny * (RW / 2 - .05) * sd, [px, py] = toPx(ex, ey);
         const inMeadow = Math.hypot(px - 800, py - 1700) < 420;
         if (distRoad(ex, ey) < 1.4 || hash(i, sd * 3) < (inMeadow ? .1 : .6)) continue;
-        add(ex + ey, () => reeds(P(ex, ey), i));
+        tagAt = [ex, ey]; add(ex + ey, () => reeds(P(ex, ey), i));
       }
     }
   }
   function reeds(e, i) { for (let k = 0; k < 4; k++) { const bx = e.x + (k - 1.5) * 3.2, h = 14 + ((i * 3 + k * 5) % 7); s.line(bx, e.y, bx + (k % 2 ? 2 : -2), e.y - h, '#68925d', 1.6); if (k % 2) s.ellipse(bx + 2, e.y - h - 2, 1.7, 4, '#8b6a48'); } s.ellipse(e.x, e.y + 1, 9, 2.6, '#7fb092aa'); }
+  // river crossings: the stretch of a line over the water and its sandy banks, padded with `pad` points of dry ground on
+  // each side for the ramps, so a bridge runs along its own road (or track) and starts and ends on it
+  const BANK = RW / 2 + .45;
+  const spansOf = (l, pad = 4) => {
+    const out = []; let i0 = -1;
+    for (let i = 0; i <= l.length; i++) {
+      const w = i < l.length && distRiver(...l[i]) < BANK;
+      if (w && i0 < 0) i0 = i;
+      if (!w && i0 >= 0) { out.push([Math.max(0, i0 - pad), Math.min(l.length - 1, i - 1 + pad)]); i0 = -1; }
+    }
+    return out;
+  };
+  // the pieces of a line off its bridges, each ending where a ramp starts
+  const dryPieces = (l, spans) => { const out = []; let a = 0; for (const [i0, i1] of spans) { if (i0 > a) out.push(l.slice(a, i0 + 1)); a = i1; } if (a < l.length - 1) out.push(l.slice(a)); return out; };
+  // a deck's height along its points: up a ramp of `ramp` points from the ground, level over the water, down again
+  const lift = (n, h, ramp) => Array.from({length: n}, (_, i) => h * smooth(0, ramp / (n - 1), i / (n - 1)) * smooth(0, ramp / (n - 1), 1 - i / (n - 1)));
+  const sideLine = (l, d) => l.map(([x, y], i) => { const [a, b] = l[Math.max(0, i - 1)], [c, e] = l[Math.min(l.length - 1, i + 1)], L = Math.hypot(c - a, e - b) || 1; return [x - (e - b) / L * d, y + (c - a) / L * d]; });
+  // a crossing is straight: the points between its ramp feet go on the line joining them (the bridge, the road and the cart's way agree)
+  const straighten = (l, spans) => { for (const [i0, i1] of spans) for (let i = i0 + 1; i < i1; i++) { const t = (i - i0) / (i1 - i0); l[i] = [l[i0][0] + (l[i1][0] - l[i0][0]) * t, l[i0][1] + (l[i1][1] - l[i0][1]) * t]; } return spans; };
+  const roadSpans = Object.fromEntries(Object.entries(roads).map(([k, l]) => [k, straighten(l, spansOf(l))]));
+  const roadsDry = Object.entries(roads).flatMap(([k, l]) => dryPieces(l, roadSpans[k]));
   function roadsDraw() {
     if (opts.paved) return pavedDraw();
-    for (const l of Object.values(roads)) isoStroke(l, 1.5, '#cdbf94');
-    for (const l of Object.values(roads)) isoStroke(l, 1.15, '#e4d7b0');
+    for (const l of roadsDry) isoStroke(l, 1.5, '#cdbf94');
+    for (const l of roadsDry) isoStroke(l, 1.15, '#e4d7b0');
     for (const l of Object.values(roads)) for (let i = 3; i < l.length - 3; i += 5) { const [x, y] = l[i]; if (distRiver(x, y) < RW / 2 + .4) continue; const q = P(x, y); s.ellipse(q.x + (hash(i, 2) - .5) * 14, q.y, 3, 1, '#c5ba934c'); }
   }
   // the «Большой тракт» open (opts.paved): the same roads as a stone causeway with kerbs and setts (a second map image)
   function pavedDraw() {
-    for (const l of Object.values(roads)) isoStroke(l, 1.62, '#a9a28f');
-    for (const l of Object.values(roads)) isoStroke(l, 1.4, '#c9c3b0');
-    for (const l of Object.values(roads)) isoStroke(l, 1.12, '#d9d4c3');
+    for (const l of roadsDry) isoStroke(l, 1.62, '#a9a28f');
+    for (const l of roadsDry) isoStroke(l, 1.4, '#c9c3b0');
+    for (const l of roadsDry) isoStroke(l, 1.12, '#d9d4c3');
     for (const l of Object.values(roads)) for (let i = 2; i < l.length - 2; i += 2) {
-      const [x, y] = l[i]; if (distRiver(x, y) < RW / 2 + .4) continue;
+      const [x, y] = l[i]; if (distRiver(x, y) < BANK + .6) continue;
       const [x2, y2] = l[i + 1], dx = x2 - x, dy = y2 - y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
       for (const k of [-.36, 0, .36]) { const q = P(x + nx * (k + (i % 4 ? .18 : 0) * Math.sign(k || 1)), y + ny * k); s.ellipse(q.x, q.y, 3.4, 1.5, (i + Math.round(k * 10)) % 3 ? '#c4bead' : '#cfc9b7'); }
     }
   }
-  // a plank bridge across the river at a road crossing
-  function bridge(px, py) {
-    const [x, y] = T(px, py); claim(x - 1.6, y - 1.6, x + 1.6, y + 1.6);
-    let k = 0, best = 1e9; river.forEach(([a, b], i) => { const d = (a - x) ** 2 + (b - y) ** 2; if (d < best) { best = d; k = i; } });
-    const [a0, b0] = river[Math.max(0, k - 2)], [a1, b1] = river[Math.min(river.length - 1, k + 2)], L = Math.hypot(a1 - a0, b1 - b0) || 1;
-    const fx = (a1 - a0) / L, fy = (b1 - b0) / L, nx = -fy, ny = fx, half = RW / 2 + .6, wd = .55;
-    add(x + y + 1.2, () => {
-      const c = (u, v, z = 6) => P(x + nx * u + fx * v, y + ny * u + fy * v, z);
-      s.poly([c(-half, -wd, 0), c(half, -wd, 0), c(half, wd, 0), c(-half, wd, 0)], '#41623522');
-      s.poly([c(-half, -wd), c(half, -wd), c(half, wd), c(-half, wd)], '#b48f66');
-      for (let u = -half + .2; u < half; u += .34) { const a = c(u, -wd), b = c(u, wd); s.line(a.x, a.y, b.x, b.y, '#8f7051', 1); }
-      for (const v of [-wd, wd]) { for (const u of [-half, -half / 3, half / 3, half]) { const a = c(u, v, 6), b = c(u, v, 16); s.line(a.x, a.y, b.x, b.y, '#8a6c4c', 2); } const a = c(-half, v, 16), b = c(half, v, 16); s.line(a.x, a.y, b.x, b.y, '#9c7a58', 2.2); }
+  // a timber bridge over a line's (straightened) river crossing, points i0..i1: piles in the water, side beams, the deck
+  // rising off the ground at both ends; `deck(run, z, L, R, at, lo, hi)` draws what lies on points lo..hi of it (planks
+  // and handrails for a road, sleepers and rails for a track). A bridge is long and crosses the depth order, so it is
+  // painted in short pieces, each sorted at its own ground point like any other thing (a tree in front of one end covers
+  // it, a tree behind is covered)
+  function timberBridge(l, i0, i1, wd, h, deck) {
+    const run = l.slice(i0, i1 + 1), n = run.length, z = lift(n, h, 6), PIECE = 3;
+    for (const [x, y] of run) claim(x - 1.4, y - 1.4, x + 1.4, y + 1.4);
+    const L = sideLine(run, -wd), R = sideLine(run, wd), at = (q, i, dz = 0) => P(q[0], q[1], z[i] + dz);
+    for (let lo = 0; lo < n - 1; lo += PIECE) {
+      const hi = Math.min(n - 1, lo + PIECE), idx = Array.from({length: hi - lo + 1}, (_, k) => lo + k), [mx, my] = run[(lo + hi) >> 1];
+      add(mx + my, () => {
+        if (lo % 3 === 0) for (const i of idx.filter(i => i % 3 === 0 && i < hi || i === n - 1)) if (distRiver(...run[i]) < RW / 2 + .2) for (const q of [L[i], R[i]]) { const g = P(q[0], q[1], -2), t = at(q, i); s.line(g.x, g.y, t.x, t.y, '#6f563d', 2.4); }
+        for (const side of [L, R]) s.poly([...idx.map(i => at(side[i], i)), ...idx.map(i => at(side[i], i, -Math.min(2.5, z[i]))).reverse()], '#7f6448');
+        s.poly([...idx.map(i => at(L[i], i)), ...idx.map(i => at(R[i], i)).reverse()], '#b48f66');
+        deck(run, z, L, R, at, lo, hi);
+      });
+    }
+  }
+  function bridge(l, i0, i1) {
+    timberBridge(l, i0, i1, .62, 6, (run, z, L, R, at, lo, hi) => {
+      for (let i = lo; i < hi; i++) if (i % 2 && i < run.length - 1) { const a = at(L[i], i), b = at(R[i], i); s.line(a.x, a.y, b.x, b.y, '#8f7051', 1); }
+      const up = [...z.keys()].filter(i => z[i] > 3);   // handrails only where the deck is off the ground
+      if (up.length < 2) return;
+      const last = up[up.length - 1];
+      for (const side of [L, R]) {
+        for (const [k, i] of up.entries()) if ((k % 4 === 0 || i === last) && i >= lo && (i < hi || i === last && i <= hi)) { const a = at(side[i], i), b = at(side[i], i, 10); s.line(a.x, a.y, b.x, b.y, '#8a6c4c', 2); }
+        for (const i of up) if (i > lo && i <= hi && i - 1 >= up[0]) { const a = at(side[i - 1], i - 1, 10), b = at(side[i], i, 10); s.line(a.x, a.y, b.x, b.y, '#9c7a58', 2.2); }
+      }
     });
+  }
+  // the railways (opts.rail): a gravel bed, sleepers, two rails; trestle bridges where a line crosses the river
+  const GAUGE = {main: .3, west: .2, east: .2};
+  function track(l, g, z, main) {   // sleepers and rails over a polyline in tile space, at height z (a number, or one per point)
+    const sl = main ? .3 : .22, zs = Array.isArray(z) ? z : l.map(() => z), Pz = (dz = 0) => ([x, y], i) => P(x, y, zs[i] + dz);
+    const A = sideLine(l, -sl).map(Pz()), Bs = sideLine(l, sl).map(Pz());
+    for (let i = 0; i < l.length; i++) s.line(A[i].x, A[i].y, Bs[i].x, Bs[i].y, main ? '#7a5f44' : '#8a6e50', main ? 2.6 : 2);
+    for (const d of [-g / 2, g / 2]) { const r = sideLine(l, d).map(Pz()); r.forEach((q, i) => i && s.line(r[i - 1].x, r[i - 1].y, q.x, q.y, '#5f6461', main ? 1.8 : 1.4)); }
+    for (const d of [-g / 2, g / 2]) { const r = sideLine(l, d - .015).map(Pz(.8)); r.forEach((q, i) => i && s.line(r[i - 1].x, r[i - 1].y, q.x, q.y, '#dfe2db', .7)); }
+  }
+  function railsDraw() {
+    for (const [k, l] of Object.entries(rails)) {
+      const main = k === 'main', spans = straighten(l, spansOf(l));
+      for (const run of dryPieces(l, spans)) {
+        isoStroke(run, main ? .86 : .56, main ? '#ada48f' : '#bfb28e'); if (main) isoStroke(run, .66, '#bdb4a0');
+        track(run, GAUGE[k], 0, main);
+      }
+      for (const [i0, i1] of spans) timberBridge(l, i0, i1, main ? .45 : .34, 5, (run, z, L, R, at, lo, hi) => track(run.slice(lo, hi + 1), GAUGE[k], z.slice(lo, hi + 1), main));
+    }
+    // the ends of the narrow gauge: a timber buffer stop across the track
+    for (const k of ['west', 'east']) { const l = rails[k], [x, y] = l[l.length - 1], [a, b] = l[l.length - 2], L = Math.hypot(x - a, y - b), fx = (x - a) / L, fy = (y - b) / L, nx = -fy, ny = fx;
+      claim(x - .6, y - .6, x + .6, y + .6);
+      add(x + y + .2, () => { const c = (u, v, z) => P(x + nx * u + fx * v, y + ny * u + fy * v, z);
+        s.poly([c(-.22, 0, 0), c(.22, 0, 0), c(.22, 0, 9), c(-.22, 0, 9)], '#7a5f44');
+        for (let i = 0; i < 4; i++) { const u0 = -.22 + i * .11; s.poly([c(u0, -.01, 3), c(u0 + .11, -.01, 3), c(u0 + .11, -.01, 8), c(u0, -.01, 8)], i % 2 ? '#f1ece0' : '#c9564a'); }
+      }); }
+    // the village halt: a low platform along the main line's last stretch, a lamp
+    { const l = rails.main, run = l.slice(l.length - 14, l.length - 2), side = sideLine(run, -.42), far = sideLine(run, -.8), [mx, my] = run[6];
+      for (const [x, y] of run) claim(x - .5, y - .5, x + .5, y + .5);
+      add(mx + my - .4, () => {
+        const top = [...side.map(([x, y]) => P(x, y, 5)), ...far.slice().reverse().map(([x, y]) => P(x, y, 5))];
+        s.poly([...side.map(([x, y]) => P(x, y, 0)), ...side.slice().reverse().map(([x, y]) => P(x, y, 5))], '#b9b096');
+        s.poly(top, '#d6cfb6'); const e = side.map(([x, y]) => P(x, y, 5)); e.forEach((q, i) => i && s.line(e[i - 1].x, e[i - 1].y, q.x, q.y, '#efe7cf', 1.4));
+      });
+      const [lx, ly] = far[2]; add(lx + ly + .1, () => s.lantern(P(lx, ly)));
+    }
   }
 
   /* ---------- the edge of the world: mountains at the back ---------- */
@@ -295,19 +389,19 @@ export async function render(opts = {}) {
   }
 
   /* ---------- props ---------- */
-  function tree(x, y, k = 1, fruit = null) { if (!open(x, y, .2)) return; claim(x - .3, y - .3, x + .3, y + .3); add(x + y, () => { s.treeSprite(x, y, k); if (fruit) { const p = P(x, y); for (const [dx, dy] of [[-10, -44], [8, -50], [12, -36]]) s.ellipse(p.x + dx * k, p.y + dy * k, 2.4 * k, 2.4 * k, fruit); } }); }
+  function tree(x, y, k = 1, fruit = null) { if (!open(x, y, .2)) return; claim(x - .3, y - .3, x + .3, y + .3); tagAt = [x, y]; add(x + y, () => { s.treeSprite(x, y, k); if (fruit) { const p = P(x, y); for (const [dx, dy] of [[-10, -44], [8, -50], [12, -36]]) s.ellipse(p.x + dx * k, p.y + dy * k, 2.4 * k, 2.4 * k, fruit); } }); }
   function pine(x, y, k = 1, dark = false) {
     if (!open(x, y, .15)) return; claim(x - .25, y - .25, x + .25, y + .25);
-    add(x + y, () => {
+    tagAt = [x, y]; add(x + y, () => {
       const p = P(x, y), c = ctx, [a, b, tip] = dark ? ['#5f8a63', '#557f5a', '#7aa073'] : ['#7da073', '#71976d', '#96b183'];
       c.save(); c.translate(p.x, p.y); c.scale(k, k); s.shadow(0, 0, 17, 7); s.line(0, 0, 0, -14, '#8a7656', 4);
       for (const [t, w, bb] of [[-62, 20, -12], [-78, 16, -32], [-92, 12, -50]]) { s.poly([{x: 0, y: t}, {x: -w, y: bb}, {x: 0, y: bb + 3}], a); s.poly([{x: 0, y: t}, {x: w, y: bb}, {x: 0, y: bb + 3}], b); }
       s.poly([{x: 0, y: -92}, {x: -5, y: -80}, {x: 0, y: -82}], tip); c.restore();
     });
   }
-  function bush(x, y, berry = null) { if (!open(x, y, .1)) return; add(x + y, () => { const p = P(x, y); s.ellipse(p.x + 3, p.y + 2, 12, 4.5, '#6f8e5a30'); s.ellipse(p.x - 5, p.y - 3, 7, 6, '#78a269'); s.ellipse(p.x + 4, p.y - 4, 6.5, 5.5, '#86b074'); s.ellipse(p.x - 1, p.y - 8, 5.5, 5, '#8fbb7c'); if (berry) for (const [dx, dy] of [[-4, -6], [3, -7], [0, -10], [5, -3]]) s.ellipse(p.x + dx, p.y + dy, 1.6, 1.6, berry); }); }
-  function rock(x, y, k = 1) { if (!open(x, y, 0)) return; add(x + y, () => { const p = P(x, y); s.ellipse(p.x + 3, p.y + 2, 10 * k, 3.6 * k, '#7d806e30'); s.ellipse(p.x, p.y - 1, 8.5 * k, 4.4 * k, '#9c9e8e'); s.ellipse(p.x - 1, p.y - 4 * k, 7 * k, 5 * k, '#b1b3a2'); s.ellipse(p.x - 2, p.y - 5.5 * k, 3 * k, 1.6 * k, '#cfd1c0'); }); }
-  function grassTuft(x, y, col = '#f4f1e1') { add(x + y, () => { const p = P(x, y); for (let k = -2; k <= 2; k++) s.line(p.x + k * 1.6, p.y, p.x + k * 3.4 + 3, p.y - 14 - Math.abs(k) * -2, col, 1); }); }
+  function bush(x, y, berry = null) { if (!open(x, y, .1)) return; tagAt = [x, y]; add(x + y, () => { const p = P(x, y); s.ellipse(p.x + 3, p.y + 2, 12, 4.5, '#6f8e5a30'); s.ellipse(p.x - 5, p.y - 3, 7, 6, '#78a269'); s.ellipse(p.x + 4, p.y - 4, 6.5, 5.5, '#86b074'); s.ellipse(p.x - 1, p.y - 8, 5.5, 5, '#8fbb7c'); if (berry) for (const [dx, dy] of [[-4, -6], [3, -7], [0, -10], [5, -3]]) s.ellipse(p.x + dx, p.y + dy, 1.6, 1.6, berry); }); }
+  function rock(x, y, k = 1) { if (!open(x, y, 0)) return; tagAt = [x, y]; add(x + y, () => { const p = P(x, y); s.ellipse(p.x + 3, p.y + 2, 10 * k, 3.6 * k, '#7d806e30'); s.ellipse(p.x, p.y - 1, 8.5 * k, 4.4 * k, '#9c9e8e'); s.ellipse(p.x - 1, p.y - 4 * k, 7 * k, 5 * k, '#b1b3a2'); s.ellipse(p.x - 2, p.y - 5.5 * k, 3 * k, 1.6 * k, '#cfd1c0'); }); }
+  function grassTuft(x, y, col = '#f4f1e1') { tagAt = [x, y]; add(x + y, () => { const p = P(x, y); for (let k = -2; k <= 2; k++) s.line(p.x + k * 1.6, p.y, p.x + k * 3.4 + 3, p.y - 14 - Math.abs(k) * -2, col, 1); }); }
   function fence(x1, y1, x2, y2, col = '#a98260') {
     const n = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 1.1));
     for (let i = 0; i < n; i++) {
@@ -316,12 +410,14 @@ export async function render(opts = {}) {
     }
   }
   // scatter: count things of fn over the land's ground, keeping roads, rivers and claims clear
+  // a scattered thing does not stand just in front of a road (a tree there would hide it); behind a road it may
+  const hidesRoad = (x, y) => Object.values(roads).some(l => l.some(([a, b]) => a + b < x + y && (a - x) ** 2 + (b - y) ** 2 < 1.9 ** 2));
   function scatter(l, n, fn, inner = .2, outer = .95) {
     let placed = 0;
     for (let t = 0; t < n * 12 && placed < n; t++) {
       const a = rnd() * Math.PI * 2, d = Math.sqrt(inner * inner + rnd() * (outer * outer - inner * inner)) * l.r;
       const [x, y] = T(l.at[0] + Math.cos(a) * d, l.at[1] + Math.sin(a) * d / 1.6);
-      if (groundAt(x, y) !== l.ground || !open(x, y, .3)) continue;
+      if (groundAt(x, y) !== l.ground || !open(x, y, .3) || hidesRoad(x, y)) continue;
       fn(x, y); placed++;
     }
   }
@@ -336,7 +432,7 @@ export async function render(opts = {}) {
     for (let x = fx + .4; x < fx + 3; x += .5) for (let y = fy + .35; y < fy + 2; y += .42) add(x + y, () => { const p = P(x, y); s.line(p.x, p.y, p.x, p.y - 8, '#6f8fa3', 1.2); for (const [dx, dy] of [[-1.8, -9], [0, -10.6], [1.8, -9]]) s.ellipse(p.x + dx, p.y + dy, 1.5, 1.4, '#e8c64a'); });
     // the willow by the water and a rack of drying baskets
     tree(cx + 1.6, cy - 2.4, 1.15); tree(cx - 4.6, cy - 1.6, .95);
-    const rx = cx + 1.4, ry = cy + 1.8; claim(rx - .4, ry - .9, rx + .4, ry + .9);
+    const [rx, ry] = offRoad(cx - 1.4, cy + 4.3, 1.9); claim(rx - .4, ry - .9, rx + .4, ry + .9);
     add(rx + ry + .9, () => {
       for (const dy of [-.8, .8]) B.L(s, rx, ry + dy, 0, rx, ry + dy, 24, '#8a6c4c', 2.2);
       B.L(s, rx, ry - .9, 22, rx, ry + .9, 22, '#9c7a58', 2);
@@ -347,14 +443,14 @@ export async function render(opts = {}) {
     add(bx + by, () => { const p = P(bx, by); s.ellipse(p.x, p.y + 2, 26, 6, '#41623522'); s.poly([{x: p.x - 24, y: p.y - 6}, {x: p.x + 22, y: p.y - 12}, {x: p.x + 16, y: p.y}, {x: p.x - 18, y: p.y + 4}], '#8f6b48'); s.poly([{x: p.x - 20, y: p.y - 6}, {x: p.x + 18, y: p.y - 11}, {x: p.x + 14, y: p.y - 5}, {x: p.x - 16, y: p.y - 2}], '#b8946a'); });
     // flood pools left by the spring water and haystacks on the mown part
     for (const [px, py, r] of [[600, 1600, 44], [700, 1840, 36], [980, 1780, 30]]) { const [x, y] = T(px, py); claim(x - 1, y - 1, x + 1, y + 1); add(x + y - 1.2, () => pondDraw(px, py, r)); }
-    for (const [px, py] of [[880, 1580], [940, 1520], [560, 1760]]) { const [x, y] = T(px, py); if (open(x, y, .3)) { claim(x - .6, y - .6, x + .6, y + .6); add(x + y + .5, () => haystack(x, y)); } }
+    for (const [px, py] of [[880, 1580], [940, 1520], [560, 1760]]) { const [x, y] = T(px, py); if (open(x, y, .3) && distRoad(x, y) > 1.6) { claim(x - .6, y - .6, x + .6, y + .6); add(x + y + .5, () => haystack(x, y)); } }
     scatter(l, 10, (x, y) => bush(x, y, rnd() < .5 ? '#e8c64a' : null), .35);
     scatter(l, 8, (x, y) => flowers(x, y), .3);
     scatter(l, 5, (x, y) => tree(x, y, .8 + rnd() * .3), .55);
   }
   function haystack(x, y) { const p = P(x, y); s.shadow(p.x, p.y, 26, 10); ctx.beginPath(); ctx.moveTo(p.x - 24, p.y); ctx.bezierCurveTo(p.x - 26, p.y - 26, p.x - 12, p.y - 40, p.x, p.y - 40); ctx.bezierCurveTo(p.x + 12, p.y - 40, p.x + 26, p.y - 26, p.x + 24, p.y); ctx.quadraticCurveTo(p.x, p.y + 8, p.x - 24, p.y); ctx.closePath(); ctx.fillStyle = '#dcc77a'; ctx.fill();
     ctx.beginPath(); ctx.moveTo(p.x + 4, p.y + 6); ctx.bezierCurveTo(p.x + 16, p.y, p.x + 24, p.y - 14, p.x + 20, p.y - 26); ctx.bezierCurveTo(p.x + 26, p.y - 12, p.x + 26, p.y - 2, p.x + 24, p.y); ctx.closePath(); ctx.fillStyle = '#ccb465'; ctx.fill(); for (const dx of [-12, -2, 8]) s.line(p.x + dx, p.y - 4, p.x + dx + 3, p.y - 22, '#c2a95a', 1); s.line(p.x, p.y - 40, p.x, p.y - 48, '#8a6a45', 1.6); }
-  function flowers(x, y) { add(x + y, () => { const p = P(x, y), cols = ['#e7a8b5', '#f1dc8a', '#c3b0de', '#f4f1e6']; for (let i = 0; i < 6; i++) { const fx = p.x + (i - 2.5) * 4.3, fy = p.y + ((i * 5) % 4) - 1, h = 6 + ((i * 3) % 4); s.line(fx, fy, fx, fy - h, '#7ea468', 1); s.ellipse(fx, fy - h - 1, 2.1, 1.8, cols[i % 4]); } }); }
+  function flowers(x, y) { tagAt = [x, y]; add(x + y, () => { const p = P(x, y), cols = ['#e7a8b5', '#f1dc8a', '#c3b0de', '#f4f1e6']; for (let i = 0; i < 6; i++) { const fx = p.x + (i - 2.5) * 4.3, fy = p.y + ((i * 5) % 4) - 1, h = 6 + ((i * 3) % 4); s.line(fx, fy, fx, fy - h, '#7ea468', 1); s.ellipse(fx, fy - h - 1, 2.1, 1.8, cols[i % 4]); } }); }
   function kurgan() {
     const l = at('steppe_kurgan'), [cx, cy] = T(l.at[0] + 40, l.at[1] - 30);
     claim(cx - 2.6, cy - 2.6, cx + 2.6, cy + 2.6);
@@ -400,7 +496,7 @@ export async function render(opts = {}) {
     s.ellipse(p.x + 21, p.y - 33, 5, 3.4, '#9c6b45'); s.poly([{x: p.x + 11, y: p.y - 22}, {x: p.x + 15, y: p.y - 35}, {x: p.x + 13, y: p.y - 22}], '#5e4330');
     s.line(p.x - 13, p.y - 18, p.x - 17, p.y - 7, '#5e4330', 2.4);
   }
-  function madder(x, y) { add(x + y, () => { const p = P(x, y); s.ellipse(p.x, p.y + 1, 9, 3, '#7d6a4a33'); for (const dx of [-4, 0, 4]) { s.line(p.x + dx, p.y, p.x + dx, p.y - 10, '#7f9a6a', 1); for (const k of [3, 6]) s.line(p.x + dx - 2.6, p.y - k, p.x + dx + 2.6, p.y - k - 1, '#8fae6f', 1); } s.ellipse(p.x + 2, p.y - 11, 1.2, 1.2, '#b8574c'); s.ellipse(p.x - 3, p.y - 9, 1.2, 1.2, '#b8574c'); s.ellipse(p.x, p.y + .5, 3, 1.3, '#b8574c'); }); }
+  function madder(x, y) { tagAt = [x, y]; add(x + y, () => { const p = P(x, y); s.ellipse(p.x, p.y + 1, 9, 3, '#7d6a4a33'); for (const dx of [-4, 0, 4]) { s.line(p.x + dx, p.y, p.x + dx, p.y - 10, '#7f9a6a', 1); for (const k of [3, 6]) s.line(p.x + dx - 2.6, p.y - k, p.x + dx + 2.6, p.y - k - 1, '#8fae6f', 1); } s.ellipse(p.x + 2, p.y - 11, 1.2, 1.2, '#b8574c'); s.ellipse(p.x - 3, p.y - 9, 1.2, 1.2, '#b8574c'); s.ellipse(p.x, p.y + .5, 3, 1.3, '#b8574c'); }); }
   function quarry() {
     const l = at('stone_quarry'), [cx, cy] = T(...l.at);
     claim(cx - 2.8, cy - 2.8, cx + 2.8, cy + 2.8);
@@ -448,17 +544,19 @@ export async function render(opts = {}) {
     const l = at('south_caravan'), [cx, cy] = T(...l.at);
     // striped tents around a fire, carts under canvas, bales of silk; a lilac saffron field
     for (const [dx, dy, a, b] of [[-1.6, -1.4, '#e9dfc4', '#b8574c'], [1.6, -1.8, '#efe6cf', '#5f6c94'], [-.6, 1.8, '#e9dfc4', '#e2b04a']]) {
-      const x = cx + dx, y = cy + dy; claim(x - 1, y - 1, x + 1, y + 1); add(x + y + .8, () => tent(x, y, a, b));
+      const [x, y] = offRoad(cx + dx, cy + dy, 1.9); claim(x - 1, y - 1, x + 1, y + 1); add(x + y + .8, () => tent(x, y, a, b));
     }
     claim(cx - .4, cy - .4, cx + .4, cy + .4);
     add(cx + cy, () => { const p = P(cx, cy); s.ellipse(p.x, p.y, 14, 6, '#8d8678'); for (const [dx, dy] of [[-8, -1], [6, -2], [0, 3]]) s.line(p.x + dx, p.y + dy, p.x - dx * .4, p.y - 6, '#7a5a3c', 2.2); s.ellipse(p.x, p.y - 7, 5, 6, '#f2b25a'); s.ellipse(p.x, p.y - 8, 2.6, 4, '#fae39a'); meta.lights.push(scr({x: p.x, y: p.y - 8}).concat('fire')); });
     for (const [dx, dy] of [[2.8, .8], [3.4, 2.4]]) { const x = cx + dx, y = cy + dy; claim(x - .9, y - .6, x + .9, y + .6); add(x + y + .6, () => wagon(x, y)); }
     for (const [dx, dy, col] of [[1.2, 1.3, '#e8d3b0'], [1.5, 1.6, '#d7b6c9'], [1.0, 1.7, '#cfd8b6']]) { const x = cx + dx, y = cy + dy; add(x + y, () => B.bale(s, x, y, .22, 8)); add(x + y + .01, () => { const q = P(x, y, 8); s.ellipse(q.x, q.y, 6, 3, col); }); }
-    const fx = cx - 4.4, fy = cy + .2; claim(fx - .2, fy - .2, fx + 2.4, fy + 2.4);
+    const fx = cx - 5.6, fy = cy + .2; claim(fx - .2, fy - .2, fx + 2.4, fy + 2.4);
     add(fx + fy - .4, () => { s.poly([P(fx, fy), P(fx + 2.2, fy), P(fx + 2.2, fy + 2.2), P(fx, fy + 2.2)], '#b3a07a'); });
     for (let x = fx + .3; x < fx + 2.2; x += .45) for (let y = fy + .3; y < fy + 2.2; y += .4) add(x + y, () => { const p = P(x, y); s.line(p.x, p.y, p.x, p.y - 6, '#8fae6f', 1); s.ellipse(p.x, p.y - 7, 2.4, 1.8, '#a98fc6'); s.ellipse(p.x + .5, p.y - 7.5, .8, .8, '#e2593e'); });
     // low dunes of blown sand
-    for (const [px, py, w] of [[2880, 1060, 150], [2860, 1300, 120], [2460, 1060, 110]]) { const [x, y] = T(px, py); if (!open(x, y, .2)) continue; claim(x - .8, y - .8, x + .8, y + .8); add(x + y - .5, () => { const q = P(x, y); ctx.beginPath(); ctx.moveTo(q.x - w, q.y + 10); ctx.quadraticCurveTo(q.x - w * .2, q.y - 40, q.x + w * .4, q.y - 18); ctx.quadraticCurveTo(q.x + w * .8, q.y - 4, q.x + w, q.y + 10); ctx.closePath(); ctx.fillStyle = '#e8d29c'; ctx.fill(); ctx.beginPath(); ctx.moveTo(q.x - w * .2, q.y - 28); ctx.quadraticCurveTo(q.x + w * .4, q.y - 18, q.x + w, q.y + 10); ctx.lineTo(q.x + w * .3, q.y + 10); ctx.closePath(); ctx.fillStyle = '#dcc48a'; ctx.fill(); }); }
+    // a dune is wide on the screen: it is narrowed until its foot keeps off the roads
+    for (const [px, py, w0] of [[2880, 1060, 150], [2860, 1300, 120], [2460, 1060, 110]]) { const [x, y] = T(px, py); if (!open(x, y, .2)) continue;
+      let w = w0; while (w > 50 && [-1, -.5, 0, .5, 1].some(f => distRoad(...T(px + K * w * f, py + K * 10)) < 1.1)) w -= 10; if (w <= 50) continue; claim(x - .8, y - .8, x + .8, y + .8); add(x + y - .5, () => { const q = P(x, y); ctx.beginPath(); ctx.moveTo(q.x - w, q.y + 10); ctx.quadraticCurveTo(q.x - w * .2, q.y - 40, q.x + w * .4, q.y - 18); ctx.quadraticCurveTo(q.x + w * .8, q.y - 4, q.x + w, q.y + 10); ctx.closePath(); ctx.fillStyle = '#e8d29c'; ctx.fill(); ctx.beginPath(); ctx.moveTo(q.x - w * .2, q.y - 28); ctx.quadraticCurveTo(q.x + w * .4, q.y - 18, q.x + w, q.y + 10); ctx.lineTo(q.x + w * .3, q.y + 10); ctx.closePath(); ctx.fillStyle = '#dcc48a'; ctx.fill(); }); }
     scatter(l, 9, (x, y) => grassTuft(x, y, '#efe3c0'), .5);
     scatter(l, 5, (x, y) => rock(x, y, .6), .6);
   }
@@ -516,20 +614,21 @@ export async function render(opts = {}) {
     // a stone shepherd's hut with a turf roof, a fold of stones, yaks grazing on the slope
     const hx = cx - 1.6, hy = cy - 1.2; claim(hx - .3, hy - .3, hx + 2.1, hy + 1.8);
     add(hx + 2 + hy + 1.6, () => { B.shadowAt(s, hx, hy, hx + 1.8, hy + 1.5, 46, 18); B.box(s, '#c9c3b0', hx, hy, hx + 1.8, hy + 1.5, 0, 22); B.doorY(s, hy + 1.5, hx + .6, .36, 16, '#7f6a4d', '#e5d9bb'); B.winX(s, hx + 1.8, hy + .75, 9, .28, 8); B.hipRoof(s, hx, hy, hx + 1.8, hy + 1.5, 22, 16, '#8fae6f', .12); B.chimney(s, hx + .5, hy + .4, 30, 40, '#a8a28f'); B.smoke(s,hx + .5, hy + .4, 40); });
-    const fx = cx + 1.4, fy = cy + .6; fence(fx, fy, fx + 2.6, fy, '#a9a28e'); fence(fx, fy, fx, fy + 2, '#a9a28e'); fence(fx + 2.6, fy, fx + 2.6, fy + 2, '#a9a28e');
-    for (const [dx, dy, k] of [[2.2, 1.6, .85], [3.2, 1.0, .8], [.4, 2.8, .85], [-2.4, 1.6, .8], [1.4, 3.6, .75]]) { const x = cx + dx, y = cy + dy; claim(x - .4, y - .3, x + .4, y + .3); add(x + y, () => { const p = P(x, y); ctx.save(); ctx.translate(p.x, p.y); ctx.scale(k, k); smallAnimal(s, 0, 0, 'yak'); ctx.restore(); }); }
+    // the fold stands beside the road, not across it; two yaks in it, the rest grazing off the road
+    const [pcx, pcy] = offRoad(cx + 2.7, cy + 1.6, 2.5), fx = pcx - 1.3, fy = pcy - 1; fence(fx, fy, fx + 2.6, fy, '#a9a28e'); fence(fx, fy, fx, fy + 2, '#a9a28e'); fence(fx + 2.6, fy, fx + 2.6, fy + 2, '#a9a28e');
+    for (const [ox, oy, k, inFold] of [[-.5, 0, .85, 1], [.5, -.6, .8, 1], [.4, 2.8, .85], [-2.4, 1.6, .8], [1.4, 3.6, .75]]) { const [x, y] = inFold ? [pcx + ox, pcy + oy] : offRoad(cx + ox, cy + oy, 1.2); claim(x - .4, y - .3, x + .4, y + .3); add(x + y, () => { const p = P(x, y); ctx.save(); ctx.translate(p.x, p.y); ctx.scale(k, k); smallAnimal(s, 0, 0, 'yak'); ctx.restore(); }); }
     scatter(l, 10, (x, y) => rock(x, y, .6 + rnd() * .5), .5);
     scatter(l, 10, (x, y) => alpineFlowers(x, y), .3);
     scatter(l, 6, (x, y) => pine(x, y, .75), .7);
   }
-  function alpineFlowers(x, y) { add(x + y, () => { const p = P(x, y); for (let i = 0; i < 4; i++) { const fx = p.x + (i - 1.5) * 4, fy = p.y + (i % 2), h = 5 + (i % 2) * 2; s.line(fx, fy, fx, fy - h, '#7ea468', 1); s.ellipse(fx, fy - h - 1, 2.2, 2, i % 2 ? '#f4f1e6' : '#c3b0de'); s.ellipse(fx, fy - h - 1, .8, .8, '#f1dc8a'); } }); }
+  function alpineFlowers(x, y) { tagAt = [x, y]; add(x + y, () => { const p = P(x, y); for (let i = 0; i < 4; i++) { const fx = p.x + (i - 1.5) * 4, fy = p.y + (i % 2), h = 5 + (i % 2) * 2; s.line(fx, fy, fx, fy - h, '#7ea468', 1); s.ellipse(fx, fy - h - 1, 2.2, 2, i % 2 ? '#f4f1e6' : '#c3b0de'); s.ellipse(fx, fy - h - 1, .8, .8, '#f1dc8a'); } }); }
   function taiga() {
     const l = at('north_taiga'), [cx, cy] = T(...l.at);
     // a log hut in a clearing, a bog with a boardwalk, cloudberries, and the cedar forest all around
     const hx = cx - .2, hy = cy - .6; claim(hx - .4, hy - .4, hx + 2, hy + 1.8);
     add(hx + 1.6 + hy + 1.4, () => { B.shadowAt(s, hx, hy, hx + 1.6, hy + 1.4, 42, 16); B.box(s, '#a47c55', hx, hy, hx + 1.6, hy + 1.4, 0, 20); B.boards(s, 'y', hy + 1.4, hx, hx + 1.6, 0, 20, 5, 'rgba(70,45,25,.35)'); B.boards(s, 'x', hx + 1.6, hy, hy + 1.4, 0, 20, 5, 'rgba(70,45,25,.35)'); B.doorY(s, hy + 1.4, hx + .5, .34, 15, '#6b5238', '#c9a57a'); B.winX(s, hx + 1.6, hy + .7, 8, .26, 7); B.hipRoof(s, hx, hy, hx + 1.6, hy + 1.4, 20, 18, '#7c6a52', .14); B.chimney(s, hx + 1.1, hy + .4, 26, 38, '#8f8a7c'); B.smoke(s,hx + 1.1, hy + .4, 38); });
     meta.lights.push(scr(P(hx + 1.6, hy + .7, 12)).concat('window'));
-    const [bx, by] = T(l.at[0] + 150, l.at[1] + 90); claim(bx - 1.6, by - 1.2, bx + 1.6, by + 1.2);
+    const [bx, by] = offRoad(...T(l.at[0] - 170, l.at[1] + 100), 2.5); claim(bx - 1.6, by - 1.2, bx + 1.6, by + 1.2);
     add(bx + by - 1.2, () => { const p = P(bx, by); for (const [dx, dy, rx, ry] of [[-30, 0, 60, 22], [34, 10, 44, 16], [0, -14, 30, 10]]) { s.ellipse(p.x + dx, p.y + dy, rx + 6, ry + 4, '#8fae84'); s.ellipse(p.x + dx, p.y + dy, rx, ry, '#7da1a0'); s.ellipse(p.x + dx - rx * .3, p.y + dy - ry * .2, rx * .4, ry * .25, '#a3c4bf'); } });
     add(bx + by - 1.1, () => { for (let i = -3; i <= 3; i++) { const q = P(bx + i * .45, by + .2); s.poly([{x: q.x - 10, y: q.y - 2}, {x: q.x + 6, y: q.y - 6}, {x: q.x + 10, y: q.y - 2}, {x: q.x - 6, y: q.y + 2}], '#b48f66'); } });
     scatter(l, 10, (x, y) => bush(x, y, '#f2a04a'), .3, .7);
@@ -833,12 +932,16 @@ export async function render(opts = {}) {
   }
 
   // plan: things claim their ground first, then everything is painted in depth order
-  for (const [px, py] of BRIDGES_PX) bridge(px, py);
+  for (const [k, l] of Object.entries(roads)) for (const [i0, i1] of roadSpans[k]) bridge(l, i0, i1);
   village(); meadows(); kurgan(); quarry(); caravan(); coast(); pasture(); taiga(); observatory();
   for (const [px, py] of [...Object.values(CAMPS).map(c => c.at), TRACT_SITE]) claimPx(px, py, 1.5);   // live sprites stand on clear ground
   for (const id of Object.keys(CAMPS)) claimPx(...festAt(id), 2);   // and the festival dressing too
   wilds();
-  groundTiles(); shore(); riverDraw(); mountains(); beyondTrail(); roadsDraw();
+  groundTiles(); shore(); riverDraw(); mountains(); beyondTrail(); roadsDraw(); if (opts.rail) railsDraw();
+  if (opts.rail) {   // small props on a track go; around the village halt a wider yard is kept clear
+    const halt = rails.main.slice(rails.main.length - 16);
+    for (let i = items.length - 1; i >= 0; i--) { const at = items[i].at; if (at && (Object.entries(rails).some(([k, l]) => dist(l, ...at) < (k === 'main' ? 1.0 : .8)) || dist(halt, ...at) < 2.4)) items.splice(i, 1); }
+  }
   items.sort((a, b) => a.key - b.key); for (const it of items) it.fn();
   for (const [, x, y] of s.win) meta.lights.push(scr({x, y}).concat('window'));   // the village windows the farm's buildings recorded
   meta.smoke = s.smk.map(([x, y]) => scr({x, y}));
@@ -892,5 +995,9 @@ export async function render(opts = {}) {
   // the residents of the lands (land_guides.js), standing at their camps; drawn larger than the scene's scale to read on a phone
   meta.guides = {figures: landGuideSvgs(), box: GUEST_BOX.split(' ').map(Number), scale: K * 1.6};
   meta.fog = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1800">${fog}</svg>`;
+  if (opts.audit) {   // claims over a road (its half width .75) or the river's water; bridges and rails stand there on purpose
+    const near = (r, l, m) => l.some(([x, y]) => x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m);
+    meta.audit = taken.filter(r => !/timberBridge|railsDraw/.test(r[4])).flatMap(r => [...Object.entries(roads).filter(([, l]) => near(r, l, .75)).map(([k]) => 'road ' + k), ...(near(r, river, RW / 2) ? ['river'] : [])].map(w => ({on: w, box: r.slice(0, 4).map(v => +v.toFixed(2)), px: toPx((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), by: r[4]})));
+  }
   return {world: cv.toDataURL('image/png'), meta, size: [W, H]};
 }

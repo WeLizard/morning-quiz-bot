@@ -4,12 +4,12 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/app.js'),'utf8');
-const login=source.slice(source.indexOf('function showLogin('),source.indexOf('function showRecovery('));
+const login=source.slice(source.indexOf('function showLogin('),source.indexOf('function updateHUD('));
 const failure=login.slice(login.indexOf(' if(failure){'),login.indexOf(' if(ended){'));
 
 test('only 401 and 403 lead to the sign-in card; any other failure is the error screen',()=>{
  assert.match(source,/catch\(e\)\{if\(epoch!==farmViewEpoch\)return;if\(e\.status===401\)showLogin\(SESSION_ENDED\);else if\(e\.status===403\)showLogin\(e\.message\);else showLogin\(e\.message,e\);\}/);
- assert.match(source,/catch\(e\)\{S\.config=\{demo:false\};if\(e\.status===401\|\|e\.status===403\)showLogin\(e\.message\);else showLogin\(e\.message,e\);\}/);
+ assert.match(source,/catch\(e\)\{S\.config=\{\};if\(e\.status===401\|\|e\.status===403\)showLogin\(e\.message\);else showLogin\(e\.message,e\);\}/);
  assert.match(login,/if\(!failure\)try\{globalThis\.QW\?\.prefs\?\.clearAccount\?\.\(\);\}catch\{\}/,'a server error keeps the account');
 });
 

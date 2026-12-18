@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from qw_farm import dyeworks
 from qw_farm.domain import project
-from qw_farm.expansion import WORKSHOP_TYPES, restartable, settle, upgrade_state
+from qw_farm.expansion import WORKSHOP_TYPES, mark_started, restartable, settle, upgrade_state
 from qw_farm.catalog import ITEMS, RECIPES, level as farm_level
 
 from tests.test_farm_automation_r7 import T0, add_building, cmd, err, farm, hire_and_start, obj
@@ -71,21 +71,21 @@ def test_master_cycles_through_the_remembered_recipes():
     assert [j['recipe'] for j in b['jobs']] == ['bread', 'bun', 'pancake'] and b['recipe_cursor'] == 0
 
 
-def test_rotation_skips_recipes_without_ingredients_and_restart_all_follows_the_same_order():
+def test_rotation_skips_recipes_without_ingredients_and_wraps_around():
     st = bakery(egg=0)
     queue(st, 'b', 'bread')
     b = obj(st, 'b')
     b['jobs'].clear()
     b['recipes_memory'] = ['bun', 'bread']   # bun needs an egg: skipped
-    cmd(st, 'restart_all', {'area': None})
-    assert [j['recipe'] for j in b['jobs']] == ['bread'] and b['recipe_cursor'] == 0
+
+    def restart():   # what the master does with one free slot
+        recipe = restartable(st, b, farm_level(st['xp']))
+        mark_started(b, recipe['id'])
+        return recipe['id']
+    assert restart() == 'bread' and b['recipe_cursor'] == 0
     st['inventory']['egg'] = 5
-    b['jobs'].clear()
-    cmd(st, 'restart_all', {'area': None})
-    assert [j['recipe'] for j in b['jobs']] == ['bun']     # the cursor was after bread, so it wraps to bun
-    b['jobs'].clear()
-    cmd(st, 'restart_all', {'area': None})
-    assert [j['recipe'] for j in b['jobs']] == ['bread']
+    assert restart() == 'bun'     # the cursor was after bread, so it wraps to bun
+    assert restart() == 'bread'
 
 
 def test_rotation_is_independent_of_settle_frequency():
@@ -113,27 +113,22 @@ def test_forget_one_recipe_keeps_the_others_and_validates():
         repeat(st, 'b', r)
     b = obj(st, 'b')
     b['recipe_cursor'] = 2
-    text = cmd(st, 'forget_recipe', {'object': 'b', 'recipe': 'bun'})
-    assert b['recipes_memory'] == ['bread', 'pancake'] and b['last_recipe'] == 'pancake' and 'забыт' in text
+    text = repeat(st, 'b', 'bun', enabled=False)
+    assert b['recipes_memory'] == ['bread', 'pancake'] and b['last_recipe'] == 'pancake' and 'выключен' in text
     assert b['recipe_cursor'] == 1 and b['recipes_memory'][1] == 'pancake'   # still points at pancake
-    assert err(st, 'forget_recipe', {'object': 'b', 'recipe': 'bun'}) == 'no_recipe'
-    assert err(st, 'forget_recipe', {'object': 'b', 'recipe': 'flour'}) == 'wrong_recipe'   # a mill recipe
-    assert err(st, 'forget_recipe', {'object': 'b', 'recipe': 5}) == 'wrong_recipe'
-    cmd(st, 'forget_recipe', {'object': 'b'})   # legacy: the most recent
+    repeat(st, 'b', 'pancake', enabled=False)
     assert b['recipes_memory'] == ['bread'] and b['last_recipe'] == 'bread'
-    cmd(st, 'forget_recipe', {'object': 'b'})
+    repeat(st, 'b', 'bread', enabled=False)
     assert b['recipes_memory'] == [] and 'last_recipe' not in b
-    assert err(st, 'forget_recipe', {'object': 'b'}) == 'no_recipe'
 
 
-def test_cancel_and_forget_works_for_any_queued_job_not_only_the_latest():
+def test_cancel_works_for_any_queued_job_not_only_the_latest():
     st = bakery()
     for r in ('bread', 'bun', 'pancake'):
         queue(st, 'b', r)
         repeat(st, 'b', r)
     first = obj(st, 'b')['jobs'][0]
-    text = cmd(st, 'cancel_job_and_forget_recipe', {'object': 'b', 'job': first['id']}, T0 + 5)
-    assert 'Рецепт забыт' in text and obj(st, 'b')['recipes_memory'] == ['bun', 'pancake']
+    cmd(st, 'cancel_job', {'object': 'b', 'job': first['id']}, T0 + 5)
     assert [j['recipe'] for j in obj(st, 'b')['jobs']] == ['bun', 'pancake']
 
 
@@ -150,7 +145,7 @@ def test_old_single_recipe_state_migrates_and_keeps_last_recipe():
     assert 'recipes_memory' not in obj(st, 'n') and 'last_recipe' not in obj(st, 'n')
     assert 'recipes_memory' not in project(st, st, T0)['objects'][-1]                  # projection preserves the saved shape
     assert upgrade_state(deepcopy(st)) == st
-    cmd(st, 'forget_recipe', {'object': 'm'})
+    repeat(st, 'm', 'flour', enabled=False)
     assert obj(st, 'm')['recipes_memory'] == [] and 'last_recipe' not in obj(st, 'm')
 
 

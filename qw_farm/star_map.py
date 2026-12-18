@@ -28,7 +28,6 @@ GOOD_Q = 1300           # ×1,3 of the autopilot
 FRIEND = 10             # reputation points of «Друг» (catalog.REP_POINTS[3])
 FINALE = 'finale'
 
-STAR_GAZER = 'Аверьян'
 
 # land -> its four chapters
 STORY = {

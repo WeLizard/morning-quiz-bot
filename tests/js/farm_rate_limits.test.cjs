@@ -126,7 +126,7 @@ test('Real login displays startup 429 countdown/retry outside the hidden game an
   a.c.el=(tag,text)=>new Node(tag,text);a.c.note=(text,parent)=>parent.append(a.c.el('p',text));
   a.c.button=(text,fn)=>{const n=new Node('button',text);n.onclick=fn;return n;};
   a.c.safe=fn=>fn;a.c.parseInvite=()=>null;a.c.location={assign(){}};a.c.farmViewEpoch=0;
-  const login=source.slice(source.indexOf('function showLogin('),source.indexOf('function showRecovery('));
+  const login=source.slice(source.indexOf('function showLogin('),source.indexOf('function updateHUD('));
   const enter=source.slice(source.indexOf('async function enter('),source.indexOf('function showLogin('));
   vm.runInContext(login+'\n'+enter+'\nObject.assign(globalThis,{showLogin,enter})',a.c);
   if(failing==='start')a.responses.push(response(200,null,{demo:false}));

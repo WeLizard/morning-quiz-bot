@@ -1,7 +1,5 @@
-"""forget_recipe and cancelling a running workshop batch (undo.py canon: 60 s window, then half, no XP)."""
+"""Turning a workshop repeat off and cancelling a batch (undo.py canon: 60 s window, then half, no XP)."""
 import asyncio
-
-import pytest
 
 from tests.test_farm_automation_r7 import T0, add_building, cmd, err, farm, hire_and_start, obj
 from tests.test_farm_market_r8 import MemoryUnit
@@ -15,44 +13,41 @@ def queue_flour(st, at=T0, recipe='flour'):
     return obj(st, 'm')['jobs'][-1]
 
 
-def test_forget_clears_last_recipe_and_new_queue_waits_for_explicit_repeat():
+def repeat_off(st, recipe='flour'):
+    return cmd(st, 'set_recipe_repeat', {'object': 'm', 'recipe': recipe, 'enabled': False})
+
+
+def test_repeat_off_clears_last_recipe_and_new_queue_waits_for_explicit_repeat():
     st = farm()
     add_building(st, 'mill', 'm', 0, 0, last_recipe='flour')
     st['inventory'] = {'wheat': 10}
     rev = obj(st, 'm')['revision']
-    text = cmd(st, 'forget_recipe', {'object': 'm'})
-    assert 'last_recipe' not in obj(st, 'm') and obj(st, 'm')['recipes_memory'] == [] and obj(st, 'm')['revision'] == rev + 1 and 'забыт' in text
-    assert err(st, 'forget_recipe', {'object': 'm'}) == 'no_recipe'
+    repeat_off(st)
+    assert 'last_recipe' not in obj(st, 'm') and obj(st, 'm')['recipes_memory'] == [] and obj(st, 'm')['revision'] == rev + 1
     queue_flour(st)
     assert obj(st, 'm').get('recipes_memory', []) == [] and 'last_recipe' not in obj(st, 'm')
     cmd(st, 'set_recipe_repeat', {'object': 'm', 'recipe': 'flour', 'enabled': True})
     assert obj(st, 'm')['last_recipe'] == 'flour'
 
 
-def test_forget_rejects_non_workshop():
-    st = farm()
-    st['objects'].append(dict(id='r', type='road', x=0, y=0, w=1, h=1, revision=0))
-    assert err(st, 'forget_recipe', {'object': 'r'}) == 'wrong_object'
-
-
-def test_artisan_collects_but_does_not_restart_after_forget():
+def test_artisan_collects_but_does_not_restart_after_repeat_off():
     st = farm()
     add_building(st, 'mill', 'm', 0, 0, last_recipe='flour')
     st['inventory'] = {'wheat': 10}
     queue_flour(st)
-    cmd(st, 'forget_recipe', {'object': 'm'})
+    repeat_off(st)
     hire_and_start(st, 'beaver_artisan', 'day')
     settle(st, T0 + 7200)
     assert st['inventory'] == {'wheat': 8, 'flour': 1} and obj(st, 'm')['jobs'] == []
 
 
-def test_restart_all_skips_forgotten_recipe():
+def test_repeat_once_skips_a_workshop_whose_repeat_is_off():
     st = farm()
     add_building(st, 'mill', 'm', 0, 0, last_recipe='flour')
     st['inventory'] = {'wheat': 10}
     add_building(st, 'mill', 'other', 6, 0, last_recipe='flour')
-    cmd(st, 'forget_recipe', {'object': 'm'})
-    cmd(st, 'restart_all', {'area': None})
+    repeat_off(st)
+    cmd(st, 'repeat_once', {'area': None})
     assert obj(st, 'm')['jobs'] == [] and len(obj(st, 'other')['jobs']) == 1
 
 
@@ -117,66 +112,25 @@ def test_cancel_ready_batch_is_refused():
     assert len(obj(st, 'm')['jobs']) == 1
 
 
-@pytest.mark.parametrize('elapsed,refunded', [(UNDO_WINDOW, 2), (UNDO_WINDOW + 1, 1)])
-def test_atomic_cancel_forget_preserves_refund_and_no_xp(elapsed, refunded):
-    st = farm()
-    mill = add_building(st, 'mill', 'm', 0, 0)
-    st['inventory'] = {'sunflower': 2}
-    batch = queue_flour(st, recipe='oil')
-    cmd(st, 'set_recipe_repeat', {'object': 'm', 'recipe': 'oil', 'enabled': True})
-    xp, rev = st['xp'], mill['revision']
-    text = cmd(st, 'cancel_job_and_forget_recipe', {'object': 'm', 'job': batch['id']}, T0 + elapsed)
-    assert mill['jobs'] == [] and 'last_recipe' not in mill
-    assert mill['revision'] == rev + 1
-    assert st['inventory'] == {'sunflower': refunded} and st['xp'] == xp
-    assert 'Рецепт забыт' in text
-
-
-def test_atomic_cancel_needs_the_job_recipe_to_be_remembered_before_mutation():
-    st = farm()
-    mill = add_building(st, 'mill', 'm', 0, 0)
-    st['inventory'] = {'wheat': 2}
-    batch = queue_flour(st)
-    mill.update(recipes_memory=['oil'], last_recipe='oil', recipe_cursor=0)   # remembered something else, but not this batch's recipe
-    assert err(st, 'cancel_job_and_forget_recipe', {'object': 'm', 'job': batch['id']}, T0 + 1) == 'no_recipe'
-    assert mill['recipes_memory'] == ['oil']
-    assert mill['jobs'] == [batch] and st['inventory'] == {'wheat': 0}
-
-
-def test_atomic_cancel_errors_leave_batch_and_recipe_unchanged():
-    st = farm()
-    add_building(st, 'mill', 'm', 0, 0)
-    st['inventory'] = {'wheat': 2}
-    batch = queue_flour(st)
-    cmd(st, 'set_recipe_repeat', {'object': 'm', 'recipe': 'flour', 'enabled': True})
-    assert err(st, 'cancel_job_and_forget_recipe', {'object': 'm', 'job': 'missing'}) == 'not_found'
-    assert err(st, 'cancel_job_and_forget_recipe', {'object': 'm'}) == 'invalid_command'
-    assert err(st, 'cancel_job_and_forget_recipe', {'object': 'm', 'job': batch['id']}, batch['ready_at']) == 'job_done'
-    st['objects'].append(dict(id='r', type='road', x=6, y=0, w=1, h=1, revision=0))
-    assert err(st, 'cancel_job_and_forget_recipe', {'object': 'r', 'job': 'missing'}) == 'wrong_object'
-
-
-def test_atomic_cancel_through_service_does_not_let_artisan_requeue_refund():
+def test_cancel_through_service_is_replay_safe_and_the_artisan_does_not_requeue():
     async def run():
         st = farm()
         mill = add_building(st, 'mill', 'm', 0, 0)
         st['inventory'] = {'wheat': 2}
         batch = queue_flour(st)
-        cmd(st, 'set_recipe_repeat', {'object': 'm', 'recipe': 'flour', 'enabled': True})
         hire_and_start(st, 'beaver_artisan', 'day')
         clock = [T0 + 10]
         unit = MemoryUnit('acc', st)
         service = FarmService(unit, Principal('acc', 'Игрок'), clock=lambda: clock[0])
         data = {'object': 'm', 'job': batch['id']}
-        result = await service.command('cancel-forget-0001', 'cancel_job_and_forget_recipe', data)
-        assert mill['jobs'] == [] and 'last_recipe' not in mill
-        assert st['inventory'] == {'wheat': 2}
+        result = await service.command('cancel-0001', 'cancel_job', data)
+        assert mill['jobs'] == [] and st['inventory'] == {'wheat': 2}
         clock[0] = T0 + 7200
         await service.view()  # a later request settles all due assistant work
         assert mill['jobs'] == [] and st['inventory'] == {'wheat': 2}
         assert st['helpers']['beaver_artisan']['shift']['done'] == 0
-        assert await service.command('cancel-forget-0001', 'cancel_job_and_forget_recipe', data) == result
+        assert await service.command('cancel-0001', 'cancel_job', data) == result
         assert st['inventory'] == {'wheat': 2}  # replay must not refund twice
-        assert sum(kind == 'cancel_job_and_forget_recipe' for _, kind in unit.records) == 1
+        assert sum(kind == 'cancel_job' for _, kind in unit.records) == 1
 
     asyncio.run(run())

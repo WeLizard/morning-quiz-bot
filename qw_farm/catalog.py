@@ -1088,7 +1088,6 @@ for i,n,b,inputs,out,t,l in [
 ]:
     RECIPES[i]=dict(id=i,name=n,building=b,inputs=inputs,outputs=out,seconds=t,level=l,xp=_xp_r9(b,t))
 ENERGY_ITEM_IDS=frozenset({'berry_charge','honey_charge','forest_charge'})
-ENERGY_RECIPE_IDS=ENERGY_ITEM_IDS
 
 # ---- textile chain: spinnery, weavery, new cloth and clothes (additive, variant «a» of docs/tasks/FARM_TEXTILE_CHAIN.md) ----------------
 # price = (inputs + minutes * (2.5 + 0.1 * level)) / output; the old yarn/linen/scarf rows stay as they are. No farm state migration.
@@ -1157,7 +1156,6 @@ for _d in DECOR_EXTRA:
 R16_CROP_IDS=frozenset(r[0] for r in R16_CROP_ROWS)
 R16_ITEM_IDS=R16_CROP_IDS|frozenset(r[0] for r in R16_ITEM_ROWS)
 R16_RECIPE_IDS=frozenset(r[0] for r in R16_RECIPE_ROWS)
-R16_BUILDING_IDS=frozenset(r[0] for r in [*R16_WORKSHOPS,*R16_HOUSES])|frozenset(d['id'] for d in DECOR_EXTRA)
 R16_ANIMAL_IDS=frozenset(r[0] for r in R16_ANIMAL_ROWS)
 
 # ---- r9 stage 15: fields and special machinery (additive; the minigame is replayed by the server, see fields.py) ----------
@@ -1346,7 +1344,6 @@ DYEWORKS_RECIPE_ROWS = [
     ('madder', 'Настоять марену', {'madder_root': 4, 'mordant': 1}, {'dye_madder': 2}, 1500),
     ('saffron', 'Выжать шафран', {'saffron_stigma': 2, 'mordant': 1}, {'dye_saffron': 2}, 1800),
 ]
-DYEWORKS_RECIPE_IDS = frozenset(r[0] for r in DYEWORKS_RECIPE_ROWS)
 for _i, _n, _inp, _out, _t in DYEWORKS_RECIPE_ROWS:
     RECIPES[_i] = dict(id=_i, name=_n, building='dyeworks', inputs=_inp, outputs=_out, seconds=_t, level=25,
                        xp=_xp_r9('dyeworks', _t), dyeworks=_i)
@@ -1796,7 +1793,6 @@ _ORCHARD_RECIPES = [
 ]
 ORCHARD_RECIPE_IDS = frozenset(r[0] for r in _ORCHARD_RECIPES)
 ORCHARD_ITEM_IDS = ORCHARD_RECIPE_IDS | {'rejuvenating_apple'}
-ORCHARD_BUILDING_IDS = frozenset({'dryer', 'cellar', 'birdhouse'})
 # Exact pre-audit prices are needed to preserve refunds for caravans already in progress.
 OLD_ORCHARD_PRICES = {}
 for _i, _rn, _b, _inp, _q, _min, _l, _col, _name in _ORCHARD_RECIPES:

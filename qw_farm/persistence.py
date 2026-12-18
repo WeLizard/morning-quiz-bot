@@ -220,13 +220,6 @@ class Unit:
             farm_id=UUID(str(farm_id)),accepted_at=now))
         return True
 
-    async def share_invite_revoke(self, token_hash, farm_id, now):
-        """Expire the link now; neighborhoods already made through it stay."""
-        t=self.t['share_invites']
-        result=await self.execute(sa.update(t).where(t.c.token_hash==token_hash,
-            t.c.farm_id==UUID(str(farm_id)),t.c.expires_at>now).values(expires_at=now))
-        return result.rowcount==1
-
     async def save(self, farm, account_id=None):
         t=self.t['states']; payload=deepcopy(farm)
         for k in ['id','name','coins','xp','revision']:payload.pop(k,None)

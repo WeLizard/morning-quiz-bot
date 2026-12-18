@@ -185,7 +185,7 @@ def test_old_yarn_job_collects_with_its_stored_xp_and_recipes_stay_forgettable_o
     cmd(st, 'collect', {'object': 'lm', 'job': 'y1'}, T0 + 900)
     assert st['inventory']['yarn'] == 1 and st['xp'] > xp
     assert obj(st, 'lm')['recipes_memory'] == ['yarn', 'linen']
-    cmd(st, 'forget_recipe', {'object': 'lm', 'recipe': 'yarn'}, T0 + 901)     # the A7 scenario of the document, section 10
+    cmd(st, 'set_recipe_repeat', {'object': 'lm', 'recipe': 'yarn', 'enabled': False}, T0 + 901)     # the A7 scenario of the document, section 10
     assert obj(st, 'lm')['recipes_memory'] == ['linen']
     cmd(st, 'queue', {'object': 'lm', 'recipe': 'yarn'}, T0 + 902)             # the old loom path still works
     validate_state(st)
@@ -194,7 +194,7 @@ def test_old_yarn_job_collects_with_its_stored_xp_and_recipes_stay_forgettable_o
 def test_cancelling_an_old_queued_batch_refunds_its_stored_inputs():
     st = upgrade_state(old_pillow_save())
     inv = dict(st['inventory'])
-    cmd(st, 'cancel_job_and_forget_recipe', {'object': 'lm', 'job': 'j2'}, T0 + 10)
+    cmd(st, 'cancel_job', {'object': 'lm', 'job': 'j2'}, T0 + 10)
     assert st['inventory']['rabbit_fluff'] == inv.get('rabbit_fluff', 0) + 2 and st['inventory']['feather'] == inv['feather'] + 1
 
 

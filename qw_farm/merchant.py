@@ -407,10 +407,6 @@ def owns_curio(farm, curio_id):
     return curio_id in peek(farm)['curios']
 
 
-def owns_scroll(farm, recipe_id):
-    return recipe_id in peek(farm)['scrolls']
-
-
 def cap(farm):
     """Most the buy-back takes per visit, in warehouse value."""
     return income_ref(level(farm['xp'])) * MERCHANT['buyback']['cap_pct'] // 100

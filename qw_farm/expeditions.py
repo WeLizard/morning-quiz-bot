@@ -35,7 +35,6 @@ from .domain import need, inventory, pay, event
 
 KEY = 'expeditions'
 CARAVAN = 'caravan_invite'
-SOCIAL_SCHEMAS = {'caravan_invite': set(), 'caravan_join': set(), 'caravan_cancel': set(), 'pack_move': {'trip', 'bundle', 'col'}}
 NOTE_STEP = 250                  # permille per expedition since the last note: the 4th dry expedition always brings one
 NOTE_PITY = 1000 // NOTE_STEP
 RARE_BASE, RARE_PLAY = 120, 80   # permille
@@ -146,10 +145,6 @@ def validate(farm):
 
 
 # ---------------------------------------------------------------------------------------------------- «Южный караван»
-def caravan_route():
-    return ROUTES['south_caravan']
-
-
 def joint_route(rid):
     route = ROUTES.get(rid) if isinstance(rid, str) else None
     need(route is not None and route.get('joint'), 'invalid_command', 'Такого совместного похода нет.', 422)

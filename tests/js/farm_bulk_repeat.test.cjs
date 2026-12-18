@@ -15,7 +15,7 @@ test('one pass repeats each remembered recipe once; fill is bounded by slots',()
  const c=context([workshop('w1',['bread','pie'],{slots:4})]);
  assert.deepEqual(starts(c.bulkRepeatPlan(null,'once')),[{object:'w1',recipe:'bread'},{object:'w1',recipe:'pie'}]);
  assert.deepEqual(starts(c.bulkRepeatPlan(null,'fill')),[{object:'w1',recipe:'bread'},{object:'w1',recipe:'pie'},{object:'w1',recipe:'bread'},{object:'w1',recipe:'pie'}]);
- assert.equal(c.bulkCounts(null).restart,2);
+ assert.equal(c.bulkCounts(null).once.count,2);
 });
 test('rotated cursor, shared stock, area and full slots determine the preview',()=>{
  const a=workshop('a',['bread','pie'],{recipe_cursor:1,slots:2,x:0,y:0,w:1,h:1});

@@ -42,7 +42,7 @@ async def body(request, maximum=8192):
     except (ValueError,UnicodeError,RecursionError):raise FarmError('invalid_json','Не удалось прочитать запрос.',422)
 
 
-def create_router(context, *, demo=False, origin="", bot_username="", mini_app_short_name="play", prepare_share=None):
+def create_router(context, *, origin="", bot_username="", mini_app_short_name="play", prepare_share=None):
     """prepare_share(telegram_user_id, invitation) -> prepared message id or None (Telegram shareMessage)."""
     router=APIRouter()
     @router.get('/app/farm')
@@ -52,7 +52,7 @@ def create_router(context, *, demo=False, origin="", bot_username="", mini_app_s
         need(asset in ASSETS,'not_found','Файл не найден.',404)
         return FileResponse(STATIC/asset)
     @router.get(API+'/config')
-    async def config():return dict(demo=demo,version='0.2.0',home='/app',server_owned=True,bot_username=bot_username)
+    async def config():return dict(version='0.2.0',home='/app',server_owned=True,bot_username=bot_username)
     @router.post(API+'/start')
     async def start(request:Request):
         invite=None
@@ -107,13 +107,6 @@ def create_router(context, *, demo=False, origin="", bot_username="", mini_app_s
         if value.get('telegram') and prepare_share and telegram_user_id and result['mini_app_url']:
             result['prepared_message_id']=await prepare_share(telegram_user_id,result)
         return result
-    @router.post(API+'/invite/share/revoke')
-    async def revoke_share_invite(request:Request):
-        value=await body(request,512)
-        need(set(value)=={'token'} and isinstance(value['token'],str) and len(value['token'])==43,
-             'invalid_body','Неверные поля запроса.',422)
-        async with context(request) as service:result=await service.revoke_share_invite(value['token'])
-        return result
     @router.post(API+'/invite/accept')
     async def accept_invite(request:Request):
         value=await body(request,512)
@@ -167,7 +160,7 @@ def install_boundary(app, origin, *, enabled=True, shared=False):
     @app.middleware('http')
     async def farm_boundary(request,call_next):
         path=request.url.path
-        if not (path=='/app/farm' or path.startswith('/app/farm/assets/') or path.startswith(API+'/') or path.startswith('/api/farm-demo/')):
+        if not (path=='/app/farm' or path.startswith('/app/farm/assets/') or path.startswith(API+'/')):
             return await call_next(request)
         if not enabled:return JSONResponse({'code':'disabled','message':'Ферма пока выключена.'},404)
         if f'{request.url.scheme}://{request.url.netloc}'!=origin:

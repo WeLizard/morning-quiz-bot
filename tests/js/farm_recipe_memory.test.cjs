@@ -93,9 +93,9 @@ test('cancelling a batch never silently disables its repeat setting',()=>{
 });
 test('restart counter uses any affordable remembered recipe and the client has no recipe_changed handling',()=>{
  const o=workshop({recipes_memory:['cake','bread']});const h=setup(o);
- const z={};h.ctx.inArea=()=>true;const c=h.ctx.bulkCounts(z);assert.equal(c.restart,1,'cake is unaffordable, bread restarts');
- assert.equal(h.ctx.bulkCounts(z).restart,1);
- assert.equal(setup(workshop({recipes_memory:[]})).ctx.bulkCounts(z).restart,0);
+ const z={};h.ctx.inArea=()=>true;const c=h.ctx.bulkCounts(z);assert.equal(c.once.count,1,'cake is unaffordable, bread restarts');
+ assert.equal(h.ctx.bulkCounts(z).once.count,1);
+ assert.equal(setup(workshop({recipes_memory:[]})).ctx.bulkCounts(z).once.count,0);
  assert.doesNotMatch(source,/recipe_changed/);
 });
 test('remembered recipes are a list, not a single last setup',()=>{

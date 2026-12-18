@@ -128,32 +128,6 @@ function btn(text, cls, fn) {
 
 
 
-  function wobblyRect(g, x, y, w, h) {
-    const step = Math.max(10, w / 18);
-    g.beginPath();
-    for (let i = 0; i <= w; i += step) {
-      const px = x + i;
-      const py = y + Math.sin((i + 7) * 0.07) * 1.1;
-      if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
-    }
-    for (let i = 0; i <= h; i += step) {
-      const px = x + w + Math.cos((i + 11) * 0.07) * 1.1;
-      const py = y + i;
-      g.lineTo(px, py);
-    }
-    for (let i = w; i >= 0; i -= step) {
-      const px = x + i;
-      const py = y + h + Math.sin((i + 3) * 0.07) * 1.1;
-      g.lineTo(px, py);
-    }
-    for (let i = h; i >= 0; i -= step) {
-      const px = x + Math.cos((i + 5) * 0.07) * 1.1;
-      const py = y + i;
-      g.lineTo(px, py);
-    }
-    g.closePath();
-  }
-
   const TAU = Math.PI * 2;
   const rgba = (hex, a) => {
     const n = parseInt(hex.slice(1), 16);
@@ -531,69 +505,6 @@ function btn(text, cls, fn) {
     g.globalAlpha = 1;
   }
 
-  function drawTree(g, cx, cy, r, p) {
-    g.fillStyle = p.shadow;
-    g.globalAlpha = 0.6;
-    g.beginPath();
-    g.ellipse(cx + r * 0.25, cy + r * 0.35, r * 0.95, r * 0.4, 0, 0, TAU);
-    g.fill();
-    g.globalAlpha = 1;
-    g.fillStyle = p.treeTrunk;
-    g.beginPath();
-    g.ellipse(cx, cy, r * 0.17, r * 0.13, 0, 0, TAU);
-    g.fill();
-    g.fillStyle = p.tree1;
-    g.beginPath();
-    g.ellipse(cx - r * 0.34, cy - r * 0.08, r * 0.62, r * 0.56, 0, 0, TAU);
-    g.fill();
-    g.fillStyle = p.tree2;
-    g.beginPath();
-    g.ellipse(cx + r * 0.35, cy - r * 0.04, r * 0.58, r * 0.52, 0, 0, TAU);
-    g.fill();
-    g.fillStyle = p.tree3;
-    g.beginPath();
-    g.ellipse(cx, cy - r * 0.28, r * 0.55, r * 0.5, 0, 0, TAU);
-    g.fill();
-    g.fillStyle = rgba(p.cream, 0.25);
-    g.beginPath();
-    g.ellipse(cx - r * 0.25, cy - r * 0.4, r * 0.3, r * 0.22, 0, 0, TAU);
-    g.fill();
-    g.fillStyle = p.fruit;
-    for (const [dx, dy] of [[-0.4, -0.1], [0.38, -0.2], [0.02, 0.28]]) {
-      g.beginPath();
-      g.arc(cx + r * dx, cy + r * dy, Math.max(1.2, r * 0.055), 0, TAU);
-      g.fill();
-    }
-  }
-
-  function drawHay(g, cx, cy, r, p) {
-    g.fillStyle = p.shadow;
-    g.globalAlpha = 0.55;
-    g.beginPath();
-    g.ellipse(cx + r * 0.2, cy + r * 0.3, r * 1.02, r * 0.4, 0, 0, TAU);
-    g.fill();
-    g.globalAlpha = 1;
-    g.fillStyle = p.hay;
-    g.beginPath();
-    g.ellipse(cx, cy, r, r * 0.62, 0, 0, TAU);
-    g.fill();
-    g.strokeStyle = p.hayDark;
-    g.lineWidth = Math.max(1, r * 0.08);
-    g.beginPath();
-    for (let i = 0; i < 24; i++) {
-      const a = i / 23 * TAU;
-      const rr = r * (0.16 + i / 30);
-      const px = cx + Math.cos(a) * rr;
-      const py = cy + Math.sin(a) * rr * 0.62;
-      if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
-    }
-    g.stroke();
-    g.fillStyle = p.hayLight;
-    g.beginPath();
-    g.ellipse(cx - r * 0.25, cy - r * 0.25, r * 0.32, r * 0.14, -0.2, 0, TAU);
-    g.fill();
-  }
-
   function drawRoad(g, f, cell, p) {
     const y = f.y - view.roadH - 2;
     const h = view.roadH;
@@ -616,96 +527,6 @@ function btn(text, cls, fn) {
     g.stroke();
     g.setLineDash([]);
     g.globalAlpha = 1;
-  }
-
-  function drawWaterTank(g, f, cell, p) {
-    const y = f.y - view.roadH - 2;
-    const h = view.roadH;
-    const w = cell * 1.95;
-    const th = h * 0.62;
-    const x = clamp(f.x + f.w * 0.62 - w / 2, f.x + 4, f.x + f.w - w - 4);
-    const ty = y + (h - th) / 2;
-    g.fillStyle = p.shadow;
-    g.globalAlpha = 0.65;
-    rrect(g, x + 3, ty + 4, w, th, th / 2);
-    g.fill();
-    g.globalAlpha = 1;
-    g.fillStyle = p.machine.spray;
-    g.strokeStyle = p.machineDark;
-    g.lineWidth = Math.max(1, cell * 0.03);
-    rrect(g, x, ty, w, th, th / 2);
-    g.fill();
-    g.stroke();
-    g.fillStyle = p.cream;
-    rrect(g, x + w * 0.14, ty + th * 0.36, w * 0.6, th * 0.1, 3);
-    g.fill();
-    g.fillStyle = p.sprayDew;
-    rrect(g, x + w * 0.24, ty + th * 0.52, w * 0.44, th * 0.07, 3);
-    g.fill();
-    g.strokeStyle = p.machineDark;
-    g.globalAlpha = 0.55;
-    g.lineWidth = Math.max(1, cell * 0.024);
-    g.beginPath();
-    g.moveTo(x + w * 0.2, ty + th * 0.24);
-    g.lineTo(x + w * 0.7, ty + th * 0.24);
-    g.stroke();
-    g.globalAlpha = 1;
-    g.fillStyle = p.cream;
-    rrect(g, x + w * 0.78, ty + th * 0.18, w * 0.12, th * 0.12, 2);
-    g.fill();
-    // hose reel at the rear
-    const rx = x + w * 0.1;
-    const ry = ty + th * 0.5;
-    g.fillStyle = p.cream;
-    g.beginPath();
-    g.arc(rx, ry, th * 0.28, 0, TAU);
-    g.fill();
-    g.strokeStyle = p.machineDark;
-    g.lineWidth = Math.max(1, cell * 0.024);
-    g.beginPath();
-    for (let i = 0; i < 16; i++) {
-      const a = i / 16 * TAU * 2.4;
-      const rr = th * (0.06 + i / 16 * 0.2);
-      const px = rx + Math.cos(a) * rr;
-      const py = ry + Math.sin(a) * rr;
-      if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
-    }
-    g.stroke();
-    g.strokeStyle = p.sprayDew;
-    g.lineWidth = Math.max(1.2, cell * 0.035);
-    g.beginPath();
-    g.moveTo(rx, ry + th * 0.28);
-    g.quadraticCurveTo(rx + w * 0.08, ty + th * 0.86, rx + w * 0.22, ty + th * 0.82);
-    g.stroke();
-    // ladder
-    g.strokeStyle = p.cream;
-    g.lineWidth = Math.max(1, cell * 0.025);
-    for (let i = 0; i < 3; i++) {
-      g.beginPath();
-      g.moveTo(x + w * 0.4, ty + th * 0.1 + i * th * 0.09);
-      g.lineTo(x + w * 0.5, ty + th * 0.1 + i * th * 0.09);
-      g.stroke();
-    }
-    g.fillStyle = p.machineDark;
-    for (const wx of [0.28, 0.78]) {
-      g.beginPath();
-      g.arc(x + w * wx, ty + th * 0.98, Math.max(2, cell * 0.055), 0, TAU);
-      g.fill();
-    }
-    g.fillStyle = p.hub;
-    for (const wx of [0.28, 0.78]) {
-      g.beginPath();
-      g.arc(x + w * wx, ty + th * 0.98, Math.max(0.8, cell * 0.022), 0, TAU);
-      g.fill();
-    }
-    if (state.theme === 'night') {
-      g.fillStyle = p.headlight;
-      g.globalAlpha = 0.9;
-      g.beginPath();
-      g.arc(x + w * 0.92, ty + th * 0.42, Math.max(1.5, cell * 0.04), 0, TAU);
-      g.fill();
-      g.globalAlpha = 1;
-    }
   }
 
   function drawTruck(g, f, cell, p) {

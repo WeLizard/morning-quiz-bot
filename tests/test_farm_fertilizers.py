@@ -227,7 +227,7 @@ def test_heap_can_buy_the_economic_upgrade_and_keeps_legacy_levels():
         assert preview['seconds'] == EIGHT_HOURS and preview['inputs'] == {'manure': 2}
 
 
-@pytest.mark.parametrize('mode,expected_count', (('repeat_once', 2), ('fill_queues', 4), ('restart_all', 1)))
+@pytest.mark.parametrize('mode,expected_count', (('repeat_once', 2), ('fill_queues', 4)))
 def test_common_bulk_commands_use_heap_recipe_memory_and_shared_stock(mode, expected_count):
     state = farm()
     obj = heap(state, level=2)

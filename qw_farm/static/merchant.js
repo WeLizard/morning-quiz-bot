@@ -9,7 +9,6 @@ export const STALE_TEXT='Сорока обновила прилавок, а ты
 const WEEKDAY=new Intl.DateTimeFormat('ru-RU',{weekday:'long',timeZone:'Europe/Moscow'});
 let shopTab='shelf';
 export const setTab=tab=>{shopTab=tab==='sell'?'sell':'shelf';};
-export const currentTab=()=>shopTab;
 
 export function view(me){return me?.merchant_view||null;}
 export function present(v){return !!v&&v.active===true;}

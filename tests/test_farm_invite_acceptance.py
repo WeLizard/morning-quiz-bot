@@ -147,9 +147,6 @@ def test_emitted_invite_requires_signed_identity_and_two_explicit_neighbor_actio
                 telegram_id = opened.json()['farm']['id']
                 assert telegram_id != owner_id
                 assert opened.json()['farm']['invited_by'] == owner_id
-                foreign_revoke = await recipient.post(API + '/invite/share/revoke?identity=telegram',
-                                                      headers=HEADERS,json={'token':target})
-                assert foreign_revoke.status_code == 404
                 unknown_join = await recipient.post(API + '/invite/join?identity=telegram',headers=HEADERS,
                                                    json={'token':'U' * 43})
                 assert unknown_join.status_code == 404
@@ -215,10 +212,8 @@ def test_emitted_invite_requires_signed_identity_and_two_explicit_neighbor_actio
                 used_by_other = await recipient.post(API + '/invite/join?identity=guest', headers=HEADERS,
                                                      json={'token': target})
                 assert used_by_other.status_code == 409 and used_by_other.json()['code'] == 'invite_used'
-                revoke_used = await owner.post(API + '/invite/share/revoke?identity=guest',headers=HEADERS,
-                                               json={'token':target})
-                assert revoke_used.status_code == 200 and revoke_used.json() == {'revoked': True}
-                replacement = (await owner.post(API + '/invite/share?identity=guest', headers=HEADERS)).json()
+                replacement = (await owner.post(API + '/invite/share?identity=guest', headers=HEADERS,
+                                                json={'rotate': True})).json()
                 assert replacement['token'] != target and replacement['uses'] == 0
                 visit = await recipient.get(API + '/farms/' + owner_id + '?identity=telegram')
                 assert visit.status_code == 200, visit.text
@@ -362,9 +357,6 @@ def test_demo_service_reusable_link_is_atomic_idempotent_and_capped():
         async with db.transaction() as unit:
             other=service(unit,other_account,'Other')
             await other.open()
-            try:await other.revoke_share_invite(token)
-            except FarmError as error:assert error.code=='invite_unknown'
-            else:raise AssertionError('foreign invitation was revoked')
             other_farm=await other.me()
             from qw_farm import economy
             other_farm['neighbor_bonus']={'day':economy.moscow_day(now[0]),'today':5,'total':5,'earned':0}
@@ -412,10 +404,7 @@ def test_demo_service_reusable_link_is_atomic_idempotent_and_capped():
             owner=service(unit,owner_account,'Owner')
             rotated=await owner.share_link(rotate=True)
             assert rotated['token']!=fresh['token']
-            assert await owner.revoke_share_invite(rotated['token'])=={'revoked':True}
-            try:await owner.revoke_share_invite(rotated['token'])
-            except FarmError as error:assert error.code=='invite_expired'
-            else:raise AssertionError('a revoked link was revoked twice')
+            assert (await owner.share_link(rotate=True))['token']!=rotated['token']   # rotating again retires this one too
             assert recipient_id in (await owner.me())['neighbors']
         async with db.transaction() as unit:
             recipient=service(unit,recipient_account,'Recipient')

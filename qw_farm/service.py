@@ -190,21 +190,6 @@ class FarmService:
         return dict(neighbor_reward_paid=reward_paid,notice='Теперь вы соседи!'+reward_notice,
                     neighbors=await self.neighbors())
 
-    async def revoke_share_invite(self, token):
-        """Expire a link owned by the current farm; neighborhoods made through it stay."""
-        need(isinstance(token,str) and re.fullmatch(r'[A-Za-z0-9_-]{43}',token) is not None,
-             'invalid_invite','Некорректная ссылка-приглашение.',422)
-        digest=invite_digest(token)
-        await self.u.lock('account:'+self.p.account_id)
-        me=await self.me()
-        await self.u.lock('share-invite:'+digest)
-        row=await self.u.share_invite(digest)
-        need(row is not None and str(row['farm_id'])==me['id'],
-             'invite_unknown','Приглашение не найдено.',404)
-        need(await self.u.share_invite_revoke(digest,me['id'],self.clock()),
-             'invite_expired','Ссылка уже отменена или истекла.',409)
-        return dict(revoked=True)
-
     async def _invites(self, farm):
         if not hasattr(self.u,'invite_list'):return None
         return invites.view(farm,await self.u.invite_list(farm['id']),self.clock())

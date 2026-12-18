@@ -458,7 +458,7 @@ def test_old_collect_all_is_unchanged():
     assert st['stats']['harvests'] == 30
 
 
-# --- feed_all / restart_all ---------------------------------------------------------------------
+# --- feed_all ----------------------------------------------------------------------------------------
 
 def test_feed_all_is_partial_when_feed_is_short_and_fails_when_nothing_can_be_done():
     st = farm()
@@ -468,19 +468,6 @@ def test_feed_all_is_partial_when_feed_is_short_and_fails_when_nothing_can_be_do
     text = cmd(st, 'feed_all', {'area': None})
     assert sum(1 for o in st['objects'] if o['animal_job']) == 4 and st['inventory']['feed'] == 0 and '2' in text
     assert err(st, 'feed_all', {'area': None}) == 'nothing_to_do'
-
-
-def test_restart_all_repeats_every_remembered_recipe_while_inputs_last():
-    st = farm()
-    for i in range(3):
-        add_building(st, 'mill', f'm{i}', i * 3, 0, last_recipe='flour')
-    add_building(st, 'mill', 'fresh', 0, 5)
-    st['inventory'] = {'wheat': 5}
-    cmd(st, 'restart_all', {'area': None})
-    assert sum(len(o['jobs']) for o in st['objects']) == 2 and st['inventory']['wheat'] == 1
-    assert err(st, 'restart_all', {'area': None}) == 'nothing_to_do'
-    ids = [j['id'] for o in st['objects'] for j in o['jobs']]
-    assert len(set(ids)) == len(ids)
 
 
 # --- mass planting -------------------------------------------------------------------------------

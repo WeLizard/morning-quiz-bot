@@ -30,7 +30,6 @@ SCHEMAS = {
     'collect_group': {'group', 'area'},
     'collect_building': {'object'},
     'feed_all': {'area'},
-    'restart_all': {'area'},
     'repeat_once': {'area'},
     'fill_queues': {'area'},
     'plant_many': {'crop', 'area'},
@@ -837,20 +836,6 @@ def _bulk(farm, kind, data, now, speed, command_id):
         need(done > 0, 'nothing_to_do', 'Некого кормить: нет свободных домиков или не хватает корма.')
         rest = len(waiting) - done
         return f'Накормлено домиков: {done}.' + (f' Остальным ({rest}) не хватило корма.' if rest else '')
-    if kind == 'restart_all':
-        done = 0
-        for obj in ordered:
-            if obj['type'] in WORKSHOP_TYPES and in_zone(obj, box):
-                recipe = restartable(farm, obj, lv)
-                if recipe:
-                    job = make_job(obj, recipe, now, speed, f'bulk-{command_id}-{done}', farm)
-                    inventory(farm, job['inputs'], -1)
-                    obj['jobs'].append(job)
-                    mark_started(obj, recipe['id'])
-                    obj['revision'] += 1
-                    done += 1
-        need(done > 0, 'nothing_to_do', 'Нечего повторять: нет запомненных рецептов, места в очереди или сырья.')
-        return f'Повторены рецепты в мастерских: {done}.'
     # plant_many
     crop = named(CROPS, data['crop'])
     need_crop_open(farm, crop, lv, 'Эта культура пока не открыта.')
@@ -1031,7 +1016,7 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         for job in ready:
             take_job(farm, obj, job, now)
         text = f'На склад отправлено готовых партий: {len(ready)}.'
-    elif kind in {'collect_group', 'feed_all', 'restart_all', 'repeat_once', 'fill_queues', 'plant_many'}:
+    elif kind in {'collect_group', 'feed_all', 'repeat_once', 'fill_queues', 'plant_many'}:
         text = _bulk(farm, kind, data, now, speed, command_id)
     elif kind == 'start_trip':
         route = named(ROUTES, data['route'])

@@ -272,10 +272,6 @@ async def active_village(unit, now):
     return max(REF_FLOOR, sum(income_ref(level(r[0])) for r in rows)), len(rows)
 
 
-async def active_ref(unit, now):
-    return (await active_village(unit, now))[0]
-
-
 async def new_need(unit, pid, stage, now):
     return stage_need(pid, stage, *(await active_village(unit, now)))
 
@@ -646,11 +642,6 @@ async def help_crew(unit, farm, account_id, data, now):
 
 
 # ------------------------------------------------------------------------------------------------------------ stalls
-def _lot_dict(r):
-    return dict(id=str(r['id']), item=r['item'], qty=r['qty'], unit_price=r['unit_price'], seller_farm=str(r['seller_farm']),
-                paid_until=r['rent_paid_until'])
-
-
 async def _open_lots(unit, account_id, now=None, live=True):
     t = unit.t['lots']
     q = sa.select(t).where(t.c.seller_account == UUID(str(account_id)), t.c.status == 'open')
@@ -840,8 +831,7 @@ async def projection(unit, farm, account_id, now):
                 greenhouse=await greenhouse_projection(unit,farm,account_id,now),
                 fairground=dict(open='fairground' in done,discount_pct=10 if perk(farm,'fairground') else 0,
                                 early_access=perk(farm,'fairground',2),extra_stalls=2 if 'fairground' in done else 0,stage='fairground' in done,
-                                weekend=await fair_weekend.projection(unit,farm,now) if 'fairground' in done else None),
-                stub=dict(effects=[], magpie_third_visit=True))
+                                weekend=await fair_weekend.projection(unit,farm,now) if 'fairground' in done else None))
 
 
 async def rows_projection(unit, farm, account_id, now):

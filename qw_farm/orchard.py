@@ -26,7 +26,6 @@ from . import progression, market, fertilizer
 
 SCHEMAS = {'plant_tree': {'species', 'x', 'y', 'voucher'}, 'tree_care': {'object', 'action', 'item'}}
 CARE_ACTIONS = {'spray', 'prune', 'graft', 'fertilize'}
-PESTS = dict(TREE_PESTS)
 INFUSION = 'garden_infusion'
 GOLDEN = 'rejuvenating_apple'
 FRUIT_OF_BED = {c['id']: c['orchard'] for c in CROPS.values() if c.get('orchard')}      # fruit id -> species (the closed bed crops)

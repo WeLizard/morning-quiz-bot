@@ -297,9 +297,8 @@ SCHEMAS={
  'plant':{'object','crop','revision'},'dig_up':{'object','revision'},'harvest':{'object','revision'},'collect_all':set(),
  'queue':{'object','recipe'},'set_recipe_repeat':{'object','recipe','enabled'},
  'set_animal_repeat':{'object','enabled'},'collect':{'object','job'},'cancel_job':{'object','job'},
- 'cancel_job_and_forget_recipe':{'object','job'},'forget_recipe':{'object'},
  'feed':{'object'},'collect_animal':{'object'},'buy_animal':{'object','animal'},
- 'mow':{'cell'},'mow_all':set(),
+ 'mow':{'cell'},
  'build':{'type','x','y'},'move':{'object','x','y','revision'},'relayout':{'moves'},'rotate':{'object','revision'},'demolish':{'object','revision'},'upgrade':{'object','revision'},
  'rescue':set(),'expand':set(),'sell':{'item','qty'},'order':{'order'},'skip_order':{'order'},'quest':{'quest'},
  'village_quest':{'npc','action'},
@@ -310,7 +309,7 @@ SCHEMAS={
  'pay_upkeep':set(),'fund_contribute':{'coins','items'},
 }
 SCHEMAS.update(caravan_invite=set(),caravan_join=set(),caravan_cancel=set(),pack_move={'trip','bundle','col'})
-OPTIONAL_KEYS={'caravan_invite':{'route','play'},'build':{'gift'},'forget_recipe':{'recipe'},'settings':{'allow_pranks','allow_requests','notify_requests'},'prank':{'kind'}}
+OPTIONAL_KEYS={'caravan_invite':{'route','play'},'build':{'gift'},'settings':{'allow_pranks','allow_requests','notify_requests'},'prank':{'kind'}}
 SOCIAL={'request_neighbor','accept_neighbor','claim_neighbor_reward','remove_neighbor','block','unblock','help','prank','steal','pinch','gift','buy',
         'caravan_invite','caravan_join','caravan_cancel','pack_move'}  # the last four: joint caravan work of neighbours (expeditions.py)
 
@@ -410,28 +409,10 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
             obj['animal_repeat']=data['enabled']
             obj['revision']+=1
         text='Автокормление включено.' if data['enabled'] else 'Автокормление выключено. Готовая порция будет собрана.'
-    elif kind=='forget_recipe':
-        from . import expansion as ex
-        need(obj['type'] in ex.WORKSHOP_TYPES,'wrong_object','Забыть рецепт можно только в мастерской.')
-        want=data.get('recipe')
-        if 'recipe' in data:
-            need(isinstance(want,str) and want in RECIPES and RECIPES[want]['building']==obj['type'],'wrong_recipe','Такой рецепт в этой мастерской не готовят.',422)
-            need(want in ex.recipe_memory(obj),'no_recipe','Этот рецепт не запомнен в мастерской.')
-        else:
-            need(bool(ex.recipe_memory(obj)),'no_recipe','В этой мастерской нет запомненного рецепта.')
-        rid=ex.forget_recipe_id(obj,want);obj['revision']+=1
-        text=f'Рецепт «{RECIPES[rid]["name"] if rid in RECIPES else rid}» забыт: помощники его больше не повторят.'
-    elif kind in {'cancel_job','cancel_job_and_forget_recipe'}:
+    elif kind=='cancel_job':
         from . import undo
-        if kind=='cancel_job_and_forget_recipe':
-            need(obj['type'] in expansion.WORKSHOP_TYPES,'wrong_object','Забыть рецепт можно только в мастерской.')
         job=find(obj.get('jobs',[]),data['job'])
-        if kind=='cancel_job_and_forget_recipe':
-            need(job.get('recipe') in expansion.recipe_memory(obj),'no_recipe','Рецепт этой партии не запомнен в мастерской.')
         text=undo.cancel_job(me,obj,job,now)
-        if kind=='cancel_job_and_forget_recipe':
-            expansion.forget_recipe_id(obj,job['recipe'])
-            text+=' Рецепт забыт: помощники его больше не повторят.'
     elif kind=='collect':
         job=find(obj.get('jobs',[]),data['job'])
         need(job['ready_at']<=now,'not_ready','Продукция ещё не готова.')
@@ -448,20 +429,15 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         need(expansion.can_feed(me,obj),'missing_goods','Не хватает корма или луговой травы.')
         expansion.start_feed(me,obj,now,speed,player=True)
         text='Животные накормлены. Можно заниматься другими делами.'
-    elif kind in {'mow','mow_all'}:
+    elif kind=='mow':
         from . import meadow
         preview=deepcopy(me)
         meadow.update(preview,now)
-        if kind == 'mow':
-            cell=data['cell']
-            need(isinstance(cell,str) and re.fullmatch(r'\d+,\d+',cell),'invalid_command','Неверная клетка.',422)
-            qty=meadow.mow(preview,cell,now)
-            need(qty>0,'meadow_not_ready','Трава ещё растёт или укрыта снегом.')
-            text=f'Скошено: луговая трава ×{qty}.'
-        else:
-            qty=meadow.mow_ready(preview,now)
-            need(qty>0,'nothing_ready','Пока нечего косить.')
-            text=f'Скошена луговина: луговая трава ×{qty}.'
+        cell=data['cell']
+        need(isinstance(cell,str) and re.fullmatch(r'\d+,\d+',cell),'invalid_command','Неверная клетка.',422)
+        qty=meadow.mow(preview,cell,now)
+        need(qty>0,'meadow_not_ready','Трава ещё растёт или укрыта снегом.')
+        text=f'Скошено: луговая трава ×{qty}.'
         me['meadow']=preview['meadow'];me['inventory']=preview['inventory']
     elif kind=='collect_animal':
         j=obj.get('animal_job');need(j and j['ready_at']<=now,'not_ready','Животные ещё не приготовили продукцию.')

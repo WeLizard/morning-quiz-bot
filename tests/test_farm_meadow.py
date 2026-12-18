@@ -245,7 +245,7 @@ def test_winter_pause_preserves_growth_across_winter():
     assert meadow.stage(cut, after) == 0
 
 
-def test_mow_and_mow_all_yield_stage_amounts_without_xp_and_regrow_in_place():
+def test_mow_yields_stage_amounts_without_xp_and_regrows_in_place():
     now = at(6)
     state = farm(now)
     cells = [f'{x},{y}' for x,y in meadow.eligible_cells(state)[:2]]
@@ -258,9 +258,11 @@ def test_mow_and_mow_all_yield_stage_amounts_without_xp_and_regrow_in_place():
     assert state['xp'] == before_xp
     with pytest.raises(domain.FarmError):
         domain.apply(state, state, 'mow', {'cell': cells[0]}, now, 'mow-2')
-    state['meadow']['patches'][cells[1]] = now - 4 * 3600
-    domain.apply(state, state, 'mow_all', {}, now, 'mow-all')
+    domain.apply(state, state, 'mow', {'cell': cells[1]}, now, 'mow-3')
     assert state['inventory']['grass'] == 3
+    with pytest.raises(domain.FarmError) as error:   # the bulk command was removed with its button (FARM_WILD_GRASS §3)
+        domain.apply(state, state, 'mow_all', {}, now, 'mow-all')
+    assert error.value.code in {'unknown_command', 'invalid_command'}
     assert state['meadow']['patches'][cells[1]] == now
 
 

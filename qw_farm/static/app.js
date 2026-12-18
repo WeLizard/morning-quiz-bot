@@ -25,7 +25,7 @@ import {renderCooperative,coopFacts} from './coop_view.js?v=20261213-coop10';
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
 import {WINTER as WINTER_CLOTHES} from './winter_outfits.js?v=20261213-winter';
 import {drawPlotCard} from './lumberjack_art.js';
-import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261213-landfest';
+import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261218-bridges';
 import {openTripGame,canPlay,finalOutputs,bonusLine,grams as tripGrams} from './trip_game.js?v=20261212-stars';
 import {LONG_HINT,cropLock,callingOpen,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261213-goods';
 import * as LAYOUT from './layout_edit.js?v=20261217-relayout';

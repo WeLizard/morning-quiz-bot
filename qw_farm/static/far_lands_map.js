@@ -8,7 +8,7 @@
 // - part 2-3: the player's camp on every land (frame, then built), the land's resident beside it once met, the «Большой тракт»
 //   site south of the village by stage and, when it is open, the paved map far-lands-tract.svg.
 // Motion is CSS only (transform/opacity) and off for reduced motion, as in the village.
-import {FAR_LANDS} from './far_lands_manifest.js?v=20261213-landfest';
+import {FAR_LANDS} from './far_lands_manifest.js?v=20261218-bridges';
 
 export {FAR_LANDS};
 export const LAND_ICONS = {flood_meadows: 'woad', steppe_kurgan: 'madder_root', stone_quarry: 'alum', south_caravan: 'saffron_stigma',
@@ -48,7 +48,7 @@ export function cartPlace(pts, kind, started, ready, t) {
 }
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-const ART = {plain: '/app/farm/assets/far-lands.svg', paved: '/app/farm/assets/far-lands-tract.svg'};
+const ART = {plain: '/app/farm/assets/far-lands.svg?v=20261218-bridges', paved: '/app/farm/assets/far-lands-tract.svg?v=20261218-bridges'};
 const at = (n, x, y) => { n.style.left = `${(x / W * 100).toFixed(3)}%`; n.style.top = `${(y / H * 100).toFixed(3)}%`; return n; };
 
 /** The map: build(world) once, then sync(state) on every game update. icon(id) is the farm's item icon. */

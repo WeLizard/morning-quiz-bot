@@ -195,6 +195,42 @@ def install_icons(symbols: dict, after: str | None = None) -> str:
     path.write_bytes(src.encode("utf-8"))
     return hashlib.sha256(src.encode()).hexdigest()
 
+def check_icons(symbols: dict) -> None:
+    """Each symbol is valid XML and flat: no raster images, filters, inline styles or text (they break the sprite at 24 px)."""
+    import re
+    import xml.etree.ElementTree as ET
+    for sid, sym in symbols.items():
+        ET.fromstring(f'<svg xmlns="http://www.w3.org/2000/svg">{sym}</svg>')
+        assert not re.search(r'<image|data:image|<filter| style=|<text', sym), sid
+
+
+def icon_sheet(symbols: dict, names: dict, neighbours: list, title: str, width: int = 180) -> str:
+    # ``title`` captions the day row
+    """The sheet for the owner: the new symbols beside their neighbours from icons.svg at 96, 48 and 24 px, on the day,
+    night and contrast backgrounds. The new symbols replace the live ones with the same id."""
+    import re
+    live = (STATIC / "icons.svg").read_text(encoding="utf-8")
+    for sid in symbols:
+        live = re.sub(r'<symbol id="%s".*?</symbol>' % re.escape(sid), '', live, flags=re.S)
+    sprite = live.replace('</svg>', ''.join(symbols.values()) + '</svg>')
+
+    def use(sid, px):
+        vb = re.search(r'<symbol id="%s" viewBox="([^"]+)"' % re.escape(sid), sprite).group(1)
+        return f'<svg width="{px}" height="{px}" viewBox="{vb}"><use href="#{sid}"/></svg>'
+
+    def row(bg, fg, caption):
+        cells = ''.join(f'<div class=c><div class=i>{use(s, 96)}{use(s, 48)}{use(s, 24)}</div><b>{names.get(s, s)}</b></div>'
+                        for s in [*symbols, *neighbours])
+        return f'<section style="background:{bg};color:{fg}"><h2>{caption}</h2><div class=r>{cells}</div></section>'
+    css = ('body{margin:0;font:14px system-ui,sans-serif}section{padding:14px 18px}h2{margin:0 0 10px;font-size:15px}'
+           f'.r{{display:flex;gap:18px;flex-wrap:wrap}}.c{{width:{width}px;display:grid;gap:6px}}.i{{display:flex;align-items:end;gap:8px}}'
+           'b{font-size:12px;font-weight:700}')
+    return (f'<meta charset=utf-8><style>{css}</style><div style="display:none">{sprite}</div>'
+            + row('#fffaf0', '#28331f', title)
+            + row('#26313c', '#eef2f4', 'Ночь')
+            + row('#ffffff', '#10231a', 'Контрастный режим'))
+
+
 if __name__ == "__main__":
     import sys
     res = run(sys.argv[1], json.loads(sys.argv[2]) if len(sys.argv) > 2 else {})

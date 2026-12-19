@@ -261,6 +261,9 @@ def greased(farm, now):
 
 def use(farm, item, now):
     need(isinstance(item, str) and item in ITEMS and ITEMS[item].get('use'), 'invalid_command', 'Этот товар не применяют.', 422)
+    from . import coffee
+    if item in coffee.DRINKS:                     # «Кофе в Обжарочной»: an hour's boost
+        return coffee.drink(farm, item, now)
     need(farm['inventory'].get(item, 0) > 0, 'not_enough', f'На складе нет: {ITEMS[item]["name"]}.')
     b = farm.setdefault(BOONS, {})
     if item == 'machine_grease':
@@ -397,9 +400,11 @@ def earned_feathers(farm):
 
 
 def validate(farm):
+    from . import coffee
     b = farm.get(BOONS)
-    need(b is None or (isinstance(b, dict) and set(b) <= {'grease_until', 'frames'}
-                       and type(b.get('grease_until', 0)) is int and type(b.get('frames', False)) is bool),
+    need(b is None or (isinstance(b, dict) and set(b) <= {'grease_until', 'frames', coffee.KEY}
+                       and type(b.get('grease_until', 0)) is int and type(b.get('frames', False)) is bool
+                       and (coffee.KEY not in b or coffee.valid(b[coffee.KEY]))),
          'invalid_state', 'Повреждены изделия призвания.', 500)
     st = farm.get(KEY)
     if st is None:

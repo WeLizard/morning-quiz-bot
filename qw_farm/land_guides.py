@@ -179,7 +179,9 @@ def deliver(farm, land, day, item, now):
     need(item == o['item'], 'stale_order', 'Заказ уже сменился. Обнови экран.')
     before = rep_info(e['rep'])
     inventory(farm, {o['item']: o['qty']}, -1)
-    farm['coins'] += o['coins']
+    from . import coffee
+    coins = o['coins'] + coffee.more_coins(farm, o['coins'], now)   # the honey r-rraf
+    farm['coins'] += coins
     inventory(farm, o['raw'])
     progression.grant_xp(farm, o['xp'], 'order', now, True, tag='land')
     e['day'] = today
@@ -187,7 +189,7 @@ def deliver(farm, land, day, item, now):
     e['rep'] += callings.rep_gain(farm, e['rep'])   # the map tower: friendship half as fast again
     after = rep_info(e['rep'])
     who = GUIDES[land]['name']
-    text = f'{who} благодарит: +{o["coins"]} монет, +{o["xp"]} XP, ' + \
+    text = f'{who} благодарит: +{coins} монет, +{o["xp"]} XP, ' + \
         ', '.join(f'{ITEMS[k]["name"].lower()} ×{q}' for k, q in o['raw'].items()) + '.'
     if after['level'] > before['level']:
         text += f' Теперь вы — «{after["name"]}»: добыча на этой земле +{after["bonus"]}%.'

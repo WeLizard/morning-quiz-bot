@@ -14,7 +14,6 @@ import argparse
 import math
 import re
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -22,7 +21,6 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / 'village'))
 import harness  # noqa: E402
 
-ICONS = ROOT / 'qw_farm' / 'static' / 'icons.svg'
 FEST_JS = ROOT / 'qw_farm' / 'static' / 'festivals.js'
 OUT = ROOT / '.local' / 'fest-icons-preview'
 
@@ -322,9 +320,7 @@ def symbols(fest: str) -> dict:
 
 
 def check(syms: dict) -> None:
-    for sid, sym in syms.items():
-        ET.fromstring(f'<svg xmlns="http://www.w3.org/2000/svg">{sym}</svg>')
-        assert not re.search(r'<image|data:image|<filter| style=|<text', sym), sid
+    harness.check_icons(syms)
 
 
 def install(syms: dict) -> str:
@@ -344,22 +340,7 @@ def install(syms: dict) -> str:
 
 
 def sheet(syms: dict, title: str) -> str:
-    live = ICONS.read_text(encoding='utf-8')
-    for sid in syms:
-        live = re.sub(r'<symbol id="%s".*?</symbol>' % re.escape(sid), '', live, flags=re.S)
-    sprite = live.replace('</svg>', ''.join(syms.values()) + '</svg>')
-    use = lambda sid, px: f'<svg width="{px}" height="{px}" viewBox="0 0 48 48"><use href="#{sid}"/></svg>'  # noqa: E731
-    def row(bg, fg, caption):
-        cells = ''.join(f'<div class=c><div class=i>{use(s, 96)}{use(s, 48)}{use(s, 24)}</div><b>{NAMES.get(s, s)}</b></div>'
-                        for s in [*syms, *NEIGHBOURS])
-        return f'<section style="background:{bg};color:{fg}"><h2>{caption}</h2><div class=r>{cells}</div></section>'
-    css = ('body{margin:0;font:14px system-ui,sans-serif}section{padding:14px 18px}h2{margin:0 0 10px;font-size:15px}'
-           '.r{display:flex;gap:18px;flex-wrap:wrap}.c{width:170px;display:grid;gap:6px}.i{display:flex;align-items:end;gap:8px}'
-           'b{font-size:12px;font-weight:700}')
-    return (f'<meta charset=utf-8><style>{css}</style><div style="display:none">{sprite}</div>'
-            + row('#fffaf0', '#28331f', f'{title}: день (справа — соседи из других праздников для сравнения)')
-            + row('#26313c', '#eef2f4', 'Ночь')
-            + row('#ffffff', '#10231a', 'Контрастный режим'))
+    return harness.icon_sheet(syms, NAMES, NEIGHBOURS, f'{title}: день (справа — соседи из других праздников для сравнения)', width=170)
 
 
 def main() -> None:

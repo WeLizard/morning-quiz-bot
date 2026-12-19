@@ -11,7 +11,7 @@ from .catalog import (tick, VERSION, CROPS, ITEMS, RECIPES, ANIMALS, EQUIPMENT, 
                       level, animal_batch, animal_xp, ANIMAL_XP_LEGACY, queue_slots, effective_level, RECIPE_SPEED, land_bound, GROUPS,
                       MAX_SHIFT_ACTIONS, SHIFT_INTERVAL, route_level, trip_kind)
 from .domain import need, named, find, number, duration, inventory, pay, event, need_crop_open
-from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests, rows_market, callings
+from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests, rows_market, callings, coffee
 
 GRAINS = frozenset({'wheat', 'corn', 'oat', 'rye', 'rice', 'buckwheat'})
 ROOTS = frozenset({'carrot', 'beet', 'potato'})
@@ -160,6 +160,7 @@ def plant(farm, obj, crop, at, speed, seed=None, manual=False):
     from . import decor_buffs
     keys = decor_buffs.crop_keys(crop['id'])
     seconds = decor_buffs.faster(farm, obj, crop['seconds'] * crop_multiplier(farm, crop['id'], at), keys)
+    seconds = coffee.faster(farm, 'crops', seconds, at)        # the cappuccino: a bed planted in its hour
     obj['crop'] = dict(id=crop['id'], planted_at=at,
                        ready_at=at + duration(seconds, speed, farm),
                        yield_qty=crop['yield_qty'] + decor_buffs.extra(farm, obj, keys, at), xp=crop['xp'], helped=False,
@@ -244,6 +245,7 @@ def make_job(obj, recipe, at, speed, job_id, farm=None, site=None):
     if site is not None:
         base = decor_buffs.faster(site, obj, base, {('workshop', obj['type'])})
         base = callings.workshop_seconds(site, obj['type'], base)
+        base = coffee.faster(site, 'workshops', base, at)     # the espresso: a job queued in its hour
         if farm is None:                         # a helper's job: no player, so no upkeep stretch (and the smithy's tools)
             base = callings.helper_seconds(site, base)
     seconds = duration(base, speed, farm)
@@ -436,6 +438,7 @@ def start_feed(farm, obj, at, speed, player=True):
     from . import decor_buffs
     keys = {('animal', obj['type'])}
     seconds = decor_buffs.faster(farm, obj, seconds, keys)
+    seconds = coffee.faster(farm, 'animals', seconds, at)      # the cherry coffee: a feeding in its hour
     if not player:
         seconds = callings.helper_seconds(farm, seconds)
     if outputs and decor_buffs.extra(farm, obj, keys, at):
@@ -1126,6 +1129,8 @@ def new_trip(farm, route, guide, command_id, now, speed, outputs, taken):
     shortcut = callings.trip_map(farm)                     # a trail map from the cartographer: this trip is shorter
     if shortcut:
         seconds = seconds * (100 - callings.MAP_CUT) / 100
+    if route.get('kind') == 'expedition':
+        seconds = coffee.faster(farm, 'expeditions', seconds, now)   # the ginger coffee: an expedition sent in its hour
     trip = dict(id=command_id, route=route['id'], kind=route.get('kind', 'forest'), guide=guide, started_at=now,
                 ready_at=now + duration(seconds, speed, farm),
                 outputs=outputs, xp=route['xp'],

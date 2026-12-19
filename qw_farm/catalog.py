@@ -1917,6 +1917,26 @@ for _item, _name, _recipe, _building, _inputs, _qty, _minutes, _lv, _color in (
     RECIPES[_item] = dict(id=_item, name=_recipe, building=_building, inputs=_inputs, outputs={_item: _qty},
                           seconds=_seconds, level=_lv, xp=_xp_r9(_building, _seconds))
 
+# «Кофе в Обжарочной» (docs/tasks/FARM_COFFEE.md, owner 2026-12-19): four drinks of the roastery by the same value law;
+# with the Чайная беседка's espresso they are drunk for an hour's boost (qw_farm/coffee.py, «Выпить» = calling_use).
+for _item, _name, _recipe, _inputs, _minutes, _color in (
+    ('cappuccino', 'Капучино', 'Сварить капучино', {'coffee_beans': 1, 'milk': 1}, 10, '#cfa27a'),
+    ('honey_raf', 'Медовый р-рраф', 'Взбить медовый р-рраф', {'coffee_beans': 1, 'milk': 1, 'honey': 1}, 15, '#e0b25e'),
+    ('cherry_coffee', 'Вишнёвый кофе', 'Сварить вишнёвый кофе', {'coffee_beans': 1, 'cherry_syrup': 1}, 15, '#8e2f3c'),
+    ('ginger_coffee', 'Имбирный кофе', 'Сварить имбирный кофе', {'coffee_beans': 1, 'ginger': 1}, 15, '#b98a4a'),
+):
+    _value_in = sum(ITEMS[key]['price'] * quantity for key, quantity in _inputs.items())
+    _price = _value_in + (_minutes * (25 + 38) + 9) // 10
+    ITEMS[_item] = dict(id=_item, name=_name, price=_price, color=_color, kind='product')
+    RECIPES[_item] = dict(id=_item, name=_recipe, building='coffee_roastery', inputs=_inputs, outputs={_item: 1},
+                          seconds=_minutes * 60, level=38, xp=_xp_r9('coffee_roastery', _minutes * 60))
+for _item, _about in (('espresso', 'Час мастерские фермы работают на 10 % быстрее.'),
+                      ('cappuccino', 'Час грядки растут на 10 % быстрее.'),
+                      ('honey_raf', 'Час заказы жителей приносят на 10 % больше монет.'),
+                      ('cherry_coffee', 'Час животные дают продукцию на 10 % быстрее.'),
+                      ('ginger_coffee', 'Экспедиция, отправленная в этот час, на 10 % короче.')):
+    ITEMS[_item].update(use='Выпить', about=_about + ' Действует одна чашка.')
+
 # The shared output keeps its original price. This cotton route earns the same AV as any L41 workshop.
 RECIPES['sundress_chintz'] = dict(id='sundress_chintz', name='Сшить ситцевый сарафан', building='tailor',
                                 inputs={'chintz': 1, 'cotton_yarn': 1}, outputs={'sundress': 1},

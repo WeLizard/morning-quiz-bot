@@ -588,8 +588,8 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         order=find(me['orders'],data['order'])
         if kind=='order':
             inventory(me,order['needs'],-1);coins,xp=expansion.market.order_reward(me,order)
-            from . import callings
-            coins+=callings.order_coins(me,coins)
+            from . import callings, coffee
+            coins+=callings.order_coins(me,coins)+coffee.more_coins(me,coins,now)   # the trader; the honey r-rraf
             me['coins']+=coins;progression.grant_xp(me,xp,'order',now,True);me['stats']['orders']+=1;expansion.market.after_order(me,order,now)
             text=f'{order["npc"]} благодарит! +{coins} монет.'
         else:
@@ -785,6 +785,8 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         result['land_fests']=land_fests.public(farm,now)    # «События земель»: the festival of a far land going now
         from . import callings
         result['callings']=callings.public(farm,now)         # «Призвания»: the path after level 50
+        from . import coffee
+        result['coffee']=coffee.public(farm,now)             # «Кофе в Обжарочной»: the cup working now (the HUD shows it)
         result.pop(winter_dome.KEY,None)  # partial blueprint progress stays hidden
         dome=winter_dome.public(farm)
         if dome is not None:

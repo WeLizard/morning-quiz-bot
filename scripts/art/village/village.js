@@ -21,6 +21,7 @@ import {residentSvgs} from './residents.js';
 import {guestSvgs} from './guests.js';
 import {merchantCart,magpieSvg} from './merchant.js';
 import {contrastPaths} from './contrast_paths.js';
+import {rails as railTrack,semaphore,bufferStop,wagon as railWagon,tankWagon,locomotive,GAUGE} from './rail.js';
 
 export async function render(opts={}){
 const W=3200,H=2400,OX=1600,OY=300,K=1.3;
@@ -310,6 +311,25 @@ function owl(o){const xm=o.x+o.w/2,p=P(xm-.1,o.y+.6,32+26+6);s.ellipse(p.x,p.y,6
  const b=P(o.x+o.w+.12,o.y+o.h-.55,0);[['#b4506a',0],['#5f8fb0',4],['#e0b062',8]].forEach(([c,z])=>s.poly([{x:b.x-7,y:b.y-z},{x:b.x+7,y:b.y-z},{x:b.x+7,y:b.y-z-4},{x:b.x-7,y:b.y-z-4}],c))}
 function post(o){const x=o.x+o.w+.25,y=o.y+.45;B.L(s,x,y,0,x,y,16,'#6f6a5e',2.2);B.fullBox(s,'#c9604f',x-.13,y-.1,x+.13,y+.1,16,26,'#d97a68');B.Q(s,'#f4ece0',[x+.13,y-.06,19,x+.13,y+.06,19,x+.13,y+.06,22,x+.13,y-.06,22])}
 
+// the halt (opts.rail): the platform on the near side, toward the road; its west end slopes down to the ground
+function halt(){const {y0,xa,plat:[px0,px1],sema}=HALT,y1=y0+GAUGE,py0=y1+.36,py1=py0+.95,zp=6;
+ claim(xa-.45,y0-.35,HALT.xb,y1+.35,'rail',12);claim(px0-.5,py0,px1,py1,'platform',zp);claim(sema-.2,y0-.6,sema+.2,y0-.2,'semaphore',62);
+ add(xa+y1,()=>bufferStop(s,xa,y0));
+ add(px1+py1,()=>{B.fullBox(s,'#cbc4aa',px0,py0,px1,py1,0,zp,'#d9d3bc');B.boards(s,'y',py1,px0,px1,0,zp,4,'rgba(120,110,90,.18)');
+  B.L(s,px0,py0+.06,zp+.1,px1,py0+.06,zp+.1,'#e2c66e',1.6);B.L(s,px0,py0,zp,px1,py0,zp,'#efe7cf',1.6);   // the edge toward the track
+  B.Q(s,'#bdb59a',[px0-.45,py0,0,px0,py0,zp,px0,py1,zp,px0-.45,py1,0]);B.L(s,px0-.45,py1,0,px0,py1,zp,'#a39a86',1);   // the ramp
+  // the shelter, open toward the road: a side wall of boards at its west end, a bench, posts, a pitched roof
+  const sx0=px0+1.2,sx1=sx0+1.2,sy0=py0+.2,sy1=py1-.14,H=zp+30;
+  B.fullBox(s,'#b48f66',sx0,sy0,sx0+.06,sy1,zp,H,'#c9a57a');B.boards(s,'x',sx0+.06,sy0,sy1,zp,H,5,'rgba(80,55,30,.22)');
+  B.L(s,sx1-.05,sy0,zp,sx1-.05,sy0,H,'#8a6c4c',2.2);
+  B.fullBox(s,'#b48f66',sx0+.2,sy0+.05,sx1-.2,sy0+.3,zp+7,zp+9,'#c9a57a');for(const x of [sx0+.3,sx1-.3])B.L(s,x,sy0+.18,zp,x,sy0+.18,zp+7,'#8a6c4c',1.6);
+  B.L(s,sx1-.05,sy1,zp,sx1-.05,sy1,H,'#8a6c4c',2.2);
+  B.shedRoof(s,sx0-.1,sy0-.12,sx1+.1,sy1+.08,H,H+8,'#8f7a6a',.1,'y')});
+ add(sema+y0,()=>semaphore(s,sema,y0-.4));
+ for(const x of [px0-.9,px1+.5])lamp(x,py1-.15);
+ if(opts.rail.train){const t0=xa+.4;add(t0+1.6+y1,()=>tankWagon(s,t0,y0));add(t0+3.6+y1,()=>railWagon(s,t0+1.7,y0,true));add(t0+5.2+y1,()=>locomotive(s,t0+3.7,y0))}
+}
+
 /* ---------- compose ---------- */
 // residents' homes (spot = where the resident stands, tile coords)
 const SPOT={};
@@ -357,6 +377,14 @@ fence(9.6,18.3,12.6,18.3);fence(6.6,18.3,8.4,18.3);
 // trees: forest edges, orchards, groves; never on roads, water, plaza or buildings
 function okTree(x,y,m=.7){if(nearGate(x,y))return false;if(isRoad(x,y)||isPlaza(x,y)||isLane(x,y))return false;for(const [dx,dy] of [[m,0],[-m,0],[0,m],[0,-m]])if(isRoad(x+dx,y+dy)||isPlaza(x+dx,y+dy)||isLane(x+dx,y+dy))return false;if(distRiver(x,y)<RW/2+1.1)return false;if(inPond(x,y,1))return false;return free(x,y,1.0)}
 const GATE=[36,36];const nearGate=(x,y)=>Math.hypot(x-GATE[0],y-GATE[1])<4.4;
+// «Полустанок «Деревня»» (docs/tasks/FARM_KOMBINAT.md «Железная дорога через всю игру»), opts.rail: the main line comes from
+// the city (+x, off the bottom-right edge, as on the cooperative's and the outskirts' maps) along the gate road, past the
+// fields, and ends at a buffer stop; a low platform faces the road, a shelter with a bench on it, a semaphore at the city end.
+// The forest is laid out as without the line, then what stands on it goes: the generator's sequence does not change, so the
+// rest of the forest stays where it is. opts.rail.train: a train standing at the platform (the preview; in the game the train
+// is a live layer).
+const HALT=opts.rail?{y0:32.9,xa:47,xb:64,plat:[47.8,51.4],sema:54.2}:null;
+const railCut=(x,y)=>!!HALT&&x>HALT.xa-1.3&&y>HALT.y0-1.1&&y<35;
 const trees=[];
 // wild lands: a closed ring of forest around the inhabited part, sparser groves inside
 const edgeOf=(sx,sy)=>Math.min(sx,W-sx,sy+40,H-sy+80);
@@ -365,17 +393,24 @@ for(let i=0;i<30000;i++){const x=-70+rnd()*190,y=-70+rnd()*190,[sx,sy]=scr(P(x,y
  const gap=edge<330?.9:1.5;if(trees.some(t=>(t[0]-x)**2+(t[1]-y)**2<gap*gap))continue;trees.push([x,y,(edge<330?.95:.85)+rnd()*.4,null,edge<470&&rnd()<.35?'pine':null])}
 for(let i=0;i<4;i++)for(let j=0;j<3;j++){const x=2.4+i*1.4,y=1.2+j*1.5;if(okTree(x,y,.4))trees.push([x,y,.78,'#d46f6a'])}
 for(let i=0;i<3;i++)for(let j=0;j<2;j++){const x=40.6+i*1.4,y=31.6+j*1.4;if(okTree(x,y,.4))trees.push([x,y,.78,['#d46f6a','#e8b64c','#c9604f'][j]])}
-for(const t of trees){claim(t[0]-.25,t[1]-.25,t[0]+.25,t[1]+.25,'tree');t[4]==='pine'?pine(t[0],t[1],t[2]):tree(t[0],t[1],t[2],t[3])}
+for(const t of trees){claim(t[0]-.25,t[1]-.25,t[0]+.25,t[1]+.25,'tree');if(railCut(t[0],t[1]))continue;t[4]==='pine'?pine(t[0],t[1],t[2]):tree(t[0],t[1],t[2],t[3])}
 // Geometry-only export for review of live props against the actual tree crowns.
 meta.tree_crowns=trees.map(t=>[t[0],t[1],t[2],t[4]==='pine']);
 // forest floor in the wild ring: logs, stumps, boulders, clearings with flowers and mushrooms
-for(let i=0;i<2600;i++){const x=-70+rnd()*190,y=-70+rnd()*190,[sx,sy]=scr(P(x,y));if(sx<20||sx>W-20||sy<20||sy>H-10)continue;const edge=edgeOf(sx,sy);if(edge>520||!okTree(x,y,.4))continue;const r=rnd();
+for(let i=0;i<2600;i++){const x=-70+rnd()*190,y=-70+rnd()*190,[sx,sy]=scr(P(x,y));if(sx<20||sx>W-20||sy<20||sy>H-10)continue;const edge=edgeOf(sx,sy);if(edge>520||!okTree(x,y,.4))continue;const r=rnd();if(railCut(x,y))continue;
  r<.12?log(x,y):r<.24?stumpSmall(x,y):r<.36?boulder(x,y):r<.6?bush(x,y,r<.4):r<.85?flowers(x,y):mushrooms(x,y)}
-for(let i=0;i<420;i++){const x=-30+rnd()*100,y=-30+rnd()*100;if(!okTree(x,y,.4))continue;const r=rnd();r<.4?bush(x,y,r<.12):r<.8?flowers(x,y):rock(x,y)}
+for(let i=0;i<420;i++){const x=-30+rnd()*100,y=-30+rnd()*100;if(!okTree(x,y,.4))continue;const r=rnd();if(railCut(x,y))continue;r<.4?bush(x,y,r<.12):r<.8?flowers(x,y):rock(x,y)}
 
+if(HALT){   // the trees on the line go only now (their places kept the forest floor where it was); then the halt itself
+ for(let i=occupied.length-1;i>=0;i--){const o=occupied[i];if(o.tag==='tree'&&railCut((o[0]+o[2])/2,(o[1]+o[3])/2))occupied.splice(i,1)}
+ for(let i=trees.length-1;i>=0;i--)if(railCut(trees[i][0],trees[i][1]))trees.splice(i,1);
+ meta.tree_crowns=trees.map(t=>[t[0],t[1],t[2],t[4]==='pine']);
+ halt();
+}
 groundTiles();
 const GROUND_PX=ctx.getImageData(0,0,W,H).data;   // the bare ground, before anything stands on it (festival snow: bare())
 fieldsDraw();gardensDraw();for(const [x,y,w,h] of PADS2){s.poly([P(x,y),P(x+w,y),P(x+w,y+h),P(x,y+h)],'#cbb894');s.poly([P(x,y),P(x+w,y),P(x+w,y+h),P(x,y+h)],null,'#b5a17a',1.2)}for(const [x,y] of PADS){s.poly([P(x,y),P(x+3,y),P(x+3,y+2.6),P(x,y+2.6)],'#ddd3ad');s.poly([P(x,y),P(x+3,y),P(x+3,y+2.6),P(x,y+2.6)],null,'#c5ba93',1.5)}riverDraw();pondDraw();
+if(HALT)railTrack(s,HALT.xa,HALT.xb,HALT.y0,{cap:false,gravel:360});   // flat: under everything that stands
 items.sort((a,b)=>a.key-b.key);for(const it of items)it.fn();
 const FULL_PX=ctx.getImageData(0,0,W,H).data;     // everything painted, before the edge shade
 // soft edge of the world: forest shade toward the frame, matching the page background at the very edge

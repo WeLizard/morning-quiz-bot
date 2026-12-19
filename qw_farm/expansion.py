@@ -49,7 +49,7 @@ SCHEMAS.update(farm_rewards.SCHEMAS)
 SCHEMAS.update(textile.SCHEMAS)  # lessons of Кошка Соня: lesson_deliver
 SCHEMAS.update(merchant.SCHEMAS)  # Сорока-коробейница: merchant_buy, merchant_sell
 SCHEMAS.update(orchard.SCHEMAS)  # fruit orchard: plant_tree, tree_care
-SCHEMAS.update(land_guides.SCHEMAS)  # residents of the far lands: land_camp, land_order
+SCHEMAS.update(land_guides.SCHEMAS)  # residents of the far lands: land_camp, land_order, land_gift
 SCHEMAS.update(star_map.SCHEMAS)  # «Карта звездочёта»: star_read
 SCHEMAS.update(land_fests.SCHEMAS)  # «События земель»: land_fest
 SCHEMAS.update(rows_market.SCHEMAS)  # residents' stalls on the market rows: rows_buy
@@ -676,7 +676,8 @@ GENITIVE = dict(
     juicery='соковарни', noodle_shop='макаронной мастерской', oil_press='маслобойни', sausage_shop='колбасного цеха',
     smokehouse='коптильни', soapery='мыловарни', syrupery='сироповарни', tailor='швейной мастерской',
     teahouse='чайной беседки', spinnery='прядильни', weavery='ткацкой', dryer='сушильни', cellar='погребка',
-    compost_heap='компостной кучи', tea_factory='чайной фабрики', coffee_roastery='обжарочной', dyeworks='красильни')
+    compost_heap='компостной кучи', tea_factory='чайной фабрики', coffee_roastery='обжарочной', dyeworks='красильни',
+    tapestry_house='гобеленной')
 
 
 def craft_text(rows):

@@ -177,8 +177,13 @@ def on_order(farm, land, rep):
     """Chapters 3 and 4 after an order delivered: the order after chapter 2, then friendship «Друг» (both at once when
     the player was already a friend)."""
     third = _advance(farm, land, 3)
-    fourth = _advance(farm, land, 4) if rep >= FRIEND else ''
+    fourth = on_friend(farm, land, rep)
     return third or fourth
+
+
+def on_friend(farm, land, rep):
+    """Chapter 4 once the friendship has reached «Друг» (by an order or by a tapestry given)."""
+    return _advance(farm, land, 4) if rep >= FRIEND else ''
 
 
 # ------------------------------------------------------------------------------------------------------------ command

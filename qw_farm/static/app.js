@@ -223,7 +223,7 @@ const own=()=>S.farm?.is_owner;
 const plantationLevel=()=>S.catalog?.plantations?.steps?.[1]?.level;
 const now=()=>Date.now()/1000+(S.offset||0);
 const el=(tag,txt,cls)=>{let n=document.createElement(tag);if(txt!==undefined&&txt!==null)n.textContent=txt;if(cls)n.className=cls;return n;};
-const icon=id=>{const n=document.createElementNS('http://www.w3.org/2000/svg','svg'),u=document.createElementNS(n.namespaceURI,'use');n.setAttribute('viewBox','0 0 48 48');n.setAttribute('aria-hidden','true');u.setAttribute('href',`/app/farm/assets/icons.svg?v=20261219-coffee#${FEST.iconId(id)}`);n.append(u);return n;};
+const icon=id=>{const n=document.createElementNS('http://www.w3.org/2000/svg','svg'),u=document.createElementNS(n.namespaceURI,'use');n.setAttribute('viewBox','0 0 48 48');n.setAttribute('aria-hidden','true');u.setAttribute('href',`/app/farm/assets/icons.svg?v=20261219-tapestry#${FEST.iconId(id)}`);n.append(u);return n;};
 const displayDate=(date,options)=>globalThis.QW?.prefs?.formatDate?.(date,'ru-RU',options)??date.toLocaleString('ru-RU',options);
 function lakeDoorArt(){const n=document.createElementNS('http://www.w3.org/2000/svg','svg');n.setAttribute('class','lake-door-art');n.setAttribute('viewBox','0 0 160 68');n.setAttribute('preserveAspectRatio','xMidYMid slice');n.setAttribute('aria-hidden','true');n.setAttribute('focusable','false');n.innerHTML='<defs><clipPath id="lake-card-clip"><rect width="160" height="68" rx="13"/></clipPath><linearGradient id="lake-sky" x2="0" y2="1"><stop stop-color="#dcebd1"/><stop offset="1" stop-color="#f3eacb"/></linearGradient><linearGradient id="lake-water" x2="0" y2="1"><stop stop-color="#8ec7c1"/><stop offset="1" stop-color="#5d9d9c"/></linearGradient></defs><g clip-path="url(#lake-card-clip)"><rect width="160" height="68" fill="url(#lake-sky)"/><circle cx="125" cy="15" r="8" fill="#f6d47d" opacity=".82"/><path d="M0 34 24 16l25 19 28-22 34 24 23-15 26 17v29H0Z" fill="#9bb68b"/><path d="M0 43q25-11 48 0t47 0 65 0v34H0Z" fill="#6f966d"/><path d="M0 47q25-9 49 0t47 0 64 0v25H0Z" fill="url(#lake-water)"/><path d="M8 52q12-4 23 0t23 0m18 0q12-4 23 0t23 0m-73 9q11-3 22 0t22 0m36-7q10-3 20 0" fill="none" stroke="#d4ebe1" stroke-width="1.7" stroke-linecap="round" opacity=".85"/><path d="M8 45V29m0 11-5-7m5 4 5-7m-1 15V33m0 8 5-7m-5 4-4-6m135 12V28m0 13-5-7m5 4 5-7m-1 11V34m0 8 5-7m-5 4-4-6" fill="none" stroke="#547952" stroke-width="2" stroke-linecap="round"/><path d="M65 45q10-7 20 0-10 7-20 0Z" fill="#f0d39a" stroke="#7c795a" stroke-width="1.2"/><path d="m82 44 5-4v10l-5-4" fill="#e7c27a"/><circle cx="72" cy="45" r="1" fill="#365b4c"/><path d="M73 23q5-5 10 0m-7 5q4-4 8 0" fill="none" stroke="#fff8df" stroke-width="1.5" stroke-linecap="round" opacity=".9"/></g>';return n;}
 // Филиныч dressed from «Лавка Филиныча» on the cards and in the hint bubble (filinychLooks: next to the village figures).
@@ -819,7 +819,7 @@ function renderSeeds(){const bar=$('seedbar'),parent=$('seed-track'),scroll=pare
  for(const k of MERCH.seedPacks(S.catalog,stock,S.me.level)){const b=button(null,()=>{S.seed=k.id;renderSeeds();document.body.classList.remove('panel-open');},`seed ${S.seed===k.id?'active':''} cls-pack`);b.dataset.seedPack=k.id;const d=el('small',null,'seed-details');d.append(el('span','из пакета'),el('span',`осталось ${k.left}`));b.append(icon(k.id),el('span',k.name),d);b.setAttribute('aria-label',`${k.name}: посадить из пакета, осталось ${k.left}`);parent.append(b);}
  // «Недавнее»: the last placed buildings, trees, decor and roads, one tap back to placement (E1 variant B).
  const recent=recentEntries();
- if(recent.length){parent.append(el('i',null,'seed-divider'));for(const e of recent){const b=button(null,()=>placeEntry(e),'seed seed-recent',entryDisabled(e));b.dataset.entry=e.key;b.dataset.qwCrumb='seed-recent';const d=el('small',null,'seed-details');d.append(el('span',e.locked?e.lock:e.giftQty?'Подарок':e.kind==='tree'&&!NAV.bestOption(e.row)?.price?'саженец':`${fmt(e.kind==='tree'?NAV.bestOption(e.row)?.price??e.cost:e.cost)} мон.`));b.append(entryPicture(e,'seed-thumb',72,54),el('span',e.name),d);b.setAttribute('aria-label',`Недавнее: ${e.name}, ${entryLine(e)}`);bindInfoPress(b,()=>e);parent.append(b);}}
+ if(recent.length){parent.append(el('i',null,'seed-divider'));for(const e of recent){const b=button(null,()=>placeEntry(e),'seed seed-recent',entryDisabled(e));b.dataset.entry=e.key;b.dataset.qwCrumb='seed-recent';const d=el('small',null,'seed-details');d.append(el('span',e.locked?e.lock:e.giftQty?(e.spec?.tapestry?'со склада':'Подарок'):e.kind==='tree'&&!NAV.bestOption(e.row)?.price?'саженец':`${fmt(e.kind==='tree'?NAV.bestOption(e.row)?.price??e.cost:e.cost)} мон.`));b.append(entryPicture(e,'seed-thumb',72,54),el('span',e.name),d);b.setAttribute('aria-label',`Недавнее: ${e.name}, ${entryLine(e)}`);bindInfoPress(b,()=>e);parent.append(b);}}
  // «Всё»: pinned at the right edge of the strip (sticky), opens the catalogue of everything that goes on the map.
  const all=button(null,()=>openCatalog(),'seed seed-all');all.id='catalog-button';all.dataset.qwCrumb='seed-all';all.setAttribute('aria-label','Всё: каталог грядок, деревьев, построек и декора');
  all.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>';all.append(el('span','Всё'));bar.append(all);
@@ -884,6 +884,8 @@ function clickObject(o,cell){hideStoneSpeech();
  if(S.layout){layoutTap(o,cell);return;}
  if(S.placing){
   const p=S.placing;if(p.committing)return;
+  // a tap off the land's edge picks nothing: the server would refuse the place anyway
+  if(cell&&(cell.x<0||cell.y<0||cell.x>=S.me.size||cell.y>=S.me.size)){toast('Это место за краем участка.');return;}
   const sameCell=!!cell&&!!p.cell&&cell.x===p.cell.x&&cell.y===p.cell.y;
   p.cell=cell;scene.placement.cell=cell;scene.hover=cell;renderPlacement();
   if(sameCell)safe(()=>commitPlacement(p))();
@@ -1150,7 +1152,7 @@ const entrySpec=e=>e.kind==='tree'?{species:e.id}:{type:e.id,w:e.w,h:e.h,...(e.s
 function entryPicture(e,cls,w,h){if(e.kind==='crop'){const n=el('span',null,`${cls} is-icon`);n.append(icon(e.id));return n;}return thumbCanvas(entrySpec(e),cls,w,h);}
 function entryLine(e){
  if(e.locked)return e.lock;
- if(e.giftQty)return `Подарок ×${e.giftQty} · ${e.w}×${e.h}`;
+ if(e.giftQty)return `${e.spec?.tapestry?'На складе':'Подарок'} ×${e.giftQty} · ${e.w}×${e.h}`;
  if(e.spec?.statue)return `${e.spec.tierName} · бесплатно`;
  if(e.spec?.shop)return 'твоё · бесплатно';
  if(e.kind==='crop'){const c=S.catalog.crops[e.id],st=seedStats(c,S.catalog.items[c.id].price,S.speed,S.catalog.crop_classes);return `${fmt(c.cost)} мон. · ${seedTimeText(st.seconds)}`;}
@@ -1368,7 +1370,7 @@ function confirmUproot(o){
   if(await command('demolish',{object:o.id,revision:o.revision})){S.selected=null;scene.selected=null;scene.dirty=true;S.tab='orchard';renderRail();renderPanel();}
  }),'primary')]);
 }
-const decorGiftQty=id=>S.me?.farm_reward_decor?.[id]||0;
+const decorGiftQty=id=>S.catalog?.buildings?.[id]?.tapestry?stock(id):S.me?.farm_reward_decor?.[id]||0;   // a tapestry: the pieces in the store
 function beginPlacement(spec,obj=null){if(villageVisible())exitVillage();S.placing={spec,obj,cell:null,gift:!obj&&decorGiftQty(spec.id)>0};scene.placement={spec,ignore:obj?.id,buff:S.catalog?.decor_buffs?.[obj?.type||spec.id]||null};closePanel();renderPlacement();}
 function cancelPlacement(){S.placing=null;scene.placement=null;$('placement').hidden=true;}
 /* «Перепланировка» (layout_edit.js): a draft of the whole layout on the map, saved by one `relayout` command. */
@@ -1424,7 +1426,7 @@ function renderPlacement(){let n=$('placement'),p=S.placing;if(!p){n.hidden=true
  const head=el('header',null,'placement-head'),copy=el('span',null,'placement-copy');
  const tier=(p.obj||p.spec)?.tier,spec=p.obj?(p.obj.type==='tree'?{species:p.obj.species}:{type:p.obj.type,w:p.obj.w,h:p.obj.h,tier}):tree?{species:tree.id}:p.spec.id&&S.catalog.buildings[p.spec.id]||p.spec.id==='plot'?{type:p.spec.id,w:p.spec.w||1,h:p.spec.h||1,tier}:null;
  if(spec)head.append(thumbCanvas(spec,'placement-thumb',96,72));
- const gift=decorGiftQty(p.spec.id),payment=p.gift?(gift?`Подарок ×${gift} · бесплатно`:'Подарок'):p.spec.cost?`${fmt(p.spec.cost)} мон.`:'бесплатно';
+ const gift=decorGiftQty(p.spec.id),payment=p.gift?(gift?`${p.spec.tapestry?'Со склада':'Подарок'} ×${gift} · бесплатно`:'Подарок'):p.spec.cost?`${fmt(p.spec.cost)} мон.`:'бесплатно';
  const sub=p.obj?'Перемещение бесплатно':tree?`Дерево · ${p.spec.cost?`${fmt(p.spec.cost)} мон.`:'саженец'} · 1×1`:`${p.spec.w||1}×${p.spec.h||1} · ${payment}`;
  copy.append(el('strong',p.obj?`Переместить: ${objName(p.obj)}`:tree?tree.name:p.spec.name),el('small',sub));head.append(copy);
  n.replaceChildren(head);
@@ -2284,9 +2286,21 @@ function renderLandResident(p,id){
   note(`Награда: ${fmt(o.coins)} мон., ${fmt(o.xp)} опыта${raw?`, ${raw}`:''}${o.done?"":` и +${g.gain||1} к дружбе`}.`,c);
   if(o.done)c.append(el('p','Заказ на сегодня выполнен. Новый будет завтра.','note lands-done'));
   else{const why=stock(o.item)<o.qty?`Не хватает: ${itemName(o.item)}.`:'';c.append(button('Отдать',()=>command('land_order',{land:id,day:o.day,item:o.item}),'qw-btn primary wide',!!why));if(why)c.append(el('p',why,'qw-btn-hint'));}
+  landGift(c,id,g.gift);
  }
  renderLandFest(c,id);
  p.append(c);
+}
+// A tapestry of the dyer's «Гобеленная» (land_guides.gift): once a week per resident, +3 friendship. Shown only when there is
+// one in the store or this week's gift is given, so a player without tapestries sees no new block.
+function landGift(c,id,gift){
+ if(!gift)return;
+ const have=Object.values(S.catalog.items).filter(i=>i.tapestry&&stock(i.id)>0);
+ if(gift.done){c.append(el('p','Гобелен на этой неделе уже подарен. Следующий — с понедельника.','note lands-done'));return;}
+ if(!have.length)return;
+ c.append(el('h3','Подарок','subheading'));
+ note(`Гобелен житель повесит у стоянки: +${gift.rep} к дружбе, раз в неделю.`,c);
+ for(const i of have)c.append(button(`Подарить: ${i.name}`,()=>command('land_gift',{land:id,item:i.id}),'qw-btn secondary wide'));
 }
 // «События земель» (qw_farm/land_fests.py, §4а.9 part 5): while the land's festival goes, the resident gives a chain of three
 // tasks (goods, a work on the land, goods); the chain gives the festival decor once and ×1,5 haul until the festival ends.

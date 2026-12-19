@@ -91,6 +91,8 @@ def object_cells(obj):
 
 
 def place(farm, x, y, w=1, h=1, ignore=None):
+    need(type(x) is int and type(y) is int,'invalid_number','Недопустимое место.',422)
+    need(x>=0 and y>=0,'outside_land','Это место за краем участка.')   # a tap off the land's edge, not a bad number
     number(x,0,land_bound()-1); number(y,0,land_bound()-1)
     cells={(a,b) for a in range(x,x+w) for b in range(y,y+h)}
     need(all(a < farm['size'] and b < farm['size'] for a,b in cells), 'outside_land', 'Сначала расширь этот участок земли.')
@@ -452,7 +454,8 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         if typ=='compost_heap':
             need(not any(o['type']=='compost_heap' for o in me['objects']),
                  'compost_heap_limit','На ферме может быть только одна компостная куча.')
-        gift_credit = typ in farm_rewards.decor_credits(me)
+        # a tapestry is hung from the store: the piece in the store stands for the gift credit (catalog.TAPESTRIES)
+        gift_credit = me['inventory'].get(typ,0)>0 if c.get('tapestry') else typ in farm_rewards.decor_credits(me)
         gift_only = data.get('gift',False)
         need(type(gift_only) is bool,'invalid_command','Некорректный режим размещения.',422)
         need(not gift_only or gift_credit,'farm_reward_decor_unavailable','Этот подарок уже размещён.')
@@ -490,7 +493,8 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
         place(me,data['x'],data['y'],c['w'],c['h'])
         free_caravan = not gift_credit and c.get('decor') and not c.get('secret') and expansion.market.free_decor(me,typ)
         if gift_credit:
-            farm_rewards.take_decor(me,typ)
+            if c.get('tapestry'):inventory(me,{typ:1},-1)
+            else:farm_rewards.take_decor(me,typ)
             paid_gift=0
         elif free_caravan:
             expansion.market.take_decor(me,typ)

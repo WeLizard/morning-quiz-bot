@@ -1,5 +1,5 @@
 """Preview of the far lands' awarded decor for the owner's approval: keepsakes (qw_farm/static/keepsake_art.js, part 4) or
-festival decor (qw_farm/static/land_fest_art.js, part 5).
+festival decor (qw_farm/static/land_fest_art.js, part 5), or the tapestries of the «Гобеленная» (tapestry_art.js).
 
     python scripts/art/village/preview_decor.py [--set keepsakes|land_fests]
 
@@ -19,7 +19,7 @@ from harness import ROOT  # noqa: E402
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument('--set', default='keepsakes', choices=['keepsakes', 'land_fests'])
+    ap.add_argument('--set', default='keepsakes', choices=['keepsakes', 'land_fests', 'tapestries'])
     a = ap.parse_args()
     out = ROOT / '.local' / 'village-generator' / f'{a.set.replace("_", "-")}-preview'
     out.mkdir(parents=True, exist_ok=True)

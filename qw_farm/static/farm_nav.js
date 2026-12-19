@@ -95,9 +95,10 @@ export function catalogEntries(catalog,me,objects=[],orchardRows=[]){
   if(b.keepsake&&!(me.star_map?.keepsakes||[]).includes(b.id))continue;   // «Карта звездочёта»: a resident's gift
   if(b.land_fest&&!(me.land_fests?.gifts||[]).includes(b.id))continue;   // «События земель»: a resident's festival gift
   if(b.shop&&!(me.feather_shop?.items||[]).some(i=>i.id===b.id&&i.owned))continue;   // «Лавка Филиныча»: bought for feathers
+  if(b.tapestry&&!me.inventory?.[b.id]&&!placed[b.id])continue;   // a tapestry of the «Гобеленная»: hung from the store
   const own=b.calling?callingBuilding(b,me.callings,placed[b.id]||0):null;if(own==='hidden')continue;   // another calling's building is not shown
   const section=sectionOf(b.id,catalog);if(!section)continue;
-  const giftQty=b.decor?(me.farm_reward_decor?.[b.id]||0):0;
+  const giftQty=b.tapestry?(me.inventory?.[b.id]||0):b.decor?(me.farm_reward_decor?.[b.id]||0):0;
   const secret=!!b.secret&&!(me.secrets||[]).includes(b.secret),reward=!giftQty&&!!b.reward&&!(me.economy?.unlocked||[]).includes(b.id),low=!giftQty&&(b.level||1)>me.level;
   // Филиныч's statue: opens at 30 days of the week, one per farm, drawn in the tier the days have reached
   const st=b.statue?me.login_week?.statue:null,statue=!!b.statue&&(!st?.tier||!!placed[b.id])||!!b.shop&&!!placed[b.id];
@@ -211,7 +212,7 @@ export function entryInfo(e,catalog,me,h={}){
  info.lead=b.id==='plot'?'Грядка для любой культуры':b.id==='road'?'Дорожка':b.decor?'Декор':animals.length?'Дом для животных':recipes.length?'Мастерская':'Постройка';
  const purpose=h.purpose?h.purpose(b.id):[];if(purpose.length)info.lead=purpose.join(' ');
  fact('Размер',`${b.w||1}×${b.h||1}`);fact('Цена',b.cost!=null?`${b.cost} мон.`:null);fact('Открывается',`с ${b.level||1} ур.`);
- if(e.giftQty)fact('Подарок',`бесплатно ×${e.giftQty}`);
+ if(e.giftQty)fact(b.tapestry?'На складе':'Подарок',`бесплатно ×${e.giftQty}`);
  if(e.have)fact('На ферме',String(e.have));
  if(b.decor)fact('Содержание','не стоит ничего');
  if(b.source)fact('Откуда',b.source);

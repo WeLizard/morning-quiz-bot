@@ -152,6 +152,8 @@ def demolish(farm, obj, now):
     refund, goods, full = demolish_refund(obj, now)
     farm['coins'] += refund
     restore_gift(farm, obj.get('gift', 0), refund)
+    if building and building.get('tapestry'):
+        goods = dict(goods, **{obj['type']: 1})   # a tapestry taken down goes back to the store, whole
     if goods:
         inventory(farm, goods)
     if full and obj.get('calling_pts'):
@@ -168,6 +170,8 @@ def demolish(farm, obj, now):
         wood = 4 + effective_level(obj.get('level')) - 1
         inventory(farm, {'wood': wood})
     farm['objects'].remove(obj)
+    if building and building.get('tapestry'):
+        return f'{name}: снят с рамы и вернулся на склад.'
     back = []
     if refund:
         back.append(f'+{refund} монет')

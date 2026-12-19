@@ -1605,7 +1605,7 @@ CALLINGS = [
 ]
 # workshop -> the calling whose rank its recipes raise (soapery and the compost heap belong to none)
 CALLING_CRAFT = {**dict.fromkeys(('dairy', 'creamery', 'sausage_shop', 'smokehouse'), 'rancher'),
-                 **dict.fromkeys(('dyeworks', 'spinnery', 'loom', 'weavery', 'tailor'), 'dyer'),
+                 **dict.fromkeys(('dyeworks', 'spinnery', 'loom', 'weavery', 'tailor', 'tapestry_house'), 'dyer'),
                  **dict.fromkeys(('kitchen', 'bakery', 'teahouse', 'confectionery', 'cellar', 'juicery', 'cannery', 'dryer',
                                   'syrupery', 'noodle_shop', 'tea_factory', 'coffee_roastery'), 'innkeeper'),
                  **dict.fromkeys(('mill', 'feedmill', 'oil_press', 'energy_shop'), 'energy')}
@@ -1659,7 +1659,7 @@ CALLING_GOODS = {cid: [k for k, v in ITEMS.items() if v.get('calling') == cid] f
 
 # «Призвания», stage 2, part 2 (FARM_CALLINGS.md §2, owner 2026-12-18): a building of one's own from CALLING_BUILDING_RANK of
 # the main or the second calling, one per farm, drawn by scene_buildings.js. Only buildings whose effect works are here; the
-# nursery, the show yard, the tapestry house and the map tower wait for their mechanics. The innkeeper has no building of his
+# nursery and the show yard wait for their mechanics. The innkeeper has no building of his
 # own: the village already has its «Трактир». ``passive``: no recipes, the effect works while the building stands
 # (callings.py: helper_seconds, workshop_seconds, stage_cut, stall_lots).
 CALLING_BUILDING_RANK = 6
@@ -1675,6 +1675,30 @@ for _id, _n, _cid, _about in (
     BUILDINGS[_id] = dict(id=_id, name=_n, cost=150_000, level=50, w=2, h=2, decor=False, calling=_cid,
                           calling_rank=CALLING_BUILDING_RANK, passive=True, about=_about)
     CALLING_BUILDINGS[_cid] = _id
+
+# The dyer's «Гобеленная» (FARM_CALLINGS.md §2, owner 2026-12-19) is no passive building: it weaves two tapestries, one of them
+# in the builder's carved frame. A tapestry is a good of the store: sold, given to a neighbour, given to a resident of the far
+# lands (land_guides.gift: friendship once a week) or hung on the farm as the decor of the same id with its own buff
+# (decor_buffs.TABLE). Hanging takes the piece from the store (domain build), taking it down gives it back (undo.demolish).
+TAPESTRY_SECONDS = 14400
+BUILDINGS['tapestry_house'] = dict(id='tapestry_house', name='Гобеленная', cost=150_000, level=50, w=2, h=2, decor=False,
+                                   calling='dyer', calling_rank=CALLING_BUILDING_RANK,
+                                   about='Ткёт гобелены. Гобелен можно повесить на ферме — он помогает соседям, — '
+                                         'подарить соседу или жителю дальних земель.')
+CALLING_BUILDINGS['dyer'] = 'tapestry_house'
+TAPESTRIES = ('tapestry_meadow', 'tapestry_lands')
+for _id, _n, _inp, _col, _about in (
+        ('tapestry_meadow', 'Луговой гобелен', {'madder_yarn': 2, 'saffron_yarn': 2, 'wool_cloth': 1}, '#c8503f',
+         'Луг в цвету, вытканный мареной и шафраном. На ферме соседние грядки льна, вайды и марены иногда дают штуку сверх урожая.'),
+        ('tapestry_lands', 'Гобелен «Дальние земли»', {'indigo_yarn': 2, 'star_yarn': 2, 'carved_frame': 1}, '#46609c',
+         'Карта дальних земель в резной раме. На ферме соседняя овчарня иногда даёт шерсть сверху.')):
+    _value = sum(ITEMS[k]['price'] * q for k, q in _inp.items()) + _av(TAPESTRY_SECONDS, 50)
+    ITEMS[_id] = dict(id=_id, name=_n, price=-(-_value * 11 // 50) * 5, color=_col, kind='product', level=50, tapestry=True,
+                      about=_about + ' Жителю дальних земель гобелен дарят раз в неделю: +3 к дружбе.')
+    RECIPES[_id] = dict(id=_id, name=_n, building='tapestry_house', inputs=_inp, outputs={_id: 1}, seconds=TAPESTRY_SECONDS,
+                        level=50, xp=_xp_r9('tapestry_house', TAPESTRY_SECONDS))   # the house itself is the dyer's lock
+    BUILDINGS[_id] = dict(id=_id, name=_n, cost=0, level=1, w=1, h=1, decor=True, tapestry=True,
+                          source='Гобеленная Красильщика-ткача: повесь гобелен со склада')
 
 # Orchard hooks (FARM_ORCHARD.md; rules in qw_farm/orchard.py): bound goods of the merchant, live since the orchard exists.
 ORCHARD_WIRED = True

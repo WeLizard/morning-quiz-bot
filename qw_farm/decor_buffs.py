@@ -12,7 +12,7 @@ Two verbs:
   rolled from the farm, the object and the start time, so a repeated command never re-rolls.
 
 Strength follows the decor's price (``rank``): a 35-coin flowerbed 5 %, the shop tiers 8-20 %, decor earned in the game
-(curios, keepsakes, land-fest gifts, rewards, statues) 10 %. Radius 1, from rank 3 radius 2.
+(curios, keepsakes, land-fest gifts, rewards, statues, tapestries) 10 %. Radius 1, from rank 3 radius 2.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from .catalog import BUILDINGS, CROPS, TREES, ANIMALS
 
 PCT = {0: 5, 1: 8, 2: 10, 3: 12, 4: 15, 5: 20}
 RADIUS = {0: 1, 1: 1, 2: 1, 3: 2, 4: 2, 5: 2}
-EARNED = ('secret', 'curio', 'keepsake', 'land_fest', 'reward', 'shop', 'statue')
+EARNED = ('secret', 'curio', 'keepsake', 'land_fest', 'reward', 'shop', 'statue', 'tapestry')
 EARNED_RANK = 2
 
 # Bed crop groups: name, crops. A crop may sit in two groups (saffron is a flower and a spice).
@@ -125,6 +125,8 @@ TABLE = {
     'lf_cheese': ('speed', ('workshop', 'dairy')),
     'lf_pouf': ('speed', ('animal', 'angora_pen')),
     'lf_cedar': ('yield', ('crop', 'cranberry')),
+    'tapestry_meadow': ('yield', ('group', 'fiber')),
+    'tapestry_lands': ('yield', ('animal', 'sheepfold')),
 }
 
 ANIMAL_BY_HOUSE = {a['building']: a for a in ANIMALS.values()}

@@ -5,11 +5,12 @@ import {makeS} from './common.js';
 import {specialDecor} from '/static/scene_expansion.js';
 import {KEEPSAKE_ART} from '/static/keepsake_art.js';
 import {LAND_FEST_ART} from '/static/land_fest_art.js';
+import {TAPESTRY_ART} from '/static/tapestry_art.js';
 
-const SETS = {keepsakes: KEEPSAKE_ART, land_fests: LAND_FEST_ART};
+const SETS = {keepsakes: KEEPSAKE_ART, land_fests: LAND_FEST_ART, tapestries: TAPESTRY_ART};
 const NAMES = {lf_telescope: 'Телескоп Луни', lf_planter: 'Каменная клумба', lf_wreath: 'Купальский венок на шесте',
   lf_lifebuoy: 'Спасательный круг', lf_spice_chest: 'Сундучок пряностей', lf_cheese: 'Сырная голова на бочке',
-  lf_pouf: 'Войлочный пуф', lf_cedar: 'Кедровая ёлочка в кадке', ks_basket: 'Корзина Варвары', ks_stone_baba: 'Каменная баба', ks_star_stone: 'Камень со звездой',
+  lf_pouf: 'Войлочный пуф', tapestry_meadow: 'Луговой гобелен', tapestry_lands: 'Гобелен «Дальние земли»', lf_cedar: 'Кедровая ёлочка в кадке', ks_basket: 'Корзина Варвары', ks_stone_baba: 'Каменная баба', ks_star_stone: 'Камень со звездой',
   ks_kumgan: 'Медный кумган', ks_anchor: 'Якорь с косы', ks_yak_bell: 'Колокольчик яка', ks_tuesok: 'Кедровый туесок',
   ks_sundial: 'Солнечные часы', ks_globe: 'Глобус звездочёта'};
 

@@ -144,8 +144,38 @@ ICONS = {
         '<path d="M26.2 12.6q6.4-6.6 12-2.2-4.2 6.6-12 2.2Z" fill="#8fae86" stroke="#5f7f58" stroke-width="1"/>'
         f'<path d="M9 23q3-5.4 9-7.4" {SHINE}/>'
     ),
+    # «Гобеленная» (rank 6 of the dyer): a cream cloth on a rod — madder bands, a saffron sun, flowers on green, a gold fringe
+    'tapestry_meadow': (
+        SHADOW.format(rx=15)
+        + '<path d="M9 8h30v28H9Z" fill="#f4ead2" stroke="#8a4a3a" stroke-width="1.4" stroke-linejoin="round"/>'
+        '<path d="M9.7 9h28.6v3.4H9.7ZM9.7 32h28.6v3.3H9.7Z" fill="#c24a5c"/>'
+        '<path d="M9.7 22.6h28.6V32H9.7Z" fill="#7fa36a"/>'
+        '<circle cx="31" cy="17.4" r="3.6" fill="#e3a83a" stroke="#a8742a" stroke-width="1"/>'
+        '<path d="M14.6 17.4l2 1.4 2-1.4M20.4 15.2l1.6 1.1 1.6-1.1" fill="none" stroke="#c24a5c" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<path d="M15 31.6v-5M21 31.6v-5M27 31.6v-5M33 31.6v-5" stroke="#4f7a46" stroke-width="1.2"/>'
+        '<g stroke-width=".9" stroke-linejoin="round"><path d="M15 22.4l2.3 2.3-2.3 2.3-2.3-2.3Z" fill="#c24a5c" stroke="#8a2f3a"/>'
+        '<path d="M21 22.4l2.3 2.3-2.3 2.3-2.3-2.3Z" fill="#e3a83a" stroke="#a8742a"/>'
+        '<path d="M27 22.4l2.3 2.3-2.3 2.3-2.3-2.3Z" fill="#c24a5c" stroke="#8a2f3a"/>'
+        '<path d="M33 22.4l2.3 2.3-2.3 2.3-2.3-2.3Z" fill="#e3a83a" stroke="#a8742a"/></g>'
+        '<path d="M11 36v4.6M14.4 36v4.6M17.8 36v4.6M21.2 36v4.6M24.6 36v4.6M28 36v4.6M31.4 36v4.6M34.8 36v4.6" stroke="#e3a83a" stroke-width="1.4" stroke-linecap="round"/>'
+        '<path d="M5.5 7.6h37" stroke="#6b4a2e" stroke-width="2.6" stroke-linecap="round"/>'
+        '<circle cx="5.4" cy="7.6" r="2.2" fill="#5a3d24"/><circle cx="42.6" cy="7.6" r="2.2" fill="#5a3d24"/>'
+    ),
+    # a cloth of the far lands in the builder's carved frame: indigo, pale mountains, a gold road and stars, a rosette on top
+    'tapestry_lands': (
+        SHADOW.format(rx=16)
+        + '<path d="M7 10h34v31H7Z" fill="#b07a44" stroke="#6e4a24" stroke-width="1.4" stroke-linejoin="round"/>'
+        '<path d="M17 10q7-6.6 14 0Z" fill="#b07a44" stroke="#6e4a24" stroke-width="1.4" stroke-linejoin="round"/>'
+        '<circle cx="24" cy="8" r="2" fill="#e0b070" stroke="#6e4a24" stroke-width=".9"/>'
+        '<path d="M11 14h26v23H11Z" fill="#46609c" stroke="#6e4a24" stroke-width="1.1"/>'
+        '<path d="M11 31l6.6-9.4 4.2 5.2 5.6-8.6L37 31Z" fill="#cdd6ef" stroke="#2f4677" stroke-width=".9" stroke-linejoin="round"/>'
+        '<path d="M11 31h26v6H11Z" fill="#33497e"/>'
+        '<path d="M14 36.4q5-4 9-2.2t11-2.6" fill="none" stroke="#e8b33a" stroke-width="1.6" stroke-linecap="round"/>'
+        '<g fill="#f6f0d8"><path d="M15.4 16.4l1.3 1.3-1.3 1.3-1.3-1.3Z"/><path d="M31.6 16l1.6 1.6-1.6 1.6L30 17.6Z"/><path d="M24.4 17.6l.9.9-.9.9-.9-.9Z"/></g>'
+        '<path d="M9 12.4v26.6M39 12.4v26.6" stroke="#e0b070" stroke-width="1" stroke-dasharray="2 2.4"/>'
+    ),
 }
-NAMES = {'medal_cheese': 'Сыр-медальон', 'pattern_cloth': 'Узорная скатерть', 'feast_loaf': 'Праздничный каравай',
+NAMES = {'tapestry_meadow': 'Луговой гобелен', 'tapestry_lands': 'Гобелен «Дальние земли»', 'medal_cheese': 'Сыр-медальон', 'pattern_cloth': 'Узорная скатерть', 'feast_loaf': 'Праздничный каравай',
          'trail_map': 'Карта короткой тропы', 'carved_frame': 'Резной наличник', 'machine_grease': 'Смазка «Ход»',
          'first_oil': 'Масло первого отжима', 'fair_box': 'Ярмарочный короб', 'giant_pumpkin': 'Тыква-великан',
          'highland_cheese': 'сосед: Сыр высокогорный', 'cedar_oil': 'сосед: Масло кедровое', 'chintz': 'сосед: Ситец',

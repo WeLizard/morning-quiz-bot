@@ -4,7 +4,7 @@
    truck opens its sheet in the panel (renderKombinat with ui.sheet); «Списком» opens them all. app.js passes its UI helpers
    in `ui`. */
 import {kombinatMap,KOMBINAT_MAP} from './kombinat_art.js?v=20261219-kbmap';
-import {createLandMap} from './land_map.js?v=20261219-kbmap';
+import {createLandMap} from './land_map.js?v=20261219-coopmap';
 
 const ORDER=['canning','dairy','textile'];
 const STEPS=[50000,200000];
@@ -29,7 +29,8 @@ export function kombinatPlates({view:v,rules:R,level,inventory={},now:t,duration
   const L=v.lines[line],spec=R.lines[line];
   if(L.built){
    const on=L.shift&&L.shift.done_at>t;
-   out[line]={status:on?`смена: ${left(L.shift.done_at-t,duration)}`:L.today>=R.shifts_a_day?'на сегодня всё':'линия стоит',ready:!on&&L.today<R.shifts_a_day};
+   const idle=!on&&L.today<R.shifts_a_day;
+   out[line]={status:on?`смена: ${left(L.shift.done_at-t,duration)}`:L.today>=R.shifts_a_day?'на сегодня всё':'линия стоит',ready:idle,badge:idle?'Смена':''};
   }
   else if(v.site===line)out[line]={status:level<spec.level?`с ${spec.level} ур.`:`стройка: ${Math.floor((L.progress||0)*100)} %`,locked:level<spec.level};
   else out[line]={status:`с ${spec.level} ур.`,locked:true};

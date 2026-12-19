@@ -70,14 +70,14 @@ test('the plates: locked below 71, the site, the shifts, an order to send, the s
  const v=view({site:'dairy',lines:{canning:line({stage:2,built:true,today:1,shift:{done_at:90}}),dairy:line(),textile:line()},
   orders:[{item:'tomato_paste_box',qty:4}],store:{tomato_paste_box:3}});
  const on=kombinatPlates({view:v,rules:R,level:74,now:30,duration:dur});
- assert.deepEqual(on.canning,{status:'смена: 60 с',ready:false});
+ assert.deepEqual(on.canning,{status:'смена: 60 с',ready:false,badge:''});
  assert.equal(on.dairy.status,'стройка: 0 %');
  assert.equal(on.textile.locked,true);
  assert.deepEqual(on.station,{status:'заказов: 1',ready:false,badge:''});
  assert.equal(on.store.status,'ящиков: 3');
  const send=kombinatPlates({view:v,rules:R,level:74,now:100,inventory:{tomato_paste_box:1},duration:dur});
  assert.deepEqual(send.station,{status:'заказов: 1',ready:true,badge:'Заказ'},'the farm store counts too');
- assert.deepEqual(send.canning,{status:'линия стоит',ready:true});
+ assert.deepEqual(send.canning,{status:'линия стоит',ready:true,badge:'Смена'},'an idle line says a shift can start');
  assert.ok(KOMBINAT_MAP_CENTER.every(c=>c>.3&&c<.6),'the map opens on the land');
 });
 

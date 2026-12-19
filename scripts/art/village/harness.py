@@ -10,6 +10,8 @@ Nothing is written into qw_farm/static.
 from __future__ import annotations
 
 import base64
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -175,7 +177,6 @@ def install_icons(symbols: dict, after: str | None = None) -> str:
 
     An existing symbol with the same id is replaced in place; a new one goes after the last symbol whose id matches the
     regex `after` (one per line), or before </defs>. The file stays valid XML and keeps LF line ends."""
-    import hashlib
     import re
     import xml.etree.ElementTree as ET
     path = STATIC / "icons.svg"
@@ -239,3 +240,19 @@ if __name__ == "__main__":
             Path(sys.argv[3] if len(sys.argv) > 3 else ".").joinpath(k + ".png").write_bytes(v)
         else:
             print(k, json.dumps(v, ensure_ascii=False)[:400])
+
+
+WEBP = {"quality": 88, "method": 6}     # the village's encoder settings
+
+
+def map_svg(png: bytes, w: int, h: int, title: str) -> tuple[str, str]:
+    """A land map's picture as the game's asset (kombinat-map.svg, coop-map.svg): viewBox in world units, the 4/3 larger
+    canvas inside as WebP like the village, and a short sha256 of its raw pixels (the asset's version in the land's art)."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(png)).convert("RGB")
+    buf = io.BytesIO()
+    im.save(buf, "WEBP", **WEBP)
+    data = base64.b64encode(buf.getvalue()).decode()
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {w} {h}" '
+            f'preserveAspectRatio="xMidYMid meet"><title>{title}</title>'
+            f'<image width="{w}" height="{h}" xlink:href="data:image/webp;base64,{data}"/></svg>'), hashlib.sha256(im.tobytes()).hexdigest()[:10]

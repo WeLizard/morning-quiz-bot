@@ -3,11 +3,11 @@
 // front; the movers (a truck, a train) are moved by time; every place a tap opens is a button shaped like its building with
 // a name plate over the roof, and a mover is a button too. The map is the village's kind of screen (.village-scene /
 // .village-world): it scrolls, it is dragged with the mouse, its night is the farm's night theme. Used by «Заводская слобода»
-// (kombinat_view.js); the cooperative's map follows the same way.
+// (kombinat_view.js) and «Кооператив» (coop_view.js).
 //
 // spec: {cls, label, W, H, OX, OY (where the land's tile (0, 0) is on the picture, world units), art (the picture's URL),
-//   stack (the layer names back to front; a mover's name is a mover), places ({id: {box: [x0, y0, x1, y1, height] in tiles,
-//   plate: [x, y, z], name, icon}}), compose(state, t) → {layer: markup, mover: {svg, at: [dx, dy], box, label} | null},
+//   stack (the layer names back to front; a mover's name is a mover), places ({id: {box: [x0, y0, x1, y1, height] in tiles
+//   or boxes: [box, ...] for a building of several masses, plate: [x, y, z], name, icon}}), compose(state, t) → {layer: markup, mover: {svg, at: [dx, dy], box, label} | null},
 //   plates(state) → {id: {status, hidden, ready, locked}}, movers ({id: place id a tap opens}), onPlace(id), icon(id), now()}
 const TW = 36, TH = 18;
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -40,6 +40,7 @@ export function createLandMap(spec) {
   const svg = name => { const n = document.createElementNS(NS, 'svg'); n.setAttribute('viewBox', view); n.setAttribute('class', `land-map-layer lm-${name}`); n.setAttribute('aria-hidden', 'true'); return n; };
   function build() {
     world = el('div', `village-world land-map-world ${cls}-world`);
+    world.dataset.qwWorld = '';   // the world pans under the HUD (ui_check gaps measures its plates only against each other)
     const img = el('img', 'village-art'); img.src = art; img.alt = label; img.draggable = false; img.decoding = 'async';
     world.append(img);
     for (const name of stack) {
@@ -49,15 +50,17 @@ export function createLandMap(spec) {
       world.append(n);
     }
     const hitLayer = el('div', 'land-map-hits'), plateLayer = el('div', 'land-map-plates');
+    hitLayer.dataset.qwUiIgnore = '';   // the hits are the drawn buildings (a clip-path shape in a larger box), not UI buttons
     for (const [id, p] of Object.entries(places)) {
-      if (p.box) {   // a place without a box is its plate alone (a mover stands for it, as the truck for the store)
+      hits[id] = [];
+      for (const box of p.boxes || (p.box ? [p.box] : [])) {   // a place without a box is its plate alone (a mover stands for it)
         const b = el('button', 'land-map-place'); b.type = 'button'; b.dataset.place = id;
-        const q = boxPlace(p.box, [0, 0], spec);
+        const q = boxPlace(box, [0, 0], spec);
         Object.assign(b.style, {left: q.left, top: q.top, width: q.width, height: q.height, clipPath: q.clip});
         b.addEventListener('click', () => onPlace(id));
         b.addEventListener('pointerenter', () => plates[id]?.classList.add('is-hot'));
         b.addEventListener('pointerleave', () => plates[id]?.classList.remove('is-hot'));
-        hitLayer.append(b); hits[id] = b;
+        hitLayer.append(b); hits[id].push(b);
       }
       const plate = el('button', 'lands-plate land-map-plate'); plate.type = 'button'; plate.dataset.place = id;
       const text = el('span', 'lands-plate-text'); text.append(el('b', null, p.name), el('small'));
@@ -100,13 +103,13 @@ export function createLandMap(spec) {
     const info = platesOf(next);
     for (const [id, plate] of Object.entries(plates)) {
       const p = info[id] || {hidden: true};
-      plate.hidden = !!p.hidden; if (hits[id]) hits[id].hidden = !!p.hidden;
+      plate.hidden = !!p.hidden; for (const b of hits[id]) b.hidden = !!p.hidden;
       plate.classList.toggle('is-locked', !!p.locked);
       plate.dataset.ready = String(!!p.ready);
       plate.querySelector('small').textContent = p.status || '';
       plate.querySelector('.lands-plate-badge').textContent = p.badge || '';
       const name = places[id].name, text = `${name}${p.status ? `: ${p.status}` : ''}`;
-      plate.setAttribute('aria-label', text); hits[id]?.setAttribute('aria-label', text);
+      plate.setAttribute('aria-label', text); for (const b of hits[id]) b.setAttribute('aria-label', text);
       plate.setAttribute('aria-pressed', String(next.selected === id));
     }
     paint();

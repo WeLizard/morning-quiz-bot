@@ -8,7 +8,8 @@
 // Occlusion: the land's layers lie over this picture, so nothing tall stands where they pass in front of it. North of the
 // main line stands only what the train and the truck pass in front of; south of the road nothing tall before y = 10.
 import {B, P} from './common.js';
-import {rails, crossingRoad, MAIN_Y} from './kombinat_preview.js';
+import {crossingRoad, MAIN_Y} from './kombinat_preview.js';
+import {rails} from './rail.js';
 import {paintWorld, pond, inPond, beds, shed, GRASS, SAND, ROAD, LANE, mod2} from './land_world.js';
 
 export const MAP = {W: 1800, H: 1350, OX: 749, OY: 495};

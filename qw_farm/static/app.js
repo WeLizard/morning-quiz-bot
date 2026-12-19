@@ -21,8 +21,8 @@ import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?
 import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261219-kombinat';
-import {renderCooperative,coopFacts} from './coop_view.js?v=20261213-coop10';
-import {renderKombinat,kombinatFacts,createKombinatMap,KOMBINAT_MAP_CENTER} from './kombinat_view.js?v=20261219-kbmap';
+import {renderCooperative,coopFacts,createCoopMap,COOP_MAP_CENTER} from './coop_view.js?v=20261219-coopmap';
+import {renderKombinat,kombinatFacts,createKombinatMap,KOMBINAT_MAP_CENTER} from './kombinat_view.js?v=20261219-coopmap';
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
 import {WINTER as WINTER_CLOTHES} from './winter_outfits.js?v=20261213-winter';
 import {drawPlotCard} from './lumberjack_art.js';
@@ -221,7 +221,18 @@ const villageClamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 let villageIO=null,villageWorldEl=null,villageVisBound=false;
 // «Дальние земли» map (§4а.9): null = the map alone, 'list' = all lands as cards, a land id = that land's sheet.
 let landsSheet=null,landsMap=null;
-let kombinatSheet=null,kombinatLand=null;   // «Заводская слобода»: the place whose sheet is open on its map, the map
+// The lands shown as maps of land_map.js (решение 9, UI_RULES §6.1), by their tab: the map's ids, how it is made and fed.
+// sheet: the place whose sheet is open on the map (null: the map alone, 'list': all of it); map: the land's map once made.
+const LAND_MAPS={
+ cooperative:{scene:'coop-scene',hud:'coop-hud',cls:'coop-scene',center:()=>COOP_MAP_CENTER,sheet:null,map:null,
+  label:'Карта кооператива. Прокручивай карту; нажми на элеватор, мукомольню, гараж или грузовик, чтобы открыть их дела.',
+  create:onPlace=>createCoopMap({rules:S.me?.cooperative?.rules,icon,now,onPlace}),
+  state:()=>({view:S.me.cooperative,level:S.me.level,inventory:S.me.inventory})},
+ kombinat:{scene:'kombinat-scene',hud:'kombinat-hud',cls:'kb-scene',center:()=>KOMBINAT_MAP_CENTER,sheet:null,map:null,
+  label:'Карта Заводской слободы. Прокручивай карту; нажми на здание, станцию или грузовик, чтобы открыть их дела.',
+  create:onPlace=>createKombinatMap({rules:S.catalog.kombinat,icon,now,onPlace}),
+  state:()=>({view:S.me.kombinat,rules:S.catalog.kombinat,level:S.me.level,inventory:S.me.inventory,duration:MERCH.duration})},
+};
 // strolls of the residents (villageRoam below) and the «Праздник» decor layer (syncVillageStage)
 const VILLAGE_ROAM={speed:40,home:8,away:6,reach:[110,320],step:.36,lean:3.5};   // step: seconds per footfall; lean: degrees
 const villageRoamState=new Map();let villageRoamEpoch=Date.now()/1000,villageRoamSheet=null;
@@ -814,9 +825,9 @@ async function openMenuTab(id){
  selectTab(id);
  if(wasOpen)$('farm-menu-button')?.focus({preventScroll:true});
 }
-function selectTab(id){if(dashaGameOpen)closeDashaGame();if(olegGameOpen)closeOlegGame();if(ballistaGameOpen)closeBallistaGame();if(pieGameOpen)closePieGame();if(santaGameOpen)closeSantaGame();const wasVillage=S.tab==='village';farmViewEpoch++;if(id==='village'&&S.me&&S.farm?.id!==S.me.id){S.farm=S.me;scene.set(S.me,S.catalog);updateHUD();renderSeeds();}S.tab=id;S.selected=null;scene.selected=null;if(id!=='village'){villageResident=null;villageSheet=null;if(wasVillage&&typeof villagePresenceStop==='function')villagePresenceStop();}if(id==='village'){villageResident=null;villageSheet=null;document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');if(!wasVillage&&typeof villagePresenceStart==='function')villagePresenceStart();}else if(id==='expeditions'&&S.me&&own()){landsSheet=null;document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');}else if(id==='kombinat'&&S.me&&own()){kombinatSheet=null;document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');}else showPanel();renderRail();renderPanel();}
+function selectTab(id){if(dashaGameOpen)closeDashaGame();if(olegGameOpen)closeOlegGame();if(ballistaGameOpen)closeBallistaGame();if(pieGameOpen)closePieGame();if(santaGameOpen)closeSantaGame();const wasVillage=S.tab==='village';farmViewEpoch++;if(id==='village'&&S.me&&S.farm?.id!==S.me.id){S.farm=S.me;scene.set(S.me,S.catalog);updateHUD();renderSeeds();}S.tab=id;S.selected=null;scene.selected=null;if(id!=='village'){villageResident=null;villageSheet=null;if(wasVillage&&typeof villagePresenceStop==='function')villagePresenceStop();}if(id==='village'){villageResident=null;villageSheet=null;document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');if(!wasVillage&&typeof villagePresenceStart==='function')villagePresenceStart();}else if(id==='expeditions'&&S.me&&own()){landsSheet=null;document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');}else if(LAND_MAPS[id]&&S.me&&own()){LAND_MAPS[id].sheet=null;document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');}else showPanel();renderRail();renderPanel();}
 function exitVillage(){villageSheet=null;selectTab('orders');closePanel();}
-function returnToFarm(){if(villageVisible())exitVillage();else if(landsVisible())exitLands();else if(kombinatVisible())exitKombinat();else backHome();}
+function returnToFarm(){if(villageVisible())exitVillage();else if(landsVisible())exitLands();else if(landMapVisible())exitLandMap();else backHome();}
 function resetVillageView(){if(typeof villagePresenceStop==='function')villagePresenceStop();villageResident=null;villageSheet=null;villageSceneSignature='';villagePos=[...VILLAGE_START];villageWalkStop();syncVillageScene();villageCenter(villagePos,false);if(S.tab==='village'&&typeof villagePresenceStart==='function')villagePresenceStart();}
 function openVillageTownHall(section=null){if(!villageVisible())selectTab('village');villageResident=null;villageSheet='townhall';showPanel();renderPanel();const title=$('panel-head').querySelector('h2');if(title){title.tabIndex=-1;title.focus({preventScroll:true});}if(section){const details=[...$('panel-content').querySelectorAll('.village-services')].find(n=>n.dataset.villageService===section);if(details){details.open=true;details.scrollIntoView({block:'nearest'});}}}
 // «Трактир» from the menu or the strip: into the village, the hero at the tavern's door, its sheet open.
@@ -824,9 +835,10 @@ function openVillageTavern(){if(!own())return;if(!villageVisible())selectTab('vi
 function syncScenePause(){scene.setPaused(!!S.fieldGame||worldMapVisible());}
 function villageVisible(){return !!S.me&&S.tab==='village';}
 function landsVisible(){return !!S.me&&own()&&S.tab==='expeditions';}
-function kombinatVisible(){return !!S.me&&own()&&S.tab==='kombinat';}
-// a land shown as its own map (the village, the far lands, the factory land): the farm's canvas sleeps under it
-function worldMapVisible(){return villageVisible()||landsVisible()||kombinatVisible();}
+function landMapTab(){return S.me&&own()&&LAND_MAPS[S.tab]?S.tab:null;}   // «Кооператив» or «Заводская слобода» on its map
+function landMapVisible(){return !!landMapTab();}
+// a land shown as its own map (the village, the far lands, the cooperative, the factory land): the farm's canvas sleeps under it
+function worldMapVisible(){return villageVisible()||landsVisible()||landMapVisible();}
 let seedCardVisible=false,seedCardTimer=0;
 function showSeedCard(ms=0){seedCardVisible=true;clearTimeout(seedCardTimer);updateSeedCard();if(ms)seedCardTimer=setTimeout(hideSeedCard,ms);}
 function hideSeedCard(){clearTimeout(seedCardTimer);seedCardVisible=false;$('seedcard').hidden=true;}
@@ -928,10 +940,10 @@ function clickObject(o,cell){hideStoneSpeech();
  farmViewEpoch++;S.selected=o.id;S.tab='object';scene.focus(o);showPanel();renderRail();renderPanel();
 }
 function renderPanel(){
- syncVillageScene();syncLandsScene();syncKombinatScene();if(typeof syncFestivalWorld==='function')syncFestivalWorld();if(typeof syncCallingHint==='function')syncCallingHint();if(typeof syncPrankHint==='function')syncPrankHint();if(!S.me)return;let p=$('panel-content');const villageFocus=S.tab==='village'?document.activeElement?.dataset?.villageFocus:null;const villageServices=S.tab==='village'?[...p.querySelectorAll('.village-services[open]')].map(n=>n.dataset.villageService):[];const villagePanelKey=S.tab==='village'?JSON.stringify([villageSheet,villageResident]):null;const oldScroll=S.lastRenderedTab===S.tab&&(S.tab!=='village'||S.lastRenderedVillageSheet===villagePanelKey)?p.scrollTop:0;S.lastRenderedTab=S.tab;S.lastRenderedVillageSheet=villagePanelKey;p.replaceChildren();
+ syncVillageScene();syncLandsScene();syncLandMaps();if(typeof syncFestivalWorld==='function')syncFestivalWorld();if(typeof syncCallingHint==='function')syncCallingHint();if(typeof syncPrankHint==='function')syncPrankHint();if(!S.me)return;let p=$('panel-content');const villageFocus=S.tab==='village'?document.activeElement?.dataset?.villageFocus:null;const villageServices=S.tab==='village'?[...p.querySelectorAll('.village-services[open]')].map(n=>n.dataset.villageService):[];const villagePanelKey=S.tab==='village'?JSON.stringify([villageSheet,villageResident]):null;const oldScroll=S.lastRenderedTab===S.tab&&(S.tab!=='village'||S.lastRenderedVillageSheet===villagePanelKey)?p.scrollTop:0;S.lastRenderedTab=S.tab;S.lastRenderedVillageSheet=villagePanelKey;p.replaceChildren();
  if(!own()&&S.tab!=='object'&&S.tab!=='neighbors'){renderVisit(p);panelRenderSignature=panelSnapshot();return;}
  scene.zones=null;scene.areaPreview=null;scene.dirty=true;
- if(S.tab==='lake')renderLake(p);else if(S.tab==='arbor')renderArbor(p);else if(S.tab==='plantations')renderPlantations(p);else{const fn={orders:renderOrders,inventory:renderInventory,land:renderLand,catalog:renderCatalog,production:renderProduction,neighbors:renderNeighbors,journal:renderJournal,settings:renderSettings,object:renderObject,objects:renderObjects,team:renderTeam,forest:renderForest,expeditions:typeof renderExpeditions==='function'?renderExpeditions:undefined,secrets:renderSecrets,village:renderVillage,fields:renderFields,cooperative:q=>renderCooperative(q,coopUI()),kombinat:q=>renderKombinat(q,{...coopUI(),sheet:kombinatSheet,open:openKombinat,repeatToggle,icon}),orchard:typeof renderOrchard==='function'?renderOrchard:undefined,dyeworks:typeof renderDyeworks==='function'?renderDyeworks:undefined,calling:typeof renderCalling==='function'?renderCalling:undefined,festival:typeof renderFestivalTab==='function'?renderFestivalTab:undefined}[S.tab]||renderOrders;fn(p);}if(S.tab==='orders'&&typeof festivalBanner==='function')festivalBanner(p);for(const n of p.querySelectorAll('.village-services'))n.open=villageServices.includes(n.dataset.villageService);document.body.classList.toggle('catalog-open',S.tab==='catalog');p.scrollTop=oldScroll;if(villageFocus){const target=[...p.querySelectorAll('[data-village-focus]')].find(n=>n.dataset.villageFocus===villageFocus)||p.querySelector('[data-village-focus=resident]');target?.focus({preventScroll:true});}panelRenderSignature=panelSnapshot();
+ if(S.tab==='lake')renderLake(p);else if(S.tab==='arbor')renderArbor(p);else if(S.tab==='plantations')renderPlantations(p);else{const fn={orders:renderOrders,inventory:renderInventory,land:renderLand,catalog:renderCatalog,production:renderProduction,neighbors:renderNeighbors,journal:renderJournal,settings:renderSettings,object:renderObject,objects:renderObjects,team:renderTeam,forest:renderForest,expeditions:typeof renderExpeditions==='function'?renderExpeditions:undefined,secrets:renderSecrets,village:renderVillage,fields:renderFields,cooperative:q=>renderCooperative(q,landMapUI('cooperative')),kombinat:q=>renderKombinat(q,landMapUI('kombinat')),orchard:typeof renderOrchard==='function'?renderOrchard:undefined,dyeworks:typeof renderDyeworks==='function'?renderDyeworks:undefined,calling:typeof renderCalling==='function'?renderCalling:undefined,festival:typeof renderFestivalTab==='function'?renderFestivalTab:undefined}[S.tab]||renderOrders;fn(p);}if(S.tab==='orders'&&typeof festivalBanner==='function')festivalBanner(p);for(const n of p.querySelectorAll('.village-services'))n.open=villageServices.includes(n.dataset.villageService);document.body.classList.toggle('catalog-open',S.tab==='catalog');p.scrollTop=oldScroll;if(villageFocus){const target=[...p.querySelectorAll('[data-village-focus]')].find(n=>n.dataset.villageFocus===villageFocus)||p.querySelector('[data-village-focus=resident]');target?.focus({preventScroll:true});}panelRenderSignature=panelSnapshot();
 }
 /* ---- building upgrades 1 -> 3: all numbers come from the server catalog (S.catalog.upgrades) ---- */
 const UP=()=>S.catalog.upgrades;
@@ -2259,7 +2271,7 @@ function mapCull(root,list){
  const r=b.getBoundingClientRect(),hit=boxes.some(q=>{const m=head&&q.top===head.top&&q.bottom===head.bottom?0:4;return r.left<q.right+m&&r.right>q.left-m&&r.top<q.bottom+m&&r.bottom>q.top-m;});b.style.visibility=hit?'hidden':'';b.dataset.headerClipped=String(hit);}
 }
 function landsCull(){mapCull($('lands-scene'),$('lands-hud')?.querySelector('.lands-list'));}
-function kombinatCull(){mapCull($('kombinat-scene'),$('kombinat-hud')?.querySelector('.lands-list'));}
+function landMapCull(){for(const L of Object.values(LAND_MAPS))mapCull($(L.scene),$(L.hud)?.querySelector('.lands-list'));}
 // The plate of a tapped place that the open sheet covers: the map pans it clear — right of a computer's side sheet, above a
 // phone's bottom one. What the map's edge does not let through, mapCull hides.
 function mapReveal(root,plate){
@@ -2269,26 +2281,30 @@ function mapReveal(root,plate){
  const o=s.width<innerWidth*.8?{left:root.scrollLeft-(s.right+16-p.left)}:{top:root.scrollTop+(p.bottom-(s.top-16))};
  if(root.scrollTo)root.scrollTo({...o,behavior:villageReduced()?'auto':'smooth'});else Object.assign(root,o.left!=null?{scrollLeft:o.left}:{scrollTop:o.top});
 }
-// «Заводская слобода» as a map (решение 9, kombinat_view.js): opens over the land; a tap on a place opens its sheet.
-function kombinatMapState(){const me=S.me;return {view:me.kombinat,rules:S.catalog.kombinat,level:me.level,inventory:me.inventory,selected:kombinatSheet,duration:MERCH.duration};}
-function kombinatCenter(){const r=$('kombinat-scene'),M=KOMBINAT_MAP_CENTER;if(!r||!r.scrollWidth)return;r.scrollLeft=Math.max(0,M[0]*r.scrollWidth-r.clientWidth/2);r.scrollTop=Math.max(0,M[1]*r.scrollHeight-r.clientHeight*.45);}
-function syncKombinatScene(){
- const area=document.querySelector('.scene-area'),visible=kombinatVisible();if(!area)return;
- let root=$('kombinat-scene'),fresh=false;
- if(!root){if(!visible)return;fresh=true;root=el('section',null,'village-scene kb-scene');root.id='kombinat-scene';root.tabIndex=0;root.setAttribute('aria-label','Карта Заводской слободы. Прокручивай карту; нажми на здание, станцию или грузовик, чтобы открыть их дела.');area.append(root);}
- let hud=$('kombinat-hud');if(!hud){hud=el('div',null,'village-hud lands-hud kb-hud');hud.id='kombinat-hud';hud.append(button('Списком',()=>openKombinat('list'),'qw-btn secondary lands-list'));area.append(hud);}
- const entering=visible&&(fresh||root.hidden);
- root.hidden=!visible;hud.hidden=!visible;
- if(!kombinatLand)kombinatLand=createKombinatMap({rules:S.catalog.kombinat,icon,now,onPlace:id=>openKombinat(id)});
- kombinatLand.setActive(visible);
- if(!visible)return;
- if(!kombinatLand.world){villageBindWorld(root);root.addEventListener('scroll',kombinatCull,{passive:true});root.replaceChildren(kombinatLand.build());}
- kombinatLand.sync(kombinatMapState());
- requestAnimationFrame(()=>{if(entering)kombinatCenter();kombinatCull();});
+// «Кооператив» and «Заводская слобода» as maps (решение 9, LAND_MAPS): the map opens over the land with its «Списком»; a tap
+// on a place opens its sheet in the panel, and the map pans the place clear of the sheet.
+function landMapUI(tab){return {...coopUI(),sheet:LAND_MAPS[tab].sheet,open:id=>openLandMap(tab,id),repeatToggle,icon};}
+function landMapCenter(L){const r=$(L.scene),M=L.center();if(!r||!r.scrollWidth)return;r.scrollLeft=Math.max(0,M[0]*r.scrollWidth-r.clientWidth/2);r.scrollTop=Math.max(0,M[1]*r.scrollHeight-r.clientHeight*.45);}
+function syncLandMaps(){
+ const area=document.querySelector('.scene-area');if(!area)return;
+ for(const [tab,L] of Object.entries(LAND_MAPS)){
+  const visible=landMapTab()===tab;
+  let root=$(L.scene),fresh=false;
+  if(!root){if(!visible)continue;fresh=true;root=el('section',null,`village-scene ${L.cls}`);root.id=L.scene;root.tabIndex=0;root.setAttribute('aria-label',L.label);area.append(root);}
+  let hud=$(L.hud);if(!hud){hud=el('div',null,'village-hud lands-hud');hud.id=L.hud;hud.append(button('Списком',()=>openLandMap(tab,'list'),'qw-btn secondary lands-list'));area.append(hud);}
+  const entering=visible&&(fresh||root.hidden);
+  root.hidden=!visible;hud.hidden=!visible;
+  if(!L.map)L.map=L.create(id=>openLandMap(tab,id));
+  L.map.setActive(visible);
+  if(!visible)continue;
+  if(!L.map.world){villageBindWorld(root);root.addEventListener('scroll',landMapCull,{passive:true});root.replaceChildren(L.map.build());}
+  L.map.sync({...L.state(),selected:L.sheet});
+  requestAnimationFrame(()=>{if(entering)landMapCenter(L);landMapCull();});
+ }
 }
-function openKombinat(id){if(!kombinatVisible())selectTab('kombinat');kombinatSheet=id;showPanel();renderPanel();const title=$('panel-head').querySelector('h2');if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
- requestAnimationFrame(()=>{const root=$('kombinat-scene');mapReveal(root,root?.querySelector(`.land-map-plate[data-place="${id}"]`));kombinatCull();});}
-function exitKombinat(){kombinatSheet=null;selectTab('orders');closePanel();}
+function openLandMap(tab,id){const L=LAND_MAPS[tab];if(landMapTab()!==tab)selectTab(tab);L.sheet=id;showPanel();renderPanel();const title=$('panel-head').querySelector('h2');if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
+ requestAnimationFrame(()=>{const root=$(L.scene);mapReveal(root,root?.querySelector(`.land-map-plate[data-place="${id}"]`));landMapCull();});}
+function exitLandMap(){const L=LAND_MAPS[landMapTab()];if(L)L.sheet=null;selectTab('orders');closePanel();}
 function openLand(id){if(!landsVisible())selectTab('expeditions');landsSheet=id;showPanel();renderPanel();const title=$('panel-head').querySelector('h2');if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
  requestAnimationFrame(()=>{const root=$('lands-scene');mapReveal(root,root?.querySelector(`.lands-plate[data-land="${id}"]`));landsCull();});}
 function exitLands(){landsSheet=null;selectTab('orders');closePanel();}
@@ -2848,8 +2864,8 @@ function closePanel(){
   target?.focus({preventScroll:true});
  }
  if(landsVisible()&&landsSheet){const was=landsSheet;landsSheet=null;syncLandsScene();$('lands-scene')?.querySelector(`[data-land="${was}"]`)?.focus({preventScroll:true});}
- if(kombinatVisible()&&kombinatSheet){const was=kombinatSheet;kombinatSheet=null;syncKombinatScene();$('kombinat-scene')?.querySelector(`.land-map-plate[data-place="${was}"]`)?.focus({preventScroll:true});}
- document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');requestAnimationFrame(()=>{scene.resize();landsCull();kombinatCull();});
+ {const tab=landMapTab(),L=LAND_MAPS[tab];if(L?.sheet){const was=L.sheet;L.sheet=null;syncLandMaps();$(L.scene)?.querySelector(`.land-map-plate[data-place="${was}"]`)?.focus({preventScroll:true});}}
+ document.body.classList.remove('panel-open');document.body.classList.add('panel-collapsed');requestAnimationFrame(()=>{scene.resize();landsCull();landMapCull();});
 }
 function showPanel(){document.body.classList.add('panel-open');document.body.classList.remove('panel-collapsed');requestAnimationFrame(()=>scene.resize());}
 function copyText(text,label='Скопировано.'){return safe(async()=>{try{await navigator.clipboard.writeText(text);toast(label);}catch{modal('Скопируй текст',el('div',text,'code'));}});}

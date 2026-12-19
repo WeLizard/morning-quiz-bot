@@ -33,7 +33,7 @@ function setup(){
  command:async(kind,data)=>{calls.push([kind,data]);S.busy=true;return true;},fmt:String,
  backHome:()=>calls.push('back-home'),
  card:(name)=>{const n=new Node('section');n.textContent=name;return n;},goods:()=>new Node('div'),note:(text,p)=>p.append(new Node(text)),
- showPanel(){bodyClasses.add('panel-open');bodyClasses.delete('panel-collapsed');},renderPanel(){ctx.syncVillageScene();},landsCull(){},kombinatCull(){},renderRail(){},updateHUD(){},renderSeeds(){},meter:()=>new Node('div'),heading(){},fundCard(){},upkeepCard(){},decorShop(){},openFund:false};
+ showPanel(){bodyClasses.add('panel-open');bodyClasses.delete('panel-collapsed');},renderPanel(){ctx.syncVillageScene();},landsCull(){},landMapCull(){},renderRail(){},updateHUD(){},renderSeeds(){},meter:()=>new Node('div'),heading(){},fundCard(){},upkeepCard(){},decorShop(){},openFund:false};
  // Register dynamically created scene exactly as a browser's getElementById would.
  area.append=n=>nodes.set(n.id,n);
   vm.createContext(ctx);vm.runInContext(declarations+block+'\n'+source.slice(source.indexOf('function selectTab(id)'),source.indexOf('let seedCardVisible'))+'\n'+source.slice(source.indexOf('function closePanel()'),source.indexOf('function showPanel()'))+'\nObject.assign(globalThis,{closePanel,exitVillage,returnToFarm,resetVillageView,openVillageTownHall,villageStage,villageOrders,deliverVillageOrder,chooseVillageResident,syncVillageScene,renderVillageResident,appendDashaAction,selectTab,syncScenePause})',ctx);
@@ -268,7 +268,7 @@ test('panel refresh retains focused service, open section and scroll position',(
  Object.defineProperty(panel,'scrollTop',{get:()=>scroll,set:value=>{scroll=Math.min(value,panel.services.some(n=>n.open)?500:20);}});
  panel.querySelectorAll=selector=>selector==='.village-services[open]'?panel.services.filter(n=>n.open):selector==='.village-services'?panel.services:panel.focuses;
  panel.querySelector=()=>null;h.nodes.set('panel-content',panel);
- h.ctx.own=()=>true;h.ctx.panelSnapshot=()=>'';h.ctx.panelRenderSignature='';h.ctx.syncLandsScene=()=>{};h.ctx.syncKombinatScene=()=>{};
+ h.ctx.own=()=>true;h.ctx.panelSnapshot=()=>'';h.ctx.panelRenderSignature='';h.ctx.syncLandsScene=()=>{};h.ctx.syncLandMaps=()=>{};
  for(const name of ['renderOrders','renderInventory','renderLand','renderCatalog','renderProduction','renderNeighbors','renderJournal','renderSettings','renderObject','renderObjects','renderTeam','renderForest','renderSecrets','renderFields'])h.ctx[name]=()=>{};
  h.ctx.renderVillage=()=>{const next=new Node('details');next.dataset.villageService='Фонд и праздник';panel.services=[next];const focus=new Node('summary');focus.dataset.villageFocus='service:Фонд и праздник';panel.focuses=[focus];};
  const code=source.slice(source.indexOf('function renderPanel()'),source.indexOf('/* ---- building upgrades'));

@@ -251,7 +251,7 @@ export const DRAW = {
   truckOut: s => truck(s, 0, ROAD_Y, 6),
   truckBack: s => truckBack(s, 0, ROAD_Y, 0),
   sign: (s, night = false) => coopSign(s, ...AT.sign, night),
-  lamps: s => { for (const x of [1, 3.8, 6.3]) s.lantern(P(x, 6.9)); },
+  lamps: s => { for (const x of [.1, 3.8, 6.3]) s.lantern(P(x, 5.75)); },   // along the yard's edge, off the road
   front(s, night = false) { DRAW.sign(s, night); DRAW.lamps(s); },
 };
 export const ROAD_Y = 6.2;

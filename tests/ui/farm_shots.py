@@ -24,6 +24,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots fair      # the weekend fair and the tray of the day (stand up on a Sat/Sun, --date)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots village   # the square, the gate arch with walkers, a resident's step, hover names
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots kombinat  # «Заводская слобода»: the map, each place's sheet, «Списком»
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots coop      # «Кооператив»: the same, and the grain dialog
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -390,60 +391,47 @@ def scenario_goods(page, tag, full):
         _hd(page, 'goods-farm-after', tag)
 
 
-def scenario_kombinat(page, tag, full):
-    """«Заводская слобода» (FARM_KOMBINAT.md) is a map (решение 9): the menu card, the header card, the map, then a tap on each
-    place's plate — the lines, the station with the city's orders, the store — and «Списком». It only looks: set the land up
-    first, e.g. ``review_stand.py state --level 78 --kombinat built=canning,dairy,textile`` and start shifts from the sheets."""
+def _land_map(page, tag, tab, door, places, prefix):
+    """A land shown as a map (решение 9): the menu card, the header card, the map, a tap on each place's plate, «Списком»."""
     menu = page.locator('button[aria-label^="Меню фермы"]:visible')
     if menu.count():
         menu.first.click()
         page.wait_for_timeout(600)
-        page.locator('#rail [data-tab=kombinat]').first.scroll_into_view_if_needed()
-        shot(page, 'kombinat-menu', tag)
+        page.locator(f'#rail [data-tab={tab}]').first.scroll_into_view_if_needed()
+        shot(page, f'{prefix}-menu', tag)
         page.keyboard.press('Escape')
         page.wait_for_timeout(400)
-    page.evaluate("() => { const d = document.getElementById('kombinat-door'); d && d.scrollIntoView({inline: 'center', block: 'nearest'}); }")
-    shot(page, 'kombinat-door', tag)
-    open_tab(page, 'kombinat')
+    page.evaluate(f"() => document.getElementById('{door}')?.scrollIntoView({{inline: 'center', block: 'nearest'}})")
+    shot(page, f'{prefix}-door', tag)
+    open_tab(page, tab)
     page.wait_for_timeout(900)
-    shot(page, 'kombinat-map', tag)
-    for place in ('canning', 'dairy', 'textile', 'station', 'store'):
+    shot(page, f'{prefix}-map', tag)
+    for place in places:
         plate = page.locator(f'.land-map-plate[data-place={place}]')
         if not plate.count() or plate.first.get_attribute('hidden') is not None:
             continue
         plate.first.evaluate('e => e.click()')   # the plate may sit under the sheet of the place before: a tap through the code
         page.wait_for_timeout(900)               # past the map's smooth pan clear of the sheet
-        shot(page, f'kombinat-{place}', tag)
-    page.evaluate("() => document.querySelector('#kombinat-hud .lands-list')?.click()")
+        shot(page, f'{prefix}-{place}', tag)
+    page.evaluate("() => document.querySelector('.lands-hud:not([hidden]) .lands-list')?.click()")
     page.wait_for_timeout(600)
-    shot(page, 'kombinat-list', tag)
+    shot(page, f'{prefix}-list', tag)
+
+
+def scenario_kombinat(page, tag, full):
+    """«Заводская слобода» (FARM_KOMBINAT.md) is a map (решение 9): the menu card, the header card, the map, then a tap on each
+    place's plate — the lines, the station with the city's orders, the store — and «Списком». It only looks: set the land up
+    first, e.g. ``review_stand.py state --level 78 --kombinat built=canning,dairy,textile`` and start shifts from the sheets."""
+    _land_map(page, tag, 'kombinat', 'kombinat-door', ('canning', 'dairy', 'textile', 'station', 'store'), 'kombinat')
 
 
 def scenario_coop(page, tag, full):
-    """«Кооператив» (FARM_COOPERATIVE.md): the menu card, the land picture and members, the elevator, the mill and the garage
-    cards, the grain dialog. It only looks: found and build the coop on the stand first (the panel's own buttons)."""
-    menu = page.locator('button[aria-label^="Меню фермы"]:visible')
-    if menu.count():
-        menu.first.click()
-        page.wait_for_timeout(600)
-        page.locator('#rail [data-tab=cooperative]').first.scroll_into_view_if_needed()
-        shot(page, 'coop-menu', tag)
-        page.keyboard.press('Escape')
-        page.wait_for_timeout(400)
-    page.evaluate("() => { const n = document.querySelector('.header-destinations'); if (n) n.scrollLeft = n.scrollWidth; }")
-    shot(page, 'coop-door', tag)
-    open_tab(page, 'cooperative')
-    shot(page, 'coop-land', tag)
-    for part, text in (('take', 'Забрать на ферму'),):
-        el = page.locator('#panel-content h3:visible', has_text=text).first
-        if el.count():
-            el.evaluate("e => e.scrollIntoView({block: 'start'})")
-            shot(page, f'coop-{part}', tag)
-    for part, text in (('elevator', 'Сдать зерно'), ('mill', 'Мукомольня'), ('garage', 'Заказы города')):
-        el = page.locator('#panel-content :is(button, h2, h3, strong):visible', has_text=text).first
-        if el.count():
-            el.evaluate("e => e.scrollIntoView({block: 'start'})")
-            shot(page, f'coop-{part}', tag)
+    """«Кооператив» (FARM_COOPERATIVE.md) is a map (решение 9): the menu card, the header card, the map, a tap on the elevator,
+    the mill, the garage and the members' sign, «Списком», the grain dialog. It only looks: set the land up first, e.g.
+    ``review_stand.py state --level 60 --item wheat=400 --coop built=elevator,mill,garage --coop sacks=fine_flour:4``."""
+    _land_map(page, tag, 'cooperative', 'coop-door', ('elevator', 'mill', 'garage', 'office'), 'coop')
+    page.locator('.land-map-plate[data-place=elevator]').first.evaluate('e => e.click()')
+    page.wait_for_timeout(900)
     grain = page.locator('#panel-content button:visible', has_text='Сдать зерно').first
     if grain.count():
         grain.click()

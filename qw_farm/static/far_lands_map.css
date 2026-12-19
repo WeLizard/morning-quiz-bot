@@ -18,8 +18,9 @@
 .lands-plate.is-locked{background:#eef0eae6;border-style:dashed;border-color:#9aa4a0;color:#5f6a66}
 .lands-plate.is-locked svg{opacity:.45;filter:grayscale(1)}
 .lands-plate[aria-pressed=true]{border-color:#7da66a;box-shadow:0 0 0 3px #b9d9a6,0 3px 8px #5a4a2a33;z-index:3}
-.lands-plate-badge{position:absolute;right:-8px;top:-11px;display:none;padding:2px 7px;border-radius:10px;background:#aedb94;border:2px solid #f3fbe0;color:#2f5a27;font:800 12px/1.2 system-ui,sans-serif;font-style:normal}
+.lands-plate-badge{position:absolute;right:-8px;top:-17px;display:none;padding:2px 7px;border-radius:10px;background:#aedb94;border:2px solid #f3fbe0;color:#2f5a27;font:800 12px/1.2 system-ui,sans-serif;font-style:normal}
 .lands-plate[data-ready=true] .lands-plate-badge,.lands-plate[data-story=true] .lands-plate-badge,.lands-plate[data-fest=true] .lands-plate-badge{display:block}
+.lands-plate .lands-plate-badge:empty{display:none}   /* a ready place says what is ready; no word, no badge */
 .lands-plate[data-fest=true] .lands-plate-badge{background:#f6c0b0;border-color:#fff1ea;color:#6a2f22}
 .lands-plate[data-story=true] .lands-plate-badge{background:#f3d79f;border-color:#fff6dc;color:#5a4424}
 .lands-plate:focus-visible{outline:3px solid #446c50;outline-offset:2px}

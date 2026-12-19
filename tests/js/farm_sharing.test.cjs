@@ -105,7 +105,7 @@ test('Actual refresh discards late account and visit responses before changing t
  const document={hidden:false,activeElement:null,body:{classList:{remove(){}}}};
  const context={S,FRIEND_REQUESTS:{notify(){}},API:'/api/farm/v1',Date,lastSessionRenewal:Date.now(),RENEW_AFTER:60000,syncFarmMotion:()=>{},scene,document,panelRenderSignature:'old',panelSnapshot:()=>'new',fertStock:()=>0,hasHeap:()=>false,dashaGame:{render(){}},dashaGameOpen:false,olegGame:null,olegGameOpen:false,closeOlegGame(){return true;},ballistaGame:null,ballistaGameOpen:false,closeBallistaGame(){return true;},pieGame:null,santaGame:null,santaGameOpen:false,pieGameOpen:false,closePieGame(){return true;},lastSessionRenewal:Date.now(),RENEW_AFTER:60000,now:()=>Date.now()/1000,
   request:path=>new Promise(resolve=>pending.push({path,resolve})),updateHUD:()=>calls.push(['hud']),renderSeeds:()=>{},updateReady:()=>{},renderPanel:()=>calls.push(['panel']),renderRail:()=>{},showPanel:()=>{},queueNeighborGifts:()=>{},syncOrchardBadge:()=>{},syncMenuBadges:()=>{},orchardNotices:()=>{},connection:(message,failed)=>{if(failed)problems.push(message);},toast:()=>{},showLogin:()=>{calls.push(['login']);S.me=S.farm=null;},
-  '$':()=>({open:false}),JSON};
+  '$':()=>({open:false}),JSON,LAND_MAPS:{}};
  vm.createContext(context);vm.runInContext(refresh+'\n'+navigation+'\n'+selectTab+'\n'+poll+'\nObject.assign(globalThis,{refresh,visit,backHome,selectTab,poll})',context);
  const oldAccount=context.refresh({render:false});const first=pending.at(-1);assert.equal(first.path,'/api/farm/v1/me');
  context.S.me=account('b').farm;context.S.farm=context.S.me;

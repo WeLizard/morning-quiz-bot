@@ -27,6 +27,9 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --calling dyer:6,breeder:2   # dyer rank 6 with the breeder as the second calling
     python scripts/dev_farm_state.py --level 78 --kombinat built=canning,dairy,textile   # «Заводская слобода»: all three lines
     python scripts/dev_farm_state.py --kombinat shift=1 --kombinat wagon=0.15   # the shifts done, the wagon leaving for the city
+    python scripts/dev_farm_state.py --level 60 --coop built=elevator,garage --coop frame=mill   # «Кооператив»: founded, the mill a frame
+    python scripts/dev_farm_state.py --coop built=elevator,mill,garage --coop barn=wheat:600 --coop sacks=fine_flour:4 --coop lines=fine_flour:0.4,groats_millet:1 --coop truck=0.12
+    python scripts/dev_farm_state.py --coop none                  # out of the cooperative (its row stays)
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--camps`` sets a resident's camp stage and friendship points (``LAND=CAMP:REP``); ``--star`` the chapters open and
@@ -48,7 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import asyncpg  # noqa: E402
 
-from qw_farm import alchemy_notes, callings, catalog, expeditions, festivals, kombinat, land_fests, land_guides, plantations, star_map  # noqa: E402
+from qw_farm import alchemy_notes, callings, catalog, coop, expeditions, festivals, kombinat, land_fests, land_guides, plantations, star_map  # noqa: E402
 from qw_farm.integration import dev_clock  # noqa: E402
 from qw_farm.domain import FarmError, apply, validate_state  # noqa: E402
 
@@ -118,6 +121,73 @@ def apply_notes(farm, keys, now):
         farm.pop(key, None)
         if key in wanted:
             bridge.learn(farm, set(bridge.unlock_of), now)
+
+
+def _pairs(val):
+    """'wheat:600,barley:40' -> {'wheat': 600, 'barley': 40}"""
+    out = {}
+    for spec in val.split(','):
+        k, _, q = spec.partition(':')
+        out[k] = int(q)
+    return out
+
+
+async def apply_coop(conn, farm, fid, name, pairs, now):
+    """«Кооператив»: the farm founds one if it has none (its row in system_states, as coop_found writes it), then
+    built=B,... (paid in full), frame=B,... (the coins in, the goods not: the frame stands), barn=GRAIN:Q,... and
+    sacks=SACK:Q,... (replace what is there), lines=SACK:SHARE,... (the mill's batches as if SHARE of their time had passed;
+    1 = done), truck=SHARE (today's first order on the road) or truck=none; none: the farm leaves (the row stays)."""
+    if pairs == ['none']:
+        farm.pop('cooperative', None)
+        return
+    st, mirror = None, farm.get('cooperative')
+    if mirror:
+        raw = await conn.fetchval('select payload from system_states where key=$1', coop.key_of(mirror['id']))
+        st = json.loads(raw) if isinstance(raw, str) else raw
+    fresh = st is None
+    if fresh:
+        cid = uuid.uuid4()
+        st = coop.blank(cid, f'Кооператив «{name or "Ферма"}»', now)
+        st['members'][fid] = {'joined_at': now, 'name': name or 'Ферма'}
+        farm['cooperative'] = {'id': str(cid)}
+    for pair in pairs:
+        key, _, val = pair.partition('=')
+        if key in ('built', 'frame'):
+            for b in val.split(','):
+                if b not in coop.BUILDINGS:
+                    raise SystemExit(f'not a coop building: {b}')
+                spec = coop.BUILDINGS[b]
+                st['build'][b] = dict(coins=spec['coins'], goods=dict(spec['goods']) if key == 'built' else {})
+                if coop.stage(st, b) != (2 if key == 'built' else 1):
+                    raise SystemExit(f'{b}: the coins alone do not raise the frame')
+        elif key in ('barn', 'sacks'):
+            got = _pairs(val) if val else {}
+            known = coop.GRAINS if key == 'barn' else coop.SACKS
+            if set(got) - set(known):
+                raise SystemExit(f'--coop {key}: unknown {", ".join(sorted(set(got) - set(known)))}; known: {", ".join(known)}')
+            st[key] = got
+        elif key == 'lines':
+            span, st['lines'] = coop.batch_seconds(st), []
+            for spec in filter(None, val.split(',')):
+                sack, _, share = spec.partition(':')
+                if sack not in coop.SACKS or len(st['lines']) >= coop.LINES:
+                    raise SystemExit(f'--coop lines: up to {coop.LINES} of {", ".join(coop.SACKS)}')
+                started = int(now - span * float(share))
+                st['lines'].append(dict(sack=sack, started=started, ready_at=started + span, by=fid))
+        elif key == 'truck' and val == 'none':
+            st['truck'] = None
+        elif key == 'truck':
+            o = coop.orders(st, coop.moscow_day(now))[0]
+            left = int(now - o['seconds'] * float(val))
+            st['truck'] = dict(order=o['id'], city=o['city'], sack=o['sack'], qty=o['qty'], pay=o['pay'], left_at=left,
+                               back_at=left + o['seconds'], by=fid)
+        else:
+            raise SystemExit(f'--coop takes built=, frame=, barn=, sacks=, lines=, truck= or none, not {key}')
+    payload = json.dumps(st, ensure_ascii=False)
+    if fresh:
+        await conn.execute('insert into system_states (key, payload) values ($1, $2::json)', coop.key_of(st['id']), payload)
+    else:
+        await conn.execute('update system_states set payload=$2::json, updated_at=now() where key=$1', coop.key_of(st['id']), payload)
 
 
 async def main(args):
@@ -298,6 +368,8 @@ async def main(args):
                     farm[k] = keep[k]
                 else:
                     del farm[k]
+        if args.coop:
+            await apply_coop(conn, farm, str(row['id']), row['name'], args.coop, now)
         validate_state(dict(farm, xp=xp, coins=coins))
         await conn.execute('update farm_states set payload=$1::jsonb, xp=$2, coins=$3, revision=revision+1 where id=$4',
                            json.dumps(farm, ensure_ascii=False), xp, coins, row['id'])
@@ -335,6 +407,9 @@ if __name__ == '__main__':
     parser.add_argument('--kombinat', action='append', default=[], metavar='KEY=VALUE',
                         help='«Заводская слобода»: built=LINE,... (paid in full), shift=SHARE (the running shifts as if SHARE of '
                              'their time had passed; 1 = done), wagon=SHARE or truck=SHARE (a run under way)')
+    parser.add_argument('--coop', action='append', default=[], metavar='KEY=VALUE',
+                        help='«Кооператив» (founded if missing): built=B,... (paid in full), frame=B,... (the frame stands), '
+                             'barn=GRAIN:Q,..., sacks=SACK:Q,..., lines=SACK:SHARE,... (batches milling), truck=SHARE|none (a run under way), none (leave)')
     parser.add_argument('--harvests', type=int, metavar='N', help='harvests counted on the farm (mischief opens after 4)')
     parser.add_argument('--ripe-beds', action='store_true', help='every bed gets ripe wheat (3 pieces), nothing stolen from it yet')
     parser.add_argument('--reset-daily', action='store_true', help='forget today\'s per-day limits (theft, pranks, help, gifts)')

@@ -65,10 +65,13 @@ SCANNER = r"""
     }
     return start; // No confirmed exposed edge: never suppress the raw finding.
   };
+  // A map's world (data-qw-world) pans under the fixed HUD: how close a plate comes to a header button depends on the camera,
+  // so only pairs inside one world, or both outside any, are measured.
+  const world = el => el.closest('[data-qw-world]');
   for (let i = 0; i < free.length; i++) {
     for (let j = i + 1; j < free.length; j++) {
       const a = free[i], b = free[j];
-      if (a.contains(b) || b.contains(a)) continue;
+      if (a.contains(b) || b.contains(a) || world(a) !== world(b)) continue;
       const ar = a.getBoundingClientRect(), br = b.getBoundingClientRect();
       const hOverlap = Math.min(ar.right, br.right) - Math.max(ar.left, br.left);
       const vOverlap = Math.min(ar.bottom, br.bottom) - Math.max(ar.top, br.top);
@@ -437,6 +440,16 @@ def run_gaps_selftest(pw_browser):
     c.ok(not any('Clipped' in issue['a'] + issue.get('b', '') for issue in result['issues']), 'an occluded raw edge uses the exposed edge without a false sticky gap')
     c.ok(any(issue['kind'] == 'gap' and 'Floating real' in issue['a'] + issue['b'] for issue in result['issues']), 'an actual zero gap beside a floating control still fails')
     page.evaluate("""() => { document.getElementById('main').innerHTML = `
+      <button style="position:fixed;left:10px;top:10px;width:120px;height:44px;z-index:50">HUD</button>
+      <div data-qw-world style="position:absolute;left:0;top:0;width:390px;height:400px">
+        <button style="position:absolute;left:10px;top:56px;width:120px;height:44px">Plate one</button>
+        <button style="position:absolute;left:10px;top:102px;width:120px;height:44px">Plate two</button>
+      </div>`; }""")
+    result = page.evaluate(SCANNER, [MIN_GAP, MIN_TAP])
+    found = [issue['a'] + ' ' + issue['b'] for issue in result['issues'] if issue['kind'] == 'gap']
+    c.ok(not any('HUD' in f for f in found), f'a map plate under the HUD is not a glued pair (the world pans), got {found}')
+    c.ok(any('Plate one' in f and 'Plate two' in f for f in found), f'two plates of one world still must not touch, got {found}')
+    page.evaluate("""() => { document.getElementById('main').innerHTML = `
       <div style="position:fixed;left:0;top:600px;width:180px;height:152px;overflow:auto">
         <button style="margin-top:180px;height:44px">Clipped overflow child</button>
       </div>
@@ -563,11 +576,13 @@ def gap_scenarios(base):
         *[(f'farm-{tab}', farm, f"document.querySelector('#rail [data-tab={tab}]')?.click()")
           for tab in ('orders', 'inventory', 'team', 'production', 'orchard', 'dyeworks', 'lake', 'fields', 'plantations',
                       'cooperative', 'kombinat', 'village', 'neighbors', 'land', 'festival', 'secrets', 'journal')],
-        # «Заводская слобода» is a map (решение 9): a tap on a place opens its sheet — a line's shift or build, the city's orders
-        # (the dev farm needs the land: scripts/dev_farm_state.py --level 78 --kombinat built=canning).
-        *[(f'farm-kombinat-{place}', farm, "document.querySelector('#rail [data-tab=kombinat]')?.click(); await wait(1200); "
-                                           f"document.querySelector('.land-map-plate[data-place={place}]')?.click(); await wait(1000)")
-          for place in ('canning', 'dairy', 'station', 'store')],
+        # «Заводская слобода» and «Кооператив» are maps (решение 9): a tap on a place opens its sheet — a line's shift or build,
+        # the city's orders; the elevator, the mill, the garage, the members (the dev farm needs the lands:
+        # scripts/dev_farm_state.py --level 78 --kombinat built=canning --coop built=elevator,mill,garage).
+        *[(f'farm-{tab}-{place}', farm, f"document.querySelector('#rail [data-tab={tab}]')?.click(); await wait(1200); "
+                                        f"document.querySelector('.land-map-plate[data-place={place}]')?.click(); await wait(1000)")
+          for tab, places in (('kombinat', ('canning', 'dairy', 'station', 'store')), ('cooperative', ('elevator', 'mill', 'garage', 'office')))
+          for place in places],
         ('farm-workshop', farm, "document.querySelector('#rail [data-tab=production]')?.click(); await wait(800); "
                                               "document.querySelector('#panel-content .object-card')?.click()"),
         ('farm-expeditions', farm, "document.querySelector('#farm-menu-button')?.click(); await wait(800); "

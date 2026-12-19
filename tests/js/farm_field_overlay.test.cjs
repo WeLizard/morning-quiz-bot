@@ -8,13 +8,19 @@ const path=require('node:path');
 const vm=require('node:vm');
 
 const dir=process.env.QW_STATIC_DIR||path.join(__dirname,'../../qw_farm/static');   // override only for mutation checks
-const rawGame=fs.readFileSync(path.join(dir,'tractor_game.js'),'utf8');
-const gameNames=[...rawGame.matchAll(/export (?:const|function|class) (\w+)/g)].map(m=>m[1]);
 const bare=src=>src.replace(/export (const|function|class) /g,'$1 ');
-// the two ES modules get separate scopes (they declare clashing helper names); the import line becomes a destructuring of the first one
+// every ES module gets its own scope (they declare clashing helper names); each import line of the overlay
+// becomes a destructuring of that module's scope, `a as b` turning into `a: b`
+const scopes=[];
 const overlay=fs.readFileSync(path.join(dir,'field_overlay.js'),'utf8')
- .replace(/^import \{([\s\S]*?)\} from '[^']+';\r?\n/m,'const {$1} = __game;\n');
-const SOURCE=`const __game=(()=>{\n${bare(rawGame)}\nreturn {${gameNames.join(',')}};\n})();\n${bare(overlay)}`;
+ .replace(/^import \{([\s\S]*?)\} from '\.\/([\w.]+?)\.js(?:\?[^']*)?';\r?\n/gm,(m,names,file)=>{
+  const raw=fs.readFileSync(path.join(dir,file+'.js'),'utf8'),id='__'+file.replace(/\W/g,'_');
+  const exported=[...raw.matchAll(/export (?:const|function|class) (\w+)/g)].map(x=>x[1]);
+  scopes.push(`const ${id}=(()=>{\n${bare(raw)}\nreturn {${exported.join(',')}};\n})();\n`);
+  return `const {${names.replace(/(\w+)\s+as\s+(\w+)/g,'$1: $2')}} = ${id};\n`;
+ });
+assert.ok(scopes.length>=2,'field_overlay.js imports tractor_game.js and field_art.js');
+const SOURCE=`${scopes.join('')}${bare(overlay)}`;
 
 /* ---------------------------------------------------------------- fake DOM */
 const anyFn=()=>{const f=new Proxy(function(){},{get:(t,k)=>k===Symbol.toPrimitive?()=>0:anyFn(),apply:()=>anyFn(),set:()=>true});return f;};

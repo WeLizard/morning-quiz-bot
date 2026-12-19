@@ -6,6 +6,7 @@ import {
   gameCfg, Run, growthPermille, yieldQty, quality, conditionQuality, finalConditionQuality, runLeftSec, sprayBonus, timeKeep,
   timeLimits, autoSeconds, maxPath, stepAnchor, stepAnchorOrient, QRULE_TIMED
 } from './tractor_game.js?v=20261219-width';
+import { TAU, rgba, rrect, PALETTE, drawMachine as drawMachineArt, drawTruckBody, drawTankerBody, bodyOffset as bodyOffsetOf, OVERHANG } from './field_art.js?v=20261219-art2';
 
 const SPEEDS = [
   { id: 'calm', label: 'спокойно', ms: 450 },
@@ -48,19 +49,6 @@ const hash = (x, y, s) => {
   const n = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453123;
   return n - Math.floor(n);
 };
-const rrect = (g, x, y, w, h, r) => {
-  const rr = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
-  g.beginPath();
-  if (g.roundRect) g.roundRect(x, y, w, h, rr);
-  else {
-    g.moveTo(x + rr, y);
-    g.arcTo(x + w, y, x + w, y + h, rr);
-    g.arcTo(x + w, y + h, x, y + h, rr);
-    g.arcTo(x, y + h, x, y, rr);
-    g.arcTo(x, y, x + w, y, rr);
-    g.closePath();
-  }
-};
 const isSowLaneCell = (x) => x % (BAR + 1) < BAR;
 const footSize = (orient) => orient === 'v' ? { w: 1, h: BAR } : { w: BAR, h: BAR_H };
 const pctText = (permille) => (permille / 10).toFixed(1).replace('.', ',') + '%';
@@ -83,56 +71,6 @@ function btn(text, cls, fn) {
 }
 
 
-  const PALETTE = {
-    day: {
-      stage: '#c9d6b8', stage2: '#dbe5cd', stageTuft: '#a9c093', stageFlower: '#f6f0df',
-      soil: '#b39572', soilAlt: '#ab8c69', soilLight: '#c0a27c', furrow: '#9a7d5c', seam: 'rgba(154,125,92,.34)',
-      wild: '#9fbc83', wildAlt: '#94b37a', wildTuft: '#7ea05b', wildFlower: '#f6f0df',
-      weed: '#6f9f5a', weedLight: '#8fb86a',
-      ripe: '#d8bf6a', ripeAlt: '#cdb35f', ripeLight: '#ecd88a', ripeStalk: '#a98a3f', stubble: '#cdbd91',
-      rockTile: '#a99c83', rock: '#9c9e8e', rockLight: '#cfd1c0', rockDark: '#7d806e', rockMoss: '#86ad70',
-      lane: 'rgba(246,239,210,.32)', laneLine: 'rgba(246,239,210,.8)', path: '#a88a66',
-      machine: { cultivate: '#b9724f', sow: '#86a97c', harvest: '#d6b66a', spray: '#6f9a8f' },
-      crop: '#9fbe82', cropAlt: '#a3c27a', sprayed: '#76945f', sprayedAlt: '#7c9b68', sprayDew: '#8db5b1',
-      machineDark: '#5b6658', steel: '#818775', cream: '#e0dfbd', glass: '#8db5b1', hub: '#d6d1ab', beacon: '#e8a33a',
-      dust: '#d6c19c', shadow: 'rgba(87,105,91,.22)', headlight: '#ffe5a1', glow: 'rgba(255,213,128,.22)',
-      road: '#dbd3ae', roadLine: '#c5ba93', roadEdge: '#b8a885', truck: '#e7cd82', truckDark: '#7c6a4d', grain: '#d8bf6a',
-      barnRoof: '#b9724f', barnRoofLight: '#c98a63', barnRoofDark: '#9e5f40', barnWall: '#efe3c4', barnTrim: '#f6f0df',
-      silo: '#c9bea2', siloRoof: '#7c9d83', fenceRail: '#b79f72', fencePost: '#8a6c4c',
-      tree1: '#7ea05b', tree2: '#8fae7a', tree3: '#a3c27a', treeTrunk: '#a98763', fruit: '#d5735f',
-      hay: '#e0c97c', hayDark: '#c9a86a', hayLight: '#f0dda0',
-      signPost: '#8a6c4c', signFace: '#f2e5b7', signInk: '#4f5f4e',
-      blocked: '#b9724f', hatch: 'rgba(120,106,84,.36)'
-    },
-    night: {
-      stage: '#22352a', stage2: '#2a3d2f', stageTuft: '#3f5b45', stageFlower: '#d8c98f',
-      soil: '#6f5a44', soilAlt: '#66523d', soilLight: '#7d664d', furrow: '#4a3828', seam: 'rgba(30,22,15,.4)',
-      wild: '#4b6540', wildAlt: '#435c3a', wildTuft: '#7fa06b', wildFlower: '#d8c98f',
-      weed: '#8fb07a', weedLight: '#a9c794',
-      ripe: '#b99a55', ripeAlt: '#ad8f4f', ripeLight: '#d8bd78', ripeStalk: '#8a6f38', stubble: '#7a6e52',
-      rockTile: '#5d5a4c', rock: '#7f8275', rockLight: '#a9ab9a', rockDark: '#5d6055', rockMoss: '#6f9a5a',
-      lane: 'rgba(216,201,143,.18)', laneLine: 'rgba(216,201,143,.55)', path: '#5a4a38',
-      machine: { cultivate: '#d08a67', sow: '#9fbd8f', harvest: '#e3bd72', spray: '#8fb5a8' },
-      crop: '#5b7a52', cropAlt: '#5f7e56', sprayed: '#3f5a46', sprayedAlt: '#46624c', sprayDew: '#7fb0ac',
-      machineDark: '#1f2b22', steel: '#8b978c', cream: '#f1e6c8', glass: '#7fb0ac', hub: '#b9ad93', beacon: '#f0c36a',
-      dust: '#8f7d65', shadow: 'rgba(0,0,0,.4)', headlight: '#ffdf9c', glow: 'rgba(255,213,128,.2)',
-      road: '#4e4334', roadLine: '#b9a77c', roadEdge: '#3f382d', truck: '#b9a78a', truckDark: '#3f382d', grain: '#b99b55',
-      barnRoof: '#8a4e3a', barnRoofLight: '#a55f47', barnRoofDark: '#6e3b2c', barnWall: '#b9ad93', barnTrim: '#e9dcbb',
-      silo: '#8f8772', siloRoof: '#56705e', fenceRail: '#7b5f42', fencePost: '#5d4733',
-      tree1: '#57764a', tree2: '#6f8f5c', tree3: '#86a46f', treeTrunk: '#7b5f42', fruit: '#b45a4a',
-      hay: '#b99b55', hayDark: '#9b7e45', hayLight: '#d8bd78',
-      signPost: '#5d4733', signFace: '#d8c98f', signInk: '#2a2418',
-      blocked: '#d08a67', hatch: 'rgba(216,201,143,.25)'
-    }
-  };
-
-
-
-  const TAU = Math.PI * 2;
-  const rgba = (hex, a) => {
-    const n = parseInt(hex.slice(1), 16);
-    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
-  };
 
   function drawWild(g, x, y, cell, p, seed) {
     g.strokeStyle = p.wildTuft;
@@ -529,184 +467,6 @@ function btn(text, cls, fn) {
     g.globalAlpha = 1;
   }
 
-  function drawTruck(g, f, cell, p) {
-    const y = f.y - view.roadH - 2;
-    const h = view.roadH;
-    const cx = truckPos();
-    const w = cell * 2.2;
-    const th = h * 0.92;
-    const x = clamp(cx - w / 2, f.x - 4, f.x + f.w - w + 4);
-    const ty = y + (h - th) / 2;
-    g.fillStyle = p.shadow;
-    g.globalAlpha = 0.7;
-    rrect(g, x + 3, ty + 4, w, th, 4);
-    g.fill();
-    g.globalAlpha = 1;
-    // hopper / grain body
-    g.fillStyle = p.truck;
-    g.strokeStyle = p.machineDark;
-    g.lineWidth = Math.max(1, cell * 0.03);
-    rrect(g, x, ty, w * 0.76, th, 4);
-    g.fill();
-    g.stroke();
-    g.fillStyle = p.grain;
-    rrect(g, x + w * 0.06, ty + th * 0.16, w * 0.64, th * 0.6, 3);
-    g.fill();
-    g.fillStyle = p.ripeLight;
-    for (let i = 0; i < 4; i++) {
-      g.beginPath();
-      g.ellipse(x + w * (0.15 + i * 0.14), ty + th * 0.28, w * 0.07, th * 0.1, 0.2, 0, TAU);
-      g.fill();
-    }
-    g.strokeStyle = p.machineDark;
-    g.globalAlpha = 0.45;
-    g.lineWidth = Math.max(1, cell * 0.02);
-    g.beginPath();
-    g.moveTo(x + w * 0.08, ty + th * 0.42);
-    g.lineTo(x + w * 0.68, ty + th * 0.42);
-    g.stroke();
-    g.globalAlpha = 1;
-    g.fillStyle = p.cream;
-    rrect(g, x + w * 0.06, ty + th * 0.04, w * 0.64, th * 0.1, 2);
-    g.fill();
-    // cab
-    g.fillStyle = p.machine.cultivate;
-    g.strokeStyle = p.machineDark;
-    g.lineWidth = Math.max(1, cell * 0.03);
-    rrect(g, x + w * 0.76, ty + th * 0.2, w * 0.21, th * 0.52, 3);
-    g.fill();
-    g.stroke();
-    g.fillStyle = p.glass;
-    rrect(g, x + w * 0.81, ty + th * 0.27, w * 0.11, th * 0.17, 2);
-    g.fill();
-    // auger to the side
-    g.strokeStyle = p.machineDark;
-    g.lineWidth = Math.max(2, cell * 0.08);
-    g.lineCap = 'round';
-    g.beginPath();
-    g.moveTo(x + w * 0.65, ty + th * 0.3);
-    g.lineTo(x + w * 1.02, ty + th * 0.06);
-    g.lineTo(x + w * 1.08, ty + th * 0.24);
-    g.stroke();
-    g.strokeStyle = p.cream;
-    g.lineWidth = Math.max(1, cell * 0.045);
-    g.beginPath();
-    g.moveTo(x + w * 0.65, ty + th * 0.3);
-    g.lineTo(x + w * 1.02, ty + th * 0.06);
-    g.stroke();
-    g.fillStyle = p.machineDark;
-    g.beginPath();
-    g.arc(x + w * 1.08, ty + th * 0.24, Math.max(1.2, cell * 0.035), 0, TAU);
-    g.fill();
-    g.fillStyle = p.ripeLight;
-    for (let i = 0; i < 3; i++) {
-      g.beginPath();
-      g.arc(x + w * 1.06 + i * cell * 0.035, ty + th * 0.3 + i * cell * 0.02, Math.max(1, cell * 0.02), 0, TAU);
-      g.fill();
-    }
-    // wheels
-    g.fillStyle = p.machineDark;
-    for (const wx of [0.19, 0.48, 0.86]) {
-      g.beginPath();
-      g.arc(x + w * wx, ty + th * 0.96, Math.max(2, cell * 0.07), 0, TAU);
-      g.fill();
-    }
-    g.fillStyle = p.hub;
-    for (const wx of [0.19, 0.48, 0.86]) {
-      g.beginPath();
-      g.arc(x + w * wx, ty + th * 0.96, Math.max(0.8, cell * 0.026), 0, TAU);
-      g.fill();
-    }
-    if (state.theme === 'night') {
-      g.fillStyle = p.headlight;
-      g.globalAlpha = 0.9;
-      g.beginPath();
-      g.arc(x + w * 0.93, ty + th * 0.38, Math.max(1.5, cell * 0.04), 0, TAU);
-      g.fill();
-      g.globalAlpha = 1;
-    }
-  }
-
-  function drawTanker(g, f, cell, p) {
-    const y = f.y - view.roadH - 2;
-    const h = view.roadH;
-    const cx = truckPos();
-    const w = cell * 2.2;
-    const th = h * 0.92;
-    const x = clamp(cx - w / 2, f.x - 4, f.x + f.w - w + 4);
-    const ty = y + (h - th) / 2;
-    g.fillStyle = p.shadow;
-    g.globalAlpha = 0.7;
-    rrect(g, x + 3, ty + 4, w, th, 4);
-    g.fill();
-    g.globalAlpha = 1;
-    g.fillStyle = p.machine.spray;
-    g.strokeStyle = p.machineDark;
-    g.lineWidth = Math.max(1, cell * 0.03);
-    rrect(g, x, ty + th * 0.08, w * 0.74, th * 0.78, th * 0.32);
-    g.fill();
-    g.stroke();
-    g.fillStyle = rgba(p.cream, 0.35);
-    rrect(g, x + w * 0.07, ty + th * 0.2, w * 0.52, th * 0.16, th * 0.08);
-    g.fill();
-    g.strokeStyle = rgba(p.machineDark, 0.5);
-    g.lineWidth = Math.max(1, cell * 0.02);
-    for (let i = 0; i < 3; i++) {
-      const rx = x + w * (0.18 + i * 0.16);
-      g.beginPath();
-      g.moveTo(rx, ty + th * 0.22);
-      g.lineTo(rx, ty + th * 0.7);
-      g.stroke();
-    }
-    g.fillStyle = p.cream;
-    rrect(g, x + w * 0.05, ty + th * 0.1, w * 0.64, th * 0.08, 2);
-    g.fill();
-    g.fillStyle = p.machine.spray;
-    g.strokeStyle = p.machineDark;
-    g.lineWidth = Math.max(1, cell * 0.03);
-    rrect(g, x + w * 0.72, ty + th * 0.18, w * 0.24, th * 0.54, 3);
-    g.fill();
-    g.stroke();
-    g.fillStyle = p.glass;
-    rrect(g, x + w * 0.77, ty + th * 0.25, w * 0.13, th * 0.18, 2);
-    g.fill();
-    g.strokeStyle = p.machineDark;
-    g.lineWidth = Math.max(1.4, cell * 0.035);
-    g.beginPath();
-    g.moveTo(x + w * 0.78, ty + th * 0.52);
-    g.quadraticCurveTo(x + w * 0.9, ty + th * 0.78, x + w * 1.02, ty + th * 0.9);
-    g.stroke();
-    g.fillStyle = p.cream;
-    g.beginPath();
-    g.arc(x + w * 0.74, ty + th * 0.74, Math.max(2, cell * 0.07), 0, TAU);
-    g.fill();
-    g.strokeStyle = p.sprayDew;
-    g.lineWidth = Math.max(1, cell * 0.025);
-    g.beginPath();
-    g.arc(x + w * 0.74, ty + th * 0.74, Math.max(1, cell * 0.035), 0, TAU);
-    g.stroke();
-    g.fillStyle = p.machineDark;
-    for (const wx of [0.19, 0.48, 0.86]) {
-      g.beginPath();
-      g.arc(x + w * wx, ty + th * 0.94, Math.max(2, cell * 0.07), 0, TAU);
-      g.fill();
-    }
-    g.fillStyle = p.hub;
-    for (const wx of [0.19, 0.48, 0.86]) {
-      g.beginPath();
-      g.arc(x + w * wx, ty + th * 0.94, Math.max(0.8, cell * 0.026), 0, TAU);
-      g.fill();
-    }
-    if (state.theme === 'night') {
-      g.fillStyle = p.headlight;
-      g.globalAlpha = 0.9;
-      g.beginPath();
-      g.arc(x + w * 0.95, ty + th * 0.34, Math.max(1.5, cell * 0.04), 0, TAU);
-      g.fill();
-      g.globalAlpha = 1;
-    }
-  }
-
   function quadPoint(a, c, b, t) {
     const u = 1 - t;
     return {
@@ -720,7 +480,7 @@ function btn(text, cls, fn) {
     if (!inSupplyZone() || !transferNeeds()) return;
     const harvest = state.mode === 'harvest';
     const out = supplyOutlet();
-    const bodyOffset = harvest ? cell * 0.36 : -cell * 0.36;
+    const bodyOffset = bodyOffsetOf(state.mode, cell);
     const attach = {
       x: mcx - Math.sin(state.angle) * bodyOffset,
       y: mcy + Math.cos(state.angle) * bodyOffset
@@ -890,380 +650,25 @@ function btn(text, cls, fn) {
     g.restore();
   }
 
-  function drawCultivatorTool(g, cx, impCY, impW, impH, cell, p, dark) {
-    g.fillStyle = p.steel;
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1, cell * 0.03);
-    rrect(g, cx - impW / 2, impCY - impH * 0.5, impW, impH * 0.52, 3);
-    g.fill();
-    g.stroke();
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1.2, cell * 0.04);
-    for (let i = -2.5; i <= 2.5; i++) {
-      const tx = cx + i * impW / 6;
-      g.beginPath();
-      g.moveTo(tx, impCY + impH * 0.04);
-      g.quadraticCurveTo(tx - cell * 0.035, impCY + impH * 0.34, tx, impCY + impH * 0.62);
-      g.stroke();
-    }
-    g.fillStyle = p.cream;
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1, cell * 0.025);
-    rrect(g, cx - impW * 0.42, impCY + impH * 0.42, impW * 0.84, impH * 0.28, impH * 0.14);
-    g.fill();
-    g.stroke();
-    g.strokeStyle = p.steel;
-    g.lineWidth = Math.max(1, cell * 0.02);
-    g.beginPath();
-    g.moveTo(cx - impW * 0.36, impCY + impH * 0.56);
-    g.lineTo(cx + impW * 0.36, impCY + impH * 0.56);
-    g.stroke();
-  }
-
-  function drawSeederTool(g, cx, impCY, impW, impH, cell, p, dark) {
-    g.fillStyle = p.machine.sow;
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1, cell * 0.03);
-    rrect(g, cx - impW / 2, impCY - impH * 0.5, impW, impH * 0.42, 3);
-    g.fill();
-    g.stroke();
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1, cell * 0.032);
-    for (let i = -2; i <= 2; i++) {
-      const tx = cx + i * impW * 0.14;
-      g.beginPath();
-      g.moveTo(tx, impCY - impH * 0.14);
-      g.lineTo(tx, impCY + impH * 0.48);
-      g.stroke();
-      g.fillStyle = p.ripe;
-      g.beginPath();
-      g.arc(tx, impCY + impH * 0.56, Math.max(1, cell * 0.022), 0, TAU);
-      g.fill();
-    }
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1.2, cell * 0.05);
-    for (const side of [-1, 1]) {
-      const mx = cx + side * impW * 0.57;
-      g.beginPath();
-      g.moveTo(cx + side * impW * 0.4, impCY - impH * 0.14);
-      g.lineTo(mx, impCY - impH * 0.42);
-      g.stroke();
-      g.fillStyle = p.cream;
-      g.beginPath();
-      g.arc(mx, impCY - impH * 0.44, cell * 0.075, 0, TAU);
-      g.fill();
-      g.fillStyle = p.machineDark;
-      g.beginPath();
-      g.arc(mx, impCY - impH * 0.44, cell * 0.026, 0, TAU);
-      g.fill();
-    }
-  }
-
-  function drawCombineHeader(g, cx, impCY, impW, impH, cell, p, dark, front) {
-    g.save();
-    if (front) { g.translate(cx, impCY); g.scale(1, -1); g.translate(-cx, -impCY); }
-    g.fillStyle = p.steel;
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1, cell * 0.03);
-    rrect(g, cx - impW / 2, impCY - impH * 0.35, impW, impH * 0.9, 3);
-    g.fill();
-    g.stroke();
-    g.fillStyle = p.cream;
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1, cell * 0.025);
-    rrect(g, cx - impW * 0.43, impCY - impH * 0.62, impW * 0.86, impH * 0.48, impH * 0.22);
-    g.fill();
-    g.stroke();
-    g.strokeStyle = dark;
-    g.globalAlpha = 0.7;
-    g.lineWidth = Math.max(1, cell * 0.022);
-    for (let i = -2; i <= 2; i++) {
-      const bx = cx + i * impW * 0.15;
-      g.beginPath();
-      g.moveTo(bx, impCY - impH * 0.54);
-      g.lineTo(bx + cell * 0.03, impCY - impH * 0.2);
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-    g.fillStyle = p.machineDark;
-    g.fillRect(cx - impW * 0.45, impCY + impH * 0.42, impW * 0.9, Math.max(1.5, cell * 0.035));
-    g.fillStyle = p.glass;
-    for (const side of [-1, 1]) {
-      g.beginPath();
-      g.arc(cx + side * impW * 0.45, impCY - impH * 0.38, Math.max(1.5, cell * 0.04), 0, TAU);
-      g.fill();
-    }
-    g.restore();
-  }
-
-  function drawSprayerBoom(g, cx, impCY, impW, impH, cell, p, dark) {
-    g.fillStyle = p.machine.spray;
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1, cell * 0.03);
-    rrect(g, cx - impW / 2, impCY - impH * 0.18, impW, impH * 0.42, 3);
-    g.fill();
-    g.stroke();
-    for (let i = -2; i <= 2; i++) {
-      const nx = cx + i * impW * 0.18;
-      g.fillStyle = dark;
-      g.beginPath();
-      g.arc(nx, impCY + impH * 0.26, Math.max(1, cell * 0.022), 0, TAU);
-      g.fill();
-      g.fillStyle = p.sprayDew;
-      g.beginPath();
-      g.ellipse(nx, impCY + impH * 0.52, Math.max(1, cell * 0.018), Math.max(1.5, cell * 0.032), 0, 0, TAU);
-      g.fill();
-    }
-    g.fillStyle = rgba(p.sprayDew, 0.14);
-    g.beginPath();
-    g.moveTo(cx - impW * 0.46, impCY + impH * 0.38);
-    g.lineTo(cx + impW * 0.46, impCY + impH * 0.38);
-    g.lineTo(cx + impW * 0.56, impCY + impH * 1.02);
-    g.lineTo(cx - impW * 0.56, impCY + impH * 1.02);
-    g.closePath();
-    g.fill();
-  }
-
+  // The machines live in field_art.js (shared with the preview sheet); these wrappers pass the screen's theme and width.
   function drawMachine(g, cx, cy, cell, mode, opts) {
-    opts = opts || {};
-    const p = PALETTE[state.theme];
-    const color = p.machine[mode];
-    const dark = p.machineDark;
-    const cream = p.cream;
-    const glass = p.glass;
-    const hub = p.hub;
-    const bodyW = cell * (mode === 'cultivate' ? 0.78 : mode === 'sow' ? 0.88 : mode === 'spray' ? 0.86 : 1.0);
-    const bodyH = cell * (mode === 'cultivate' ? 1.0 : mode === 'sow' ? 1.12 : mode === 'spray' ? 1.08 : 1.26);
-    const bodyOffset = mode === 'harvest' ? cell * 0.36 : -cell * 0.36;
-    const bodyCY = cy + bodyOffset;
-    const impW = cell * Math.max(1, BAR - (mode === 'harvest' ? 0.04 : 0.1));
-    const impH = cell * (mode === 'harvest' ? 0.42 : mode === 'spray' ? 0.26 : 0.32);
-    const impCY = cy;
-    const tilt = opts.tilt || 0;
-    const angle = opts.angle || 0;
-    const implAngle = opts.implAngle || 0;
-
-    g.fillStyle = p.shadow;
-    g.beginPath();
-    g.ellipse(cx + cell * 0.04, cy + cell * 0.1, cell * 1.02, cell * 0.32, 0, 0, TAU);
-    g.fill();
-
-    g.save();
-    g.translate(cx, cy);
-    g.rotate(implAngle + tilt);
-    g.translate(-cx, -cy);
-    if (mode === 'cultivate') drawCultivatorTool(g, cx, impCY, impW, impH, cell, p, dark);
-    else if (mode === 'sow') drawSeederTool(g, cx, impCY, impW, impH, cell, p, dark);
-    else if (mode === 'spray') drawSprayerBoom(g, cx, impCY, impW, impH, cell, p, dark);
-    else drawCombineHeader(g, cx, impCY, impW, impH, cell, p, dark, true);
-    g.restore();
-
-    g.save();
-    g.translate(cx, cy);
-    g.rotate(angle + tilt);
-    g.translate(-cx, -cy);
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1.5, cell * 0.07);
-    g.beginPath();
-    g.moveTo(cx, mode === 'harvest' ? bodyCY - bodyH * 0.4 : bodyCY + bodyH * 0.4);
-    g.lineTo(cx, impCY);
-    g.stroke();
-
-    const wheelR = cell * (mode === 'harvest' ? 0.16 : 0.14);
-    for (const side of [-1, 1]) {
-      for (const [dy, rr] of [[-0.3, 0.88], [0.3, mode === 'harvest' ? 1.18 : 1]]) {
-        const wx = cx + side * bodyW * 0.58;
-        const wy = bodyCY + bodyH * dy;
-        g.fillStyle = dark;
-        g.beginPath();
-        g.ellipse(wx, wy, wheelR * 0.92, wheelR * 1.12 * rr, 0, 0, TAU);
-        g.fill();
-        g.fillStyle = hub;
-        g.beginPath();
-        g.ellipse(wx, wy, wheelR * 0.38, wheelR * 0.46 * rr, 0, 0, TAU);
-        g.fill();
-        g.fillStyle = dark;
-        g.globalAlpha = 0.55;
-        g.beginPath();
-        g.ellipse(wx, wy, wheelR * 0.12, wheelR * 0.16 * rr, 0, 0, TAU);
-        g.fill();
-        g.globalAlpha = 1;
-      }
-    }
-
-    g.fillStyle = color;
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1.2, cell * 0.035);
-    rrect(g, cx - bodyW / 2, bodyCY - bodyH / 2, bodyW, bodyH, bodyW * 0.26);
-    g.fill();
-    g.stroke();
-
-    g.fillStyle = rgba(cream, 0.14);
-    rrect(g, cx - bodyW * 0.38, bodyCY - bodyH * 0.43, bodyW * 0.76, bodyH * 0.24, bodyW * 0.13);
-    g.fill();
-
-    g.fillStyle = rgba(cream, 0.34);
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1, cell * 0.024);
-    rrect(g, cx - bodyW * 0.4, bodyCY - bodyH * 0.47, bodyW * 0.8, bodyH * 0.16, bodyW * 0.1);
-    g.fill();
-    g.stroke();
-    g.strokeStyle = dark;
-    g.globalAlpha = 0.3;
-    g.lineWidth = Math.max(1, cell * 0.022);
-    for (let i = -1; i <= 1; i++) {
-      g.beginPath();
-      g.moveTo(cx + i * bodyW * 0.16, bodyCY - bodyH * 0.43);
-      g.lineTo(cx + i * bodyW * 0.16, bodyCY - bodyH * 0.33);
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-    g.fillStyle = p.headlight;
-    g.globalAlpha = state.theme === 'night' ? 0.95 : 0.75;
-    g.beginPath();
-    g.arc(cx - bodyW * 0.3, bodyCY - bodyH * 0.46, Math.max(1.2, cell * 0.03), 0, TAU);
-    g.arc(cx + bodyW * 0.3, bodyCY - bodyH * 0.46, Math.max(1.2, cell * 0.03), 0, TAU);
-    g.fill();
-    g.globalAlpha = 1;
-
-    if (mode === 'sow') {
-      g.fillStyle = cream;
-      g.strokeStyle = dark;
-      g.lineWidth = Math.max(1.1, cell * 0.03);
-      rrect(g, cx - bodyW * 0.34, bodyCY + bodyH * 0.02, bodyW * 0.68, bodyH * 0.36, bodyW * 0.12);
-      g.fill();
-      g.stroke();
-      g.strokeStyle = p.machineDark;
-      g.globalAlpha = 0.45;
-      g.lineWidth = Math.max(1, cell * 0.022);
-      g.beginPath();
-      g.moveTo(cx - bodyW * 0.26, bodyCY + bodyH * 0.12);
-      g.lineTo(cx + bodyW * 0.26, bodyCY + bodyH * 0.12);
-      g.stroke();
-      g.globalAlpha = 1;
-      g.fillStyle = p.glass;
-      rrect(g, cx - bodyW * 0.07, bodyCY + bodyH * 0.2, bodyW * 0.14, bodyH * 0.09, 2);
-      g.fill();
-      g.fillStyle = p.ripe;
-      for (let i = -1; i <= 1; i++) {
-        g.beginPath();
-        g.arc(cx + i * bodyW * 0.15, bodyCY + bodyH * 0.29, Math.max(1, cell * 0.02), 0, TAU);
-        g.fill();
-      }
-    } else if (mode === 'harvest') {
-      g.fillStyle = cream;
-      g.strokeStyle = dark;
-      g.lineWidth = Math.max(1.1, cell * 0.03);
-      rrect(g, cx - bodyW * 0.34, bodyCY + bodyH * 0.02, bodyW * 0.68, bodyH * 0.4, bodyW * 0.12);
-      g.fill();
-      g.stroke();
-      g.strokeStyle = p.machineDark;
-      g.globalAlpha = 0.45;
-      g.lineWidth = Math.max(1, cell * 0.022);
-      g.beginPath();
-      g.moveTo(cx - bodyW * 0.24, bodyCY + bodyH * 0.16);
-      g.lineTo(cx + bodyW * 0.24, bodyCY + bodyH * 0.16);
-      g.stroke();
-      g.globalAlpha = 1;
-      g.fillStyle = p.ripe;
-      g.beginPath();
-      g.ellipse(cx + bodyW * 0.03, bodyCY + bodyH * 0.12, bodyW * 0.14, bodyH * 0.07, 0, 0, TAU);
-      g.fill();
-      g.strokeStyle = dark;
-      g.lineWidth = Math.max(1.5, cell * 0.07);
-      g.beginPath();
-      g.moveTo(cx + bodyW * 0.18, bodyCY + bodyH * 0.18);
-      g.lineTo(cx + bodyW * 0.92, bodyCY + bodyH * 0.04);
-      g.lineTo(cx + bodyW * 1.0, bodyCY - bodyH * 0.02);
-      g.stroke();
-      g.strokeStyle = cream;
-      g.lineWidth = Math.max(1, cell * 0.04);
-      g.beginPath();
-      g.moveTo(cx + bodyW * 0.18, bodyCY + bodyH * 0.18);
-      g.lineTo(cx + bodyW * 0.92, bodyCY + bodyH * 0.04);
-      g.stroke();
-      g.fillStyle = cream;
-      g.beginPath();
-      g.arc(cx + bodyW * 1.0, bodyCY - bodyH * 0.02, cell * 0.06, 0, TAU);
-      g.fill();
-      g.fillStyle = p.machineDark;
-      g.beginPath();
-      g.arc(cx + bodyW * 1.0, bodyCY - bodyH * 0.02, cell * 0.022, 0, TAU);
-      g.fill();
-    } else if (mode === 'spray') {
-      g.fillStyle = cream;
-      g.strokeStyle = dark;
-      g.lineWidth = Math.max(1.1, cell * 0.03);
-      rrect(g, cx - bodyW * 0.35, bodyCY + bodyH * 0.01, bodyW * 0.7, bodyH * 0.38, bodyW * 0.14);
-      g.fill();
-      g.stroke();
-      g.fillStyle = glass;
-      rrect(g, cx - bodyW * 0.26, bodyCY + bodyH * 0.1, bodyW * 0.52, bodyH * 0.1, 3);
-      g.fill();
-      g.strokeStyle = p.machineDark;
-      g.globalAlpha = 0.4;
-      g.lineWidth = Math.max(1, cell * 0.02);
-      g.beginPath();
-      g.moveTo(cx - bodyW * 0.28, bodyCY + bodyH * 0.25);
-      g.lineTo(cx + bodyW * 0.28, bodyCY + bodyH * 0.25);
-      g.stroke();
-      g.globalAlpha = 1;
-      g.strokeStyle = dark;
-      g.lineWidth = Math.max(1.2, cell * 0.035);
-      g.beginPath();
-      g.moveTo(cx + bodyW * 0.3, bodyCY + bodyH * 0.28);
-      g.quadraticCurveTo(cx + bodyW * 0.45, bodyCY + bodyH * 0.36, cx + bodyW * 0.42, bodyCY + bodyH * 0.46);
-      g.stroke();
-      g.fillStyle = p.machineDark;
-      g.beginPath();
-      g.arc(cx + bodyW * 0.42, bodyCY + bodyH * 0.48, Math.max(1, cell * 0.025), 0, TAU);
-      g.fill();
-    }
-
-    const cabW = bodyW * (mode === 'cultivate' ? 0.56 : mode === 'sow' ? 0.54 : 0.52);
-    const cabH = bodyH * 0.34;
-    const cabY = bodyCY - bodyH * (mode === 'harvest' ? 0.2 : mode === 'sow' ? 0.18 : 0.12);
-    g.fillStyle = cream;
-    g.strokeStyle = dark;
-    g.lineWidth = Math.max(1.1, cell * 0.028);
-    rrect(g, cx - cabW / 2, cabY - cabH / 2, cabW, cabH, cabW * 0.16);
-    g.fill();
-    g.stroke();
-    g.fillStyle = glass;
-    rrect(g, cx - cabW * 0.4, cabY - cabH * 0.42, cabW * 0.8, cabH * 0.3, 2);
-    g.fill();
-    g.strokeStyle = dark;
-    g.globalAlpha = 0.4;
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(cx, cabY - cabH * 0.42);
-    g.lineTo(cx, cabY - cabH * 0.1);
-    g.stroke();
-    g.globalAlpha = 1;
-    g.fillStyle = p.beacon;
-    g.beginPath();
-    g.arc(cx + cabW * 0.28, cabY - cabH * 0.56, Math.max(1, cell * 0.03), 0, TAU);
-    g.fill();
-    g.fillStyle = cream;
-    g.globalAlpha = 0.8;
-    g.beginPath();
-    g.arc(cx + cabW * 0.28, cabY - cabH * 0.56, Math.max(0.5, cell * 0.012), 0, TAU);
-    g.fill();
-    g.globalAlpha = 1;
-
-    if (state.theme === 'night' && !opts.thumb) {
-      const glow = g.createRadialGradient(cx, bodyCY - bodyH * 0.5, 0, cx, bodyCY - bodyH * 0.5, cell * 1.7);
-      glow.addColorStop(0, p.glow);
-      glow.addColorStop(1, 'rgba(255,213,128,0)');
-      g.fillStyle = glow;
-      g.beginPath();
-      g.arc(cx, bodyCY - bodyH * 0.5, cell * 1.7, 0, TAU);
-      g.fill();
-    }
-    g.restore();
+    drawMachineArt(g, cx, cy, cell, mode, { ...opts, p: PALETTE[state.theme], bar: BAR, night: state.theme === 'night' });
   }
-
-
+  function supplyBox(f, cell) {
+    const y = f.y - view.roadH - 2;
+    const h = view.roadH;
+    const w = cell * 2.2;
+    const th = h * 0.92;
+    return { x: clamp(truckPos() - w / 2, f.x - 4, f.x + f.w - w + 4), ty: y + (h - th) / 2, w, th };
+  }
+  function drawTruck(g, f, cell, p) {
+    const b = supplyBox(f, cell);
+    drawTruckBody(g, b.x, b.ty, b.w, b.th, cell, p, state.theme === 'night');
+  }
+  function drawTanker(g, f, cell, p) {
+    const b = supplyBox(f, cell);
+    drawTankerBody(g, b.x, b.ty, b.w, b.th, cell, p, state.theme === 'night');
+  }
 
   function drawStonePatchTexture(g, cx, cy, r, cell, kind, p, seed, dx, dy, diag) {
     if (diag || kind === 'unreachable') return;
@@ -2127,10 +1532,11 @@ export function openFieldGame(opts) {
     const rows = Math.min(H, 8);
     const barnK = Math.min(W * 0.34, 3.2) * 0.62 * 0.82;            // drawBarn: roof height above the fence, in cells
     const rise = c => Math.max(36, c * barnK);
-    const cellW = Math.max(14, (r.width - side * 2) / W);
+    // a tractor at the edge facing out reaches OVERHANG cells past the field: keep that room beside and below it
+    const cellW = Math.max(14, Math.min((r.width - side * 2) / W, r.width / (W + OVERHANG * 2)));
     const cellH = below => {
-      const c = (r.height - air - below) / (rows + barnK);
-      return Math.max(14, c * barnK >= 36 ? c : (r.height - air - below - 36) / rows);
+      const c = (r.height - air - below) / (rows + barnK + OVERHANG);
+      return Math.max(14, c * barnK >= 36 ? c : (r.height - air - below - 36) / (rows + OVERHANG));
     };
     stage.classList.remove('is-tight');
     const legendH = mobileLegend && mobileLegend.offsetParent ? (mobileLegend.offsetHeight || 0) : 0;
@@ -2143,10 +1549,10 @@ export function openFieldGame(opts) {
     const fieldH = cell * H;
     const fieldX = (r.width - fieldW) / 2;
     const top = rise(cell);
-    const spare = H <= 8 ? Math.max(0, r.height - air - below - top - fieldH) : 0;
+    const spare = H <= 8 ? Math.max(0, r.height - air - below - top - fieldH - OVERHANG * cell) : 0;
     const fieldY = air + top + spare / 2;
     const roadH = clamp(cell * 0.55, 18, 28);
-    const camMax = Math.max(0, fieldY + fieldH - (r.height - below));
+    const camMax = Math.max(0, fieldY + fieldH + OVERHANG * cell - (r.height - below));
     view = {
       w: r.width,
       h: r.height,
@@ -2614,7 +2020,6 @@ export function openFieldGame(opts) {
     g.translate(0, -cam);
     drawScenery(g, f, cell, p);
     drawRoad(g, f, cell, p);
-    drawBarn(g, f, cell, p);
     if (op === 'harvest') drawTruck(g, f, cell, p);
     else if (op === 'spray') drawTanker(g, f, cell, p);
     g.fillStyle = rgba('#1f2b22', 0.12);
@@ -2633,6 +2038,7 @@ export function openFieldGame(opts) {
       angle: state.angle,
       implAngle: state.orient === 'v' ? Math.PI / 2 : 0
     });
+    drawBarn(g, f, cell, p);   // over the machine: the combine starts half inside the barn, a tractor may nose under its roof
     if (op === 'harvest' || op === 'spray') {
       drawTransferRig(g, f, cell, p, now, mcx, mcy);
       drawTransferBadge(g, f, cell, p, now);

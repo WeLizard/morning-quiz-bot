@@ -6,7 +6,7 @@ import {mountPieGame} from './pie-game.js?v=20261126-exit';
 import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
 import {FarmScene,farmLightingAt} from './scene.js?v=20261218-callings6';
 import {CATEGORIES,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
-import {openFieldGame} from './field_overlay.js?v=20261219-width';
+import {openFieldGame} from './field_overlay.js?v=20261219-art2';
 import {openPlantationGame} from './plantation_overlay.js?v=20261124-plantation-work';
 import {yieldQty,growthPermille,sprayBonus} from './tractor_game.js?v=20261219-width';
 import * as FEST from './festivals.js?v=20261212-settings';

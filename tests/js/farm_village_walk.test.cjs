@@ -19,9 +19,13 @@ test('walk graph: one connected network inside the world, compact integers',()=>
 });
 test('walk graph: an approach node for every place the player is sent to',()=>{
  const W=value('VILLAGE_WALK'),n=W.n.length/2;
- const want=[...Object.keys(value('VILLAGE_SPOTS')),...value('VILLAGE_PLACES').map(p=>'place:'+p[0]),...value('VILLAGE_VISITOR_SPOTS').map((_,i)=>'visitor:'+i),'gate','hall','start','merchant'];
+ const want=[...Object.keys(value('VILLAGE_SPOTS')),...value('VILLAGE_PLACES').map(p=>'place:'+p[0]),...value('VILLAGE_VISITOR_SPOTS').map((_,i)=>'visitor:'+i),...value('VILLAGE_SITES').map(s=>'site:'+s[0]),'gate','hall','start','merchant'];
  assert.deepEqual(Object.keys(W.a).sort(),want.sort());
  for(const k of want)assert.ok(Number.isInteger(W.a[k])&&W.a[k]<n);
+});
+test('walk graph: a construction site button walks to its own approach node',()=>{
+ assert.match(app,/d\.villageSite\?'site:'\+d\.villageSite/);
+ assert.match(app,/t\.dataset\.villageSite=id/);
 });
 test('player figure: two looks of generated farm-style frames, mirrored for walking left, steps only while walking',()=>{
  for(const svg of [value('VILLAGE_PLAYER_SVG'),value('VILLAGE_PLAYER_SVG_F')]){

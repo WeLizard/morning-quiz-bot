@@ -45,7 +45,8 @@ def app_consts() -> dict:
     decl = [src[src.index(f"const {n}="):src.index(";\n", src.index(f"const {n}=")) + 1] for n in names]
     js = "\n".join(decl) + ("\nconsole.log(JSON.stringify({visitors:VILLAGE_VISITOR_SPOTS,crew:VILLAGE_BUILD.crew,"
                             "merchant:VILLAGE_MERCHANT.foot,start:VILLAGE_START,gate:VILLAGE_GATE,houses:VILLAGE_HOUSES,walk:VILLAGE_WALK}))")
-    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    # through stdin: the walk graph alone is longer than a Windows command line (32 767 characters)
+    out = json.loads(subprocess.run(["node", "-"], input=js, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     marker = "const VILLAGE_RESIDENT_FIGURES="
     i = src.index(marker) + len(marker)
     out["residents"], _ = json.JSONDecoder().raw_decode(src[i:])

@@ -530,8 +530,11 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-fx,.village-night,.village-sun,.village-actors{position:absolute;inset:0;pointer-events:none}
 .village-actors>*{pointer-events:auto}
 .va{will-change:transform,opacity}
-.is-off,.is-off *,.village-paused *{animation-play-state:paused!important}
-.is-off::before,.is-off::after,.is-off ::before,.is-off ::after,.village-paused ::before,.village-paused ::after{animation-play-state:paused!important}
+/* paused: off screen (villageObserve), in a hidden tab, and under the header (villageCullHeaderControls). An animation on a
+   visibility:hidden button is not composited, and one such animation made Chrome re-style every moving thing of the map
+   each frame (testers' «лагает», 2026-12-19). */
+.is-off,.is-off *,.village-paused *,[data-header-clipped=true],[data-header-clipped=true] *{animation-play-state:paused!important}
+.is-off::before,.is-off::after,.is-off ::before,.is-off ::after,.village-paused ::before,.village-paused ::after,[data-header-clipped=true]::before,[data-header-clipped=true]::after,[data-header-clipped=true] ::before,[data-header-clipped=true] ::after{animation-play-state:paused!important}
 .vfx-smoke{position:absolute;width:1%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#fffdf2f0,#f1eee0aa 60%,transparent 72%);opacity:0;transform:translate(-50%,-50%)}
 .vfx-sails{position:absolute;width:3.75%;aspect-ratio:1;translate:-50% -50%}
 .vfx-sails::after{content:'';position:absolute;left:50%;top:50%;width:9%;aspect-ratio:1;border-radius:50%;background:#d9ccac;border:2px solid #8a7452;translate:-50% -50%}
@@ -671,9 +674,12 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .vm-gate{width:11px;height:6px;background:#8d6a4a;border:1.5px solid #fff;border-radius:2px}
 .vm-npc{width:6px;height:6px;background:#fff;border:1.5px solid #5f7050}
 .vm-npc.has-order{width:11px;height:11px;background:#f6c752;border:2px solid #fff;box-shadow:0 0 0 1.5px #c78a2e}
-.vm-player{width:10px;height:10px;background:#3b8fd6;border:2px solid #fff;box-shadow:0 0 0 1.5px #1c5b96;transition-property:left,top;transition-timing-function:linear;z-index:2}
-.vm-frame{position:absolute;box-sizing:border-box;border:2px solid #fff;box-shadow:0 0 0 1px #3b5b45;border-radius:3px;pointer-events:none;background:#ffffff22}
+.vm-track{position:absolute;inset:0;pointer-events:none;z-index:2;will-change:translate}
+.vm-player{left:0;top:0;width:10px;height:10px;background:#3b8fd6;border:2px solid #fff;box-shadow:0 0 0 1.5px #1c5b96}
+.vm-frame{position:absolute;left:0;top:0;will-change:translate;box-sizing:border-box;border:2px solid #fff;box-shadow:0 0 0 1px #3b5b45;border-radius:3px;pointer-events:none;background:#ffffff22}
 .village-player{position:absolute;width:34px;height:52px;transform:translate(-50%,-92.3%);z-index:4;pointer-events:none;transition-property:left,top;transition-timing-function:linear}
+/* the walk moves the figure by `translate` (app.js villageWalk): on its own layer that is a compositor update, not a repaint of the map */
+.village-player.is-walking{will-change:transform,translate}
 /* The player's figure (VILLAGE_PLAYER_SVG): feet on the position point, mirrored when walking left; one frame at a time. */
 .village-player .vp-art{display:block;width:100%;height:100%;overflow:visible}
 .village-player[data-face=left] .vp-art{transform:scaleX(-1)}
@@ -733,7 +739,8 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-site.village-site-btn[data-village-site=stalls]{margin-top:-84px}
 .village-visitor{position:absolute;box-sizing:border-box;width:48px;height:48px;margin:-24px 0 0 -24px;padding:0;background:transparent;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center}
 .village-visitor-face{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#fff6dc;border:2px solid #d9c58e;box-shadow:0 3px 4px #52643c35;font-size:21px;line-height:1}
-.village-visitor .village-thought{visibility:hidden;pointer-events:auto}
+/* tappable only while v-think shows it (scale(0) also keeps it out of reach with reduced motion) */
+.village-visitor .village-thought{pointer-events:auto;transform:scale(0)}
 /* a guest with a drawn figure (guests.js, app.js VILLAGE_VISITOR_FIGURES): stands with its feet on the spot like a resident,
    no plate; the 44px-wide button keeps the tap size, the ::after ring of .village-visitor widens it further */
 .village-visitor[data-figure]{width:44px;height:60px;margin:-56px 0 0 -22px;border-radius:14px}
@@ -771,7 +778,9 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 @media(prefers-reduced-motion:no-preference){
  .village-walker{animation:v-walk var(--cycle,18s) ease-in-out infinite;animation-delay:calc(var(--d,0s) - var(--e,0s))}
  @keyframes v-walk{0%,18%{transform:translate(0,0)}34%,52%{transform:translate(var(--wx,0),var(--wy,0))}70%,100%{transform:translate(0,0)}}
- .village-walker svg{animation:v-flip var(--cycle,18s) steps(1,end) infinite,v-bob 3.6s ease-in-out infinite;animation-delay:calc(var(--d,0s) - var(--e,0s)),calc(var(--d,0s) - var(--e,0s))}
+ .village-walker svg{animation:v-flip var(--cycle,18s) steps(1,end) infinite;animation-delay:calc(var(--d,0s) - var(--e,0s))}
+ /* a guest's figure bobs on its HTML walker: `rotate`/`translate` on an <svg> keep the animation off the compositor */
+ .village-visitor[data-figure] .village-walker{transform-origin:50% 92.6%;animation:v-walk var(--cycle,18s) ease-in-out infinite,v-bob 3.6s ease-in-out infinite;animation-delay:calc(var(--d,0s) - var(--e,0s)),calc(var(--d,0s) - var(--e,0s))}
  @keyframes v-flip{0%{transform:scaleX(1)}19%{transform:scaleX(var(--face,1))}53%{transform:scaleX(calc(var(--face,1) * -1))}70%{transform:scaleX(1)}}
  @keyframes v-bob{0%,100%{rotate:-3deg;translate:0 0}50%{rotate:3deg;translate:0 -2px}}
  [data-resident-mode] .village-walker,[data-resident-mode=working] .village-walker>svg{animation:none}
@@ -783,7 +792,9 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
  [data-resident-mode=roaming] .village-walker{transform-origin:50% 92.6%;animation:var(--roam-gait) var(--cycle) linear infinite;animation-delay:var(--d)}
  :is([data-resident-mode=roaming]:focus-visible,[data-roam=wait]),:is([data-resident-mode=roaming]:focus-visible,[data-roam=wait]) :is(.village-walker,.village-walker>svg){animation-play-state:paused}
  .village-thought{animation:v-think var(--cycle,18s) ease-out infinite;animation-delay:calc(var(--td,0s) - var(--e,0s))}
- @keyframes v-think{0%,5%{visibility:hidden;opacity:0;transform:scale(.4) translateY(6px)}8%,17%{visibility:visible;opacity:1;transform:none}20%,100%{visibility:hidden;opacity:0;transform:scale(.7) translateY(-4px)}}
+ /* opacity and transform only, so the bubbles stay on the compositor; scale(0) between showings keeps a guest's tappable
+    bubble (.village-visitor .village-thought) from catching taps while it is invisible, as visibility:hidden did */
+ @keyframes v-think{0%,4.9%{opacity:0;transform:scale(0)}5%{opacity:0;transform:scale(.4) translateY(6px)}8%,17%{opacity:1;transform:none}20%{opacity:0;transform:scale(.7) translateY(-4px)}20.1%,100%{opacity:0;transform:scale(0)}}
  .village-order.is-ready{animation:v-pulse 1.8s ease-in-out infinite}
  @keyframes v-pulse{50%{transform:scale(1.12)}}
  .village-order:not(.is-ready){animation:v-nudge 2.6s ease-in-out infinite}

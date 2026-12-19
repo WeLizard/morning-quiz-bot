@@ -48,9 +48,9 @@ def svg_document(webp: bytes) -> str:
 def _app_consts() -> dict:
     src = (ROOT / "qw_farm" / "static" / "app.js").read_text(encoding="utf-8")
     decl = [src[src.index(f"const {n}="):src.index(";\n", src.index(f"const {n}=")) + 1]
-            for n in ("VILLAGE_SPOTS", "VILLAGE_PLACES", "VILLAGE_VISITOR_SPOTS", "VILLAGE_C")]   # VILLAGE_C line holds START/GATE/HALL
+            for n in ("VILLAGE_SPOTS", "VILLAGE_PLACES", "VILLAGE_VISITOR_SPOTS", "VILLAGE_SITES", "VILLAGE_C")]   # VILLAGE_C line holds START/GATE/HALL
     js = "\n".join(decl) + ("\nconsole.log(JSON.stringify({spots:VILLAGE_SPOTS,places:VILLAGE_PLACES,visitors:VILLAGE_VISITOR_SPOTS,"
-                            "gate:VILLAGE_GATE,hall:VILLAGE_HALL,start:VILLAGE_START}))")
+                            "sites:VILLAGE_SITES,gate:VILLAGE_GATE,hall:VILLAGE_HALL,start:VILLAGE_START}))")
     return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
 
 
@@ -86,6 +86,13 @@ def walk_targets() -> dict:
     t["hall"] = w(d["hall"][0], d["hall"][1] + 3.6)
     t["start"] = w(*d["start"])
     return t
+
+
+def walk_sites() -> dict:
+    """The construction sites' approach points (app.js VILLAGE_SITES buttons walk to [x, y + 3.2] %), world units. Only the
+    game's graph gets them (village.js meta.walk): the festival layers were placed by the roads without them."""
+    w = lambda x, y: [round(x * 24, 1), round(y * 18, 1)]  # noqa: E731
+    return {f"site:{s[0]}": w(s[2], s[3] + 3.2) for s in _app_consts()["sites"]}
 
 
 def manifest(meta: dict) -> dict:
@@ -166,7 +173,7 @@ def versions() -> dict:
 def build(out: Path, install: bool = False) -> dict:
     from PIL import Image
     harness._env_browsers()
-    res = harness.run("village.js", {"targets": walk_targets(), "buttons": app_buttons(), "badge": festival_badge()})
+    res = harness.run("village.js", {"targets": walk_targets(), "sites": walk_sites(), "buttons": app_buttons(), "badge": festival_badge()})
     out.mkdir(parents=True, exist_ok=True)
     png = res["world"]
     im = Image.open(io.BytesIO(png)).convert("RGB")
@@ -178,7 +185,7 @@ def build(out: Path, install: bool = False) -> dict:
     (out / "world.png").write_bytes(png)
     (out / "village.svg").write_text(svg, encoding="utf-8", newline="")
     (out / "walk_check.json").write_text(json.dumps({"graph": res["meta"]["walk"]["debug"], "blockers": res["meta"]["walk_blockers"],
-                                                     "dropped": res["meta"]["walk"]["dropped"], "kept_covered": res["meta"]["walk"]["kept_covered"], "kept_at": res["meta"]["walk"]["kept_at"], "bent": res["meta"]["walk"]["bent"]}, ensure_ascii=False), encoding="utf-8")
+                                                     "dropped": res["meta"]["walk"]["dropped"], "kept_covered": res["meta"]["walk"]["kept_covered"], "kept_at": res["meta"]["walk"]["kept_at"], "bent": res["meta"]["walk"]["bent"], "shortcuts": res["meta"]["walk"]["shortcuts"], "slipped": res["meta"]["walk"]["slipped"]}, ensure_ascii=False), encoding="utf-8")
     (out / "player.svg").write_text(res["meta"]["player"], encoding="utf-8", newline="")
     (out / "village-merchant.svg").write_text(res["meta"]["merchant"]["svg"], encoding="utf-8", newline="")
     (out / "village-rail.svg").write_text(res["meta"]["rail"]["svg"], encoding="utf-8", newline="")

@@ -559,7 +559,7 @@ meta.fest={posidelki:posidelki({footprints:FEST_FOOTPRINTS,B,P,matrix:[.75*K,0,0
 // in front of it covers it (walk.js covered)
 // the gate's posts stand on the ground of the game's paths (the festival layers were placed without them)
 const GATE_POSTS=[GATE_NEAR,[GATE_NEAR[0]+GATE_SPAN,GATE_NEAR[1]-GATE_SPAN/2]].map(([X,Y])=>toTile(X,Y)).map(([x,y])=>({r:[x-.15,y-.15,x+.15,y+.15],tag:'gate post',h:74}));
-meta.walk=buildWalk({...WALK_BASE,occupied:[...WALK_BASE.occupied,...GATE_POSTS],cover:meta.cover,meadow:2,avoid:FEST_FOOTPRINTS.flat()});
+meta.walk=buildWalk({...WALK_BASE,targets:{...WALK_BASE.targets,...(opts.sites||{})},occupied:[...WALK_BASE.occupied,...GATE_POSTS],cover:meta.cover,meadow:2,avoid:FEST_FOOTPRINTS.flat()});
 {const corners=[];for(const [x,y] of [[CART[0],CART[1]],[CART[2],CART[1]],[CART[2],CART[3]],[CART[0],CART[3]]])for(const z of [0,64])corners.push(scr(P(x,y,z)).map(v=>v*.75));
  const xs=corners.map(c=>c[0]),ys=corners.map(c=>c[1]);
  meta.merchant={svg:merchantCart({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],box:CART}),figure:magpieSvg(),

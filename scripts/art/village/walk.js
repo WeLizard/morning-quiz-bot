@@ -62,16 +62,31 @@ export function buildWalk(V) {
   };
   const free = (x, y) => !why(x, y);
   const cover = (V.cover || []).map(o => ({...o, box: o.box || [Math.min(...o.poly.map(p => p[0])), Math.min(...o.poly.map(p => p[1])), Math.max(...o.poly.map(p => p[0])), Math.max(...o.poly.map(p => p[1]))]}));
-  const hidden = (x, y) => covered(cover, ...V.toWorld(x, y));
+  // judged where the game draws it: the graph goes out in whole world units, and a path along the very edge of a crown
+  // slipped behind it by that rounding (audit 2026-12-19: a meadow path along a pine's top, the tavern plot's link) — so a
+  // point is rounded first, and a segment is sampled between its rounded ends, as the game and audit_village.py see it
+  const R = q => V.toWorld(q[0], q[1]).map(Math.round);
+  const hidden = (x, y) => covered(cover, ...R([x, y]));
+  const sight = (a, b, layered) => { const A = R(a), B = R(b), n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE));
+    for (let i = 0; i <= n; i++) if (covered(cover, A[0] + (B[0] - A[0]) * i / n, A[1] + (B[1] - A[1]) * i / n, layered)) return false;
+    return true };
   // a meadow path keeps off the festival decorations (V.avoid, tile rects): they stand on the grass for a season
   const apart = (a, b) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE));
     for (let i = 0; i <= n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, y = a[1] + (b[1] - a[1]) * i / n; if ((V.avoid || []).some(r => inR(x, y, r, .15))) return false }
     return true };
-  const seen = (a, b) => {
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE));
-    for (let i = 0; i <= n; i++) if (hidden(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)) return false;
-    return true;
-  };
+  const seen = (a, b) => sight(a, b, false);
+  // as the game shows it (covered(…, layered)): a road through the gate stays, the arch is stacked over or under the walker
+  const shown = (a, b) => sight(a, b, true);
+  // a new grass link: in sight by both tests — nothing in front of the figure, and the gate arch's one layer not drawn over
+  // a figure that stands in front of a post (audit 2026-12-19: a shortcut past the gate's near post)
+  const look = (a, b) => seen(a, b) && shown(a, b);
+  // the link that alone carries an approach point, held to every column phase of the figure: covered() samples the body in
+  // 4-unit columns from trunc(x − 16), so a crown grazing its side is caught at one x and missed at the next (audit
+  // 2026-12-19: the tavern plot's link along a pine)
+  const firm = (a, b) => { const A = R(a), B = R(b), n = Math.max(1, Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / 2));
+    for (let i = 0; i <= n; i++) { const X = A[0] + (B[0] - A[0]) * i / n, Y = A[1] + (B[1] - A[1]) * i / n;
+      for (let dx = 0; dx < 4; dx++) if (covered(cover, X + dx, Y) || covered(cover, X + dx, Y, true)) return false }
+    return true };
   const clear = (a, b) => {
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE));
     for (let i = 0; i <= n; i++) if (!free(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)) return false;
@@ -116,7 +131,7 @@ export function buildWalk(V) {
   const gridClear = (a, b) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (CELL / 2)));
     for (let i = 1; i < n; i++) if (blocked[cellOf(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)]) return false; return true };
   // breadth-first route over free cells from `from` to the first cell `goal(x, y)` accepts; returned straightened
-  const route = (from, goal, grid = blocked) => {
+  const route = (from, goal, grid = blocked, cap = Infinity) => {   // cap: do not stray farther than that from `from`
     const start = cellOf(...from), prev = new Int32Array(GW * GH).fill(-2), q = [start];
     if (start < 0 || start >= GW * GH) return null;
     prev[start] = -1;
@@ -127,6 +142,7 @@ export function buildWalk(V) {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         const nx = cx + dx, ny = cy + dy, n = ny * GW + nx;
         if (nx < 0 || ny < 0 || nx >= GW || ny >= GH || prev[n] !== -2 || grid[n]) continue;
+        if (cap < Infinity) { const [px, py] = cellPt(n); if (Math.hypot(px - from[0], py - from[1]) > cap) continue }
         prev[n] = c; q.push(n);
       }
     }
@@ -137,7 +153,8 @@ export function buildWalk(V) {
     const out = [path[0]];
     for (let i = 0; i < path.length - 1;) {
       let j = path.length - 1;
-      while (j > i + 1 && !(clear(path[i], path[j]) && gridClear(path[i], path[j]) && seen(path[i], path[j]))) j--;
+      // the raster test first: it is the cheap one, and a segment it fails the exact tests fail too
+      while (j > i + 1 && !(gridClear(path[i], path[j]) && clear(path[i], path[j]) && seen(path[i], path[j]))) j--;
       out.push(path[j]); i = j;
     }
     return out;
@@ -185,6 +202,21 @@ export function buildWalk(V) {
       if (clear(a, b)) edge(node(...a), node(...b)); else dropped++;
     }
   }
+  // 3b. the meadow grid runs along the tile axes, which are screen diagonals: a walk straight up, down or across the screen
+  // would zigzag over it, the figure turning left and right at every corner (testers 2026-12-19: «мечется»). Each grid
+  // square gets its two diagonals, crossing at a node in its middle, wherever they are free, in sight and apart.
+  if (V.meadow) {
+    const M = V.meadow, tx = corners.map(c => c[0]), ty = corners.map(c => c[1]);
+    for (let y = Math.ceil(Math.min(...ty) / M) * M; y + M <= Math.max(...ty); y += M)
+      for (let x = Math.ceil(Math.min(...tx) / M) * M; x + M <= Math.max(...tx); x += M) {
+        const c = [x + M / 2, y + M / 2];
+        if (!inView(...c) || !free(...c)) continue;
+        for (const q of [[x, y], [x + M, y], [x, y + M], [x + M, y + M]]) {
+          if (!inView(...q) || !clear(q, c) || !look(q, c) || !apart(q, c)) continue;
+          const i = node(...q), j = node(...c); edge(i, j); grass.add(i < j ? `${i},${j}` : `${j},${i}`);
+        }
+      }
+  }
   // 4. adjacency helpers
   const adj = () => { const m = nodes.map(() => []); for (const e of edges) { const [i, j] = e.split(',').map(Number); m[i].push(j); m[j].push(i) } return m };
   const comps = () => {
@@ -197,7 +229,7 @@ export function buildWalk(V) {
     return out.sort((p, q) => q.length - p.length);
   };
   // link a point to the network: split the nearest edge whose straight connector is clear
-  const splitTo = (p, maxD = 6, only = null, sight = true) => {
+  const splitTo = (p, maxD = 6, only = null, sight = true, strict = false) => {
     const cand = [];
     for (const e of edges) {
       const [i, j] = e.split(',').map(Number), [ax, ay] = nodes[i], [bx, by] = nodes[j], dx = bx - ax, dy = by - ay;
@@ -209,7 +241,7 @@ export function buildWalk(V) {
     cand.sort((u, v) => u[0] - v[0] || (u[1] < v[1] ? -1 : 1));
     for (const [d, e, t, q] of cand) {
       if (d > maxD) break;
-      if (!clear(p, q) || sight && !seen(p, q)) continue;
+      if (!clear(p, q) || sight && !(strict ? firm(p, q) : seen(p, q))) continue;
       const [i, j] = e.split(',').map(Number);
       if (t < .02) return i;
       if (t > .98) return j;
@@ -241,34 +273,60 @@ export function buildWalk(V) {
     let k = splitTo(path[path.length - 1], .6, main); if (k < 0) k = splitTo(path[path.length - 1], .6, main, false);
     if (k < 0) { problems.push('walk: join failed'); break } edge(last, k);
   }
-  // 6. approach points: each interactive target gets a node at the nearest free spot, linked to the network
+  // 6. approach points: each interactive target gets a node at the nearest free spot in sight (the target itself, else the
+  // ground round a door or a sign) that has a way in sight to the network — a straight connector, else a route across the
+  // grass. Only where no spot within 3 tiles has one, the nearest is linked anyhow (testers 2026-12-19: the tavern's plot sat
+  // in a pocket between its own box and the crowns, and its nearest spot was joined to the walk behind a tree).
   const anchors = {};
-  for (const [name, [X, Y]] of Object.entries(V.targets)) {
-    let p = V.toTile(X, Y);
-    if (!free(...p) || hidden(...p)) {   // target drawn on an object (a door, a sign) or behind one: the nearest ground in sight
-      let best = null;
-      for (const sight of [true, false]) for (let r = .2; r <= 3 && !best; r += .2) for (let a = 0; a < 16; a++) {
-        const q = [p[0] + r * Math.cos(a * Math.PI / 8), p[1] + r * Math.sin(a * Math.PI / 8)];
-        if (free(...q) && (!sight || !hidden(...q)) && (!best || Math.hypot(q[0] - p[0], q[1] - p[1]) < best[0])) best = [r, q];
+  const netNear = () => {   // within .3 tile of the network: a raster of the edges' neighbourhood first, the exact test next to one
+    const hit = new Uint8Array(GW * GH), all = [...edges].map(e => e.split(',').map(Number));
+    for (const [i, j] of all) {
+      const a = nodes[i], b = nodes[j], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / CELL));
+      for (let s = 0; s <= n; s++) for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const c = cellOf(a[0] + (b[0] - a[0]) * s / n + dx * CELL, a[1] + (b[1] - a[1]) * s / n + dy * CELL);
+        if (c >= 0 && c < GW * GH) hit[c] = 1;
       }
-      if (!best) { problems.push(`walk: no free ground near ${name}`); continue }
-      p = best[1];
     }
-    const a = node(...p);
-    let k = splitTo(p);
-    if (k < 0) {   // no straight connector in sight: a route across the grass in sight, a straight connector, any route
-      const near = (x, y) => [...edges].some(e => { const [i, j] = e.split(',').map(Number); return segDist(x, y, [...nodes[i], ...nodes[j]]) < .3 });
-      let path = route(p, near);
-      if (!path && (k = splitTo(p, 6, null, false)) >= 0) { edge(a, k); anchors[name] = a; continue }
-      path = path || route(p, near, solidOnly);
-      if (!path) { problems.push(`walk: ${name} cannot reach a path`); continue }
-      let last = a;
-      for (const q of path.slice(1, -1)) { const n = node(...q); edge(last, n); last = n }
-      k = splitTo(path[path.length - 1], .6); if (k < 0) k = splitTo(path[path.length - 1], .6, null, false);
-      if (k < 0) { problems.push(`walk: ${name} cannot reach a path`); continue }
-      edge(last, k); anchors[name] = a; continue;
+    return (x, y) => hit[cellOf(x, y)] === 1 && all.some(([i, j]) => segDist(x, y, [...nodes[i], ...nodes[j]]) < .3);
+  };
+  for (const [name, [X, Y]] of Object.entries(V.targets)) {
+    const t = V.toTile(X, Y), ring = [];
+    for (let r = .2; r <= 3; r += .2) for (let a = 0; a < 16; a++) ring.push([t[0] + r * Math.cos(a * Math.PI / 8), t[1] + r * Math.sin(a * Math.PI / 8)]);
+    // the first spot as the graph has always taken it (the target, else the nearest ring with free ground in sight, else
+    // with free ground: in the ring, the last point whose computed distance falls below the radius, else its first — the
+    // festival layers were placed by it); then the other spots in sight, nearest first
+    const ok = q => free(...q) && !hidden(...q);
+    let first = ok(t) ? t : null;
+    for (const test of [ok, q => free(...q)]) for (let r = .2; r <= 3 && !first; r += .2) {
+      let best = null;
+      for (let a = 0; a < 16; a++) { const q = [t[0] + r * Math.cos(a * Math.PI / 8), t[1] + r * Math.sin(a * Math.PI / 8)]; if (test(q) && (!best || Math.hypot(q[0] - t[0], q[1] - t[1]) < r)) best = q }
+      first = best;
     }
-    edge(a, k); anchors[name] = a;
+    if (!first) { problems.push(`walk: no free ground near ${name}`); continue }
+    const spots = [first, ...[t, ...ring].filter(q => (q[0] !== first[0] || q[1] !== first[1]) && ok(q))];
+    let p = null, a = -1, k = -1, path = null, near = null;
+    // the search over spots is the game's graph's (it knows what stands in front); the road graph the festival layers were
+    // placed by keeps its nearest spot, so their pictures stay as approved
+    for (const strict of V.cover ? [true, false] : [false]) {   // a way in sight at every column phase first, then one in sight
+      for (const q of V.cover ? spots : spots.slice(0, 1)) {
+        p = q; a = node(...q);
+        if ((k = splitTo(q, 6, null, true, strict)) >= 0) break;
+        const r = route(q, near = near || netNear());
+        if (r && (!strict || r.every((c, i) => !i || firm(r[i - 1], c)))) { path = r; break }
+      }
+      if (k >= 0 || path) break;
+    }
+    if (k < 0 && !path) { p = spots[0]; a = node(...p) }   // no way in sight from any spot: a straight connector, any route
+    if (k < 0 && !path && (k = splitTo(p, 6, null, false)) >= 0) { edge(a, k); anchors[name] = a; continue }
+    if (k >= 0) { edge(a, k); anchors[name] = a; continue }
+    path = path || route(p, near || netNear(), solidOnly);
+    if (!path) { problems.push(`walk: ${name} cannot reach a path`); continue }
+    let last = a;
+    for (const q of path.slice(1, -1)) { const n = node(...q); edge(last, n); last = n }
+    const end = path[path.length - 1];
+    k = splitTo(end, .6, null, true, true); if (k < 0) k = splitTo(end, .6); if (k < 0) k = splitTo(end, .6, null, false);
+    if (k < 0) { problems.push(`walk: ${name} cannot reach a path`); continue }
+    edge(last, k); anchors[name] = a;
   }
   // 6b. roads behind houses and crowns: a figure there is drawn over the roof, so such an edge is dropped wherever every
   // approach point keeps its way to every other; a road end it cuts off (no approach point on it: a road out into the
@@ -283,13 +341,9 @@ export function buildWalk(V) {
   };
   let keptCovered = 0;
   const keptAt = [];   // where a covered edge had to stay (world units), for walk_check.json
-  // as the game shows it (covered(…, layered)): a road through the gate stays, the arch is stacked over or under the walker
-  const shown = (a, b) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE));
-    for (let i = 0; i <= n; i++) if (covered(cover, ...V.toWorld(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n), true)) return false;
-    return true };
   // a road that runs behind a crown or a house for a stretch bends round it to the open side of the road, from the last node
   // in sight before the stretch to the first one after it (a tree at the road's edge: walk along the road's far half)
-  const seenAt = i => !covered(cover, ...V.toWorld(...nodes[i]), true);
+  const seenAt = i => !covered(cover, ...R(nodes[i]), true);
   let bent = 0;
   for (const e of [...edges]) {
     if (!edges.has(e) || grass.has(e)) continue;
@@ -364,6 +418,69 @@ export function buildWalk(V) {
   keptAt.splice(0, keptAt.length, ...keptAt.filter(([a, b]) => [...edges].some(e => { const [i, j] = e.split(',').map(Number);
     const [p, q] = [V.toWorld(...nodes[i]).map(Math.round), V.toWorld(...nodes[j]).map(Math.round)]; return p.join() === a.join() && q.join() === b.join() || p.join() === b.join() && q.join() === a.join() })));
   keptCovered = keptAt.length;
+  // 6c. no long way round (testers 2026-12-19: «пути сделаны неправильно, персонаж мечется куда попало» — to the greenhouse the
+  // walk went out to the forest at the east edge and back, seven times the straight way): two nodes up to FAR tiles apart
+  // whose way along the network is longer than RATIO times the straight line (+ SLACK) get joined across the grass — straight
+  // where that is free, in sight and apart from the festival decor, else by a short route round what stands between
+  let shortcuts = 0;
+  if (V.meadow) {
+    const RATIO = 1.5, SLACK = 1, FAR = 10, CAP = RATIO * FAR + SLACK;
+    const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const within = (m, s) => {   // network distances from s up to CAP tiles (Dijkstra, binary heap)
+      const d = new Map([[s, 0]]), h = [[0, s]];
+      const up = k => { while (k > 0) { const p = (k - 1) >> 1; if (h[p][0] <= h[k][0]) break; [h[p], h[k]] = [h[k], h[p]]; k = p } };
+      const down = k => { for (;;) { const l = 2 * k + 1, r = l + 1; let t = k; if (l < h.length && h[l][0] < h[t][0]) t = l; if (r < h.length && h[r][0] < h[t][0]) t = r; if (t === k) return; [h[t], h[k]] = [h[k], h[t]]; k = t } };
+      while (h.length) {
+        const [g, u] = h[0], last = h.pop(); if (h.length) { h[0] = last; down(0) }
+        if (g > d.get(u)) continue;
+        for (const [v, l] of m[u]) { const c = g + l; if (c <= CAP && c < (d.get(v) ?? Infinity)) { d.set(v, c); h.push([c, v]); up(h.length - 1) } }
+      }
+      return d;
+    };
+    const way = (a, b) => {   // the polyline that joins a to b across the grass, or null
+      if (gridClear(a, b) && clear(a, b) && look(a, b) && apart(a, b)) return [a, b];
+      const path = route(a, (x, y) => len([x, y], b) < .5 && clear([x, y], b) && look([x, y], b), blocked, CAP);
+      if (!path) return null;
+      const out = pull([...path, b]);   // every piece, the raster's short steps too: they can graze a crown between two cells
+      return out.every((q, k) => !k || clear(out[k - 1], q) && look(out[k - 1], q) && apart(out[k - 1], q)) ? out : null;
+    };
+    for (let pass = 0; pass < 12; pass++) {
+      const m = nodes.map(() => []);
+      for (const e of edges) { const [i, j] = e.split(',').map(Number), l = len(nodes[i], nodes[j]); m[i].push([j, l]); m[j].push([i, l]) }
+      const ids = m.map((n, i) => n.length ? i : -1).filter(i => i >= 0), cand = [];
+      for (const i of ids) {   // each node's worst partner: the pair with the most way wasted
+        const g = within(m, i);
+        let worst = null;
+        for (const j of ids) {
+          if (j <= i) continue;
+          const d = len(nodes[i], nodes[j]); if (d < .5 || d > FAR) continue;
+          const w = (g.get(j) ?? Infinity) - RATIO * d - SLACK;
+          if (w > 0 && (!worst || w > worst[0])) worst = [w, i, j, d];
+        }
+        if (worst) cand.push(worst);
+      }
+      cand.sort((u, v) => v[0] - u[0] || u[1] - v[1] || u[2] - v[2]);
+      let added = 0;
+      for (const [, i, j, d] of cand) {
+        const g = within(m, i).get(j) ?? Infinity;
+        if (g <= RATIO * d + SLACK) continue;   // a link made in this pass already serves this pair
+        const pts = way(nodes[i], nodes[j]);
+        if (!pts) continue;
+        let L = 0; for (let k = 1; k < pts.length; k++) L += len(pts[k - 1], pts[k]);
+        if (L > RATIO * d + SLACK || L > .8 * g) continue;
+        let last = i;
+        for (let k = 1; k < pts.length; k++) {
+          const n = k === pts.length - 1 ? j : node(...pts[k]);
+          while (m.length < nodes.length) m.push([]);
+          if (n !== last) { edge(last, n); grass.add(last < n ? `${last},${n}` : `${n},${last}`); const l = len(nodes[last], nodes[n]); m[last].push([n, l]); m[n].push([last, l]) }
+          last = n;
+        }
+        added++;
+      }
+      shortcuts += added;
+      if (!added) break;
+    }
+  }
   // 7. compact: drop nodes that only continue a straight line, renumber by position, world units
   const keep = new Set(Object.values(anchors));
   for (let changed = true; changed;) {
@@ -377,8 +494,26 @@ export function buildWalk(V) {
       edges.delete(a < i ? `${a},${i}` : `${i},${a}`); edges.delete(b < i ? `${b},${i}` : `${i},${b}`); edge(a, b); changed = true; break;
     }
   }
-  const used = [...new Set([...edges].flatMap(e => e.split(',').map(Number)))];
   const world = i => V.toWorld(...nodes[i]).map(v => Math.round(v));
+  // 7b. the game gets whole world units, and a path laid along the very edge of a crown can slip behind it by that rounding
+  // (audit 2026-12-19: a meadow path along a pine's top). Each edge is checked once more at the exported positions as the
+  // game shows it — the audit's test (audit_village.py) — and one that fails goes wherever the approach points keep their
+  // ways; what it alone held to the village goes with it.
+  const exported = e => { const [A, B] = e.split(',').map(Number).map(world), n = Math.max(1, Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / 3));
+    for (let s = 0; s <= n; s++) if (covered(cover, A[0] + (B[0] - A[0]) * s / n, A[1] + (B[1] - A[1]) * s / n, true)) return false;
+    return true };
+  let slipped = 0;
+  for (const e of [...edges]) {
+    if (exported(e)) continue;
+    edges.delete(e);
+    if (reach()) { slipped++; continue }
+    edges.add(e);
+    const at = e.split(',').map(Number).map(world), key = pq => pq.map(String).sort().join('|');
+    if (!keptAt.some(pq => key(pq) === key(at))) keptAt.push(at);
+  }
+  if (slipped && anchorNodes.length) { const got = reach(); for (const f of [...edges]) if (!f.split(',').map(Number).every(i => got.has(i))) edges.delete(f) }
+  keptCovered = keptAt.length;
+  const used = [...new Set([...edges].flatMap(e => e.split(',').map(Number)))];
   used.sort((i, j) => world(i)[1] - world(j)[1] || world(i)[0] - world(j)[0] || i - j);
   const idx = new Map(used.map((i, k) => [i, k]));
   const E = [...edges].map(e => e.split(',').map(n => idx.get(Number(n)))).map(([i, j]) => i < j ? [i, j] : [j, i]).sort((u, v) => u[0] - v[0] || u[1] - v[1]);
@@ -392,7 +527,7 @@ export function buildWalk(V) {
   const quad = r => [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]].flatMap(([x, y]) => V.toWorld(x, y).map(v => Math.round(v)));
   const areas = [...V.roads, ...V.lanes, V.plaza, ...V.bridges].map(r => r === V.plaza || V.bridges.includes(r) ? r : span(r)).filter(Boolean).map(quad);
   return {
-    nodes: used.flatMap(world), edges: E.flat(), anchors: A, areas, problems, dropped, kept_covered: keptCovered, kept_at: keptAt, bent,
+    nodes: used.flatMap(world), edges: E.flat(), anchors: A, areas, problems, dropped, kept_covered: keptCovered, kept_at: keptAt, bent, shortcuts, slipped,
     // tile-space copy for the independent obstacle test (not shipped to the game)
     debug: {nodes: used.map(i => nodes[i].map(v => +v.toFixed(4))), edges: E},
   };

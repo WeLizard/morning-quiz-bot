@@ -31,11 +31,14 @@ const rows=[{id:'apple',name:'Яблоня',sapling:'Саженец яблони
 test('the menu has five sections in the approved order with one entry per place',async()=>{
  const N=await load();
  assert.deepEqual(N.MENU.map(s=>s.title),['Хозяйство','Производство','За околицей','Деревня и соседи','Сведения']);
- assert.deepEqual(N.MENU_TABS,['orders','inventory','team','land','calling','farm-rewards','production','orchard','dyeworks','forest','lake','fields','plantations','expeditions','cooperative','village','neighbors','festival','secrets','journal']);
+ assert.deepEqual(N.MENU_TABS,['orders','inventory','team','land','calling','farm-rewards','production','orchard','dyeworks','forest','lake','fields','plantations','expeditions','cooperative','village','tavern','neighbors','festival','secrets','journal']);
  assert.equal(new Set(N.MENU_TABS).size,N.MENU_TABS.length,'no place twice');
  for(const gone of ['build','more','settings','objects'])assert.ok(!N.MENU_TABS.includes(gone),`${gone} is not a menu place`);
  const plain=N.menuSections({});assert.ok(!plain.flatMap(s=>s.items).some(i=>i.id==='festival'),'«Праздник» only while a festival runs');
  assert.ok(N.menuSections({festival:'Посиделки'}).flatMap(s=>s.items).some(i=>i.id==='festival'));
+ // «Трактир»: only once the village has built it; its line names the tavern
+ assert.ok(!plain.flatMap(s=>s.items).some(i=>i.id==='tavern'),'«Трактир» only once built');
+ assert.equal(N.menuSections({tavern:'Игривая кобыла'}).find(s=>s.id==='village').items.find(i=>i.id==='tavern').status,'Игривая кобыла');
  assert.equal(N.menuSections({}).find(s=>s.id==='outside').art,true,'За околицей are picture cards');
  // «Кооператив»: locked below its level, its line and badge come from coop_view.coopFacts
  const coopItem=f=>N.menuSections(f).flatMap(s=>s.items).find(i=>i.id==='cooperative');

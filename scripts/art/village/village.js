@@ -4,8 +4,8 @@
 // Live parts are not painted here: chimney smoke, mill sails, the water wheel, night lights and the gate board are
 // layers of the game (app.js) placed from the coordinates this render exports (meta).
 import {B,makeS,P,TW,TH} from './common.js';
-import {paintGate,boardSvg} from './gate.js';
-import {buildWalk} from './walk.js';
+import {paintGate,boardSvg,archSvg,gateCover,NEAR as GATE_NEAR,SPAN as GATE_SPAN} from './gate.js';
+import {buildWalk,covered} from './walk.js';
 import {playerSvg} from './player.js';
 import {posidelki} from './fest_posidelki.js';
 import {newYear} from './fest_newyear.js';
@@ -64,7 +64,9 @@ const FENCES=[],BRIDGES=[],BENCHES=[],LAMPS=[];
 function free(x,y,m=.6){return !occupied.some(r=>x>r[0]-m&&x<r[2]+m&&y>r[1]-m&&y<r[3]+m)}
 function blockedArea(x0,y0,x1,y1){for(let x=x0;x<x1;x+=.25)for(let y=y0;y<y1;y+=.25){if(isRoad(x,y)||isPlaza(x,y)||distRiver(x,y)<RW/2+.5||inPond(x,y,.3))return true}return false}
 const problems=[];
-function building(type,x,y,w=2,h=2,extra=null,name=''){const o={type,x,y,w,h,level:1,jobs:[]};for(const [ax,ay] of [[x,y],[x+w,y],[x,y+h],[x+w,y+h]])anchor(ax,ay,type);if(type!=='teahouse'&&blockedArea(x,y,x+w,y+h))problems.push('building on road/water: '+type+' '+x+','+y);if(!free(x+w/2,y+h/2,-Math.min(w,h)/2+.05))problems.push('overlap '+type+' '+x+','+y);claim(x,y,x+w,y+h,'building',80);
+// tap areas of the game (app.js VILLAGE_HOUSES): every building with its footprint (tiles) and, without a recorded roof, its height
+const HOUSES=[];
+function building(type,x,y,w=2,h=2,extra=null,name=''){const o={type,x,y,w,h,level:1,jobs:[]};HOUSES.push({id:name?'home:'+name:`${type}@${x},${y}`,r:[x,y,x+w,y+h]});for(const [ax,ay] of [[x,y],[x+w,y],[x,y+h],[x+w,y+h]])anchor(ax,ay,type);if(type!=='teahouse'&&blockedArea(x,y,x+w,y+h))problems.push('building on road/water: '+type+' '+x+','+y);if(!free(x+w/2,y+h/2,-Math.min(w,h)/2+.05))problems.push('overlap '+type+' '+x+','+y);claim(x,y,x+w,y+h,'building',80);
  add(x+w+y+h,()=>{B.TYPES[type](s,o);extra&&extra(o)})}
 
 /* ---------- ground ---------- */
@@ -113,7 +115,7 @@ function gardensDraw(){for(const [x0,y0,x1,y1,crop] of GARDENS){s.poly([P(x0,y0)
  const c=CROPS[crop];for(let x=x0+.4;x<x1;x+=.5)for(let y=y0+.35;y<y1;y+=.45)add(x+y,()=>{const p=P(x,y);s.ellipse(p.x,p.y-2.5,3.6,2.6,c[0]);s.ellipse(p.x-1,p.y-3.5,1.8,1.4,c[1])})}}
 
 /* ---------- objects ---------- */
-function hall(){const x0=14.4,y0=14.4,x1=17.8,y1=17.8,Hh=44;claim(14.2,14.2,19.6,19.6,'hall',150);
+function hall(){const x0=14.4,y0=14.4,x1=17.8,y1=17.8,Hh=44;claim(14.2,14.2,19.6,19.6,'hall',150);HOUSES.push({id:'hall',r:[x0,y0,x1,y1]},{id:'hall',r:[17.5,17.5,19.3,19.3],h:118});
  add(x1+y1-.01,()=>{B.shadowAt(s,x0,y0,x1,y1,90,36);B.box(s,'#efe3c4',x0,y0,x1,y1,0,Hh);B.plinth(s,'#c2b79c',x0,y0,x1,y1,5);B.corners(s,x0,y0,x1,y1,Hh,'#f9f2de');
   B.L(s,x0,y1,23,x1,y1,23,'#ddd0ae',2);B.L(s,x1,y0,23,x1,y1,23,'#d0c3a2',2);
   for(const xc of [x0+.5,x0+1.3])for(const z of [6,28])B.winY(s,y1,xc,z,.34,12);
@@ -220,7 +222,7 @@ function headrace(){const fu=3.45,v0=13.55,v1=16.35,za=62,zb=56;claim(-.3,12.7,4
 // are vector layers of the game drawn by build.js over this ground
 const SITES={};
 function site(id,x,y,w,h,label){if(blockedArea(x,y,x+w,y+h))problems.push('site on road/water '+label);claim(x,y,x+w,y+h,'site',40);for(const [ax,ay] of [[x,y],[x+w,y+h]])anchor(ax,ay,'site');
- PADS2.push([x,y,w,h]);SITES[id]=[x,y,x+w,y+h];meta.sites.push({id,label,at:scr(P(x+w/2,y+h/2,46))})}
+ PADS2.push([x,y,w,h]);SITES[id]=[x,y,x+w,y+h];HOUSES.push({id:'site:'+id,r:[x,y,x+w,y+h],wall:id==='greenhouse'?24:36,top:id==='tavern'?92:id==='greenhouse'?50:62});/* walls and ridge as build.js draws the finished building */meta.sites.push({id,label,at:scr(P(x+w/2,y+h/2,46))})}
 // the market rows: empty places for six stalls on the plaza (trodden ground and four stub posts); the stalls are layers of the game
 const STALL_SLOTS=[];
 function stallSlot(x,y){const x1=x+1.4,y1=y+1;if(!free(x+.7,y+.5,.6))problems.push(`stall slot on an object at ${x},${y}`);
@@ -228,7 +230,7 @@ function stallSlot(x,y){const x1=x+1.4,y1=y+1;if(!free(x+.7,y+.5,.6))problems.pu
  add(x+y+.2,()=>{s.poly([P(x,y),P(x1,y),P(x1,y1),P(x,y1)],'#d3c6a0');s.poly([P(x,y),P(x1,y),P(x1,y1),P(x,y1)],null,'#bcae86',1.2);
   for(const [a,b] of [[x+.06,y+.06],[x1-.06,y+.06],[x+.06,y1-.06],[x1-.06,y1-.06]])B.fullBox(s,'#9c7d58',a-.04,b-.04,a+.04,b+.04,0,5,'#b79a72')})}
 function bearDen(X,Y){// Bear Pukh's den: a half-buried log house under a turf roof, round door toward the lane
- const x0=26.75,y0=38.0,x1=28.3,y1=39.75,Hd=22;claim(X,Y,X+2.6,Y+2.6,'building',50);for(const [ax,ay] of [[X,Y],[X+2.6,Y+2.6]])anchor(ax,ay,'den');
+ const x0=26.75,y0=38.0,x1=28.3,y1=39.75,Hd=22;claim(X,Y,X+2.6,Y+2.6,'building',50);HOUSES.push({id:'den',r:[x0-.4,y0-.4,x1+.3,y1+.3],h:Hd+14});for(const [ax,ay] of [[X,Y],[X+2.6,Y+2.6]])anchor(ax,ay,'den');
  add(X+2.6+Y+2.6,()=>{
   // earth mound grown over the back of the house
   const m=P(x0+.1,y0+.05);s.ellipse(m.x+12,m.y+8,96,30,'#41623517');const hill=(w,h,dy,c)=>{ctx.beginPath();ctx.moveTo(m.x-w,m.y+dy);ctx.bezierCurveTo(m.x-w*.9,m.y+dy-h*1.15,m.x+w*.55,m.y+dy-h*1.3,m.x+w,m.y+dy);ctx.ellipse(m.x,m.y+dy,w,w*.36,0,0,Math.PI);ctx.closePath();ctx.fillStyle=c;ctx.fill()};hill(92,58,0,'#9c7c5a');hill(88,56,-4,'#93b27c');hill(60,40,-14,'#a3c08a');s.ellipse(m.x-26,m.y-46,16,6,'#b3cf99');
@@ -275,7 +277,7 @@ function bridge(x0,x1,y0,y1){BRIDGES.push([x0,y0,x1,y1]);const Z=8,RL=1.2,sm=t=>
     B.Q(s,'#7e6044',[u,y1,zu,v,y1,zv,v,y1,Math.max(0,zv-5),u,y1,Math.max(0,zu-5)]);B.Q(s,'#bb9365',[u,y0,zu,v,y0,zv,v,y1,zv,u,y1,zu])}
    for(let xx=x0+.25;xx<x1;xx+=.25)if(xx>=xa&&xx<xb){const z=zAt(xx);B.L(s,xx,y0,z,xx,y1,z,'#8c6a46',1)}
    posts(y1-.05);rail(y1-.05,13,'#d3ad78',2);rail(y1-.05,7,'#c4a072',1.2)})}}
-function pier(x0,x1,y0,y1){anchor(x1,(y0+y1)/2,'pier land end');anchor(x0,(y0+y1)/2,'pier water end',true);if(inWater(x1+.1,(y0+y1)/2))problems.push('pier does not reach the bank');
+function pier(x0,x1,y0,y1){HOUSES.push({id:'pier',r:[x0,y0,x1,y1],h:16});anchor(x1,(y0+y1)/2,'pier land end');anchor(x0,(y0+y1)/2,'pier water end',true);if(inWater(x1+.1,(y0+y1)/2))problems.push('pier does not reach the bank');
  const bx=x0+.85,by=y1+.75;anchor(bx,by,'boat',true);if(!inWater(bx,by))problems.push('boat not on water');
  add(x1+y1,()=>{const Z=5;
  // shade of the deck on the water
@@ -302,7 +304,7 @@ function stump(x,y){claim(x-1.4,y-1.4,x+1.4,y+1.4,'building',90);add(x+y+1.4,()=
  B.flowerPot(s,x+1.2,y+.9);B.flowerPot(s,x+.9,y+1.3)})}
 function gate(x,y){anchor(x,y-1.3,'gate post');anchor(x,y+1.3,'gate post');add(x+y+1.3,()=>{
  // gate.js: posts, beam, chains, lantern in the background; the board is the game's button (meta.gate.board)
- meta.gate_art=paintGate(s,ctx,W/2400);meta.gate_art.board=boardSvg()})}
+ meta.gate_art=paintGate(s,ctx,W/2400);meta.gate_art.board=boardSvg();meta.gate_art.arch=archSvg()})}
 function owl(o){const xm=o.x+o.w/2,p=P(xm-.1,o.y+.6,32+26+6);s.ellipse(p.x,p.y,6,7.5,'#8a6c4c');s.ellipse(p.x,p.y-9,5,4.5,'#8a6c4c');s.ellipse(p.x-2,p.y-9.5,1.8,1.8,'#f3e2a2');s.ellipse(p.x+2,p.y-9.5,1.8,1.8,'#f3e2a2');s.ellipse(p.x,p.y+1,3.6,4.4,'#c9ad86');s.poly([{x:p.x-4,y:p.y-13},{x:p.x-3,y:p.y-16},{x:p.x-1.5,y:p.y-13}],'#8a6c4c');s.poly([{x:p.x+4,y:p.y-13},{x:p.x+3,y:p.y-16},{x:p.x+1.5,y:p.y-13}],'#8a6c4c');
  // stack of books by the door
  const b=P(o.x+o.w+.12,o.y+o.h-.55,0);[['#b4506a',0],['#5f8fb0',4],['#e0b062',8]].forEach(([c,z])=>s.poly([{x:b.x-7,y:b.y-z},{x:b.x+7,y:b.y-z},{x:b.x+7,y:b.y-z-4},{x:b.x-7,y:b.y-z-4}],c))}
@@ -334,12 +336,15 @@ building('confectionery',21.6,6.8,2.4,2.4);garden(25.2,23.4,27.6,24.4,'berry');f
 building('yak_pen',19,37.8,2.6,2.4);bearDen(26.4,37.8);building('coop',30.6,37.8,2.4,2.4);
 building('apiary',2.6,7.6,2.4,2.4);building('pheasantry',23.6,4.4,2.6,2.6);
 building('teahouse',20.6,15.0,2.2,2.2);
+// the tea pavilion is round (scene_buildings.js tea: platform r .9, cone eaves r 1.15 at 36, finial to 77): its outline is the
+// rings and the finial, not the 2.2-tile box, which stood 25 units above the roof and hid the road behind it
+HOUSES[HOUSES.length-1].round={cx:21.7,cy:16.0,rings:[[.9,0],[1.15,36]],top:77};
 // fields and kitchen gardens
 field(44,24,48,28,'cabbage');field(39.6,26,43.6,30,'potato');building('feedmill',28.6,4.4,2.8,2.8);field(28,8.6,31,10.8,'carrot',false);
 garden(6.4,18.4,8.4,19.0,'cabbage');garden(9.8,18.5,12.4,19.0,'carrot');garden(13,33.5,15.4,34.6,'cabbage');garden(19,33.6,21.6,34.6,'carrot');garden(33.6,22.6,35.2,24.2,'berry');garden(19.6,24.6,21.4,26,'potato');
 // plaza life
 well(21.8,20.8);
-for(let i=0;i<6;i++)stallSlot(14.3+i*1.6,22.3);meta.sites.push({id:'stalls',label:'Торговые ряды',at:scr(P(STALL_SLOTS[0][0]-1.2,23.6,20))});   // caption by the west end, off the stalls
+for(let i=0;i<6;i++)stallSlot(14.3+i*1.6,22.3);HOUSES.push({id:'site:stalls',r:[STALL_SLOTS[0][0],STALL_SLOTS[0][1],STALL_SLOTS[5][2],STALL_SLOTS[5][3]],h:44});meta.sites.push({id:'stalls',label:'Торговые ряды',at:scr(P(STALL_SLOTS[0][0]-1.2,23.6,20))});   // caption by the west end, off the stalls
 bench(18.2,20.8);bench(23.0,18.4,'y');bench(23.2,21.9,'y');
 for(const [x,y] of [[14.4,14.6],[23.6,14.4],[14.4,23.6],[23.6,23.6]])flowers(x,y);
 // streets: lamps on verges
@@ -384,6 +389,34 @@ meta.windows.push(...s.win.map(w=>[...scr({x:w[1],y:w[2]}),w[0]]));
 meta.smoke=[...s.smk.map(p=>scr({x:p[0],y:p[1]})),...meta.chimneys];
 meta.sails=s.sails.map(p=>scr({x:p[0],y:p[1]}));
 for(const [k,v] of Object.entries(SPOT))meta.spots[k]=scr(P(v[0],v[1]));
+{const hull=pts=>{pts=[...pts].sort((p,q)=>p.x-q.x||p.y-q.y);const cr=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);const lo=[],up=[];
+  for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}for(const p of [...pts].reverse()){while(up.length>1&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p)}
+  return lo.slice(0,-1).concat(up.slice(0,-1))};
+ // a building on screen: its walls from the ground and the roofs recorded over its footprint (as fest_kit.houses), or a box of height h
+ const sil=({r:[x0,y0,x1,y1],h,wall,top,round})=>{const pts=[];
+  if(round){for(const [r,z] of round.rings)for(let k=0;k<16;k++)pts.push(P(round.cx+r*Math.cos(k*Math.PI/8),round.cy+r*Math.sin(k*Math.PI/8),z));pts.push(P(round.cx,round.cy,round.top));return pts}
+  if(top){for(const [x,y] of [[x0,y0],[x1,y0],[x1,y1],[x0,y1]])pts.push(P(x,y,0),P(x,y,wall));pts.push(P((x0+x1)/2,(y0+y1)/2,top));return pts}
+  if(!h)for(const [kind,a,g] of s.roofs||[]){const [rx0,ry0,rx1,ry1,zE,top,ov]=kind==='gable'?[g.x0,g.y0,g.x1,g.y1,g.zE,g.zE+Math.max(...g.prof.map(q=>q[1]))*g.R,g.ov]:[a[0],a[1],a[2],a[3],a[4],a[4]+a[5],a[7]];
+   if(rx0<x0-.3||ry0<y0-.3||rx1>x1+.3||ry1>y1+.3)continue;
+   for(const [x,y] of [[rx0-ov,ry0-ov],[rx1+ov,ry0-ov],[rx1+ov,ry1+ov],[rx0-ov,ry1+ov]])pts.push(P(x,y,0),P(x,y,zE));pts.push(P((rx0+rx1)/2,(ry0+ry1)/2,top))}
+  if(!pts.length)for(const [x,y] of [[x0,y0],[x1,y0],[x1,y1],[x0,y1]])pts.push(P(x,y,0),P(x,y,h||60));
+  return pts};
+ const byId={};for(const o of HOUSES)(byId[o.id]=byId[o.id]||[]).push(...sil(o));
+ meta.houses=Object.entries(byId).map(([id,pts])=>({id,poly:hull(pts).map(scr)}));
+ // What can stand in front of a figure drawn over the art (walk.js covered, audit_village.py): the buildings' silhouettes, the
+ // box of every other tall thing claimed on the ground (chapel, mill, stump, sheds, haystacks, wells, the mill race) and the
+ // tree crowns as drawn (scene.js treeSprite ellipses, the pine's cone). A house's ground is its outline's bottom in each
+ // column (base null); a crown's ground is the trunk's foot.
+ const wu=q=>[Math.round(q[0]*.75),Math.round(q[1]*.75)];   // canvas px -> world units, as build_village.py writes «houses»
+ const overlap=(a,b)=>Math.max(0,Math.min(a[2],b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[3],b[3])-Math.max(a[1],b[1]));
+ const boxes=occupied.filter(o=>(o.h||0)>=20&&!HOUSES.some(h=>{const v=overlap(o,h.r);return v>.5*(o[2]-o[0])*(o[3]-o[1])||v>.5*(h.r[2]-h.r[0])*(h.r[3]-h.r[1]);}))
+  .map(o=>({id:`${o.tag}@${(+o[0]).toFixed(1)},${(+o[1]).toFixed(1)}`,poly:hull([[o[0],o[1]],[o[2],o[1]],[o[2],o[3]],[o[0],o[3]]].flatMap(([x,y])=>[P(x,y,0),P(x,y,o.h)])).map(q=>wu(scr(q))),base:null}));
+ const ell=(cx,cy,rx,ry)=>Array.from({length:16},(_,a)=>({x:cx+rx*Math.cos(a*Math.PI/8),y:cy+ry*Math.sin(a*Math.PI/8)}));
+ const crowns=trees.map(t=>{const p=P(t[0],t[1]),k=t[2]||1,pine=t[4]==='pine',foot=wu(scr(p));
+   const pts=pine?[[0,-92],[-20,-12],[0,-9],[20,-12]].map(([x,y])=>({x:p.x+x*k,y:p.y+y*k})):ell(p.x-.5*k,p.y-41*k,21.5*k,29*k);
+   return {id:`${pine?'pine':'tree'}@${(+t[0]).toFixed(1)},${(+t[1]).toFixed(1)}`,poly:pts.map(q=>wu(scr(q))),base:foot[1],foot};})
+  .filter(c=>c.foot[0]>-60&&c.foot[0]<2460&&c.foot[1]>-30&&c.foot[1]<1900).map(({foot,...c})=>c);
+ meta.cover=[...meta.houses.map(h=>({id:h.id,poly:h.poly.map(wu),base:null})),...boxes,...crowns,...gateCover()];}
 meta.hall=scr(P(19.8,19.8));meta.gate=scr(P(36,36));meta.start=scr(P(33.5,36));meta.plaza=[P(14,14),P(24,14),P(24,24),P(14,24)].map(scr);
 meta.board=scr(P(20.3,17.2));meta.problems=problems;
 if(DEBUG){ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#f0f8';for(const [k,[x,y]] of Object.entries(meta.spots)){ctx.fillRect(x-24,y-24-20,48,48)}ctx.fillStyle='#00f8';ctx.fillRect(meta.hall[0]-31,meta.hall[1]-22,62,44);ctx.fillRect(meta.gate[0]-48,meta.gate[1]-24,96,48)}
@@ -410,15 +443,18 @@ if(!cands.length)problems.push('merchant: no free place by the stalls clear of t
 const [,cgx,cgy]=cands[0]||[0,21.55,22.55];
 const CART=[cgx,cgy,cgx+1.4,cgy+.9],MAGPIE=[cgx+1.75,cgy+.5],MAGPIE_APPROACH=[cgx+1.8,cgy+1.2];
 claim(...CART,'cart',40);claim(MAGPIE[0]-.25,MAGPIE[1]-.25,MAGPIE[0]+.25,MAGPIE[1]+.25,'spot');
-meta.walk=buildWalk({toWorld,toTile,roads:ROADS,lanes:LANES,plaza:PLAZA,bridges:BRIDGES,occupied:occupied.map(r=>({r:[r[0],r[1],r[2],r[3]],tag:r.tag,h:r.h||0})),toScreen:(x,y,z=0)=>P(x,y,z),
- trees:trees.map(t=>[t[0],t[1],t[2]]),fences:FENCES,inWater,targets:{...(opts.targets||{}),merchant:toWorld(...MAGPIE_APPROACH)}});
+// the roads, lanes and plaza as walked before the meadows: the festival layers are placed by them (their art stays put);
+// the game's graph (meta.walk, below the festivals) adds the meadow paths and keeps figures out of what covers them
+const WALK_BASE={toWorld,toTile,roads:ROADS,lanes:LANES,plaza:PLAZA,bridges:BRIDGES,occupied:occupied.map(r=>({r:[r[0],r[1],r[2],r[3]],tag:r.tag,h:r.h||0})),toScreen:(x,y,z=0)=>P(x,y,z),
+ trees:trees.map(t=>[t[0],t[1],t[2]]),fences:FENCES,inWater,targets:{...(opts.targets||{}),merchant:toWorld(...MAGPIE_APPROACH)}};
+const ROAD_WALK=buildWalk(WALK_BASE),FEST_FOOTPRINTS=[];
 meta.walk_blockers={occupied:occupied.filter(r=>r.tag!=='spot'&&r.tag!=='tree').map(r=>r.slice(0,4).map(v=>+v.toFixed(3))),trees:trees.map(t=>[+t[0].toFixed(3),+t[1].toFixed(3),+t[2].toFixed(3)]),
  fences:FENCES,bridges:BRIDGES,river:river.map(([a,b])=>[+a.toFixed(3),+b.toFixed(3)]),river_width:RW,pond:POND};
 // festival layers (vector, live in the game, shown by html[data-festival] flags): anchored to this render
-meta.fest={posidelki:posidelki({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],windows:s.win,chimneys:s.smk,fences:FENCES,bridges:BRIDGES,
+meta.fest={posidelki:posidelki({footprints:FEST_FOOTPRINTS,B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],windows:s.win,chimneys:s.smk,fences:FENCES,bridges:BRIDGES,
  benches:BENCHES.filter(b=>isPlaza(b[0],b[1])),lamps:LAMPS,spots:SPOT,free:(x,y)=>free(x,y,.05),samovar:[20.3,18.9],plaza:PLAZA,
  tall:occupied.filter(r=>r.h>=20).map(r=>({r:[r[0],r[1],r[2],r[3]],h:r.h}))})};
-{const festV={B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],windows:s.win,chimneys:s.smk,fences:FENCES,bridges:BRIDGES,
+{const festV={footprints:FEST_FOOTPRINTS,B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],windows:s.win,chimneys:s.smk,fences:FENCES,bridges:BRIDGES,
   benches:BENCHES.filter(b=>isPlaza(b[0],b[1])),lamps:LAMPS,spots:SPOT,free:(x,y)=>free(x,y,.05),plaza:PLAZA,roofs:s.roofs,chimneys3d:s.chim,doors:s.doors,
   // ground for the winter layers: bare(x,y) = what is painted over the ground tile there (nothing, a shadow, something:
   // a house, tree, fence, field, water), kind(x,y) = what the ground is; trees [x,y,scale,pine] and bushes for their snow caps
@@ -431,7 +467,7 @@ meta.fest={posidelki:posidelki({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],windo
    return isLane(tx,ty)&&fx>.18&&fx<.82&&fy>.18&&fy<.82?'lane':'grass'},
   trees:trees.map(t=>[t[0],t[1],t[2],t[4]==='pine']),bushes:BUSHES,
   edge:(x,y)=>{const [sx,sy]=scr(P(x,y));return Math.max(0,Math.min(1,sx/170,(W-sx)/170,sy/150,(H-sy)/150))},   // 0 at the frame .. 1 past the edge shade
-  wells:WELLS,clear:(x,y,z,r)=>clearOfButtons(T2W(x,y,z),r),walk:(()=>{const n=meta.walk.nodes,e=meta.walk.edges,t=i=>toTile(n[2*i],n[2*i+1]),out=[];for(let i=0;i<e.length;i+=2)out.push([...t(e[i]),...t(e[i+1])]);return out})(),avoid:opts.badge?[[opts.badge[0]/.75,opts.badge[1]/.75,opts.badge[2]/.75,opts.badge[3]/.75].map((v,i)=>i%2?(v-OY)/K:(v-OX)/K)]:[],ground:(x,y)=>!inWater(x,y)&&(!isRoad(x,y)||isPlaza(x,y)),stalls:STALL_BOXES,
+  wells:WELLS,clear:(x,y,z,r)=>clearOfButtons(T2W(x,y,z),r),walk:(()=>{const n=ROAD_WALK.nodes,e=ROAD_WALK.edges,t=i=>toTile(n[2*i],n[2*i+1]),out=[];for(let i=0;i<e.length;i+=2)out.push([...t(e[i]),...t(e[i+1])]);return out})(),avoid:opts.badge?[[opts.badge[0]/.75,opts.badge[1]/.75,opts.badge[2]/.75,opts.badge[3]/.75].map((v,i)=>i%2?(v-OY)/K:(v-OX)/K)]:[],ground:(x,y)=>!inWater(x,y)&&(!isRoad(x,y)||isPlaza(x,y)),stalls:STALL_BOXES,
   // trees stand in front of things too: crowns as tall boxes
   tall:occupied.filter(r=>r.h>=20).map(r=>({r:[r[0],r[1],r[2],r[3]],h:r.h})).concat(trees.map(t=>({r:[t[0]-.3,t[1]-.3,t[0]+.3,t[1]+.3],h:80*t[2]})))};
  // Focused art previews skip expensive unrelated festival searches; normal builds always include every layer.
@@ -442,12 +478,18 @@ meta.fest={posidelki:posidelki({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],windo
  meta.fest.stages=villageStages(festV);   // «Праздник 1/4…4/4»: the village fund's plaza decor, shown by stage (not a calendar festival)
  // «Контрастный режим» (UI_RULES §16): vector path edges over the art, a game layer shown only in that mode (contrast_paths.js)
  meta.contrast_paths=contrastPaths(festV)}
+// the game's walk graph: these roads, the meadow paths (kept off every season's decorations), and no figure where what stands
+// in front of it covers it (walk.js covered)
+// the gate's posts stand on the ground of the game's paths (the festival layers were placed without them)
+const GATE_POSTS=[GATE_NEAR,[GATE_NEAR[0]+GATE_SPAN,GATE_NEAR[1]-GATE_SPAN/2]].map(([X,Y])=>toTile(X,Y)).map(([x,y])=>({r:[x-.15,y-.15,x+.15,y+.15],tag:'gate post',h:74}));
+meta.walk=buildWalk({...WALK_BASE,occupied:[...WALK_BASE.occupied,...GATE_POSTS],cover:meta.cover,meadow:2,avoid:FEST_FOOTPRINTS.flat()});
 {const corners=[];for(const [x,y] of [[CART[0],CART[1]],[CART[2],CART[1]],[CART[2],CART[3]],[CART[0],CART[3]]])for(const z of [0,64])corners.push(scr(P(x,y,z)).map(v=>v*.75));
  const xs=corners.map(c=>c[0]),ys=corners.map(c=>c[1]);
  meta.merchant={svg:merchantCart({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],box:CART}),figure:magpieSvg(),
   cart:[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)].map(Math.round),foot:toWorld(...MAGPIE).map(Math.round)}}
 // construction (build.js): stages of the sites and the stalls of the rows, anchored to this render
-meta.build=buildArt({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],sites:SITES,slots:STALL_SLOTS});
+meta.build=buildArt({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],sites:SITES,slots:STALL_SLOTS,
+ inSight:([X,Y])=>!covered(meta.cover,X,Y),freeAt:([X,Y])=>{const [x,y]=toTile(X,Y);return free(x,y,.1)&&!inWater(x,y)}});
 meta.build.figures=crewSvgs();
 meta.residents=residentSvgs();
 meta.guests=guestSvgs();   // the village guests (guests.js): inline in app.js VILLAGE_VISITOR_FIGURES

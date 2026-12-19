@@ -109,6 +109,13 @@ def test_live_layers_match_app():
     x0, y0, w, h = g["board_box"]
     assert nx < x0 and x0 + w < fx + 6 and y0 + h < max(ny, fy), g
     assert (WORK / "a" / "gate_board.svg").read_text(encoding="utf-8").count('class="vg-hit"') == 1
+    # the whole arch once more as the game's layer (gate.js archSvg): the generated drawing, over the posts, at the arch's depth
+    marker = "const VILLAGE_GATE_ARCH="
+    arch, _ = json.JSONDecoder().raw_decode(app[app.index(marker) + len(marker):])
+    assert arch["svg"] == (WORK / "a" / "gate_arch.svg").read_text(encoding="utf-8"), "app.js VILLAGE_GATE_ARCH: build_village.py --sync-app"
+    assert arch["box"] == g["arch_pct"] and arch["depth"] == g["arch_depth"], (arch["box"], arch["depth"])
+    ax, ay, aw, ah = (v * k for v, k in zip(arch["box"], (24, 18, 24, 18)))
+    assert ax < nx and fx < ax + aw and ay < y0 and max(ny, fy) < ay + ah and fy < arch["depth"] * 18 < ny, (arch, g)
 
 
 if __name__ == "__main__":

@@ -127,16 +127,26 @@ def test_app_uses_generated_graph():
 
 
 def test_contrast_edges_follow_the_paths():
+    import audit_village
     walk, _ = _load()
+    occ = audit_village.occluders(json.loads((OUT / "manifest.json").read_text(encoding="utf-8")))
     svg = (OUT / "village-contrast-paths.svg").read_text(encoding="utf-8")
     a, _, _, d, e, f = map(float, re.search(r"matrix\(([^)]*)\)", svg).group(1).split())
     segs = [tuple(map(float, m)) for m in re.findall(r"M(-?[\d.]+) (-?[\d.]+)L(-?[\d.]+) (-?[\d.]+)", svg)]
     assert len(segs) > 100, "the layer has path edges"
+    hidden = 0
     for x0, y0, x1, y1 in segs:
         mx, my = a * (x0 + x1) / 2 + e, d * (y0 + y1) / 2 + f
         if mx < 80 or mx > 2320 or my > 1700:   # roads leave the world past the last node of the graph
             continue
-        assert nearest_point(walk, mx, my)[4] < 40, ("path edge away from the walked roads", round(mx), round(my))
+        # a stretch of road behind tree crowns or a house is painted (and outlined) but not walked: a figure there would be
+        # drawn over what stands in front of it (walk.js covered)
+        if any(audit_village.covered_columns(poly, base, (mx, my)) >= audit_village.MIN_COLUMNS for _, _, poly, base, _ in occ):
+            hidden += 1
+            continue
+        # 50: a road junction behind a crown is walked round on the open grass beside it (walk.js bends)
+        assert nearest_point(walk, mx, my)[4] < 50, ("path edge away from the walked roads", round(mx), round(my))
+    assert hidden < len(segs) / 10, ("most outlined road is walked", hidden, len(segs))
 
 
 if __name__ == "__main__":

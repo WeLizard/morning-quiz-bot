@@ -10,7 +10,7 @@ export const MENU=[
  {id:'farm',title:'Хозяйство',items:[['orders','orders','Заказы'],['inventory','shop','Склад'],['team','tractor','Команда'],['land','home','Участок'],['calling','calling','Призвание','calling'],['farm-rewards','gift','Награды','farmRewards']]},
  {id:'production',title:'Производство',items:[['production','workshop','Мастерские'],['orchard','orchard','Сад'],['dyeworks','dyed_linen','Красильня','dyeworks']]},
  {id:'outside',title:'За околицей',art:true,items:[['forest','forest','Лес'],['lake','lake','Озеро'],['fields','tractor','Поля'],['plantations','grape','План\u00adтации','plantations'],['expeditions','woad','Экспе\u00adдиции'],['cooperative','tractor','Коопе\u00adратив']]},
- {id:'village',title:'Деревня и соседи',items:[['village','coin','Деревня'],['neighbors','friends','Соседи'],['festival','coin','Праздник','festival']]},
+ {id:'village',title:'Деревня и соседи',items:[['village','coin','Деревня'],['tavern','pie','Трактир','tavern'],['neighbors','friends','Соседи'],['festival','coin','Праздник','festival']]},
  {id:'info',title:'Сведения',items:[['secrets','discovery','Находки'],['journal','journal','Журнал']]}
 ];
 // Every tab a menu item can open. Settings live in ⚙, the object list behind 🔍, the arbor and objects on the map.
@@ -37,6 +37,7 @@ export function menuSections(f={}){
   cooperative:f.coopStatus||'',
   plantations:f.plantationsLocked?`С ${f.plantationsLocked} ур.`:f.plantationHectares?`${f.plantationHectares} га`:'',
   village:'',
+  tavern:f.tavern||'',
   neighbors:f.requests?`ждут ответа: ${f.requests}`:'',
   festival:f.festival||'',
   secrets:f.secretsTotal?`${f.secretsFound||0} из ${f.secretsTotal}`:'',

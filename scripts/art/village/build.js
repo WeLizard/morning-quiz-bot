@@ -259,6 +259,18 @@ export function buildArt(V) {
   crew.stalls[0] = [895, 1003];
   crew.stalls[1][1] += 24;
   crew.stalls[2] = [1091, 963];
+  // a crew foot that what stands in front of it would cover (a crown, a haystack, the rows themselves) steps out to the
+  // nearest free ground in sight (V.inSight / V.freeAt, world units; walk.js covered), apart from the other two of its crew
+  // as the game keeps figures apart (app.js villageRoamCrowds: 48×60 phone boxes 8 px apart, phone scale 2/3)
+  const apart = (o, q) => Math.abs(o[0] - q[0]) * 2 / 3 >= 56 || Math.abs(o[1] - q[1]) * 2 / 3 >= 68;
+  if (V.inSight) for (const id of Object.keys(crew)) crew[id] = crew[id].reduce((done, p, i, all) => {
+    const ok = q => V.inSight(q) && V.freeAt(q) && [...done, ...all.slice(i + 1)].every(o => apart(o, q));
+    if (!ok(p)) for (let r = 6, hit = null; r <= 120 && !hit; r += 6) for (let a = 0; a < 24 && !hit; a++) {
+      const q = [Math.round(p[0] + r * Math.cos(a * Math.PI / 12)), Math.round(p[1] + r * Math.sin(a * Math.PI / 12))];
+      if (ok(q)) { hit = q; p = q }
+    }
+    return [...done, p];
+  }, []);
 
   // ---------------- the stalls of the rows: one per place, closed and open ----------------
   const stalls = {};

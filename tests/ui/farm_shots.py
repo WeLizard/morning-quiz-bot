@@ -22,6 +22,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots goods     # «Призвания», stage 2: «Своё изделие», the storehouse, the carved frames
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots build     # village construction: «?», «Помочь бригаде», the open tavern
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots fair      # the weekend fair and the tray of the day (stand up on a Sat/Sun, --date)
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots village   # the square, the gate arch with walkers, a resident's step, hover names
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -29,7 +30,8 @@ in a second browser context, makes the two farms neighbours and sets both up thr
 Every scenario runs at the sizes of AGENTS.md (360x780 and 384x832 with the Telegram top inset of 48 px, 375x812, 390x844,
 1280x800), day and night, and prints the page errors at the end.  The dev player logs in by itself.  A scenario is a function
 ``scenario_<name>(page, tag, full)``; ``full`` is true for the sizes where the whole flow is played.
-Needs Playwright for Python and Chromium (FARM_SHOTS_CHROMIUM or the Playwright default).
+Needs Playwright for Python and a Chromium: FARM_SHOTS_CHROMIUM, else ui_check.browser finds one (the Playwright default,
+the newest cached headless shell, Edge, Chrome).
 """
 import argparse
 import json
@@ -42,6 +44,7 @@ from collections import Counter
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+from ui_check import browser as launch_browser
 
 SIZES = [((360, 780), True), ((384, 832), True), ((375, 812), False), ((390, 844), False), ((1280, 800), False)]
 FULL = {(390, 844), (1280, 800)}
@@ -1881,6 +1884,57 @@ def scenario_build(page, tag, full):
         print(tag, 'build: tavern toast', farm_state(page)['village_build']['tavern']['toast'])
 
 
+def scenario_village(page, tag, full):
+    """The village after the walk audit (owner 2026-12-19): the whole square; close-ups at 3× of the gate arch (the village's own
+    layer at the arch's depth) with a figure behind it and one in front, of a strolling resident stopped on a footfall (the
+    waddle) and, on a computer, of the name over a place's icon under the pointer."""
+    _village(page)
+    shot(page, 'village', tag)
+    ctx = page.context.browser.new_context(viewport=page.viewport_size, device_scale_factor=3, storage_state=page.context.storage_state())
+    try:
+        p3 = ctx.new_page()
+        p3.goto(page.url, wait_until='load')
+        p3.wait_for_timeout(2500)
+        _village(p3)
+
+        def clip(box, mx, my, name):
+            vw, vh = page.viewport_size['width'], page.viewport_size['height']
+            x0, y0 = max(0, box['x'] - mx), max(0, box['y'] - my)
+            x1, y1 = min(vw, box['x'] + box['width'] + mx), min(vh, box['y'] + box['height'] + my)
+            if x1 > x0 and y1 > y0:
+                p3.screenshot(path=str(OUT / f'village-{name}-{tag}.png'), clip=dict(x=x0, y=y0, width=x1 - x0, height=y1 - y0))
+
+        # two copies of the player at the depth the game gives a walker: behind the arch on the road and in front of it
+        p3.evaluate("""() => { const w = document.querySelector('.village-world'), src = document.querySelector('.village-player');
+          for (const [X, Y] of [[1190, 1462], [1222, 1506]]) { const p = src.cloneNode(true), y = Y / 18; p.classList.remove('is-walking');
+            p.style.left = X / 24 + '%'; p.style.top = y + '%'; p.style.zIndex = String(10 + Math.round(y * 10)); w.append(p); }
+          document.querySelector('.village-gate').scrollIntoView({block: 'center', inline: 'center'}); }""")
+        p3.wait_for_timeout(600)
+        clip(p3.locator('.village-arch').bounding_box(), 60, 40, 'gate')
+        # a strolling resident stopped as it lands on a foot: the body leans round the feet
+        got = p3.evaluate("""() => { for (const b of document.querySelectorAll('[data-resident-mode=roaming]')) {
+            const w = b.querySelector('.village-walker'), anims = b.getAnimations({subtree: true}); anims.forEach(a => a.pause());
+            for (let t = anims[0].currentTime, end = t + 60000; t < end; t += 20) { anims.forEach(a => a.currentTime = t);
+              if (Math.abs(parseFloat(getComputedStyle(w).rotate) || 0) > 3.3) { b.scrollIntoView({block: 'center', inline: 'center'});
+                return b.dataset.villageNpc; } }
+            anims.forEach(a => a.play()); } return null; }""")
+        if got:
+            p3.wait_for_timeout(400)
+            clip(p3.locator(f'[data-village-npc="{got}"]').bounding_box(), 40, 30, 'stroll')
+        print(tag, 'village: stopped on a footfall', got)
+        if page.viewport_size['width'] >= 1024:      # the pointer names a place's icon (owner: the market's icon showed nothing)
+            icon = p3.locator('[data-village-place="market"]')
+            icon.scroll_into_view_if_needed()
+            icon.hover()
+            p3.wait_for_timeout(400)
+            name = p3.locator('.village-hover-name')
+            print(tag, 'village: hover over the market icon', repr(name.inner_text()) if name.is_visible() else None)
+            box = icon.bounding_box()
+            clip({'x': box['x'], 'y': box['y'] - 40, 'width': box['width'], 'height': box['height'] + 40}, 90, 20, 'hover')
+    finally:
+        ctx.close()
+
+
 def scenario_fair(page, tag, full):
     """«Ярмарка выходного дня» on the built field and the tray of the day (owner 2026-12-13): the «?» over the field, Kaya's
     contest with the judges' favourites, an entry, the board; the tavern's tray of the day with the server's conditions."""
@@ -2097,8 +2151,9 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     errors = []
     with sync_playwright() as pw:
-        exe = os.getenv('FARM_SHOTS_CHROMIUM')
-        browser = pw.chromium.launch(headless=True, **({'executable_path': exe} if exe else {}))
+        browser = launch_browser(pw, 'FARM_SHOTS_CHROMIUM')
+        if browser is None:
+            sys.exit('farm_shots: no Chromium starts (set FARM_SHOTS_CHROMIUM or install a Playwright browser)')
         page = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(args.base + '/app', wait_until='load')

@@ -2,6 +2,8 @@
 
     python scripts/art/village/build_village.py                 # -> .local/village-generator/out/ (preview only)
     python scripts/art/village/build_village.py --install       # also writes qw_farm/static/village.svg (owner approval first)
+    python scripts/art/village/build_village.py --sync-app      # only copies the last build's walk graph, crew points and house
+                                                                # tap shapes into qw_farm/static/app.js (no art changes)
 
 Outputs in --out:
     world.png      the 3200x2400 painted world (lossless, for previews and the pixel hash)
@@ -18,6 +20,7 @@ import base64
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -114,7 +117,9 @@ def manifest(meta: dict) -> dict:
         # the «Ферма» board = the DOM button (app.js VILLAGE_GATE_SIGN / VILLAGE_GATE_BOARD): its art and box come from here
         "gate_board": {"posts": [[round(x, 1), round(y, 1)] for x, y in meta["gate_art"]["posts"]],
                  "board_box": meta["gate_art"]["board"]["box"], "board_pct": meta["gate_art"]["board"]["pct"],
-                 "lantern": meta["gate_art"]["lantern"]},
+                 "lantern": meta["gate_art"]["lantern"],
+                 # the whole arch once more as the game's layer at the arch plane's depth (app.js VILLAGE_GATE_ARCH, gate.js archSvg)
+                 "arch_pct": meta["gate_art"]["arch"]["pct"], "arch_depth": meta["gate_art"]["arch"]["depth"]},
         "spots": {k: pc(x, y - 26) for k, (x, y) in meta["spots"].items()},
         "hall": pc(*meta["hall"]),
         "gate": pc(meta["gate"][0], meta["gate"][1] - 70),
@@ -122,6 +127,10 @@ def manifest(meta: dict) -> dict:
         # construction (build.js, FARM_VILLAGE_CONSTRUCTION.md §6): sites by id — caption point (% of the world), boxes of the stage
         # pieces and the crew's foot points (world units); the stalls of the rows — owner, place (tiles) and boxes
         "sites": {s["id"]: {"label": s["label"], "sign": pc(*s["at"])} for s in meta["sites"]},
+        # tap areas (app.js VILLAGE_HOUSES): each building's screen silhouette, world units
+        "houses": {h["id"]: [u(x, y) for x, y in h["poly"]] for h in meta["houses"]},
+        # what can stand in front of a figure (walk.js covered): silhouettes, tall boxes, tree crowns — world units
+        "cover": meta["cover"],
         "build": {"boxes": meta["build"]["boxes"], "crew": meta["build"]["crew"]},
         "stalls": meta["build"]["stalls"],
         # the peddler (merchant.js): cart layer box and the magpie's foot point, world units
@@ -167,7 +176,7 @@ def build(out: Path, install: bool = False) -> dict:
     (out / "world.png").write_bytes(png)
     (out / "village.svg").write_text(svg, encoding="utf-8", newline="")
     (out / "walk_check.json").write_text(json.dumps({"graph": res["meta"]["walk"]["debug"], "blockers": res["meta"]["walk_blockers"],
-                                                     "dropped": res["meta"]["walk"]["dropped"]}, ensure_ascii=False), encoding="utf-8")
+                                                     "dropped": res["meta"]["walk"]["dropped"], "kept_covered": res["meta"]["walk"]["kept_covered"], "kept_at": res["meta"]["walk"]["kept_at"], "bent": res["meta"]["walk"]["bent"]}, ensure_ascii=False), encoding="utf-8")
     (out / "player.svg").write_text(res["meta"]["player"], encoding="utf-8", newline="")
     (out / "village-merchant.svg").write_text(res["meta"]["merchant"]["svg"], encoding="utf-8", newline="")
     (out / "build").mkdir(exist_ok=True)   # construction pieces one by one (previews) and the sprite the game uses
@@ -195,6 +204,7 @@ def build(out: Path, install: bool = False) -> dict:
         (out / "santa-guests.svg").write_text(guests["svg"], encoding="utf-8", newline="")
         (out / "santa-guests.json").write_text(json.dumps({k: v for k, v in guests.items() if k != "svg"}, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "gate_board.svg").write_text(res["meta"]["gate_art"]["board"]["svg"], encoding="utf-8", newline="")
+    (out / "gate_arch.svg").write_text(res["meta"]["gate_art"]["arch"]["svg"], encoding="utf-8", newline="")
     # «Контрастный режим» path edges (contrast_paths.js): a vector layer of the game, qw_farm/static/village-contrast-paths.svg
     (out / "village-contrast-paths.svg").write_text(res["meta"]["contrast_paths"]["svg"], encoding="utf-8", newline="")
     (out / "manifest.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -226,11 +236,60 @@ def build(out: Path, install: bool = False) -> dict:
     return hashes
 
 
+APP_JS = ROOT / "qw_farm" / "static" / "app.js"
+
+
+def sync_app(man: dict, out: Path = DEFAULT_OUT) -> list[str]:
+    """Copy what app.js must hold verbatim from the generator (test_walk.py, test_reproducible.py, audit_village.py compare
+    them): the walk graph, the construction boxes and crew foot points, the houses' tap silhouettes, the gate arch layer.
+    Which house opens what (the second field of VILLAGE_HOUSES) is decided in app.js and stays. Returns the names of the
+    constants it changed."""
+    with open(APP_JS, encoding="utf-8", newline="") as f:
+        src = f.read()
+    j = lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
+    changed = []
+
+    def span(name: str) -> tuple[int, int]:
+        a = src.index(f"const {name}=")
+        return a, src.index(";\n", a)
+
+    def put(name: str, text: str) -> None:
+        nonlocal src
+        a, b = span(name)
+        if src[a:b] != text:
+            src = src[:a] + text + src[b:]
+            changed.append(name)
+
+    w = man["walk"]
+    put("VILLAGE_WALK", f"const VILLAGE_WALK={{n:{j(w['nodes'])},e:{j(w['edges'])},a:{j(w['anchors'])},z:{j(w['areas'])}}}")
+    a, b = span("VILLAGE_BUILD")
+    build = json.loads(src[a + len("const VILLAGE_BUILD="):b])
+    build["boxes"], build["crew"] = man["build"]["boxes"], man["build"]["crew"]
+    put("VILLAGE_BUILD", "const VILLAGE_BUILD=" + j(build))
+    a, b = span("VILLAGE_HOUSES")
+    houses = re.findall(r"\['([^']+)','([^']+)',\[\[", src[a:b])
+    missing = [hid for hid, _ in houses if hid not in man["houses"]]
+    assert not missing, f"app.js VILLAGE_HOUSES names houses the generator no longer has: {missing}"
+    put("VILLAGE_HOUSES", "const VILLAGE_HOUSES=[" + ",".join(f"['{hid}','{to}',{j(man['houses'][hid])}]" for hid, to in houses) + "]")
+    g = man["gate_board"]
+    put("VILLAGE_GATE_ARCH", "const VILLAGE_GATE_ARCH=" + j({"svg": (out / "gate_arch.svg").read_text(encoding="utf-8"),
+                                                          "box": g["arch_pct"], "depth": g["arch_depth"]}))
+    if changed:
+        with open(APP_JS, "w", encoding="utf-8", newline="") as f:
+            f.write(src)
+    return changed
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--install", action="store_true", help="write qw_farm/static/village.svg (only after the owner approved the preview)")
+    ap.add_argument("--sync-app", action="store_true", help="copy the last build's walk graph, crew points and house shapes into app.js")
     a = ap.parse_args()
+    if a.sync_app:
+        man = json.loads((a.out / "manifest.json").read_text(encoding="utf-8"))
+        print("app.js:", ", ".join(sync_app(man, a.out)) or "already in sync")
+        return
     print(json.dumps(build(a.out, a.install), indent=1))
 
 

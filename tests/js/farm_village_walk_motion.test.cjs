@@ -4,7 +4,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const app=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/app.js'),'utf8');
 const value=name=>{const i=app.indexOf(`const ${name}=`);return eval('('+app.slice(app.indexOf('=',i)+1,app.indexOf(';\n',i))+')');};
 const W=value('VILLAGE_WALK'),N=W.n.length/2;
-const src=app.slice(app.indexOf('// Walk graph helpers'),app.indexOf('function villageBindWorld'));
+const src=app.slice(app.indexOf('// Walk graph helpers'),app.indexOf('function villageBindWorld'))+'\n'+app.slice(app.indexOf('function villageDepth('),app.indexOf('\n',app.indexOf('function villageDepth(')));
 
 // Harness: fake DOM + manual frame clock around the sliced functions.
 function make({reduced=false}={}){

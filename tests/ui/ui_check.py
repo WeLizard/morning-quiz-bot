@@ -188,15 +188,28 @@ ZONE_SCANNER = r"""
 """
 
 
-def browser(playwright):
-    errors = []
-    executable = os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH')
-    candidates = ([{'executable_path': executable}] if executable else [])
-    for options in [*candidates, {}, {'channel': 'msedge'}, {'channel': 'chrome'}]:
+def cached_shells():
+    """Headless shells in the Playwright cache, newest build first: the installed Playwright may want a build that is not
+    there (it asked for 1200 while the cache had 1248), and a newer shell drives it fine."""
+    cache = os.environ.get('PLAYWRIGHT_BROWSERS_PATH')
+    if not cache:
+        return []
+    found = [p for p in Path(cache).glob('chromium_headless_shell-*/*/chrome-headless-shell*')
+             if p.is_file() and p.suffix in ('', '.exe')]
+    return sorted(found, key=lambda p: int(p.parts[-3].rsplit('-', 1)[-1]), reverse=True)
+
+
+def browser(playwright, *env_names):
+    """Chromium for the UI checks and farm_shots.py: an executable named in env_names or PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    the Playwright default, the newest cached headless shell, then Edge and Chrome. None when nothing starts."""
+    named = [os.environ.get(name) for name in (*env_names, 'PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH')]
+    candidates = [{'executable_path': exe} for exe in named if exe]
+    candidates += [{}, *({'executable_path': str(exe)} for exe in cached_shells()), {'channel': 'msedge'}, {'channel': 'chrome'}]
+    for options in candidates:
         try:
             return playwright.chromium.launch(**options)
-        except Exception as error:  # noqa: BLE001 - try the next installed browser
-            errors.append(str(error).splitlines()[0])
+        except Exception:  # noqa: BLE001 - try the next installed browser
+            continue
     return None
 
 

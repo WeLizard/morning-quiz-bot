@@ -41,6 +41,7 @@ export function festKit(V, name) {
     for (let i = 0; i <= n; i++) { const qx = ax + (bx - ax) * i / n, qy = ay + (by - ay) * i / n; if (qx > x - m && qx < x + w + m && qy > y - m && qy < y + d + m) return true }
     return false });
   const taken = [], sils = [], small = tall.filter(o => !houses.some(hs => hs.fp[0] > o.r[0] - .01 && hs.fp[2] < o.r[2] + .01 && hs.fp[1] > o.r[1] - .01 && hs.fp[3] < o.r[3] + .01));
+  V.footprints?.push(taken);   // the village keeps its meadow paths off every season's decorations (walk.js V.avoid)
   const place = ({w, d, h, near, area = V.plaza, cover = .2, button = 80, margin = .1, path = .1, what}) => {
     const cands = [];
     for (let x = area[0]; x <= area[2] - w; x += .25) for (let y = area[1]; y <= area[3] - d; y += .25) {

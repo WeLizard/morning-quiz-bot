@@ -46,6 +46,24 @@ function boardInto(ctx, L, night) {
 }
 
 // Background part. `s` draws on the world canvas; ctx is its context (any transform, restored on exit).
+// The game draws the arch once more as its own layer (archSvg, app.js VILLAGE_GATE_ARCH) stacked at DEPTH: the ground of the
+// arch plane in the middle of the road, world units. A figure walking out through the gate is then behind the beam on the
+// village side and in front of it past the gate, as figures are stacked among themselves (app.js villageDepth).
+export const DEPTH = +(NEAR[1] - SPAN / 4).toFixed(1);
+
+/** What of the arch can stand in front of a figure (village.js meta.cover, walk.js covered), world units: the two posts
+ *  (their ground: the foot) and the beam (its ground: the line of the arch plane, `line`). `depth`: the game stacks them
+ *  as one layer at that depth, so a figure on the road through the gate is drawn right; grass paths keep away anyway. */
+export function gateCover() {
+  const post = u => { const p = W(u, 0); return {id: `gate post ${u ? 'far' : 'near'}`, base: +(p.y + 1).toFixed(1), depth: DEPTH,
+    poly: [[p.x - 4, p.y + 1], [p.x + 4, p.y + 1], [p.x + 4, p.y - POST_H - 2], [p.x - 4, p.y - POST_H - 2]].map(q => q.map(v => +v.toFixed(1)))} };
+  const top = [], low = [];
+  for (let u = -3; u <= SPAN + 13; u += 4) { const h = u <= SPAN ? archH(u) : BEAM_H - 1; top.push(W(u, h + 4)); low.unshift(W(u, h - 4)) }
+  const far = W(SPAN + 13, 0);
+  return [post(0), post(SPAN), {id: 'gate beam', base: null, depth: DEPTH, line: [NEAR[0] - 3, NEAR[1] + 1.5, far.x, far.y].map(v => +v.toFixed(1)),
+    poly: [...top, ...low].map(p => [+p.x.toFixed(1), +p.y.toFixed(1)])}];
+}
+
 export function paintGate(s, ctx, scale) {
   const L = layout();
   ctx.save(); ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -74,14 +92,37 @@ export function paintGate(s, ctx, scale) {
     const a = W(u, archH(u) - 1.5), b = W(u, BOARD_TOP);
     s.line(a.x, a.y, b.x, b.y, '#4e3a27', 1.1); s.ellipse(a.x, a.y + 1, 1.3, 1.3, '#4e3a27');
   }
-  // lantern hanging from the beam end, like the one on the farm's name sign
+  // lantern hanging from the beam end, like the one on the farm's name sign (a group of its own in the game's layer: at night
+  // the layer hides it, so the lit glass of the night lights shows, archSvg)
+  ctx.group?.('vga-lantern');
   const lu = SPAN + 10, h0 = W(lu, BEAM_H - 1), lt = W(lu, BEAM_H - 7);
   s.line(h0.x, h0.y, lt.x, lt.y, '#4e3a27', 1);
   const ly = lt.y + 6, lx = lt.x;
   s.poly([{x: lx - 4, y: ly - 6}, {x: lx + 4, y: ly - 6}, {x: lx + 3.5, y: ly + 4}, {x: lx - 3.5, y: ly + 4}], '#d9c58c', '#4e3a27', 1);
   s.poly([{x: lx - 5.5, y: ly - 6}, {x: lx, y: ly - 10}, {x: lx + 5.5, y: ly - 6}], '#4e3a27');
+  ctx.end?.();
   ctx.restore();
   return {lantern: [Math.round(lx), Math.round(ly - 1)], posts: foot.map(p => [p.x, p.y])};
+}
+
+// The arch as the game's layer: everything paintGate paints (posts, beam, chains, lantern, tufts), recorded as SVG with the
+// same calls, so it lies exactly on the painted arch. At night it takes the colour of the .vn-tint overlay at the gate's
+// height through its own colour matrix (#vga-night), like the water wheel. Returns the SVG, its box in world units and in %.
+export function archSvg() {
+  const c = new SvgCtx('vga'), s = Object.create(FarmScene.prototype);
+  s.c = c;
+  paintGate(s, c, 1);
+  const x0 = Math.floor(NEAR[0] - 7), x1 = Math.ceil(NEAR[0] + SPAN + 18);
+  const y0 = Math.floor(W(SPAN, POST_H + 6).y), y1 = Math.ceil(NEAR[1] + 5);
+  // the tint (style.css .vn-tint: #16215ac2 at the top, #223a6cb0 at 55 %, #1b2f5cb8 at the bottom of the world) at mid-arch
+  const t = ((y0 + y1) / 2 / 1800 * 100 - 55) / 45, mix = (a, b) => a + (b - a) * t;
+  const a = mix(0xb0, 0xb8) / 255, rgb = [[0x22, 0x1b], [0x3a, 0x2f], [0x6c, 0x5c]].map(([p, q]) => mix(p, q) / 255 * a);
+  const k = +(1 - a).toFixed(3), o = rgb.map(v => +v.toFixed(3));
+  const svg = `<svg class="vga-art" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" aria-hidden="true" focusable="false">` +
+    `<defs><filter id="vga-night" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${k} 0 0 0 ${o[0]} 0 ${k} 0 0 ${o[1]} 0 0 ${k} 0 ${o[2]} 0 0 0 1 0"/></filter></defs>` +
+    `<g class="vga-paint">${c.svg()}</g></svg>`;
+  return {svg, box: [x0, y0, x1 - x0, y1 - y0], pct: [+(x0 / 24).toFixed(3), +(y0 / 18).toFixed(3), +((x1 - x0) / 24).toFixed(3), +((y1 - y0) / 18).toFixed(3)],
+    depth: +(DEPTH / 18).toFixed(3)};
 }
 
 // The button art: day and night boards in one SVG (CSS shows one), plus the transparent hit shape = the board,

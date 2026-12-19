@@ -12,6 +12,7 @@ class Node{
  append(...nodes){this.children.push(...nodes);}
  replaceChildren(...nodes){this.children=nodes;this.replaces++;}
  setAttribute(k,v){this.attrs[k]=v;}
+ addEventListener(type,fn){(this.listeners??={})[type]=fn;}
  focus(){this.focused=true;}
  getBoundingClientRect(){return {top:200,bottom:244,left:0,right:44,width:44,height:44};}
  querySelector(){return null;}
@@ -23,7 +24,7 @@ function setup(){
  const S={me:{id:'own',is_owner:true,orders:[{id:'one',npc:'Филиныч',title:'Чай',needs:{tea:2},coins:100,xp:10}],inventory:{tea:2},market:{}},farm:{id:'guest'},tab:'orders',catalog:{market:{tastes:{'Филиныч':['tea'],'Агата':['bread']}}},village:null};
  nodes.set('farm-canvas',new Node('canvas'));nodes.set('panel-content',new Node('div'));nodes.set('panel-head',new Node('div'));const sheetFocus=new Node('section'),title=new Node('h2');nodes.get('panel-content').querySelector=()=>sheetFocus;nodes.get('panel-head').querySelector=()=>title;
  // General village fixtures have no active Horseman; its active flow is covered by farm_horseman.test.cjs.
- const ctx={S,AVATARS:{},cashBonusText:()=>'',clearOfHeader:(r,h,gap=8)=>r.top>=h.bottom+gap||r.right<=h.left||r.left>=h.right,horsemanDisplay:()=>null,now:()=>0,own:()=>S.me?.is_owner===true,openDashaGame:()=>calls.push('open-dasha'),openOlegGame:()=>calls.push('open-oleg'),dashaReasonText:reason=>({level:'Игра открывается с 3 уровня.',daily_limit:'Лимит ставок 200 монет в день исчерпан.',pending_payout:'Выигрыш ожидает места на балансе.',earned_balance:'Для ставки нужны заработанные монеты.',wallet_limit:'Баланс монет достиг предела.',active:'Раунд уже начат — выбери стаканчик.'}[reason]||'Игра сейчас недоступна.'),document:{activeElement:null,body:{classList:{toggle:(k,v)=>v?bodyClasses.add(k):bodyClasses.delete(k),add:k=>bodyClasses.add(k),remove:k=>bodyClasses.delete(k),contains:k=>bodyClasses.has(k)}},querySelector:()=>area},
+ const ctx={S,AVATARS:{},cashBonusText:()=>'',clearOfHeader:(r,h,gap=8)=>r.top>=h.bottom+gap||r.right<=h.left||r.left>=h.right,horsemanDisplay:()=>null,now:()=>0,own:()=>S.me?.is_owner===true,openDashaGame:()=>calls.push('open-dasha'),openOlegGame:()=>calls.push('open-oleg'),dashaReasonText:reason=>({level:'Игра открывается с 3 уровня.',daily_limit:'Лимит ставок 200 монет в день исчерпан.',pending_payout:'Выигрыш ожидает места на балансе.',earned_balance:'Для ставки нужны заработанные монеты.',wallet_limit:'Баланс монет достиг предела.',active:'Раунд уже начат — выбери стаканчик.'}[reason]||'Игра сейчас недоступна.'),document:{createElementNS:(_ns,tag)=>new Node(tag),activeElement:null,body:{classList:{toggle:(k,v)=>v?bodyClasses.add(k):bodyClasses.delete(k),add:k=>bodyClasses.add(k),remove:k=>bodyClasses.delete(k),contains:k=>bodyClasses.has(k)}},querySelector:()=>area},
  $:id=>nodes.get(id),el:(tag,text,cls)=>{const n=new Node(tag);n.textContent=text;n.className=cls;return n;},icon:()=>new Node('svg'),
  button:(text,fn,cls,disabled)=>{const n=new Node('button');n.textContent=text;n.onclick=fn;n.disabled=disabled;return n;},
  scene:{setPaused:v=>pause.push(v),set:()=>calls.push('scene'),selected:'x',resize(){}},farmViewEpoch:4,requestAnimationFrame:fn=>fn(),
@@ -246,6 +247,16 @@ test('all eleven residents are native buttons with full-body art and preserve se
  assert.equal(agata.attrs['aria-pressed'],'true');assert.match(agata.attrs['aria-label'],/есть просьба/);
 });
 
+test('a tapped resident stops where the screen shows it, not where the clock says (the stroll pauses off screen)',()=>{
+ const h=setup();h.S.tab='village';
+ for(const name of Object.keys(figures))h.S.catalog.market.tastes[name]=[];
+ h.ctx.villageWalk=()=>{};h.ctx.villageGo=()=>{};h.ctx.syncVillageScene();
+ const b=AC(h).children.find(n=>n.dataset.villageNpc==='Филиныч'),cycle=parseFloat(b.style['--cycle']);
+ b.getAnimations=()=>[{animationName:b.style['--roam'],effect:{getComputedTiming:()=>({currentIteration:3,progress:.25})}}];
+ b.onclick({detail:1});
+ assert.equal(b.dataset.roam,'wait');
+ assert.ok(Math.abs(parseFloat(b.style['--d'])+.25*cycle)<.05,`stopped at a quarter of the cycle: ${b.style['--d']} of ${cycle}s`);
+});
 test('panel refresh retains focused service, open section and scroll position',()=>{
  const h=setup();h.ctx.openVillageTownHall();h.S.lastRenderedTab='village';h.S.lastRenderedVillageSheet=JSON.stringify(['townhall',null]);
  const oldService=new Node('details');oldService.dataset.villageService='Фонд и праздник';oldService.open=true;
@@ -327,6 +338,12 @@ test('drawn farm sign is the only native exit target and keyboard activation use
  const hit=gate.innerHTML.match(/class="vg-hit" d="M([^"]+)Z"/)[1].split('L').map(p=>p.split(' ').map(Number));assert.equal(hit.length,4);
  for(const [x,y] of hit)assert.ok(x>=left-.5&&x<=right+.5&&y>=top-.5&&y<=bottom+.5,'the board-shaped hit area fits the button box');
  const css=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/style.css'),'utf8');assert.match(css,/\.village-gate\{[^}]*min-width:44px;min-height:44px/);assert.match(css,/\.village-gate\{[^}]*background:transparent/);assert.match(css,/\.village-gate:focus-visible\{/);
+ // the arch is the village's own layer at the arch plane's depth, the board with it: a figure behind the gate goes under the beam
+ const arch=world.children.find(n=>n.className==='village-arch'),depth=vm.runInContext('VILLAGE_GATE_ARCH.depth',h.ctx),z=String(h.ctx.villageDepth(depth));
+ assert.ok(arch,'the arch layer');assert.equal(arch.attrs['aria-hidden'],'true');assert.match(arch.innerHTML,/^<svg class="vga-art"/);
+ assert.equal(arch.style.zIndex,z);assert.equal(gate.style.zIndex,z);assert.ok(Number(z)>h.ctx.villageDepth(depth-.2)&&Number(z)<h.ctx.villageDepth(depth+.2),'stacked among the figures');
+ assert.ok(world.children.indexOf(arch)<world.children.indexOf(world.children.find(n=>n.className==='village-actors')),'a figure at the same depth stands in front');
+ assert.doesNotMatch(css,/\.village-gate\{[^}]*z-index/,'the board is stacked by app.js, not above every figure');
  gate.onclick({detail:0});assert.equal(h.S.tab,'orders');
 });
 test('keyboard activation opens a resident at once, mouse click walks first and then opens',()=>{
@@ -400,9 +417,11 @@ test('a disabled errand delivery says what is missing',()=>{
 test('static targets stack above wandering residents and their approach routes remain clear',()=>{
  const css=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/style.css'),'utf8');
  const z=re=>Number((css.match(re)||[])[1]);
- const zNpc=z(/\.village-npc,\.village-townhall\{[^}]*?z-index:(\d+)/),zNpcSel=z(/\.village-npc\[aria-pressed=true\]\{z-index:(\d+)/),zPlaces=z(/\.village-places\{[^}]*?z-index:(\d+)/),zGate=z(/\.village-gate\{[^}]*?z-index:(\d+)/),zSign=z(/\.village-place\{z-index:(\d+)/),zGuest=z(/\.village-visitor\{z-index:(\d+)/);
- for(const v of [zNpc,zNpcSel,zPlaces,zGate,zSign,zGuest])assert.ok(Number.isFinite(v),'z-index parsed');
- assert.ok(zPlaces>Math.max(zNpc,zNpcSel),'place layer above every resident');assert.ok(zGate>Math.max(zNpc,zNpcSel),'gate above every resident');assert.ok(zSign>zGuest,'signs above wandering guests inside their layer');
+ const zNpc=z(/\.village-npc,\.village-townhall\{[^}]*?z-index:(\d+)/),zNpcSel=z(/\.village-npc\[aria-pressed=true\]\{z-index:(\d+)/),zPlaces=z(/\.village-place,\.village-site\{z-index:(\d+)/),zSign=zPlaces,zGuest=z(/\.village-visitor\{z-index:(\d+)/);
+ for(const v of [zNpc,zNpcSel,zPlaces,zSign,zGuest])assert.ok(Number.isFinite(v),'z-index parsed');
+ // the gate board is part of the arch and stacks at its depth among the figures (the test of the drawn farm sign)
+ assert.ok(zPlaces>Math.max(zNpc,zNpcSel),'place layer above every resident');assert.ok(zSign>zGuest,'signs above wandering guests inside their layer');
+ const {ctx:dctx}=setup();assert.ok(zPlaces>vm.runInContext('villageDepth(100)',dctx),'signs above the nearest walking figure');
  const {ctx}=setup(),W=1600,H=1200,scale=W/2400;
  const board=vm.runInContext('VILLAGE_GATE_BOARD',ctx),places=vm.runInContext('VILLAGE_PLACES',ctx);
  const targets=[{id:'gate',x:board[0]*W/100,y:board[1]*H/100,hw:Math.max(22,board[2]*W/200),hh:Math.max(22,board[3]*H/200)}].concat(places.map(p=>({id:p[0],x:p[3]*W/100,y:p[4]*H/100,hw:22,hh:22})));
@@ -449,7 +468,7 @@ test('construction leaves a gap between its workers and nearby buttons at phone 
   });
   for(const a of crew)for(const b of [...targets,...crew,...plaques]){
    if(a===b)continue;
-   assert.ok(Math.abs(a.x-b.x)>=a.hw+b.hw+8||Math.abs(a.y-b.y)>=a.hh+b.hh+8,`${site}: ${a.name} crowds ${b.name}`);
+   assert.ok(Math.abs(a.x-b.x)>=a.hw+b.hw+8||Math.abs(a.y-b.y)>=a.hh+b.hh+8,`${site}: ${a.name} crowds ${b.name} (phone px ${[a.x,a.y,b.x,b.y].map(Math.round)})`);
   }
  }
 });

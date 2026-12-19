@@ -156,8 +156,9 @@ export function createConstruction(h){
  const v=()=>view(h.me());
  const earned=()=>Math.max(0,(h.me()?.coins||0)-(h.me()?.starter_credit||0));
  const bands=()=>h.catalog()?.economy?.income_ref||[];
- const label=(id,fallback)=>id==='tavern'&&project(v(),id)?.status==='done'&&v()?.tavern?TAVERN_NAME
-  :id==='fairground'&&v()?.fairground?.weekend?.active?'Ярмарка выходного дня':siteLabel(project(v(),id),fallback,h.now());
+ // a built place has no plaque on the map, only its name on hover (app.js villageHoverBind): the name, without «· готово»
+ const label=(id,fallback)=>{const p=project(v(),id);return id==='tavern'&&p?.status==='done'&&v()?.tavern?`Трактир «${TAVERN_NAME}»`
+  :id==='fairground'&&v()?.fairground?.weekend?.active?'Ярмарка выходного дня':p?.status==='done'?p.name||fallback:siteLabel(p,fallback,h.now());};
  let trayDraft=null;
 
  function draftFor(day){

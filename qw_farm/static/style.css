@@ -446,6 +446,8 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-world{--village-width:clamp(1600px,250cqw,3200px);position:relative;width:var(--village-width);aspect-ratio:4/3;flex:none;user-select:none;-webkit-user-select:none}
 .village-art{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .village-npc,.village-townhall{position:absolute;transform:translate(-50%,-50%);width:48px;min-width:44px;height:48px;min-height:44px;display:flex;align-items:center;justify-content:center;padding:2px;background:transparent;border:0;border-radius:50%;z-index:3}
+/* the hall is a sign: above every figure (figures stack by their feet, 10…1010, app.js villageDepth) */
+.village-townhall{z-index:1100}
 .village-npc:hover:not(:disabled),.village-townhall:hover:not(:disabled,[aria-disabled="true"]){transform:translate(-50%,-50%) scale(1.07)}
 .village-npc svg{width:42px;height:42px;filter:drop-shadow(0 3px 2px #52643c35)}
 .village-npc[aria-pressed=true]{background:#faf5dbb0;box-shadow:0 0 0 2px #8aab70}
@@ -516,7 +518,7 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-order.is-ready{background:#aedb94;border-color:#f3fbe0;color:#2f5a27}
 .village-npc-name{display:grid;gap:1px;z-index:4}.village-npc-name b{font-weight:700}
 .village-hearts{font-style:normal;color:#a24f5c;letter-spacing:1px;font-size:12px}
-.village-npc[aria-pressed=true]{z-index:5}
+.village-npc[aria-pressed=true]{z-index:1050}
 /* ---- performance: static art layer, small composited animated parts, pausing off screen / hidden tab ---- */
 .village-world{contain:layout style}
 .village-art{will-change:transform;transform:translateZ(0)}
@@ -538,7 +540,7 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 :root[data-merchant] .village-merchant,:root[data-merchant] .village-merchant-figure{display:block}
 .village-merchant-base .vm-night,.village-merchant-glow .vm-base{display:none}
 :root:not([data-farm-theme=night]) .village-merchant-glow{display:none}
-.village-merchant-figure{position:absolute;width:44px;height:60px;transform:translate(-50%,-92.6%);z-index:3;pointer-events:none}
+.village-merchant-figure{position:absolute;width:44px;height:60px;transform:translate(-50%,-92.6%);z-index:3;pointer-events:none}   /* app.js sets its depth */
 .village-merchant-figure .vm-figure-art{display:block;width:100%;height:100%;overflow:visible;transform-origin:50% 92%}
 .vm-call{display:none}
 :root[data-farm-theme=night] .village-merchant-figure .vm-figure-art{filter:brightness(.9) saturate(.9)}
@@ -649,12 +651,16 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .vm-npc.has-order{width:11px;height:11px;background:#f6c752;border:2px solid #fff;box-shadow:0 0 0 1.5px #c78a2e}
 .vm-player{width:10px;height:10px;background:#3b8fd6;border:2px solid #fff;box-shadow:0 0 0 1.5px #1c5b96;transition-property:left,top;transition-timing-function:linear;z-index:2}
 .vm-frame{position:absolute;box-sizing:border-box;border:2px solid #fff;box-shadow:0 0 0 1px #3b5b45;border-radius:3px;pointer-events:none;background:#ffffff22}
-.village-player{position:absolute;width:39px;height:60px;transform:translate(-50%,-92.3%);z-index:4;pointer-events:none;transition-property:left,top;transition-timing-function:linear}
+.village-player{position:absolute;width:34px;height:52px;transform:translate(-50%,-92.3%);z-index:4;pointer-events:none;transition-property:left,top;transition-timing-function:linear}
 /* The player's figure (VILLAGE_PLAYER_SVG): feet on the position point, mirrored when walking left; one frame at a time. */
 .village-player .vp-art{display:block;width:100%;height:100%;overflow:visible}
 .village-player[data-face=left] .vp-art{transform:scaleX(-1)}
 .vp-stepA,.vp-stepB{display:none}
-.village-gate{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;min-width:44px;min-height:44px;margin:0;padding:0;background:transparent;border:0;border-radius:8px;cursor:pointer;z-index:6;-webkit-tap-highlight-color:transparent;pointer-events:none}
+/* The gate arch as the village's own layer (app.js villageGateArch): app.js stacks it and the board at the arch plane's depth among
+   the figures (villageDepth), so a figure behind the gate is under the beam. At night it takes the tint's colour (#vga-night). */
+.village-arch{position:absolute;pointer-events:none}.village-arch .vga-art{display:block;width:100%;height:100%;overflow:visible}
+:root[data-farm-theme=night] .village-arch .vga-paint{filter:url(#vga-night)}:root[data-farm-theme=night] .village-arch .vga-lantern{display:none}
+.village-gate{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;min-width:44px;min-height:44px;margin:0;padding:0;background:transparent;border:0;border-radius:8px;cursor:pointer;-webkit-tap-highlight-color:transparent;pointer-events:none}
 /* The sign itself is the control and never leaves its posts: the global button:hover lift would replace the centring transform. */
 .village-gate:hover:not(:disabled),.village-gate:active{transform:translate(-50%,-50%);filter:none}
 .village-gate:focus-visible{outline:none}
@@ -689,9 +695,9 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-npc[data-resident-mode] .village-walker>svg{display:block;width:40px;height:60px;flex:none;overflow:visible;filter:none;transform-origin:50% 92.6%}
 .village-npc[data-resident-mode]:is(:hover,:focus-visible) .village-walker>svg{filter:var(--farm-lit)}
 /* place signs, construction sites and daily guests: static layer, centred with margins (no transforms) */
-.village-places{position:absolute;inset:0;pointer-events:none;z-index:6}
-/* Static targets (gate, place signs) stack above wandering residents; signs also beat guests. */
-.village-place{z-index:2}.village-visitor{z-index:1}
+.village-places{position:absolute;inset:0;pointer-events:none}   /* no stacking context: guests stack with the other figures */
+/* Signs, plaques and the gate stay above every figure; figures (residents, guests, the player) stack by their feet. */
+.village-place,.village-site{z-index:1100}.village-visitor{z-index:1}
 .village-places>button{pointer-events:auto}
 .village-place{position:absolute;box-sizing:border-box;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;display:grid;place-items:center;background:#fff8dcf0;border:2px solid #e0c98c;border-radius:12px;box-shadow:0 3px 8px #5a4a2a33;color:#6a5124}
 .village-place svg{width:24px;height:24px}
@@ -715,6 +721,14 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-guest-portrait>svg{width:30px;height:45px;margin-bottom:-4px}
 :root[data-farm-theme=night] .village-guest-portrait{background:#3a4a3f}
 :root[data-farm-theme=night] :is(.village-place,.village-site){background:var(--float);border-color:var(--line);color:var(--ink)}
+/* Houses you can tap (app.js villageHouses, owner 2026-12-19): transparent silhouettes over the buildings, under the residents
+   and signs; on a computer hovering a house or a built place names it with this plate above its roof. */
+.village-houses{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.village-houses polygon{fill:transparent;pointer-events:all;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.village-hover-name{position:absolute;z-index:1200;transform:translate(-50%,calc(-100% - 12px));padding:5px 10px;border-radius:10px;background:#fff8dcf2;
+ border:1px solid #e0c98c;box-shadow:0 3px 8px #5a4a2a33;font:700 13px/1.2 system-ui;color:#5a4632;white-space:nowrap;pointer-events:none}
+.village-hover-name[hidden]{display:none}
+:root[data-farm-theme=night] .village-hover-name{background:var(--float);border-color:var(--line);color:var(--ink)}
 @media(max-width:480px){.village-minimap{width:112px;right:8px;bottom:calc(8px + var(--qw-safe-bottom))}}
 @media(prefers-reduced-motion:no-preference){
  .is-walking .vp-stand{display:none}
@@ -740,10 +754,11 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
  @keyframes v-bob{0%,100%{rotate:-3deg;translate:0 0}50%{rotate:3deg;translate:0 -2px}}
  [data-resident-mode] .village-walker,[data-resident-mode=working] .village-walker>svg{animation:none}
  /* Strolls (app.js villageRoam): generated keyframes per resident — the button moves along the path, the figure turns, the walker
- steps; the gait moves the HTML walker, not the <svg>, so every frame stays on the compositor. A tapped resident waits. */
+ steps (leans onto each foot round the feet, rises between steps); the gait moves the HTML walker, not the <svg>, so every
+ frame stays on the compositor. A tapped resident waits. */
  [data-resident-mode=roaming]{animation:var(--roam) var(--cycle) linear infinite;animation-delay:var(--d)}
  [data-resident-mode=roaming] .village-walker>svg{animation:var(--roam-face) var(--cycle) steps(1,end) infinite;animation-delay:var(--d)}
- [data-resident-mode=roaming] .village-walker{animation:var(--roam-gait) var(--cycle) linear infinite;animation-delay:var(--d)}
+ [data-resident-mode=roaming] .village-walker{transform-origin:50% 92.6%;animation:var(--roam-gait) var(--cycle) linear infinite;animation-delay:var(--d)}
  :is([data-resident-mode=roaming]:focus-visible,[data-roam=wait]),:is([data-resident-mode=roaming]:focus-visible,[data-roam=wait]) :is(.village-walker,.village-walker>svg){animation-play-state:paused}
  .village-thought{animation:v-think var(--cycle,18s) ease-out infinite;animation-delay:calc(var(--td,0s) - var(--e,0s))}
  @keyframes v-think{0%,5%{visibility:hidden;opacity:0;transform:scale(.4) translateY(6px)}8%,17%{visibility:visible;opacity:1;transform:none}20%,100%{visibility:hidden;opacity:0;transform:scale(.7) translateY(-4px)}}

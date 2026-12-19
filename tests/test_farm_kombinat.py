@@ -1,6 +1,7 @@
 """«Заводская слобода», stage 1 (docs/tasks/FARM_KOMBINAT.md, rules approved 2026-12-18): разряды built in parts, 8-hour
 shifts with the wage, «Автоповтор» while the player is away, the undo canon, the store, the truck, the city's orders and
 the callings' bonuses."""
+import copy
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -241,7 +242,17 @@ def test_the_city_puts_out_orders_for_the_open_lines():
     coins = f['coins']
     cmd(f, 'kombinat_order', dict(order=o['id']))
     assert f['coins'] == coins + o['pay'] and not f['kombinat']['store'] and f['inventory'][o['item']] == 0
-    assert f['kombinat']['wagon']['back_at'] == T + kb.WAGON_RUN
+    assert f['kombinat']['wagon'] == dict(left_at=T, back_at=T + kb.WAGON_RUN, item=o['item'])   # the order rides to the city
+    validate_state(f)
+    f['kombinat']['wagon'].pop('item')                                   # a run from before the load was kept
+    validate_state(f)
+    for broken in (dict(item='wheat'), dict(item=o['item'], qty=1)):
+        bad = copy.deepcopy(f)
+        bad['kombinat']['wagon'].update(broken)
+        err('invalid_state', validate_state, bad)
+    bad = copy.deepcopy(f)
+    bad['kombinat']['truck'] = dict(left_at=T, back_at=T + kb.TRUCK_RUN, item=o['item'])   # the truck carries no order
+    err('invalid_state', validate_state, bad)
     err('not_found', cmd, f, 'kombinat_order', dict(order=o['id']))
     late = today[1]
     settle(f, late['until'])

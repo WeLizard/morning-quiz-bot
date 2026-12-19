@@ -2,6 +2,7 @@
 checked against the picture.
 
     python scripts/art/village/preview_village_train.py [--at 0 1.5 4 7 10]
+    python scripts/art/village/preview_village_train.py --order crates:#c8452f    # the train with the player's order
 
 The game draws the train (village-rail.svg #vr-train) over the painted village and the platform with the near lamp
 (#vr-front) over the train (app.js villageRail). train_check.js renders village.js with the same inputs as build_village.py,
@@ -10,7 +11,10 @@ village.js painting the train into the picture by depth (opts.trainAt). Where th
 front of the line and the game would draw the train over it. The edge band (the picture's edge shade; the game fades the train
 out there with a mask) is not compared.
 
-Writes .local/rail-route/village-train/at-<d>.png: reference | game | the differing pixels marked, around the train.
+With --order the longer train is checked: the flat wagon of the player's order of the factory land behind the diesel
+(#vr-train-crates / #vr-train-rolls, the load in the box's colour).
+
+Writes .local/rail-route/village-train/at-<d>[-<cargo>].png: reference | game | the differing pixels marked, around the train.
 Exit code 1 if any position differs by more than antialiasing.
 """
 from __future__ import annotations
@@ -36,23 +40,26 @@ def _img(data_url: str) -> Image.Image:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--at', type=float, nargs='+', default=[0, 1.5, 4, 7, 10], help='tiles along the line toward the city')
+    ap.add_argument('--order', help="the order's flat wagon, cargo:colour (rail.js CARGO), e.g. rolls:#d9667a")
     a = ap.parse_args()
+    order = dict(zip(('cargo', 'col'), a.order.split(':', 1))) if a.order else None
+    tail = f'-{order["cargo"]}' if order else ''
     OUT.mkdir(parents=True, exist_ok=True)
-    for old in OUT.glob('at-*.png'):
+    for old in OUT.glob(f'at-*{tail}.png' if tail else 'at-*[0-9].png'):
         old.unlink()
     base = {'targets': build_village.walk_targets(), 'buttons': build_village.app_buttons(), 'badge': build_village.festival_badge()}
-    res = harness.run('train_check.js', {'base': base, 'at': a.at})
+    res = harness.run('train_check.js', {'base': base, 'at': a.at, 'order': order})
     if res['problems']:
         print('generator problems:', *res['problems'], sep='\n  ')
     bad = []
     for shot in res['shots']:
-        d = shot['d']
+        d = shot["d"] + 0   # -0 from the page reads as 0
         parts = [_img(shot[k]) for k in ('reference', 'game', 'diff')]
         w, h = parts[0].size
         sheet = Image.new('RGB', (w * 3 + 40, h), 'white')
         for i, im in enumerate(parts):
             sheet.paste(im, (i * (w + 20), 0))
-        path = OUT / f'at-{d:g}.png'
+        path = OUT / f'at-{d:g}{tail}.png'
         sheet.save(path)
         print(f'train {d:g} tiles along: {shot["differing"]} differing px {shot["box"] or ""} -> {path}')
         if shot['differing'] > LIMIT:

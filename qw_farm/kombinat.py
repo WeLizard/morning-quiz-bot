@@ -27,7 +27,8 @@ STATE ``farm['kombinat']`` (made at level 71, an older save without it is valid)
      orders: [order], orders_day: day, truck: run | None, wagon: run | None}
 
 ``shift`` is ``None`` or ``{item, started_at, done_at, raw, wage, bought}``; ``wait`` is when the foreman starts the next shift
-that the daily cap put off (or None); a run is ``{left_at, back_at}`` (the picture only).
+that the daily cap put off (or None); a run is ``{left_at, back_at}`` (the picture only); the wagon's also has the order's
+``item``, the load of the flat wagon behind the village's train while it is on the way to the city.
 """
 from __future__ import annotations
 
@@ -467,7 +468,7 @@ def deliver(farm, st, data, now):
     _take_boxes(farm, st, order['item'], order['qty'])
     farm['coins'] += order['pay']
     st['orders'].remove(order)
-    st['wagon'] = dict(left_at=now, back_at=now + WAGON_RUN)
+    st['wagon'] = dict(left_at=now, back_at=now + WAGON_RUN, item=order['item'])   # the order rides behind the village's train
     return f'{order["city"]}: вагон ушёл в город. +{order["pay"]} монет.'
 
 
@@ -541,5 +542,7 @@ def validate(farm):
     need(st['orders_day'] is None or type(st['orders_day']) is int, *bad)
     for run in ('truck', 'wagon'):
         r = st[run]
-        need(r is None or (isinstance(r, dict) and set(r) == {'left_at', 'back_at'}
-                           and all(type(x) is int for x in r.values())), *bad)
+        # the wagon carries the order's box (runs from before 2026-12-19 have none)
+        need(r is None or (isinstance(r, dict) and set(r) - {'item'} == {'left_at', 'back_at'}
+                           and type(r['left_at']) is int and type(r['back_at']) is int
+                           and ('item' not in r or (run == 'wagon' and r['item'] in BOX_LINE))), *bad)

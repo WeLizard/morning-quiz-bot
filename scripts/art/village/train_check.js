@@ -10,9 +10,10 @@ const load = svg => new Promise((ok, fail) => {
   const img = new Image(), url = URL.createObjectURL(new Blob([svg], {type: 'image/svg+xml'}));
   img.onload = () => { URL.revokeObjectURL(url); ok(img) }; img.onerror = fail; img.src = url;
 });
-const symbol = (sprite, id) => {   // a <symbol> of the sprite as a standalone SVG drawn at canvas scale
+const symbol = (sprite, id, color = '#000') => {   // a <symbol> of the sprite as a standalone SVG drawn at canvas scale; color —
+  // what currentColor is there (the load of the order's wagon: the page sets it on the layer)
   const m = new RegExp(`<symbol id="${id}" viewBox="([^"]+)">([\\s\\S]*?)</symbol>`).exec(sprite), [x, y, w, h] = m[1].split(' ').map(Number);
-  return load(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${m[1]}" width="${w * S}" height="${h * S}">${m[2]}</svg>`).then(img => ({img, x, y, w, h}));
+  return load(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${m[1]}" width="${w * S}" height="${h * S}"><g color="${color}">${m[2]}</g></svg>`).then(img => ({img, x, y, w, h}));
 };
 const png = c => c.toDataURL('image/png');
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c };
@@ -20,11 +21,12 @@ const canvas = (w, h) => { const c = document.createElement('canvas'); c.width =
 export async function render(args) {
   const base = await village({...args.base, check: true}), R = base.meta.rail;
   const bg = new Image(); bg.src = base.world; await bg.decode();
-  const train = await symbol(R.svg, 'vr-train'), front = await symbol(R.svg, 'vr-front');
+  // args.order {cargo, col}: the longer train with the flat wagon of the player's order (vr-train-<cargo>)
+  const order = args.order || null, train = await symbol(R.svg, order ? `vr-train-${order.cargo}` : 'vr-train', order?.col), front = await symbol(R.svg, 'vr-front');
   const per = [R.away[0] / Math.hypot(...R.away), R.away[1] / Math.hypot(...R.away)], tile = Math.hypot(35.1, 17.55);
   const [cx, cy, cw, ch] = R.clip, band = 1800 - R.fade, out = [];
   for (const d of args.at) {
-    const ref = await village({...args.base, check: true, trainAt: d});
+    const ref = await village({...args.base, check: true, trainAt: d, trainOrder: order});
     const refImg = new Image(); refImg.src = ref.world; await refImg.decode();
     // the game: the picture, the train in its box (cut at the world's edge, faded out in the edge shade), the platform over it
     const g = canvas(3200, 2400), c = g.getContext('2d');

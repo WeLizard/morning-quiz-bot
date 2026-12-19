@@ -61,3 +61,42 @@ test('the halt: from the factory land\'s level the sign opens its map, before it
  assert.ok(Number.isInteger(value('VILLAGE_WALK').a['place:halt']),'an approach node on the road');
  assert.match(fs.readFileSync(path.join(__dirname,'../../qw_farm/static/icons.svg'),'utf8'),/<symbol id="train" /);
 });
+
+// The order of the factory land on the train (FARM_KOMBINAT.md «Сбыт»): the flat wagon behind the diesel, the load in the box's
+// colour; own village only, from the first train after the hand-over through the first half of the wagon's run.
+const orderFarm=(wagon,owner=true)=>{
+ const h=setup();h.S.me.is_owner=owner;h.S.offset=0;
+ h.S.catalog.items={cheese_head_box:{color:'#e2b347',kombinat:'dairy'},chintz_roll:{color:'#d9667a',kombinat:'textile'},wheat:{color:'#e8c25a'}};
+ h.S.me.kombinat={wagon};return h;
+};
+test('the order rides from the next train and through the first half of the wagon\'s run, on one\'s own village only',()=>{
+ const T=value('VILLAGE_TRAIN'),left=T.cycle*10+100,run=10800,wagon={left_at:left,back_at:left+run,item:'cheese_head_box'};
+ const h=orderFarm(wagon),at=(start,ph=60)=>plain(h.ctx.villageTrainOrder((start+ph)*1000));
+ assert.equal(at(T.cycle*10),null,'the train already under way when the order was handed over keeps its make-up');
+ assert.deepEqual(at(T.cycle*11),{cargo:'crates',col:'#e2b347'},'the next train takes it');
+ assert.deepEqual(at(T.cycle*11,T.cycle-1),{cargo:'crates',col:'#e2b347'},'the whole cycle long');
+ const last=Math.ceil((left+run/2)/T.cycle)*T.cycle-T.cycle;
+ assert.deepEqual(at(last),{cargo:'crates',col:'#e2b347'});assert.equal(at(last+T.cycle),null,'the way back: no order');
+ h.S.me.kombinat.wagon={...wagon,item:'chintz_roll'};
+ assert.deepEqual(at(T.cycle*11),{cargo:'rolls',col:'#d9667a'},'the textile factory sends rolls');
+ for(const w of [{left_at:left,back_at:left+run},{...wagon,item:'wheat'},null])assert.equal(orderFarm(w).ctx.villageTrainOrder((T.cycle*11+60)*1000),null,JSON.stringify(w));
+ assert.equal(orderFarm(wagon,false).ctx.villageTrainOrder((T.cycle*11+60)*1000),null,'a guest sees the plain train');
+});
+
+test('the longer train: its own layer box and headlight from the generator, still cut at the world\'s edges',()=>{
+ const R=value('VILLAGE_RAIL'),[cx,cy,cw,ch]=R.clip,[ox,oy,ow,oh]=R.order.train;
+ assert.deepEqual([ox,oy],plain(R.train.slice(0,2)),'it starts where the plain train does');
+ assert.ok(ow>R.train[2]&&ox+ow<=cx+cw,'longer, inside the cut');assert.ok(oy+R.away[1]>=cy+ch,'away is out of the world');
+ const [lx,ly]=R.order.light;assert.ok(lx>R.light[0]&&lx<ox+ow&&ly>oy&&ly<oy+oh,'the headlight moved with the diesel');
+ const h=setup(),order={cargo:'rolls',col:'#d9667a'},night=h.ctx.villageRail(true,order),plainNight=h.ctx.villageRail(true,null);
+ assert.equal(night.dataset.train,'rolls #d9667a');assert.equal(plainNight.dataset.train,'');
+ assert.equal(night.style['--ax'],`${(R.away[0]/ow*100).toFixed(2)}%`,'away in its own box');
+ const light=night.children[0].children[0];
+ assert.equal(light.style.left,`${((lx-ox)/ow*100).toFixed(3)}%`);
+ assert.match(source,/train\.append\(art\(long\?`vr-train-\$\{order\.cargo\}`:'vr-train',B\)\)/);
+ assert.match(source,/if\(long\)train\.style\.color=order\.col;/,'the load\'s currentColor (CSP: CSSOM, not a style attribute)');
+ const svg=fs.readFileSync(path.join(__dirname,'../../qw_farm/static/village-rail.svg'),'utf8');
+ for(const id of ['vr-train','vr-train-crates','vr-train-rolls','vr-front'])assert.match(svg,new RegExp(`<symbol id="${id}" `),id);
+ for(const id of ['vr-train-crates','vr-train-rolls'])assert.match(svg.slice(svg.indexOf(`<symbol id="${id}"`)).split('</symbol>')[0],/currentColor/,`${id}: the load takes the page's colour`);
+ assert.doesNotMatch(svg,/style=/,'no inline styles (CSP)');
+});

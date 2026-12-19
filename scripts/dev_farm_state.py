@@ -27,6 +27,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --calling dyer:6,breeder:2   # dyer rank 6 with the breeder as the second calling
     python scripts/dev_farm_state.py --level 78 --kombinat built=canning,dairy,textile   # «Заводская слобода»: all three lines
     python scripts/dev_farm_state.py --kombinat shift=1 --kombinat wagon=0.15   # the shifts done, the wagon leaving for the city
+    python scripts/dev_farm_state.py --kombinat wagon=0.02:cheese_head_box      # the order's cheese on the village's train
     python scripts/dev_farm_state.py --level 60 --coop built=elevator,garage --coop frame=mill   # «Кооператив»: founded, the mill a frame
     python scripts/dev_farm_state.py --coop built=elevator,mill,garage --coop barn=wheat:600 --coop sacks=fine_flour:4 --coop lines=fine_flour:0.4,groats_millet:1 --coop truck=0.12
     python scripts/dev_farm_state.py --coop none                  # out of the cooperative (its row stays)
@@ -246,8 +247,11 @@ async def main(args):
                         sh['done_at'] = sh['started_at'] + span
             elif key in ('wagon', 'truck'):
                 span = kombinat.WAGON_RUN if key == 'wagon' else kombinat.TRUCK_RUN
-                left = int(now - span * float(val))
-                st[key] = dict(left_at=left, back_at=left + span)
+                share, _, box = val.partition(':')   # wagon=SHARE:BOX — the order's box on the village's train
+                if box and (key != 'wagon' or box not in kombinat.BOX_LINE):
+                    raise SystemExit(f'not a box of the factory land for the wagon: {box}')
+                left = int(now - span * float(share))
+                st[key] = dict(left_at=left, back_at=left + span, **({'item': box} if box else {}))
             else:
                 raise SystemExit(f'--kombinat takes built=, shift=, wagon= or truck=, not {key}')
         for pair in args.trip_age:         # an active trip as if this share of its time had passed (1 = back and waiting)
@@ -406,7 +410,7 @@ if __name__ == '__main__':
                         help='an active trip as if SHARE of its time had passed, e.g. steppe_kurgan=0.3 (1 = back, waiting to be unloaded)')
     parser.add_argument('--kombinat', action='append', default=[], metavar='KEY=VALUE',
                         help='«Заводская слобода»: built=LINE,... (paid in full), shift=SHARE (the running shifts as if SHARE of '
-                             'their time had passed; 1 = done), wagon=SHARE or truck=SHARE (a run under way)')
+                             'their time had passed; 1 = done), wagon=SHARE[:BOX] or truck=SHARE (a run under way; BOX = the order on the train)')
     parser.add_argument('--coop', action='append', default=[], metavar='KEY=VALUE',
                         help='«Кооператив» (founded if missing): built=B,... (paid in full), frame=B,... (the frame stands), '
                              'barn=GRAIN:Q,..., sacks=SACK:Q,..., lines=SACK:SHARE,... (batches milling), truck=SHARE|none (a run under way), none (leave)')

@@ -150,7 +150,7 @@ const VILLAGE_MERCHANT={asset:'village-merchant.svg',cart:[1010,794,81,103],foot
 // units, generated (build_village.py --sync-app): clip = where it runs, cut at the world's edge; away = how far it goes to be out
 // of the world. One timetable for everyone (VILLAGE_TRAIN, seconds of a cycle by the clock, style.css @keyframes vr-run): it
 // comes from the city, stands at the platform from `arrive` to `leave` and is gone from `gone` to the cycle's end.
-const VILLAGE_RAIL={"asset":"village-rail.svg","clip":[1672,1567,728,233],"train":[1672,1567,236,179],"front":[1645,1598,185,151],"away":[491.4,245.7],"light":[1885.9,1681],"fade":112.5};
+const VILLAGE_RAIL={"asset":"village-rail.svg","clip":[1672,1567,728,233],"train":[1672,1567,236,179],"front":[1645,1598,185,151],"away":[491.4,245.7],"light":[1885.9,1681],"fade":112.5,"order":{"train":[1672,1567,292,207],"light":[1942,1709.1]}};
 const VILLAGE_TRAIN={cycle:480,arrive:30,leave:270,gone:300};
 // Construction art (scripts/art/village build.js / crew.js, FARM_VILLAGE_CONSTRUCTION.md §6): the pieces of village-build.svg by id
 // with their boxes (world units), the crew's foot points per site and the crew figures. Generated, do not edit by hand.
@@ -225,7 +225,7 @@ function syncFarmMotion(){
 }
 const villageReduced=()=>!farmAnimationsEnabled();
 const villageClamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-let villageIO=null,villageWorldEl=null,villageVisBound=false;
+let villageIO=null,villageWorldEl=null,villageVisBound=false,villageTrainTimer=0;   // the timer: the next train's make-up (villageTrainSync)
 // «Дальние земли» map (§4а.9): null = the map alone, 'list' = all lands as cards, a land id = that land's sheet.
 let landsSheet=null,landsMap=null;
 // The lands shown as maps of land_map.js (решение 9, UI_RULES §6.1), by their tab: the map's ids, how it is made and fed.
@@ -3697,29 +3697,50 @@ function villageGateArch(){
 }
 // The train at the halt: a box over the line, cut at the world's edge (and faded out in its edge shade), with the train in it,
 // then the platform in front of it; under the night tint like the picture. The night copy (in .village-night, over the tint)
-// carries only its headlight. The phase is the clock's (VILLAGE_TRAIN), set again whenever the village is shown.
-function villageRail(night=false){
+// carries only its headlight. The phase is the clock's (VILLAGE_TRAIN), set again whenever the village is shown. With the
+// player's order of the factory land (villageTrainOrder) the train is the longer one, its flat wagon's load in the box's colour.
+function villageRail(night=false,order=villageTrainOrder()){
  const R=VILLAGE_RAIL,box=el('div',null,`village-rail${night?' village-rail-night':''}`);box.setAttribute('aria-hidden','true');if(!R.clip)return box;
+ const long=!!(order&&R.order),B=long?R.order.train:R.train,L=long?R.order.light:R.light;box.dataset.train=long?`${order.cargo} ${order.col}`:'';
  const [cx,cy,cw,ch]=R.clip,pct=(v,o,s)=>`${((v-o)/s*100).toFixed(3)}%`,put=(n,[x,y,w,h])=>{n.style.left=pct(x,cx,cw);n.style.top=pct(y,cy,ch);n.style.width=pct(x+w,x,cw);n.style.height=pct(y+h,y,ch);return n;};
  box.style.left=`${(cx/24).toFixed(3)}%`;box.style.top=`${(cy/18).toFixed(3)}%`;box.style.width=`${(cw/24).toFixed(3)}%`;box.style.height=`${(ch/18).toFixed(3)}%`;
- const [,,tw,th]=R.train;villageVars(box,{'--fade':`${(R.fade/ch*100).toFixed(2)}%`,'--ax':`${(R.away[0]/tw*100).toFixed(2)}%`,'--ay':`${(R.away[1]/th*100).toFixed(2)}%`,'--d':`${(-villageTrainPhase()).toFixed(2)}s`});
- const train=put(el('div',null,'village-train'),R.train);
- if(night){const l=el('i',null,'vr-light');l.style.left=pct(R.light[0],R.train[0],tw);l.style.top=pct(R.light[1],R.train[1],th);train.append(l);box.append(train);return box;}
+ const [,,tw,th]=B;villageVars(box,{'--fade':`${(R.fade/ch*100).toFixed(2)}%`,'--ax':`${(R.away[0]/tw*100).toFixed(2)}%`,'--ay':`${(R.away[1]/th*100).toFixed(2)}%`,'--d':`${(-villageTrainPhase()).toFixed(2)}s`});
+ const train=put(el('div',null,'village-train'),B);
+ if(night){const l=el('i',null,'vr-light');l.style.left=pct(L[0],B[0],tw);l.style.top=pct(L[1],B[1],th);train.append(l);box.append(train);return box;}
+ if(long)train.style.color=order.col;   // the load's currentColor in vr-train-crates / vr-train-rolls
  const art=(id,b)=>{const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),u=document.createElementNS(ns,'use');s.setAttribute('viewBox',b.join(' '));s.setAttribute('preserveAspectRatio','none');s.setAttribute('focusable','false');
   u.setAttribute('href',`/app/farm/assets/${R.asset}#${id}`);for(const [k,i] of [['x',0],['y',1],['width',2],['height',3]])u.setAttribute(k,String(b[i]));s.append(u);return s;};
- if(globalThis.document?.createElementNS){const front=put(el('div',null,'village-rail-front'),R.front);train.append(art('vr-train',R.train));front.append(art('vr-front',R.front));box.append(train,front);}
+ if(globalThis.document?.createElementNS){const front=put(el('div',null,'village-rail-front'),R.front);train.append(art(long?`vr-train-${order.cargo}`:'vr-train',B));front.append(art('vr-front',R.front));box.append(train,front);}
  return box;
 }
 function villageTrainPhase(t=Date.now()){const c=VILLAGE_TRAIN.cycle;return ((t/1000)%c+c)%c;}
 // where the train is by the clock: 'coming', 'standing' (with the seconds until it leaves), 'going' or 'gone' (seconds until the next)
 function villageTrainState(t=Date.now()){const T=VILLAGE_TRAIN,ph=villageTrainPhase(t);
  return ph<T.arrive?{at:'coming',left:0}:ph<T.leave?{at:'standing',left:T.leave-ph}:ph<T.gone?{at:'going',left:0}:{at:'gone',left:T.cycle-ph};}
+// The player's order of the factory land on the train (FARM_KOMBINAT.md «Сбыт»: the wagon leaves the land when an order of the
+// city is handed over): on one's own village only, in the trains that start after the hand-over during the first half of the
+// wagon's run (its way to the city). A train decides by its cycle's start, so one already at the halt keeps its make-up.
+// Returns {cargo, col} (rail.js CARGO: the textile factory's rolls, the combines' crates; the box's colour) or null.
+function villageTrainOrder(t=Date.now()){
+ const run=own()?S.me?.kombinat?.wagon:null,box=run?.item&&S.catalog?.items?.[run.item];
+ if(!box?.kombinat||!/^#[0-9a-f]{6}$/i.test(box.color||''))return null;
+ const start=t/1000-villageTrainPhase(t)+(S.offset||0);
+ return start>=run.left_at&&start<run.left_at+(run.back_at-run.left_at)/2?{cargo:box.kombinat==='textile'?'rolls':'crates',col:box.color}:null;
+}
+// the train's layers with the make-up of this cycle's train (a new layer starts at the clock's phase)
+function villageTrainMakeUp(t=Date.now()){
+ const order=villageTrainOrder(t),key=order&&VILLAGE_RAIL.order?`${order.cargo} ${order.col}`:'';
+ for(const b of [...($('village-scene')?.querySelectorAll?.('.village-rail')||[])])if(b.dataset.train!==key)b.replaceWith(villageRail(b.classList.contains('village-rail-night'),order));
+}
 function villageTrainSync(){
+ villageTrainMakeUp();
  for(const b of $('village-scene')?.querySelectorAll?.('.village-rail')||[]){
   villageVars(b,{'--d':`${(-villageTrainPhase()).toFixed(2)}s`});
   // a running animation keeps its own clock when its delay changes (and stood still while the tab was hidden): restart it
   if(typeof b.getAnimations==='function')for(const a of b.getAnimations({subtree:true}))if(a.animationName==='vr-run')a.currentTime=0;
  }
+ // the next train may come with the order or without it: look again when this cycle ends (away, out of sight)
+ if(typeof setTimeout==='function'){clearTimeout(villageTrainTimer);villageTrainTimer=setTimeout(()=>{villageTrainTimer=0;if(villageVisible())villageTrainSync();},(VILLAGE_TRAIN.cycle-villageTrainPhase())*1000+50);}
 }
 // A tap on the halt: from the factory land's level the train takes the player there (its map); before it, what the halt is.
 function openVillageHalt(){
@@ -3915,7 +3936,7 @@ function syncVillageScene(){
  const sig=JSON.stringify([S.me.id,stage,villageSheet,villageResident,jack,santaGuests,workSite,names.map(n=>[n,repInfo(n).lv,villageOrders(n).map(o=>[o.id,villageReady(o)]),villageQuestPhase(n)]),filinychLooks(),winterOn()]);
  // The world (image, lights, effects, player) is built once; only the actors layer changes with game state.
  if(!villageWorldEl||root.children?.[0]!==villageWorldEl){villageWorldEl=villageBuildWorld();root.replaceChildren(villageWorldEl);villageCenter(villagePos,false);villageTrainSync();}
- if(entering)villageTrainSync();
+ if(entering)villageTrainSync();else villageTrainMakeUp();   // another farm's village: no order on the train
  syncVillageSites();syncVillageBuild(workingNames);syncVillageContrast();syncVillageStage(stage);
  if(sig===villageSceneSignature){villageCullHeaderControls();return;}villageSceneSignature=sig;
  root.setAttribute('aria-label',(stage===null?(eco()?.fund_open?'Деревня. Данные праздника обновляются.':`Деревня. Сезонный фонд откроется с ${ECON().fund_level} уровня.`):`Деревня. ${['Начало подготовки праздника','Флажки к празднику','Цветы к празднику','Площадь готова к празднику'][stage]}.`)+' Прокручивай карту, нажимай на землю, чтобы идти, или выбирай жителей кнопками.');

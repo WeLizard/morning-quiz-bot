@@ -127,14 +127,18 @@ export function wagon(s, x0, Y, open = true) {   // a covered goods wagon; its s
   bogies(s, [x0 + .4, x1 - .4], Y + GAUGE, true);
 }
 
-function hcyl(s, xa, xb, yc, zc, ry, rz, body, cap) {   // a cylinder lying along x: its hull, a shaded belly and a bright crest, the near end cap
-  const ring = (x, t0, t1, n = 24) => Array.from({length: n + 1}, (_, i) => { const t = t0 + (t1 - t0) * i / n, y = yc + ry * Math.cos(t), z = zc + rz * Math.sin(t); return {x: B.px(x, y), y: B.py(x, y, z)} });
-  const pts = [...ring(xa, 0, Math.PI * 2, 48), ...ring(xb, 0, Math.PI * 2, 48)].sort((a, b) => a.x - b.x || a.y - b.y);
+function hull(points) {   // the convex outline of screen points ({x, y}), the lower chain then the upper
+  const pts = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
   const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x), lo = [], hi = [];
   for (const p of pts) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p) }
   for (const p of [...pts].reverse()) { while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p) }
+  return [...lo, ...hi];
+}
+
+function hcyl(s, xa, xb, yc, zc, ry, rz, body, cap) {   // a cylinder lying along x: its hull, a shaded belly and a bright crest, the near end cap
+  const ring = (x, t0, t1, n = 24) => Array.from({length: n + 1}, (_, i) => { const t = t0 + (t1 - t0) * i / n, y = yc + ry * Math.cos(t), z = zc + rz * Math.sin(t); return {x: B.px(x, y), y: B.py(x, y, z)} });
   const fill = (poly, col) => s.poly(poly, col);
-  fill([...lo, ...hi], body);
+  fill(hull([...ring(xa, 0, Math.PI * 2, 48), ...ring(xb, 0, Math.PI * 2, 48)]), body);
   fill([...ring(xa, -.2, -1.35), ...ring(xb, -1.35, -.2)], B.sh(body, -.1));                // the near belly in shade
   fill([...ring(xa, .95, 1.75), ...ring(xb, 1.75, .95)], B.sh(body, .08));                  // the crest catches the light
   fill(ring(xb, 0, Math.PI * 2, 48), cap);
@@ -152,6 +156,61 @@ export function tankWagon(s, x0, Y) {   // the milk tank wagon of the dairy comb
   const xm = (x0 + x1) / 2; B.cyl(s, xm, yc, .08, zc + 9, zc + 15, '#dfe3dc', '#f4f5f1'); frontRing(s, xm, yc, .08, zc + 15, '#9aa3a0', 1);
   B.L(s, x0 + .1, y1 + .02, zc + 13, x1 - .1, y1 + .02, zc + 13, '#6f7472', 1);                   // the walkway rail
   ladder(s, x1 - .12, y1 + .02, Z0 + 12, zc + 12);
+  bogies(s, [x0 + .35, x1 - .35], Y + GAUGE, true);
+}
+
+/* ---------- the order of the city on an open flat wagon (FARM_KOMBINAT.md «Сбыт»: the wagon leaves the factory land when the
+   player hands an order over, and the train at the village's halt takes it to the city). The cargo's own colour is `col`:
+   a colour to paint, or 'currentColor' for the game's layer, where the page sets it to the box's colour (ITEMS[box].color);
+   its shade and light are see-through layers over it, so one drawing serves every box. ---------- */
+const CARGO_SHADE = 'rgba(46,34,22,.2)', CARGO_LIGHT = 'rgba(255,250,235,.24)', CRATE_STENCIL = '#6a4f38';
+function crates(s, x0, x1, y0, y1, z, col) {   // two rows of four slatted crates, two high, each with a painted label
+  const n = 4, gx = .03, w = (x1 - x0 - gx * (n - 1)) / n, ym = (y0 + y1) / 2, h = 9, wood = '#c9a672';
+  for (const [ya, yb] of [[y0, ym - .015], [ym + .015, y1]]) for (let k = 0; k < n; k++) for (let l = 0; l < 2; l++) {
+    const xa = x0 + k * (w + gx), xb = xa + w, za = z + l * (h + .4), zb = za + h;
+    B.fullBox(s, wood, xa, ya, xb, yb, za, zb, B.sh(wood, .15));
+    B.boards(s, 'y', yb, xa, xb, za, zb, h / 2.2, B.sh(wood, -.3));
+    // the label in a dark stencilled frame, so that a pale box colour (cheese, cottage cheese) still shows on the wood
+    const near = (m, dz, f) => B.Q(s, f, [xa + m, yb + .002, za + dz, xb - m, yb + .002, za + dz, xb - m, yb + .002, zb - dz, xa + m, yb + .002, zb - dz]);
+    const end = (m, dz, f) => B.Q(s, f, [xb + .002, ya + m, za + dz, xb + .002, yb - m, za + dz, xb + .002, yb - m, zb - dz, xb + .002, ya + m, zb - dz]);
+    if (ya > ym) { near(.035, 1.7, CRATE_STENCIL); near(.07, 2.6, col) }
+    if (k === n - 1) { end(.02, 1.7, CRATE_STENCIL); end(.045, 2.6, col); end(.045, 2.6, CARGO_SHADE) }
+  }
+  const zt = z + 2 * h + .4;   // the rope over the load, across it at both ends
+  for (const x of [x0 + w * .5, x1 - w * .5]) { B.L(s, x, y0, zt, x, y1, zt, '#7a5f44', 1.1); B.L(s, x, y1, zt, x, y1 + .01, z + 2, '#7a5f44', 1.1) }
+}
+function roll(s, xc, ya, yb, zc, rx, rz, col) {   // a roll of cloth lying across the deck (along y); its near end shows the wound cloth
+  const ring = (y, t0, t1, m = 24) => Array.from({length: m + 1}, (_, i) => { const t = t0 + (t1 - t0) * i / m, x = xc + rx * Math.cos(t); return {x: B.px(x, y), y: B.py(x, y, zc + rz * Math.sin(t))} });
+  s.poly(hull([...ring(ya, 0, Math.PI * 2), ...ring(yb, 0, Math.PI * 2)]), col);
+  s.poly([...ring(ya, -Math.PI / 2, Math.PI / 2, 12), ...ring(yb, Math.PI / 2, -Math.PI / 2, 12)], CARGO_SHADE);   // the side away from the light
+  s.poly([...ring(ya, Math.PI * .38, Math.PI * .62, 6), ...ring(yb, Math.PI * .62, Math.PI * .38, 6)], CARGO_LIGHT);   // the crest
+  s.poly(ring(yb, 0, Math.PI * 2), col); s.poly(ring(yb, 0, Math.PI * 2), CARGO_LIGHT);
+  const c = s.c, X = B.px(xc, yb), Y = B.py(xc, yb, zc);   // the wound layers and the cardboard core on the end
+  c.beginPath(); c.ellipse(X, Y, rx * B.TW * .62, rz * .62, 0, 0, Math.PI * 2); c.strokeStyle = CARGO_SHADE; c.lineWidth = .8; c.stroke();
+  B.E(s, xc, yb, zc, rx * B.TW * .26, rz * .26, '#e6d8b8');
+}
+function rolls(s, x0, x1, y0, y1, z, col) {   // rolls of cloth: a row on the deck and a row nested on it
+  const rx = .085, rz = 5.4, n = Math.floor((x1 - x0) / (2 * rx)), x = x0 + (x1 - x0 - n * 2 * rx) / 2 + rx, ya = y0 + .02, yb = y1 - .02;
+  for (let k = 0; k < n; k++) roll(s, x + k * 2 * rx, ya, yb, z + rz, rx, rz, col);
+  for (let k = 0; k < n - 1; k++) roll(s, x + rx + k * 2 * rx, ya, yb, z + rz + rz * 1.7, rx, rz, col);
+  const zt = z + rz * 3.7;   // the twine round the load at both ends
+  for (const xt of [x0 + .2, x1 - .2]) B.L(s, xt, y1 - .01, z + 2, xt, y1 - .01, zt - 1, '#6b5a44', 1);
+}
+export const CARGO = {crates, rolls};
+
+export function flatWagon(s, x0, Y, cargo, col) {   // an open flat wagon (платформа) with the order: CARGO[cargo] in col
+  const y0 = Y - .05, y1 = Y + GAUGE + .05, x1 = x0 + 1.5, zb = Z0 + 12.5, zd = zb + 3, deck = '#7a5f44';
+  const stakes = (y, near) => { for (const x of [x0 + .1, x0 + .55, x1 - .55, x1 - .1]) B.L(s, x, y, zb, x, y, zd + 9, near ? '#2f3533' : '#3f4440', 1.8) };
+  carShadow(s, x0, x1, Y); bogies(s, [x0 + .35, x1 - .35], Y, false); underframe(s, x0, x1, y0, y1);
+  B.fullBox(s, deck, x0, y0, x1, y1, zb, zd, '#937556');   // the timber deck on the steel frame
+  for (let y = y0 + .07; y < y1 - .03; y += .07) B.L(s, x0, y, zd, x1, y, zd, '#7f6448', .7);
+  B.Q(s, '#4b4842', [x0, y1 + .003, zb, x1, y1 + .003, zb, x1, y1 + .003, zb + 1.6, x0, y1 + .003, zb + 1.6]);   // the side sill
+  stakes(y0 + .02, false);
+  B.Q(s, '#86684b', [x0 + .02, y0, zd, x0 + .02, y1, zd, x0 + .02, y1, zd + 6, x0 + .02, y0, zd + 6]);   // the end boards
+  CARGO[cargo](s, x0 + .1, x1 - .1, y0 + .04, y1 - .04, zd, col);
+  B.Q(s, '#86684b', [x1 - .02, y0, zd, x1 - .02, y1, zd, x1 - .02, y1, zd + 6, x1 - .02, y0, zd + 6]);
+  B.Q(s, 'rgba(46,34,22,.18)', [x1 - .02, y0, zd, x1 - .02, y1, zd, x1 - .02, y1, zd + 6, x1 - .02, y0, zd + 6]);
+  stakes(y1 - .02, true);
   bogies(s, [x0 + .35, x1 - .35], Y + GAUGE, true);
 }
 

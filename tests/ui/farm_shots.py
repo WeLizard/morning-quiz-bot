@@ -2012,6 +2012,42 @@ def scenario_halt(page, tag, full):
     print(tag, 'halt: level 71 platform opens the land map', page.locator('.land-map-plate:visible').count() > 0)
     shot(page, 'halt-kombinat', tag)
 
+def scenario_halt_order(page, tag, full):
+    """The order of the factory land on the village's train (FARM_KOMBINAT.md, «Заказ слободы в поезде», 2026-12-19): the
+    wagon left with a box of the order (cheese — the crates, chintz — the rolls), the train at the halt with its flat wagon
+    behind the diesel; close-ups at 3× standing at the platform and going to the city, the load in the box's colour."""
+    for box in ('cheese_head_box', 'chintz_roll'):
+        # the wagon left a while before this cycle's train started (0.1 of its 3-hour run), so this train carries it
+        _stand_state('--level', '71', '--kombinat', f'wagon=0.1:{box}')
+        reload(page)
+        _village(page)
+        page.locator('[data-village-place="halt"]').evaluate("n => n.scrollIntoView({block: 'center', inline: 'center'})")
+        page.wait_for_timeout(600)
+        made = page.evaluate("() => [...document.querySelectorAll('.village-rail')].map(n => n.dataset.train)")
+        print(tag, 'halt order:', box, 'train layers', made)
+        shot(page, f'halt-order-{box}', tag)
+        ctx = page.context.browser.new_context(viewport=page.viewport_size, device_scale_factor=3, storage_state=page.context.storage_state())
+        try:
+            p3 = ctx.new_page()
+            p3.goto(page.url, wait_until='load')
+            p3.wait_for_timeout(2500)
+            _village(p3)
+            p3.locator('[data-village-place="halt"]').evaluate("n => n.scrollIntoView({block: 'center', inline: 'center'})")
+            p3.wait_for_timeout(600)
+            vw, vh = page.viewport_size['width'], page.viewport_size['height']
+            front = p3.locator('.village-rail-front').first.bounding_box()
+            mx, my = front['width'] * .9, front['height'] * .9
+            area = dict(x=max(0, front['x'] - mx), y=max(0, front['y'] - my))
+            area.update(width=min(vw, front['x'] + front['width'] + mx * 1.8) - area['x'], height=min(vh, front['y'] + front['height'] + my * 1.1) - area['y'])
+            for name, sec in (('standing', 120), ('going', 285)):
+                p3.evaluate("""s => { for (const t of document.querySelectorAll('.village-train'))
+                    for (const a of t.getAnimations()) { a.pause(); a.currentTime = s * 1000 + a.effect.getTiming().delay; } }""", sec)
+                p3.wait_for_timeout(300)
+                p3.screenshot(path=str(OUT / f'halt-order-{box}-{name}-{tag}.png'), clip=area)
+        finally:
+            ctx.close()
+    _stand_state('--kombinat', 'wagon=1')       # the run is over: the plain train again
+
 def scenario_fair(page, tag, full):
     """«Ярмарка выходного дня» on the built field and the tray of the day (owner 2026-12-13): the «?» over the field, Kaya's
     contest with the judges' favourites, an entry, the board; the tavern's tray of the day with the server's conditions."""

@@ -91,7 +91,7 @@ def test_live_layers_match_app():
     assert man["smoke"] == _app_const(app, "VILLAGE_SMOKE")
     # the train at the halt: its layers' boxes, and the halt's sign over the shelter with the player's place on the road
     r = man["rail"]
-    assert _app_const(app, "VILLAGE_RAIL") == {"asset": "village-rail.svg", **{k: r[k] for k in ("clip", "train", "front", "away", "light", "fade")}}
+    assert _app_const(app, "VILLAGE_RAIL") == {"asset": "village-rail.svg", **{k: r[k] for k in ("clip", "train", "front", "away", "light", "fade", "order")}}
     assert f"['halt','Полустанок «Деревня»','train',{r['sign'][0]},{r['sign'][1]},'kombinat',{json.dumps(r['approach'], separators=(',', ':'))}]" in app
     c = re.search(r"const VILLAGE_C=\[(\d+),(\d+)\].*?VILLAGE_HALL=\[([\d.]+),([\d.]+)\]", app)
     assert man["plaza_corner"] == [int(c.group(1)), int(c.group(2))]

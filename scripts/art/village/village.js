@@ -21,7 +21,7 @@ import {residentSvgs} from './residents.js';
 import {guestSvgs} from './guests.js';
 import {merchantCart,magpieSvg} from './merchant.js';
 import {contrastPaths} from './contrast_paths.js';
-import {rails as railTrack,semaphore,bufferStop,wagon as railWagon,tankWagon,locomotive,GAUGE} from './rail.js';
+import {rails as railTrack,semaphore,bufferStop,wagon as railWagon,tankWagon,locomotive,flatWagon,GAUGE} from './rail.js';
 import {SvgCtx} from './svg_ctx.js';
 
 export async function render(opts={}){
@@ -327,8 +327,11 @@ function haltPlatform(r){const {y0,plat:[px0,px1]}=HALT,y1=y0+GAUGE,py0=y1+.36,p
  B.fullBox(r,'#b48f66',sx0+.2,sy0+.05,sx1-.2,sy0+.3,zp+7,zp+9,'#c9a57a');for(const x of [sx0+.3,sx1-.3])B.L(r,x,sy0+.18,zp,x,sy0+.18,zp+7,'#8a6c4c',1.6);
  B.L(r,sx1-.05,sy1,zp,sx1-.05,sy1,H,'#8a6c4c',2.2);
  B.shedRoof(r,sx0-.1,sy0-.12,sx1+.1,sy1+.08,H,H+8,'#8f7a6a',.1,'y')}
-// the train: the milk tank at the buffer stop end, the goods wagon, the diesel at the city end (rail.js), d tiles toward the city
-const trainParts=d=>{const t=HALT.t0+d,y1=HALT.y0+GAUGE;return [[t+1.6+y1,r=>tankWagon(r,t,HALT.y0)],[t+3.6+y1,r=>railWagon(r,t+1.7,HALT.y0,true)],[t+5.2+y1,r=>locomotive(r,t+3.7,HALT.y0)]]};
+// the train: the milk tank at the buffer stop end, the goods wagon, the diesel at the city end (rail.js), d tiles toward the city;
+// with an order of the factory land ({cargo, col}: rail.js CARGO and its colour) its flat wagon goes behind the diesel
+const trainParts=(d,order)=>{const t=HALT.t0+d,y1=HALT.y0+GAUGE,o=order?1.6:0;
+ return [[t+1.6+y1,r=>tankWagon(r,t,HALT.y0)],[t+3.6+y1,r=>railWagon(r,t+1.7,HALT.y0,true)],
+  ...(order?[[t+5.2+y1,r=>flatWagon(r,t+3.7,HALT.y0,order.cargo,order.col)]]:[]),[t+5.2+o+y1,r=>locomotive(r,t+3.7+o,HALT.y0)]]};
 function halt(){const {y0,xa,plat:[px0,px1],sema}=HALT,y1=y0+GAUGE,py0=y1+.36,py1=py0+.95;
  // the line: a figure never crosses it, and none walks behind it, where the passing train would be drawn over it
  claim(xa-.45,y0-.35,HALT.xb,y1+.35,'rail',HALT.trainH);claim(px0-.5,py0,px1,py1,'platform',6);claim(sema-.2,y0-.6,sema+.2,y0-.2,'semaphore',62);
@@ -337,7 +340,7 @@ function halt(){const {y0,xa,plat:[px0,px1],sema}=HALT,y1=y0+GAUGE,py0=y1+.36,py
  add(px1+py1,()=>haltPlatform(s));
  add(sema+y0,()=>semaphore(s,sema,y0-.4));
  for(const x of [px0-.9,px1+.5])lamp(x,py1-.15);
- if(opts.trainAt!=null)for(const [key,fn] of trainParts(opts.trainAt))add(key,()=>fn(s));
+ if(opts.trainAt!=null)for(const [key,fn] of trainParts(opts.trainAt,opts.trainOrder))add(key,()=>fn(s));
 }
 
 /* ---------- compose ---------- */
@@ -430,7 +433,9 @@ ctx.restore();
 // vr-train — the train standing at the platform; vr-front — what of the halt stands in front of the line (the platform with its
 // shelter and the near lamp: the same calls as in the picture), over the train. The game moves the train by `away` along the
 // line to past the bottom edge of the world and back; `clip` is the box it runs in (cut at the world's edge, where `fade`
-// world units of the edge shade the picture has fade the train out too); `light` — its headlight, lit at night.
+// world units of the edge shade the picture has fade the train out too); `light` — its headlight, lit at night. With the
+// player's order of the factory land the train is longer: vr-train-crates / vr-train-rolls carry its flat wagon (the load in
+// currentColor, the page gives it the box's colour), `order` is their box and headlight; they start where vr-train does.
 {const M=[.75*K,0,0,.75*K,.75*OX,.75*OY],w=(x,y,z=0)=>{const p=P(x,y,z);return [M[0]*p.x+M[4],M[3]*p.y+M[5]]};
  const rec=(id,fn)=>{const c=new SvgCtx(id),r=makeS(c);r.spots=[];fn(r);return {body:`<g transform="matrix(${M.map(v=>+v.toFixed(4)).join(' ')})">${c.svg()}</g>`,spots:r.spots}};
  const box=(pts,m)=>{const xs=pts.map(q=>q[0]),ys=pts.map(q=>q[1]),x0=Math.floor(Math.min(...xs)-m),y0=Math.floor(Math.min(...ys)-m);return [x0,y0,Math.ceil(Math.max(...xs)+m)-x0,Math.ceil(Math.max(...ys)+m)-y0]};
@@ -438,16 +443,19 @@ ctx.restore();
  const {y0,plat:[px0,px1],t0,trainH}=HALT,y1=y0+GAUGE,py0=y1+.36,py1=py0+.95;
  const train=rec('vrt',r=>{for(const [,fn] of trainParts(0))fn(r)});
  const tb=box(corners(t0-.15,y0-.2,t0+5.35,y1+.45,trainH),4);
+ const long=Object.fromEntries(['crates','rolls'].map(cargo=>[cargo,rec('vro'+cargo[0],r=>{for(const [,fn] of trainParts(0,{cargo,col:'currentColor'}))fn(r)})]));
+ const ob=box(corners(t0-.15,y0-.2,t0+5.35+1.6,y1+.45,trainH),4);
+ if(ob[0]!==tb[0]||ob[1]!==tb[1])problems.push('rail: the longer train does not start where the train does');
  const lampAt=[px1+.5,py1-.15],front=rec('vrf',r=>{haltPlatform(r);r.lantern(P(...lampAt))});
  const fb=box([...corners(px0-.45,py0,px1,py1,44),...corners(lampAt[0]-.15,lampAt[1]-.15,lampAt[0]+.15,lampAt[1]+.15,60)],4);
  // away: whole tiles toward the city until the train's top is past the bottom edge of the world
  const step=w(1,0)[1]-w(0,0)[1],n=Math.ceil((1800+4-tb[1])/step),away=[+(w(n,0)[0]-w(0,0)[0]).toFixed(1),+(n*step).toFixed(1)];
- const cx0=tb[0],cy0=tb[1],cx1=Math.min(2400,tb[0]+tb[2]+Math.ceil(away[0])),clip=[cx0,cy0,cx1-cx0,1800-cy0];
- const [hx,hy]=train.spots.map(([x,y])=>[M[0]*x+M[4],M[3]*y+M[5]])[0];
+ const cx0=tb[0],cy0=tb[1],cx1=Math.min(2400,Math.max(tb[0]+tb[2],ob[0]+ob[2])+Math.ceil(away[0])),clip=[cx0,cy0,cx1-cx0,1800-cy0];
+ const [hx,hy]=train.spots.map(([x,y])=>[M[0]*x+M[4],M[3]*y+M[5]])[0],[ox,oy]=long.crates.spots.map(([x,y])=>[M[0]*x+M[4],M[3]*y+M[5]])[0];
  const sym=(id,[x,y,bw,bh],body)=>`<symbol id="${id}" viewBox="${x} ${y} ${bw} ${bh}">${body}</symbol>`;
  if(fb[1]+fb[3]>1800||clip[0]+clip[2]>2400)problems.push('rail layer box past the world edge');
- meta.rail={svg:`<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${sym('vr-train',tb,train.body)}${sym('vr-front',fb,front.body)}</svg>`,
-  train:tb,front:fb,clip,away,light:[+hx.toFixed(1),+hy.toFixed(1)],fade:150*.75,
+ meta.rail={svg:`<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${sym('vr-train',tb,train.body)}${sym('vr-train-crates',ob,long.crates.body)}${sym('vr-train-rolls',ob,long.rolls.body)}${sym('vr-front',fb,front.body)}</svg>`,
+  train:tb,front:fb,clip,away,light:[+hx.toFixed(1),+hy.toFixed(1)],fade:150*.75,order:{train:ob,light:[+ox.toFixed(1),+oy.toFixed(1)]},
   // the place sign over the shelter's roof and where the player stands for it, on the road in front (% of the world)
   sign:(([X,Y])=>[+(X/24).toFixed(1),+(Y/18).toFixed(1)])(w(px0+1.8,(py0+py1)/2,74)),approach:(([X,Y])=>[+(X/24).toFixed(1),+(Y/18).toFixed(1)])(w(...HALT.approach))}}
 // preview_village_train.py: the picture and the train's layers are all it compares

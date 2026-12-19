@@ -283,7 +283,7 @@ def sync_app(man: dict, out: Path = DEFAULT_OUT) -> list[str]:
     put("VILLAGE_LIGHTS", "const VILLAGE_LIGHTS=[" + ",".join(f"[{x},{y},'{k}']" for x, y, k in man["lights"]) + "]")
     put("VILLAGE_SMOKE", "const VILLAGE_SMOKE=" + j(man["smoke"]))
     r = man["rail"]
-    put("VILLAGE_RAIL", "const VILLAGE_RAIL=" + j({"asset": "village-rail.svg", **{k: r[k] for k in ("clip", "train", "front", "away", "light", "fade")}}))
+    put("VILLAGE_RAIL", "const VILLAGE_RAIL=" + j({"asset": "village-rail.svg", **{k: r[k] for k in ("clip", "train", "front", "away", "light", "fade", "order")}}))
     if changed:
         with open(APP_JS, "w", encoding="utf-8", newline="") as f:
             f.write(src)

@@ -64,6 +64,8 @@ def dig_up(farm, obj, now):
     need(crop is not None, 'empty_plot', 'Грядка уже свободна.')
     need(crop['ready_at'] > now, 'ripe', 'Урожай уже созрел — лучше собрать его.')
     fertilizer.give_back(farm, crop)   # an unripe fertilized bed returns the unit at any moment, even after the undo window
+    from . import nursery
+    nursery.give_back(farm, crop)      # and a sown bed its pack of sort seeds
     if crop.get('seed') and crop['id'] in CROPS and crop_cost(crop):   # woad, madder: coins as any bed, the expedition seed only in the window
         back = now - crop['planted_at'] <= UNDO_WINDOW
         if back:

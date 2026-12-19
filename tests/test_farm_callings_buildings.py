@@ -47,7 +47,7 @@ def err(code, fn, *a):
 
 def test_the_working_buildings_are_one_per_calling_from_rank_6_and_the_innkeeper_has_none():
     assert CALLING_BUILDINGS == dict(mechanic='smithy', builder='joinery', energy='vigor_lab', trader='trade_house',
-                                     cartographer='map_tower', dyer='tapestry_house')
+                                     cartographer='map_tower', dyer='tapestry_house', breeder='nursery')
     ids = {c['id'] for c in CALLINGS}
     for cid, typ in CALLING_BUILDINGS.items():
         b = BUILDINGS[typ]
@@ -56,8 +56,10 @@ def test_the_working_buildings_are_one_per_calling_from_rank_6_and_the_innkeeper
         own = [r for r in RECIPES.values() if r['building'] == typ]
         if b.get('passive'):
             assert not own                                                       # no recipes: the effect is the building
-        else:                                                                    # the tapestry house weaves (test_farm_tapestry.py)
-            assert typ == 'tapestry_house' and len(own) == 2
+        elif typ == 'tapestry_house':                                            # it weaves (test_farm_tapestry.py)
+            assert len(own) == 2
+        else:                                                                    # the nursery crosses in its panel
+            assert typ == 'nursery' and not own
     assert 'innkeeper' not in CALLING_BUILDINGS                                  # the village has its «Трактир»
 
 

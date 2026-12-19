@@ -11,7 +11,7 @@ from .catalog import (tick, VERSION, CROPS, ITEMS, RECIPES, ANIMALS, EQUIPMENT, 
                       level, animal_batch, animal_xp, ANIMAL_XP_LEGACY, queue_slots, effective_level, RECIPE_SPEED, land_bound, GROUPS,
                       MAX_SHIFT_ACTIONS, SHIFT_INTERVAL, route_level, trip_kind)
 from .domain import need, named, find, number, duration, inventory, pay, event, need_crop_open
-from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests, rows_market, callings, coffee
+from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests, rows_market, callings, coffee, nursery
 
 GRAINS = frozenset({'wheat', 'corn', 'oat', 'rye', 'rice', 'buckwheat'})
 ROOTS = frozenset({'carrot', 'beet', 'potato'})
@@ -50,6 +50,7 @@ SCHEMAS.update(textile.SCHEMAS)  # lessons of Кошка Соня: lesson_delive
 SCHEMAS.update(merchant.SCHEMAS)  # Сорока-коробейница: merchant_buy, merchant_sell
 SCHEMAS.update(orchard.SCHEMAS)  # fruit orchard: plant_tree, tree_care
 SCHEMAS.update(land_guides.SCHEMAS)  # residents of the far lands: land_camp, land_order, land_gift
+SCHEMAS.update(nursery.SCHEMAS)      # the breeder's «Питомник»: nursery_cross, sort_sow
 SCHEMAS.update(star_map.SCHEMAS)  # «Карта звездочёта»: star_read
 SCHEMAS.update(land_fests.SCHEMAS)  # «События земель»: land_fest
 SCHEMAS.update(rows_market.SCHEMAS)  # residents' stalls on the market rows: rows_buy
@@ -135,6 +136,7 @@ def harvest(farm, obj, at, owner=True, speed=1):
         return orchard.harvest(farm, obj, at, owner, speed)
     crop = obj['crop']
     qty = crop['yield_qty'] + fertilizer.bonus(farm, crop['id'], crop['yield_qty'], crop)   # the fertilizer effect is paid only here
+    qty += nursery.bonus(farm, crop, crop['yield_qty'])                                      # the breeder's sort seeds, the same way
     qty += callings.extra(farm, 'breeder', {crop['id']: qty}, lambda: f'h:{obj["id"]}:{obj["revision"]}').get(crop['id'], 0)
     inventory(farm, {crop['id']: qty})
     progression.grant_xp(farm, crop['xp'], 'harvest', at, owner, CROPS[crop['id']]['seconds'] if crop['id'] in CROPS else None)
@@ -893,6 +895,14 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
         text = land_guides.apply(farm, kind, data, now)
         event(farm, now, text, kind)
         return text
+    if kind in nursery.SCHEMAS:
+        obj = None
+        if kind == 'sort_sow':
+            obj = find(farm['objects'], data['object'])
+            need(type(data['revision']) is int and obj['revision'] == data['revision'], 'stale_object', 'Объект изменился. Попробуй ещё раз.')
+        text = nursery.apply(farm, kind, data, now, obj)
+        event(farm, now, text, kind)
+        return text
     if kind in star_map.SCHEMAS:
         text = star_map.apply(farm, kind, data, now)
         event(farm, now, text, kind)
@@ -1165,6 +1175,7 @@ def validate_expansion(farm):
     from . import wine_aging
     wine_aging.validate(farm)
     fertilizer.validate(farm)
+    nursery.validate(farm)
     projects.validate(farm)
     need(set(farm.get('equipment', {})) <= set(EQUIPMENT) and set(farm.get('helpers', {})) <= set(HELPERS),
          'invalid_team', 'Некорректный состав команды.', 500)

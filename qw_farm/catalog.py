@@ -1659,7 +1659,7 @@ CALLING_GOODS = {cid: [k for k, v in ITEMS.items() if v.get('calling') == cid] f
 
 # «Призвания», stage 2, part 2 (FARM_CALLINGS.md §2, owner 2026-12-18): a building of one's own from CALLING_BUILDING_RANK of
 # the main or the second calling, one per farm, drawn by scene_buildings.js. Only buildings whose effect works are here; the
-# nursery and the show yard wait for their mechanics. The innkeeper has no building of his
+# show yard waits for its mechanics. The innkeeper has no building of his
 # own: the village already has its «Трактир». ``passive``: no recipes, the effect works while the building stands
 # (callings.py: helper_seconds, workshop_seconds, stage_cut, stall_lots).
 CALLING_BUILDING_RANK = 6
@@ -1680,6 +1680,17 @@ for _id, _n, _cid, _about in (
 # in the builder's carved frame. A tapestry is a good of the store: sold, given to a neighbour, given to a resident of the far
 # lands (land_guides.gift: friendship once a week) or hung on the farm as the decor of the same id with its own buff
 # (decor_buffs.TABLE). Hanging takes the piece from the store (domain build), taking it down gives it back (undo.demolish).
+# The breeder's «Питомник» (owner 2026-12-19): no recipes, its panel crosses two crops a day into a pack of sort seeds
+# (qw_farm/nursery.py); a second cross the same day takes the cartographer's trail map. The pack is a good of the store,
+# priced below the cheapest cross (ten wheat and ten carrots), so selling packs prints no coins.
+BUILDINGS['nursery'] = dict(id='nursery', name='Питомник', cost=150_000, level=50, w=2, h=2, decor=False,
+                            calling='breeder', calling_rank=CALLING_BUILDING_RANK,
+                            about='Раз в день скрещивает две культуры со склада: пакет сортовых семян. Посыпанная им грядка '
+                                  'даёт на 30 % больше урожая. Второе скрещивание за день — за карту короткой тропы.')
+CALLING_BUILDINGS['breeder'] = 'nursery'
+ITEMS['sort_seeds'] = dict(id='sort_seeds', name='Сортовые семена', price=60, color='#8fae5a', kind='product', level=50,
+                           about='Посыпь растущую грядку (кнопка в её карточке): урожай с неё будет на 30 % больше. '
+                                 'Можно подарить соседу.')
 TAPESTRY_SECONDS = 14400
 BUILDINGS['tapestry_house'] = dict(id='tapestry_house', name='Гобеленная', cost=150_000, level=50, w=2, h=2, decor=False,
                                    calling='dyer', calling_rank=CALLING_BUILDING_RANK,

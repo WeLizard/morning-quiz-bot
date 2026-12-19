@@ -790,6 +790,8 @@ def project(farm, visitor, now, upkeep_config=None, tower=None):
         from . import callings
         result['callings']=callings.public(farm,now)         # «Призвания»: the path after level 50
         from . import coffee
+        from . import nursery
+        result['nursery']=nursery.public(farm,now)           # the breeder's «Питомник»: today's crosses
         result['coffee']=coffee.public(farm,now)             # «Кофе в Обжарочной»: the cup working now (the HUD shows it)
         result.pop(winter_dome.KEY,None)  # partial blueprint progress stays hidden
         dome=winter_dome.public(farm)

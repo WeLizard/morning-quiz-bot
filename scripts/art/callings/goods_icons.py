@@ -174,13 +174,29 @@ ICONS = {
         '<g fill="#f6f0d8"><path d="M15.4 16.4l1.3 1.3-1.3 1.3-1.3-1.3Z"/><path d="M31.6 16l1.6 1.6-1.6 1.6L30 17.6Z"/><path d="M24.4 17.6l.9.9-.9.9-.9-.9Z"/></g>'
         '<path d="M9 12.4v26.6M39 12.4v26.6" stroke="#e0b070" stroke-width="1" stroke-dasharray="2 2.4"/>'
     ),
+    # «Питомник» (rank 6 of the breeder): a kraft pack of sort seeds — a sprout with two leaves of two crossed crops,
+    # a green band with a gold rosette of the variety, three seeds spilled at the foot
+    'sort_seeds': (
+        SHADOW.format(rx=14)
+        + '<path d="M11 9h26l-1.6 31H12.6Z" fill="#e2c99a" stroke="#8a6438" stroke-width="1.4" stroke-linejoin="round"/>'
+        '<path d="M11 9h26v5.6H11Z" fill="#cfae74" stroke="#8a6438" stroke-width="1.4" stroke-linejoin="round"/>'
+        '<path d="M14 11.8h20" stroke="#8a6438" stroke-width="1" stroke-dasharray="2 1.6"/>'
+        '<path d="M12.2 31.4h23.6l-.3 5H12.5Z" fill="#6f9a5a"/>'
+        '<path d="M24 31.4V22" stroke="#4f7a46" stroke-width="1.8" stroke-linecap="round"/>'
+        '<path d="M24 25.6q-7.6 .6-9.4-6.4 7.4-1 9.4 6.4Z" fill="#8fbf6a" stroke="#4f7a46" stroke-width="1.1" stroke-linejoin="round"/>'
+        '<path d="M24 23.2q6.8-1.4 8.6-7.6-7.2-.4-8.6 7.6Z" fill="#c24a5c" stroke="#8a2f3a" stroke-width="1.1" stroke-linejoin="round"/>'
+        '<circle cx="33.4" cy="34" r="3.6" fill="#e3a83a" stroke="#a8742a" stroke-width="1"/>'
+        '<path d="M31.8 37l-1 4 2.6-1.6M35 37l1 4-2.6-1.6" fill="#c24a5c" stroke="#8a2f3a" stroke-width=".8" stroke-linejoin="round"/>'
+        '<g fill="#a8742a" stroke="#6b4a2e" stroke-width=".7"><ellipse cx="9" cy="40.6" rx="1.8" ry="1.2"/><ellipse cx="13.4" cy="42.4" rx="1.8" ry="1.2" transform="rotate(-24 13.4 42.4)"/><ellipse cx="39.8" cy="42.2" rx="1.8" ry="1.2" transform="rotate(20 39.8 42.2)"/></g>'
+        f'<path d="M14 17.6v10" {SHINE}/>'
+    ),
 }
-NAMES = {'tapestry_meadow': 'Луговой гобелен', 'tapestry_lands': 'Гобелен «Дальние земли»', 'medal_cheese': 'Сыр-медальон', 'pattern_cloth': 'Узорная скатерть', 'feast_loaf': 'Праздничный каравай',
+NAMES = {'sort_seeds': 'Сортовые семена', 'tapestry_meadow': 'Луговой гобелен', 'tapestry_lands': 'Гобелен «Дальние земли»', 'medal_cheese': 'Сыр-медальон', 'pattern_cloth': 'Узорная скатерть', 'feast_loaf': 'Праздничный каравай',
          'trail_map': 'Карта короткой тропы', 'carved_frame': 'Резной наличник', 'machine_grease': 'Смазка «Ход»',
          'first_oil': 'Масло первого отжима', 'fair_box': 'Ярмарочный короб', 'giant_pumpkin': 'Тыква-великан',
          'highland_cheese': 'сосед: Сыр высокогорный', 'cedar_oil': 'сосед: Масло кедровое', 'chintz': 'сосед: Ситец',
-         'gingerbread': 'сосед: Пряник', 'pumpkin': 'сосед: Тыква'}
-NEIGHBOURS = ['highland_cheese', 'cedar_oil', 'chintz', 'gingerbread', 'pumpkin']
+         'gingerbread': 'сосед: Пряник', 'pumpkin': 'сосед: Тыква', 'seed_honey_melon': 'сосед: Семена дыни'}
+NEIGHBOURS = ['highland_cheese', 'cedar_oil', 'chintz', 'gingerbread', 'pumpkin', 'seed_honey_melon']
 
 
 def symbols() -> dict:
@@ -192,7 +208,7 @@ def check(syms: dict) -> None:
 
 
 def sheet(syms: dict) -> str:
-    return harness.icon_sheet(syms, NAMES, NEIGHBOURS, 'Изделия призваний: день (последние пять — соседи по складу для сравнения)')
+    return harness.icon_sheet(syms, NAMES, NEIGHBOURS, 'Изделия призваний: день (последние шесть — соседи по складу для сравнения)')
 
 
 def main() -> None:

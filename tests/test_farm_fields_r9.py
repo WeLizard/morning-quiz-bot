@@ -1054,3 +1054,68 @@ def test_the_sprayer_tank_scales_with_the_field_size():
                                        version=catalog.VERSION))
     run = start(f, 'spray', T0 + 1, index=1)
     assert run['tank'] == catalog.FIELD_TANK * 3
+
+
+# ---------------------------------------------------------------------------------------------- the working width (owner 2026-12-19)
+def start_wide(f, op, at, width, crop='', index=0):
+    cmd(f, 'field_start', dict(field=fld(f, index)['id'], op=op, crop=crop, revision=fld(f, index)['revision'], width=width), at)
+    return fld(f, index)['run']
+
+
+def test_the_player_picks_any_width_up_to_the_machine_and_the_choice_is_remembered():
+    f = equipped(tiers=(3, 1, 1))
+    assert start_wide(f, 'cultivate', T0, 1)['width'] == 1
+    assert f['field_machines']['cultivator']['use'] == 1
+    cmd(f, 'field_finish', dict(field=fld(f)['id'], run=fld(f)['run']['id'], path=None), T0 + 1)
+    fields.settle(f, T0 + 10 ** 6)
+    fld(f).update(state='wild')
+    assert start(f, 'cultivate', T0 + 10 ** 6)['width'] == 1            # without a width: the last choice
+
+
+def test_a_width_above_the_machine_or_not_an_integer_is_refused():
+    f = equipped(tiers=(2, 1, 1))
+    ok = dict(field=fld(f)['id'], op='cultivate', crop='', revision=fld(f)['revision'])
+    for bad in (3, 0, '2', 2.0, None):
+        fail(f, 'field_start', {**ok, 'width': bad}, code='invalid_width', status=422)
+
+
+def test_an_upgrade_makes_the_new_width_the_default_again():
+    f = equipped(tiers=(2, 1, 1))
+    start_wide(f, 'cultivate', T0, 1)
+    cmd(f, 'upgrade_machine', dict(machine='cultivator'))
+    assert 'use' not in f['field_machines']['cultivator']
+    f['fields'][0].update(run=None, state='wild')
+    assert start(f, 'cultivate', T0 + 1)['width'] == 3
+
+
+@pytest.mark.parametrize('op', ALL_OPS)
+def test_the_time_base_is_one_second_per_move_of_the_planner_never_below_the_autopilot(op):
+    for width in (1, 2, 3):
+        f = equipped(tiers=(3, 3, 3, 3))
+        state = {'cultivate': 'wild', 'sow': 'ready', 'harvest': 'ripe', 'spray': 'ripe'}[op]
+        fld(f).update(state=state)
+        if state == 'ripe':
+            fld(f)['crop'] = dict(id='wheat', planted_at=T0, ready_at=T0, base=80, xp=1, q_sow=1000, version=catalog.VERSION)
+        run = start_wide(f, op, T0, width, crop='saffron' if op == 'sow' else '')
+        moves = len(fields.reference_path(fld(f), run))
+        assert run['time_s'] == max(fields.auto_seconds(1, width), moves) == fields.time_base(fld(f), run)
+
+
+def test_a_wide_machine_keeps_the_whole_bonus_for_as_long_per_move_as_a_narrow_one():
+    f = equipped(tiers=(3, 1, 1))
+    run = start_wide(f, 'cultivate', T0, 3)
+    path = fields.reference_path(fld(f), run)
+    full = run['time_s'] * catalog.FIELD_FULL_K // 100
+    assert full > fields.auto_seconds(1, 3) * catalog.FIELD_FULL_K // 100 or run['time_s'] == fields.auto_seconds(1, 3)
+    finish(f, path, T0 + full)
+    assert fld(f)['q_cult'] == condition_quality_full(f, path, run)
+
+
+def condition_quality_full(f, path, run):
+    result = fields.simulate_full(fld(f), run, path)
+    return fields.condition_quality(fields.quality_full(result['score']), result['condition'])
+
+
+def test_old_runs_without_a_time_base_keep_the_autopilot_time():
+    field, run = dict(w=8, h=8, ha=1), dict(width=3)
+    assert fields.time_base(field, run) == fields.auto_seconds(1, 3) == 30

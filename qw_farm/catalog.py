@@ -1195,6 +1195,7 @@ FIELD_ZERO_K=600               # percent of A: from here on the manual bonus ove
 FIELD_STEP_CS=12               # honest play cannot be faster than 0.12 s per path character
 FIELD_MAX_PATH=2000
 FIELD_AUTO_S=90                # autopilot: 90 s * ha / width
+FIELD_MOVE_S=1                 # the run's time base: 1 s per move of the honest planner on THIS field (owner 2026-12-19), never below the autopilot's
 Q_AUTO=950                     # permille: autopilot quality of the old economy (open runs keep it)
 Q_BASE,Q_SPAN=850,250          # permille: old manual q = 850 + 250 * score -> 0.85 .. 1.10
 GROW_CUT=300                   # permille: best cultivation shortens growth by 30% (q 1250 -> 700)

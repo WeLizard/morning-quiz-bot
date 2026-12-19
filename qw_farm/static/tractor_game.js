@@ -81,15 +81,16 @@ export function sprayBonus(q,cfg=DEFAULTS){if(!q)return 1000;return Math.min(cfg
 export const QRULE_TIMED=2;
 export const RULES_TURN=2;
 export const RULES_FULL=3;
-export function timeLimits(ha,width,cfg=DEFAULTS){const a=autoSeconds(ha,width,1,cfg);return {auto:a,full:idiv(a*cfg.fullK,100),zero:idiv(a*cfg.zeroK,100)};}
+// a: the run's own time base (run.time_s, fields.time_base: 1 s per move of the honest planner on that field); old runs: the autopilot time
+export function timeLimits(ha,width,cfg=DEFAULTS,base=0){const a=base||autoSeconds(ha,width,1,cfg);return {auto:a,full:idiv(a*cfg.fullK,100),zero:idiv(a*cfg.zeroK,100)};}
 /** Share of the bonus that is still kept after ``elapsed`` whole seconds, permille (fields.timed_quality). */
-export function timeKeep(elapsed,ha,width,cfg=DEFAULTS){
- const {full,zero}=timeLimits(ha,width,cfg);
+export function timeKeep(elapsed,ha,width,cfg=DEFAULTS,base=0){
+ const {full,zero}=timeLimits(ha,width,cfg,base);
  return elapsed<=full?1000:elapsed>=zero?0:idiv((zero-elapsed)*1000,zero-full);
 }
-export function timedQuality(score,elapsed,ha,width,cfg=DEFAULTS){
+export function timedQuality(score,elapsed,ha,width,cfg=DEFAULTS,base=0){
  const q=quality(score,cfg),bonus=q-cfg.qAuto;
- return bonus<=0?q:cfg.qAuto+idiv(bonus*timeKeep(elapsed,ha,width,cfg),1000);
+ return bonus<=0?q:cfg.qAuto+idiv(bonus*timeKeep(elapsed,ha,width,cfg,base),1000);
 }
 export function growthPermille(qCult){return 1950-qCult;}
 export function yieldQty(base,qSow,qHarvest,qSpray=1000){return Math.max(1,idiv(base*qSow*qHarvest*qSpray,1000000000));}

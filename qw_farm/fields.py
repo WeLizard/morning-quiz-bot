@@ -56,7 +56,7 @@ from .catalog import (CROPS, ITEMS, level, FIELD_STEPS, FIELD_MACHINES, FIELD_OP
                       FIELD_MIN_LEVEL, FIELD_UPKEEP, FIELD_FULL_K, FIELD_ZERO_K, Q_AUTO, Q_BASE, Q_SPAN, Q_AUTO_FULL, Q_BASE_FULL,
                       Q_SPAN_FULL, HOPPER, FIELD_UNLOAD_CENTER, FIELD_UNLOAD_HALF, FIELD_RULES, FIELD_TANK, FIELD_TANK_CHUNKS,
                       FIELD_HIT_DAMAGE, FIELD_HIT_REPAIR, FIELD_COND_PENALTY, FIELD_SPRAY_BONUS_BASE, FIELD_SPRAY_BONUS_SPAN,
-                      FIELD_SPRAY_BONUS_MAX, VERSION)
+                      FIELD_SPRAY_BONUS_MAX, FIELD_MOVE_S, VERSION)
 from .domain import need, named, find, pay, inventory, event, duration
 from . import progression, market
 from .upkeep_config import settings_for
@@ -579,26 +579,33 @@ def quality_full(score):
 QRULE_TIMED = 2                    # run['qrule']: the bonus over the autopilot melts with the time of the run (runs without it: plain quality)
 
 
-def _timed(score, elapsed, ha, width, base, span, q_auto):
+def _timed(score, elapsed, ha, width, base, span, q_auto, a=None):
     q = base + span * score // 1000
     bonus = q - q_auto
     if bonus <= 0:
         return q
-    a = auto_seconds(ha, width)
+    a = a or auto_seconds(ha, width)
     full, zero = a * FIELD_FULL_K // 100, a * FIELD_ZERO_K // 100
     keep = 1000 if elapsed <= full else 0 if elapsed >= zero else (zero - elapsed) * 1000 // (zero - full)
     return q_auto + bonus * keep // 1000
 
 
-def timed_quality(score, elapsed, ha, width):
+def timed_quality(score, elapsed, ha, width, a=None):
     """Manual quality when the run took ``elapsed`` seconds: the bonus over the autopilot is whole within FIELD_FULL_K % of the
     autopilot time A (in real seconds, no world speed), falls linearly to 0 at FIELD_ZERO_K %; a worse-than-autopilot drive keeps its quality."""
-    return _timed(score, elapsed, ha, width, Q_BASE, Q_SPAN, Q_AUTO)
+    return _timed(score, elapsed, ha, width, Q_BASE, Q_SPAN, Q_AUTO, a)
 
 
-def timed_quality_full(score, elapsed, ha, width):
+def timed_quality_full(score, elapsed, ha, width, a=None):
     """The same time rule for the full economy: the bonus over the 900 autopilot melts with time."""
-    return _timed(score, elapsed, ha, width, Q_BASE_FULL, Q_SPAN_FULL, Q_AUTO_FULL)
+    return _timed(score, elapsed, ha, width, Q_BASE_FULL, Q_SPAN_FULL, Q_AUTO_FULL, a)
+
+
+def time_base(field, run):
+    """Seconds A of the time rule.  Runs opened since 2026-12-19 carry ``time_s`` = 1 s per move of the honest planner on their own
+    field (never below the autopilot's 90 s * ha / width): a wide machine gets as much time per move as a narrow one, a rocky field more.
+    Older runs: the autopilot time."""
+    return run.get('time_s') or auto_seconds(field['ha'], run['width'])
 
 
 def damage_penalty(condition):
@@ -814,7 +821,9 @@ def apply_field(farm, kind, data, now, command_id, speed, upkeep_config=None):
             need(tier < len(spec['costs']), 'max_tier', 'Машина уже самой большой ширины.')
         need(lv >= spec['levels'][tier], 'locked', f'Нужен уровень {spec["levels"][tier]}.')
         pay(farm, spec['costs'][tier])
-        owned.setdefault(spec['id'], dict(tier=0, acquired_at=now))['tier'] = tier + 1
+        m = owned.setdefault(spec['id'], dict(tier=0, acquired_at=now))
+        m['tier'] = tier + 1
+        m.pop('use', None)                     # a new width starts as the default choice
         return f'{spec["name"]}: ширина {tier + 1}.'
     if kind == 'field_start':
         return _start(farm, data, now, speed, lv)
@@ -833,6 +842,8 @@ def _start(farm, data, now, speed, lv):
     need(f['state'] == spec['src'], 'wrong_state', 'Эта операция сейчас невозможна на этом поле.')
     machine = machines_of(farm).get(spec['machine'])
     need(machine is not None, 'not_owned', f'Нужна машина: {FIELD_MACHINES[spec["machine"]]["name"]}.')
+    width = data.get('width', machine.get('use', machine['tier']))      # the player picks any width up to the machine's (owner 2026-12-19)
+    need(type(width) is int and 1 <= width <= machine['tier'], 'invalid_width', 'Такой ширины у машины нет.', 422)
     seeds = 0
     crop_id = ''
     if op == 'sow':
@@ -850,14 +861,16 @@ def _start(farm, data, now, speed, lv):
     seed = sha256(f'{farm["id"]}:{f["id"]}:{f["seq"]}:{op}'.encode()).hexdigest()[:24]
     rocks, weeds = make_obstacles(seed, op, f['w'], f['h'], f['ha'])
     f['run'] = dict(id=f'run_{f["seq"]}', op=op, status='open', crop=crop_id, started_at=now, expires_at=now + FIELD_RUN_TTL,
-                    width=machine['tier'], seed=seed, rocks=rocks, weeds=weeds, speed=speed, qrule=QRULE_TIMED,
+                    width=width, seed=seed, rocks=rocks, weeds=weeds, speed=speed, qrule=QRULE_TIMED,
                     rules=FIELD_RULES, unload_zone=(op in {'harvest', 'spray'}), sow_reach=(op == 'sow'),
                     tank=(FIELD_TANK * f['ha'] if op == 'spray' else 0), wind=(1 if int(seed[-1], 16) % 2 else -1) if op == 'spray' else 0)
+    f['run']['time_s'] = max(auto_seconds(f['ha'], width), math.ceil(len(reference_path(f, f['run'])) * FIELD_MOVE_S))
     if op == 'sow':      # E27 F4: what the sowing took, so that undoing it gives exactly this back
         f['run'].update(cost=seeds, fuel=fuel, gift=gift)
+    machine['use'] = width
     f['seq'] += 1
     f['revision'] += 1
-    return f'{FIELD_MACHINES[spec["machine"]]["name"]} выехал в поле (ширина {machine["tier"]}).'
+    return f'{FIELD_MACHINES[spec["machine"]]["name"]} выехал в поле (ширина {width}).'
 
 
 def _cancel_sowing(farm, data, now):
@@ -921,7 +934,7 @@ def _finish(farm, data, now, speed):
         else:
             q = condition_quality(quality_full(result['score']), condition)
             if run.get('qrule') == QRULE_TIMED:
-                a = auto_seconds(f['ha'], run['width'])
+                a = time_base(f, run)
                 full, zero = a * FIELD_FULL_K // 100, a * FIELD_ZERO_K // 100
                 elapsed = now - run['started_at']
                 keep = 1000 if elapsed <= full else 0 if elapsed >= zero else (zero - elapsed) * 1000 // (zero - full)
@@ -929,7 +942,7 @@ def _finish(farm, data, now, speed):
                 if bonus > 0:
                     q = Q_AUTO_FULL + bonus * keep // 1000
         return complete(farm, f, run, q, now, True, condition=condition, hits=hits)
-    q = timed_quality(result['score'], now - run['started_at'], f['ha'], run['width']) if run.get('qrule') == QRULE_TIMED else quality(result['score'])
+    q = timed_quality(result['score'], now - run['started_at'], f['ha'], run['width'], time_base(f, run)) if run.get('qrule') == QRULE_TIMED else quality(result['score'])
     return complete(farm, f, run, q, now, True)
 
 
@@ -1017,10 +1030,12 @@ def validate(farm):
                  and (run.get('unload_zone') is None or type(run['unload_zone']) is bool)
                  and (run.get('sow_reach') is None or type(run['sow_reach']) is bool)
                  and (run['op'] != 'spray' or (type(run.get('tank')) is int and run['tank'] > 0 and run.get('wind') in (-1, 1)))
+                 and (run.get('time_s') is None or type(run['time_s']) is int and run['time_s'] > 0)
                  and (run['status'] != 'auto' or type(run.get('done_at')) is int), 'invalid_field', 'Некорректная работа на поле.', 500)
         for key, lo, hi in (('last_hits', 0, 10 ** 6), ('last_repair', 0, 10 ** 9), ('last_condition', 0, 100)):
             if key in f:
                 need(type(f[key]) is int and lo <= f[key] <= hi, 'invalid_field', 'Некорректное состояние машины.', 500)
     machines = farm.get('field_machines') or {}
-    need(set(machines) <= set(FIELD_MACHINES) and all(isinstance(m, dict) and m.get('tier') in (1, 2, 3) for m in machines.values()),
+    need(set(machines) <= set(FIELD_MACHINES) and all(isinstance(m, dict) and m.get('tier') in (1, 2, 3)
+                                                     and m.get('use', 1) in range(1, m['tier'] + 1) for m in machines.values()),
          'invalid_field', 'Некорректный парк машин.', 500)

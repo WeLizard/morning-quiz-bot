@@ -79,6 +79,9 @@ test('timed quality equals the server formula on every fixture point (qw_farm/fi
 test('time keeps the whole bonus up to 2.5x the autopilot time, melts linearly, and is zero from 6x',()=>{
  assert.deepEqual({...api.timeLimits(1,1)},{auto:90,full:225,zero:540});
  assert.deepEqual([0,225,226,382,539,540,9999].map(t=>api.timeKeep(t,1,1)),[1000,1000,996,501,3,0,0]);
+ // a run with its own time base (run.time_s, fields.time_base) counts from it, not from the autopilot
+ assert.deepEqual({...api.timeLimits(1,3,undefined,40)},{auto:40,full:100,zero:240});
+ assert.equal(api.timeKeep(100,1,3,undefined,40),1000);assert.equal(api.timeKeep(100,1,3),761);
  assert.deepEqual([0,60,225,226,380,539,540,9999].map(t=>api.timedQuality(1000,t,1,1)),[1100,1100,1100,1099,1026,950,950,950]);
  assert.equal(api.timedQuality(0,9999,1,1),850);assert.equal(api.timedQuality(400,9999,1,1),950);
 });

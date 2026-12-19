@@ -5,7 +5,7 @@
 import {
   gameCfg, Run, growthPermille, yieldQty, quality, conditionQuality, finalConditionQuality, runLeftSec, sprayBonus, timeKeep,
   timeLimits, autoSeconds, maxPath, stepAnchor, stepAnchorOrient, QRULE_TIMED
-} from './tractor_game.js?v=20261030c';
+} from './tractor_game.js?v=20261219-width';
 
 const SPEEDS = [
   { id: 'calm', label: 'спокойно', ms: 450 },
@@ -1802,7 +1802,8 @@ export function openFieldGame(opts) {
   const autoSec = autoSeconds(ha, width, run.speed || opts.speed || 1, cfg);
   const openedAt = performance.now();
   const timed = run.qrule === QRULE_TIMED;
-  const lim = timeLimits(ha, width, cfg);
+  const timeBase = Number.isInteger(run.time_s) && run.time_s > 0 ? run.time_s : 0;   // fields.time_base
+  const lim = timeLimits(ha, width, cfg, timeBase);
   const elapsedNow = () => Number.isFinite(run.started_at) && typeof opts.serverNow === 'function'
     ? Math.max(0, Math.floor(opts.serverNow() - run.started_at))
     : Math.floor((performance.now() - openedAt) / 1000);
@@ -1811,7 +1812,7 @@ export function openFieldGame(opts) {
     const q = R.fullRules ? finalConditionQuality(base, R.condition, cfg) : base;
     if (!timed) return q;
     const bonus = q - cfg.qAuto;
-    return bonus <= 0 ? q : cfg.qAuto + Math.floor(bonus * timeKeep(elapsed, ha, width, cfg) / 1000);
+    return bonus <= 0 ? q : cfg.qAuto + Math.floor(bonus * timeKeep(elapsed, ha, width, cfg, timeBase) / 1000);
   };
   /* The deadline follows the SERVER clock: performance.now() stops while a WebView is suspended, so a local deadline would outlive the run. */
   const leftSec = () => runLeftSec(run, opts.serverNow, cfg.runTtl - (performance.now() - openedAt) / 1000);
@@ -2260,7 +2261,7 @@ export function openFieldGame(opts) {
 
     if (timed) {
       bonusRow.hidden = false;
-      const keep = timeKeep(elapsedNow(), ha, width, cfg);
+      const keep = timeKeep(elapsedNow(), ha, width, cfg, timeBase);
       bonusBar.style.width = clamp(keep / 10, 0, 100).toFixed(1) + '%';
       bonusPct.textContent = Math.round(keep / 10) + '%';
       bonusSub.textContent = keep >= 1000 ? 'в срок' : keep <= 0 ? 'сгорел' : 'тает';

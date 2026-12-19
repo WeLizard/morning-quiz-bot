@@ -311,7 +311,7 @@ SCHEMAS={
  'pay_upkeep':set(),'fund_contribute':{'coins','items'},
 }
 SCHEMAS.update(caravan_invite=set(),caravan_join=set(),caravan_cancel=set(),pack_move={'trip','bundle','col'})
-OPTIONAL_KEYS={'caravan_invite':{'route','play'},'build':{'gift'},'settings':{'allow_pranks','allow_requests','notify_requests'},'prank':{'kind'}}
+OPTIONAL_KEYS={'caravan_invite':{'route','play'},'field_start':{'width'},'build':{'gift'},'settings':{'allow_pranks','allow_requests','notify_requests'},'prank':{'kind'}}
 SOCIAL={'request_neighbor','accept_neighbor','claim_neighbor_reward','remove_neighbor','block','unblock','help','prank','steal','pinch','gift','buy',
         'caravan_invite','caravan_join','caravan_cancel','pack_move'}  # the last four: joint caravan work of neighbours (expeditions.py)
 
@@ -324,7 +324,7 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
     if other is not me: expansion.upgrade_state(other,now)
     schema=expansion.command_schema(kind)
     if schema is not None:
-        need(isinstance(data,dict) and set(data)==schema, 'invalid_command', 'Некорректные параметры действия.',422)
+        need(isinstance(data,dict) and schema<=set(data)<=schema|OPTIONAL_KEYS.get(kind,set()), 'invalid_command', 'Некорректные параметры действия.',422)
         need(me['id']==other['id'], 'not_owner', 'Это не твоя ферма.',403)
         text=expansion.apply_extension(me,kind,data,now,command_id,speed,form,upkeep_config)
         progression.touch(me,now)  # r9: a successful command of the actor is activity (M2 pool, Moscow-day roll)

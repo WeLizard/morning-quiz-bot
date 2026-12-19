@@ -110,6 +110,8 @@ export class Run{
   this.fullRules=this.rules>=RULES_FULL;
   this.tank=this.op==='spray'?(run.tank||cfg.tank||DEFAULTS.tank):0;
   this.wind=this.op==='spray'?(run.wind||0):0;
+  // late_repeat (fields._repeat): a cell under the bar the step before is no repeat, so a wide bar shifting sideways is not punished
+  this.lateRepeat=this.fullRules&&!!run.late_repeat;
   this.anchors=reachableAnchors(this.W,this.H,this.width,this.rocks);
   this.cells=this.fullRules?reachableOrientCells(this.W,this.H,this.width,this.rocks):cellsOfAnchors(this.anchors,this.W,this.width);
   if(this.op==='sow'){
@@ -125,7 +127,7 @@ export class Run{
  reset(){
   this.x=0;this.y=0;this.t=0;this.path='';this.orient='h';
   this.last=new Map();this.got=0;this.again=0;
-  this.sown=new Set();this.doubles=0;this.doubled=new Set();
+  this.sown=new Set();this.doubles=0;this.doubled=new Set();this.seen=new Map();
   this.sprayed=new Set();this.sprayDoubles=0;this.sprayDoubled=new Set();
   this.load=this.op==='spray'?this.tank:0;this.kept=0;this.lost=new Set();this.unloads=0;
   this.condition=100;this.hits=0;this.repair=0;
@@ -134,14 +136,15 @@ export class Run{
  _footCells(x,y,orient){return footCells(x,y,this.W,this.width,orient);}
  _canPlace(x,y,orient){return orientOk(x,y,this.W,this.H,this.width,this.rocks,orient);}
  canTurn(){if(!this.turnRules||this.width<2)return false;return this._canPlace(this.x,this.y,this.orient==='h'?'v':'h');}
+ _repeat(c){return !(this.lateRepeat&&this.seen.get(c)>=this.t-1);}
  _sprayCell(c){
   if(!this.cells.has(c))return;
-  if(this.sprayed.has(c)){this.sprayDoubles++;this.sprayDoubled.add(c);if(this.load>0)this.load-=1;return;}
+  if(this.sprayed.has(c)){if(this._repeat(c)){this.sprayDoubles++;this.sprayDoubled.add(c);if(this.load>0)this.load-=1;}this.seen.set(c,this.t);return;}
   if(this.load<2)return;
-  this.sprayed.add(c);this.load-=2;
+  this.sprayed.add(c);this.seen.set(c,this.t);this.load-=2;
   if(this.wind&&this.load>0){
    const cx=c%this.W,wx=cx+this.wind;
-   if(wx>=0&&wx<this.W){const wk=c-cx+wx;if(this.cells.has(wk)&&!this.sprayed.has(wk)&&this.load>0){this.sprayed.add(wk);this.load-=1;}}
+   if(wx>=0&&wx<this.W){const wk=c-cx+wx;if(this.cells.has(wk)&&!this.sprayed.has(wk)&&this.load>0){this.sprayed.add(wk);this.seen.set(wk,this.t);this.load-=1;}}
   }
  }
  _arrive(){
@@ -150,7 +153,9 @@ export class Run{
    if(this.turnRules){
     for(const c of cells){
      if(!this.sowable.has(c))continue;
-     if(this.sown.has(c)){this.doubles++;this.doubled.add(c);}else this.sown.add(c);
+     if(!this.sown.has(c))this.sown.add(c);
+     else if(this._repeat(c)){this.doubles++;this.doubled.add(c);}
+     this.seen.set(c,this.t);
     }
    }else if(this.x%(this.width+1)===0)for(const c of cells){if(this.sown.has(c)){this.doubles++;this.doubled.add(c);}else this.sown.add(c);}
    return;

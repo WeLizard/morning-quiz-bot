@@ -292,5 +292,5 @@ def fixture_data():
 def test_js_fixture_is_current():
     data = json.loads(json.dumps(fixture_data()))
     if os.getenv('FARM_TRIPS_WRITE_FIXTURES'):
-        FIXTURE.write_text(json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+        FIXTURE.write_text(json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8', newline='\n')
     assert json.loads(FIXTURE.read_text(encoding='utf-8')) == data, 'regenerate with FARM_TRIPS_WRITE_FIXTURES=1'

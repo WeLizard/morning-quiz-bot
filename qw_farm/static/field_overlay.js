@@ -5,7 +5,7 @@
 import {
   gameCfg, Run, growthPermille, yieldQty, quality, conditionQuality, finalConditionQuality, runLeftSec, sprayBonus, timeKeep,
   timeLimits, autoSeconds, maxPath, stepAnchor, stepAnchorOrient, QRULE_TIMED
-} from './tractor_game.js?v=20261219-width';
+} from './tractor_game.js?v=20261219-repeat';
 import { TAU, rgba, rrect, PALETTE, drawMachine as drawMachineArt, drawTruckBody, drawTankerBody, bodyOffset as bodyOffsetOf, OVERHANG } from './field_art.js?v=20261219-art2';
 
 const SPEEDS = [

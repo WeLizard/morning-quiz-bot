@@ -271,7 +271,7 @@ def test_fixtures_match_the_current_mechanics():
     if os.getenv('FARM_FIELDS_WRITE_FIXTURES'):
         FIXTURES.mkdir(parents=True, exist_ok=True)
         for op, rows in cases.items():
-            (FIXTURES / f'{op}.json').write_text(json.dumps(dict(op=op, constants=fixture_constants(), cases=rows), indent=1, sort_keys=True) + '\n', encoding='utf-8')
+            (FIXTURES / f'{op}.json').write_text(json.dumps(dict(op=op, constants=fixture_constants(), cases=rows), indent=1, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
     for op, rows in cases.items():
         saved = json.loads((FIXTURES / f'{op}.json').read_text(encoding='utf-8'))
         assert saved == json.loads(json.dumps(dict(op=op, constants=fixture_constants(), cases=rows))), f'regenerate with FARM_FIELDS_WRITE_FIXTURES=1 ({op})'
@@ -376,6 +376,7 @@ def test_start_takes_fuel_and_creates_a_deterministic_run():
     other['fields'][0].update(run=None, revision=0, seq=0, state='wild')
     assert start(other, 'cultivate', T0)['seed'] != run['seed']
     assert 0 not in run['rocks'] and all(c >= 8 for c in run['rocks'])
+    assert run['late_repeat'] is False                                     # cultivation already forgives a fresh edge (``again``)
     validate_state(f)
 
 
@@ -385,8 +386,8 @@ def test_start_pays_seeds_for_the_sowing():
     coins = f['coins']
     run = start(f, 'sow', t + 5, 'saffron')
     assert f['coins'] == coins - FIELD_FUEL - CROPS['saffron']['cost'] * FIELD_SEED_MULT and run['crop'] == 'saffron'
-    assert run['sow_reach'] is True
-    assert run['sow_reach'] is True and fld(f).get('run', run).get('sow_reach', True)
+    assert run['sow_reach'] is True and run['late_repeat'] is True
+    validate_state(f)
 
 
 def test_start_validations():
@@ -736,7 +737,7 @@ def test_timed_quality_fixture_matches_the_formula():
                                run_full_k=catalog.FIELD_FULL_K, run_zero_k=catalog.FIELD_ZERO_K), cases=timed_cases())
     if os.getenv('FARM_FIELDS_WRITE_FIXTURES'):
         TIMED.parent.mkdir(parents=True, exist_ok=True)
-        TIMED.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+        TIMED.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
     assert json.loads(TIMED.read_text(encoding='utf-8')) == json.loads(json.dumps(data)), 'regenerate with FARM_FIELDS_WRITE_FIXTURES=1'
 
 
@@ -957,6 +958,28 @@ def test_sow_reach_counts_a_lane_cell_beside_a_rock():
     assert fields._rules3_sowable(8, 8, 2, frozenset()) == fields._rules2_sowable(8, 8, 2, frozenset())   # no rocks: nothing changes
 
 
+def test_late_repeat_forgives_a_shift_onto_fresh_ground_but_not_a_return():
+    """Owner's decision 2026-12-19: a wide seeder or sprayer shifting to the next lane or round a rock is not punished."""
+    field = dict(w=8, h=8)
+    sow = dict(op='sow', width=3, rocks=[], weeds=[], rules=3, sow_reach=True, late_repeat=True)
+    snake = 'D' * 7 + 'R' * 4 + 'U' * 7                    # lane 0 down, along the bottom row to lane 4, lane 4 up
+    assert fields.simulate_full(field, dict(sow, late_repeat=False), snake)['score'] == 810
+    assert fields.simulate_full(field, sow, snake)['score'] == 1000
+    assert fields.simulate_full(field, sow, snake + 'D' * 7)['score'] < 1000     # driving the sown lane again later still counts
+    stand = dict(sow, rocks=[11, 44])                       # the hand-played stand field: rocks at (3, 1) and (4, 5)
+    detour = 'D' * 7 + 'R' * 4 + 'U' + 'R' + 'U' * 2 + 'L' + 'U' * 4
+    assert fields.simulate_full(field, dict(stand, late_repeat=False), detour)['score'] == 636
+    assert fields.simulate_full(field, stand, detour)['score'] == 1000
+    for width in (1, 2, 3):                                 # a clean field: every width can sow perfectly
+        run = dict(sow, width=width)
+        assert fields.simulate_full(field, run, fields.reference_path(field, run))['score'] == 1000
+    spray = dict(op='spray', width=3, rocks=[], weeds=[], rules=3, tank=catalog.FIELD_TANK, wind=0, unload_zone=False,
+                 late_repeat=True)
+    assert fields.simulate_spray_v3(field, dict(spray, late_repeat=False), 'R')['load'] == catalog.FIELD_TANK - 6 - 4
+    assert fields.simulate_spray_v3(field, spray, 'R')['load'] == catalog.FIELD_TANK - 6 - 2   # the shared edge: no liquid
+    assert fields.simulate_spray_v3(field, spray, 'RL')['load'] == catalog.FIELD_TANK - 6 - 2 - 1  # back onto (0, 0): a repeat
+
+
 # ---------------------------------------------------------------------------------------------- rules=3 fixture (server <-> JS)
 RULES3 = Path(__file__).resolve().parent / 'fixtures' / 'farm_fields_rules3' / 'full.json'
 
@@ -1013,6 +1036,18 @@ def build_rules3_cases():
         rocks, weeds = fields.make_obstacles(f'r3-spray-{width}', 'spray', 8, 8, 1)
         rocky = dict(op='spray', width=width, rocks=rocks, weeds=weeds, unload_zone=False, tank=catalog.FIELD_TANK, wind=1)
         rows.append(rules3_case(field, rocky, fields.reference_path(field, rocky), f'spray w{width} rocks reference'))
+    for op in ('sow', 'spray'):                             # late_repeat: a shift onto the fresh edge is no repeat, a return is
+        for width in (1, 2, 3):
+            field = dict(w=8, h=8)
+            run = dict(op=op, width=width, rocks=[], weeds=[], late_repeat=True)
+            run.update(sow_reach=True) if op == 'sow' else run.update(tank=catalog.FIELD_TANK, wind=1, unload_zone=False)
+            snake = 'D' * 7 + 'R' * (width + 1) + 'U' * 7
+            for label, path in (('shift', 'R'), ('shift-back', 'RL'), ('snake', snake), ('snake-return', snake + 'D' * 7),
+                                ('turn-down-up', 'T' + 'D' * 3 + 'U' * 3), ('wiggle', 'RLRL'), ('bump-shift', 'u' + 'R' * 2)):
+                rows.append(rules3_case(field, run, path, f'{op} w{width} late {label}'))
+            rocks, weeds = fields.make_obstacles(f'r3-late-{op}-{width}', op, 8, 8, 1)
+            rocky = dict(run, rocks=rocks, weeds=weeds)
+            rows.append(rules3_case(field, rocky, fields.reference_path(field, rocky), f'{op} w{width} late rocks reference'))
     return rows
 
 
@@ -1023,7 +1058,7 @@ def test_rules3_fixture_matches_the_mechanics():
                 cases=build_rules3_cases())
     if os.getenv('FARM_FIELDS_WRITE_FIXTURES'):
         RULES3.parent.mkdir(parents=True, exist_ok=True)
-        RULES3.write_text(json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + '\n', encoding='utf-8')
+        RULES3.write_text(json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
     saved = json.loads(RULES3.read_text(encoding='utf-8'))
     assert saved == json.loads(json.dumps(data, sort_keys=True)), 'regenerate with FARM_FIELDS_WRITE_FIXTURES=1'
     assert len(saved['cases']) >= 60

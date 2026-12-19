@@ -464,7 +464,7 @@ def test_js_fixture_is_current():
     data = json.loads(json.dumps(fixture_data()))
     if os.getenv('FARM_TRIPS_WRITE_FIXTURES'):
         FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-        FIXTURE.write_text(json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+        FIXTURE.write_text(json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8', newline='\n')
     assert json.loads(FIXTURE.read_text(encoding='utf-8')) == data, 'regenerate with FARM_TRIPS_WRITE_FIXTURES=1'
     scores = {c['name'].split('/')[1]: c['score'] for c in data['cases'] if c['name'].startswith('f1/')}
     assert scores['perfect'] == 1000 and scores['bad_version'] is None and scores['fast_toggle'] is None

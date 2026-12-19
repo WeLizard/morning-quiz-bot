@@ -38,7 +38,9 @@ deadline.  Cultivation only moves time: growth lasts ``base * (1950 - q_cult) / 
 
 RULES VERSIONS.  A run without ``run['rules']`` is the legacy one above.  ``rules == 2`` adds ``T`` (the implement turns in place)
 and per-cell sowing at the lane anchors under the same economy.  ``rules >= FIELD_RULES`` (= 3) is the full test economy: both
-orientations are workable (sow runs with ``sow_reach`` count every reachable lane cell as sowable), a lowercase ``u/d/l/r`` is a bump against a rock or the field edge (-3 condition, 15 coins of repair
+orientations are workable (sow runs with ``sow_reach`` count every reachable lane cell as sowable; sow and spray runs with
+``late_repeat``, opened since 2026-12-19, count a repeat like cultivation's ``again``: a cell that was under the implement the
+step before is not a double, so a wide bar shifting to the next lane or round a rock is not punished), a lowercase ``u/d/l/r`` is a bump against a rock or the field edge (-3 condition, 15 coins of repair
 per hit, 4 permille of quality per missing condition point), the fourth operation ``spray`` fills the tank at the tanker and drifts
 with the wind, and ``X`` transfers a quarter of the hopper/tank at a time.  Its manual quality is
 ``850 + 400 * score // 1000`` (0.85 .. 1.25) with the autopilot 900, the same timed melt (``timed_quality_full``) and condition 0
@@ -446,24 +448,31 @@ def _rules3_sowable(W, H, width, rocks):
     return {c for c in _rules3_cells(W, H, width, rocks) if (c % W) % (width + 1) < width}
 
 
+def _repeat(seen, c, t, late):
+    """Is covering an already treated cell ``c`` at step ``t`` a repeat?  Runs with ``late_repeat`` (sow/spray opened since
+    2026-12-19) forgive a cell that was under the implement the step before: a wide bar shifting sideways to the next lane or
+    round a rock steps onto its own fresh edge, which is not a second pass (cultivation and harvest count ``again`` this way)."""
+    return not (late and seen[c] >= t - 1)
+
+
 def simulate_sow_v3(field, run, path):
     W, H, width, rocks = _geometry(field, run)
     sowable = _rules3_sowable(W, H, width, rocks) if run.get('sow_reach') else _rules2_sowable(W, H, width, rocks)
-    sown, doubles, condition, hits = set(), 0, 100, 0
+    late = bool(run.get('late_repeat'))
+    sown, doubles, condition, hits = {}, 0, 100, 0          # sown: cell -> the step it was last under the seeder
     for item in _walk_v3(W, H, width, rocks, path):
         if item is None:
             return None
-        ch, x, y, orient, _, condition = item
+        ch, x, y, orient, t, condition = item
         if ch in BUMP_DIRS:
             hits += 1
             continue
         for c in _oriented_bar(x, y, W, width, orient):
             if c not in sowable:
                 continue
-            if c in sown:
+            if c in sown and _repeat(sown, c, t, late):
                 doubles += 1
-            else:
-                sown.add(c)
+            sown[c] = t
     rec, dbl = len(sown) * 1000 // len(sowable), doubles * 1000 // len(sowable)
     score = max(0, min(1000, max(0, rec - 600) * 1000 // 380) - 2 * max(0, dbl - 30))
     return _v3_result(score, condition, hits)
@@ -507,11 +516,12 @@ def simulate_spray_v3(field, run, path):
     tank = int(run.get('tank') or FIELD_TANK)
     chunk = max(1, tank // FIELD_TANK_CHUNKS)
     wind = -1 if int(run.get('wind') or 0) < 0 else 1 if int(run.get('wind') or 0) > 0 else 0
-    load, sprayed, doubles, condition, hits = tank, set(), 0, 100, 0
+    late = bool(run.get('late_repeat'))
+    load, sprayed, doubles, condition, hits = tank, {}, 0, 100, 0     # sprayed: cell -> the step it was last treated
     for item in _walk_v3(W, H, width, rocks, path, 'X'):
         if item is None:
             return None
-        ch, x, y, orient, _, condition = item
+        ch, x, y, orient, t, condition = item
         if ch == 'X':
             if y != 0 or (run.get('unload_zone') and not _near_unload(x, width, orient)):
                 return None
@@ -524,13 +534,15 @@ def simulate_spray_v3(field, run, path):
             if c not in cells:
                 continue
             if c in sprayed:
-                doubles += 1
-                if load > 0:
-                    load -= 1
+                if _repeat(sprayed, c, t, late):       # a forgiven shift keeps that boom section shut: no repeat, no liquid
+                    doubles += 1
+                    if load > 0:
+                        load -= 1
+                sprayed[c] = t
                 continue
             if load < 2:
                 continue
-            sprayed.add(c)
+            sprayed[c] = t
             load -= 2
             if wind and load > 0:
                 cx = c % W
@@ -538,7 +550,7 @@ def simulate_spray_v3(field, run, path):
                 if 0 <= wx < W:
                     wk = c - cx + wx
                     if wk in cells and wk not in sprayed and load > 0:
-                        sprayed.add(wk)
+                        sprayed[wk] = t
                         load -= 1
     rec = len(sprayed) * 1000 // max(1, len(cells))
     dbl = doubles * 1000 // max(1, len(cells))
@@ -863,6 +875,7 @@ def _start(farm, data, now, speed, lv):
     f['run'] = dict(id=f'run_{f["seq"]}', op=op, status='open', crop=crop_id, started_at=now, expires_at=now + FIELD_RUN_TTL,
                     width=width, seed=seed, rocks=rocks, weeds=weeds, speed=speed, qrule=QRULE_TIMED,
                     rules=FIELD_RULES, unload_zone=(op in {'harvest', 'spray'}), sow_reach=(op == 'sow'),
+                    late_repeat=(op in {'sow', 'spray'}),
                     tank=(FIELD_TANK * f['ha'] if op == 'spray' else 0), wind=(1 if int(seed[-1], 16) % 2 else -1) if op == 'spray' else 0)
     f['run']['time_s'] = max(auto_seconds(f['ha'], width), math.ceil(len(reference_path(f, f['run'])) * FIELD_MOVE_S))
     if op == 'sow':      # E27 F4: what the sowing took, so that undoing it gives exactly this back
@@ -1029,6 +1042,7 @@ def validate(farm):
                  and run.get('rules') in (None, 2, 3)
                  and (run.get('unload_zone') is None or type(run['unload_zone']) is bool)
                  and (run.get('sow_reach') is None or type(run['sow_reach']) is bool)
+                 and (run.get('late_repeat') is None or type(run['late_repeat']) is bool)
                  and (run['op'] != 'spray' or (type(run.get('tank')) is int and run['tank'] > 0 and run.get('wind') in (-1, 1)))
                  and (run.get('time_s') is None or type(run['time_s']) is int and run['time_s'] > 0)
                  and (run['status'] != 'auto' or type(run.get('done_at')) is int), 'invalid_field', 'Некорректная работа на поле.', 500)

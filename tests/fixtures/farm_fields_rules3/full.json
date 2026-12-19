@@ -5717,6 +5717,1189 @@
     "width": 3,
     "wind": 1
    }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w1 late shift",
+   "path": "R",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w1 late shift-back",
+   "path": "RL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w1 late snake",
+   "path": "DDDDDDDRRUUUUUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w1 late snake-return",
+   "path": "DDDDDDDRRUUUUUUUDDDDDDD",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w1 late turn-down-up",
+   "path": "TDDDUUU",
+   "result": null,
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w1 late wiggle",
+   "path": "RLRL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w1 late bump-shift",
+   "path": "uRR",
+   "result": {
+    "condition": 97,
+    "hits": 1,
+    "repair": 15,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w1 late rocks reference",
+   "path": "DDDDDDDRRUUUUUUURRDDDDDDDRRUUUUUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 1000
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [
+     31,
+     49
+    ],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w2 late shift",
+   "path": "R",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 2
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w2 late shift-back",
+   "path": "RL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 2
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w2 late snake",
+   "path": "DDDDDDDRRRUUUUUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 173
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 2
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w2 late snake-return",
+   "path": "DDDDDDDRRRUUUUUUUDDDDDDD",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 2
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w2 late turn-down-up",
+   "path": "TDDDUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 2
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w2 late wiggle",
+   "path": "RLRL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 2
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w2 late bump-shift",
+   "path": "uRR",
+   "result": {
+    "condition": 97,
+    "hits": 1,
+    "repair": 15,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 2
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w2 late rocks reference",
+   "path": "DDDDDDDRRRUUULUURLUURRRRDDDDDDD",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 1000
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [
+     12,
+     28
+    ],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 2
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w3 late shift",
+   "path": "R",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 3
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w3 late shift-back",
+   "path": "RL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 3
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w3 late snake",
+   "path": "DDDDDDDRRRRUUUUUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 1000
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 3
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w3 late snake-return",
+   "path": "DDDDDDDRRRRUUUUUUUDDDDDDD",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 186
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 3
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w3 late turn-down-up",
+   "path": "TDDDUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 3
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w3 late wiggle",
+   "path": "RLRL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 3
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w3 late bump-shift",
+   "path": "uRR",
+   "result": {
+    "condition": 97,
+    "hits": 1,
+    "repair": 15,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 3
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "sow w3 late rocks reference",
+   "path": "RDDLDDDDDRURRRUUUUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "repair": 0,
+    "score": 910
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "sow",
+    "rocks": [
+     8,
+     61
+    ],
+    "rules": 3,
+    "sow_reach": true,
+    "weeds": [],
+    "width": 3
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w1 late shift",
+   "path": "R",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 45,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 1,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w1 late shift-back",
+   "path": "RL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 44,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 1,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w1 late snake",
+   "path": "DDDDDDDRRUUUUUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 1,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w1 late snake-return",
+   "path": "DDDDDDDRRUUUUUUUDDDDDDD",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 1,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w1 late turn-down-up",
+   "path": "TDDDUUU",
+   "result": null,
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 1,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w1 late wiggle",
+   "path": "RLRL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 42,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 1,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w1 late bump-shift",
+   "path": "uRR",
+   "result": {
+    "condition": 97,
+    "hits": 1,
+    "load": 42,
+    "repair": 15,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 1,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w1 late rocks reference",
+   "path": "DDDDDDDRRUULUUUUURDDDDRDDDRUUUULUUURDDRUUDDDDDDDRUUUUURUULRDDDDDDD",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [
+     14,
+     49
+    ],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 1,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w2 late shift",
+   "path": "R",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 42,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 2,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w2 late shift-back",
+   "path": "RL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 41,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 2,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w2 late snake",
+   "path": "DDDDDDDRRRUUUUUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 2,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w2 late snake-return",
+   "path": "DDDDDDDRRRUUUUUUUDDDDDDD",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 2,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w2 late turn-down-up",
+   "path": "TDDDUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 30,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 2,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w2 late wiggle",
+   "path": "RLRL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 39,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 2,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w2 late bump-shift",
+   "path": "uRR",
+   "result": {
+    "condition": 97,
+    "hits": 1,
+    "load": 42,
+    "repair": 15,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 2,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w2 late rocks reference",
+   "path": "DDDDDDDRRUUUUUUURRDDDDDDDRRUUUULUUUR",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [
+     15,
+     23
+    ],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 2,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w3 late shift",
+   "path": "R",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 42,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 3,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w3 late shift-back",
+   "path": "RL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 41,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 3,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w3 late snake",
+   "path": "DDDDDDDRRRRUUUUUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 3,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w3 late snake-return",
+   "path": "DDDDDDDRRRRUUUUUUUDDDDDDD",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 3,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w3 late turn-down-up",
+   "path": "TDDDUUU",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 24,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 3,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w3 late wiggle",
+   "path": "RLRL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 39,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 3,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w3 late bump-shift",
+   "path": "uRR",
+   "result": {
+    "condition": 97,
+    "hits": 1,
+    "load": 39,
+    "repair": 15,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 3,
+    "wind": 1
+   }
+  },
+  {
+   "field": {
+    "h": 8,
+    "w": 8
+   },
+   "name": "spray w3 late rocks reference",
+   "path": "DDRDDLDDRRRDRUULUUUUURRDDDDDDDLLLL",
+   "result": {
+    "condition": 100,
+    "hits": 0,
+    "load": 0,
+    "repair": 0,
+    "score": 0
+   },
+   "run": {
+    "late_repeat": true,
+    "op": "spray",
+    "rocks": [
+     24,
+     56
+    ],
+    "rules": 3,
+    "tank": 48,
+    "unload_zone": false,
+    "weeds": [],
+    "width": 3,
+    "wind": 1
+   }
   }
  ],
  "constants": {

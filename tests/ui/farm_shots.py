@@ -23,6 +23,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots build     # village construction: «?», «Помочь бригаде», the open tavern
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots fair      # the weekend fair and the tray of the day (stand up on a Sat/Sun, --date)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots village   # the square, the gate arch with walkers, a resident's step, hover names
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots kombinat  # «Заводская слобода»: the map, each place's sheet, «Списком»
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
 in a second browser context, makes the two farms neighbours and sets both up through ``review_stand.py state --farm``.
@@ -31,7 +32,7 @@ Every scenario runs at the sizes of AGENTS.md (360x780 and 384x832 with the Tele
 1280x800), day and night, and prints the page errors at the end.  The dev player logs in by itself.  A scenario is a function
 ``scenario_<name>(page, tag, full)``; ``full`` is true for the sizes where the whole flow is played.
 Needs Playwright for Python and a Chromium: FARM_SHOTS_CHROMIUM, else ui_check.browser finds one (the Playwright default,
-the newest cached headless shell, Edge, Chrome).
+Edge, Chrome, the newest cached headless shell last).
 """
 import argparse
 import json
@@ -387,6 +388,35 @@ def scenario_goods(page, tag, full):
     shot(page, 'goods-farm-after', tag)
     if full:
         _hd(page, 'goods-farm-after', tag)
+
+
+def scenario_kombinat(page, tag, full):
+    """«Заводская слобода» (FARM_KOMBINAT.md) is a map (решение 9): the menu card, the header card, the map, then a tap on each
+    place's plate — the lines, the station with the city's orders, the store — and «Списком». It only looks: set the land up
+    first, e.g. ``review_stand.py state --level 78 --kombinat built=canning,dairy,textile`` and start shifts from the sheets."""
+    menu = page.locator('button[aria-label^="Меню фермы"]:visible')
+    if menu.count():
+        menu.first.click()
+        page.wait_for_timeout(600)
+        page.locator('#rail [data-tab=kombinat]').first.scroll_into_view_if_needed()
+        shot(page, 'kombinat-menu', tag)
+        page.keyboard.press('Escape')
+        page.wait_for_timeout(400)
+    page.evaluate("() => { const d = document.getElementById('kombinat-door'); d && d.scrollIntoView({inline: 'center', block: 'nearest'}); }")
+    shot(page, 'kombinat-door', tag)
+    open_tab(page, 'kombinat')
+    page.wait_for_timeout(900)
+    shot(page, 'kombinat-map', tag)
+    for place in ('canning', 'dairy', 'textile', 'station', 'store'):
+        plate = page.locator(f'.land-map-plate[data-place={place}]')
+        if not plate.count() or plate.first.get_attribute('hidden') is not None:
+            continue
+        plate.first.evaluate('e => e.click()')   # the plate may sit under the sheet of the place before: a tap through the code
+        page.wait_for_timeout(900)               # past the map's smooth pan clear of the sheet
+        shot(page, f'kombinat-{place}', tag)
+    page.evaluate("() => document.querySelector('#kombinat-hud .lands-list')?.click()")
+    page.wait_for_timeout(600)
+    shot(page, 'kombinat-list', tag)
 
 
 def scenario_coop(page, tag, full):

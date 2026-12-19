@@ -191,7 +191,7 @@ export function truck(s, x0, y0, load = 6, cargo = 'sacks') {   // cargo: 'sacks
 }
 
 // The same truck coming back from the city along the road (facing -x): bonnet and cab far, the bed and its tailgate near.
-function truckBack(s, x0, y0, load = 0) {
+export function truckBack(s, x0, y0, load = 0) {
   const y1 = y0 + .56, cx0 = x0 + .22, cx1 = x0 + .64, bx0 = x0 + .7, bx1 = x0 + 1.72, wood = '#b79163', cab = '#c97f5d';
   s.shadow(B.px(x0 + .86, y0 + .28), B.py(x0 + .86, y0 + .28, 0), 46, 14);
   for (const x of [x0 + .32, x0 + 1.1, x0 + 1.44]) wheel(s, x, y0 + .04, 8);

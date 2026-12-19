@@ -640,6 +640,8 @@ def public_catalog(upkeep_config=None):
     if PLANTATIONS_WIRED:
         from . import plantations
         extensions['plantations'] = plantations.public_catalog()
+    from . import kombinat
+    extensions['kombinat'] = kombinat.rules()       # «Заводская слобода»: lines, boxes, разряды, the callings' bonuses
     from .decor_buffs import BUFFS as decor_buffs   # every decor's own buff (decor_buffs.py)
     return deepcopy(dict(**extensions,decor_buffs=decor_buffs,home_projects=HOME_PROJECTS,version=VERSION,economy=economy_catalog,invite=INVITE,market=MARKET,lessons=LESSONS,merchant=merchant_catalog(),orchard=orchard_catalog(),crops={**CROPS,**{c['id']:dict(id=c['id'],name=c['name'],cost=0,seconds=c['seconds'],yield_qty=c['yield_qty'],price=ITEMS[c['id']]['price'],xp=c['xp'],level=c['level'],color=c['color'],exotic=True,seed=c['seed']) for c in EXOTIC_CROPS.values()}},crop_classes=dict(slow=CROP_CLASS_SLOW,long=CROP_CLASS_LONG),items=ITEMS,buildings=BUILDINGS,recipes=RECIPES,animals=ANIMALS,levels=LEVELS,quests=QUESTS,workshop_goals=WORKSHOP_GOALS,equipment=EQUIPMENT,fields=field_catalog(configured['field_per_hectare']),helpers=HELPERS,shifts=SHIFTS,automation=dict(roles=ROLE_LABELS,groups=list(GROUPS),interval=SHIFT_INTERVAL,plot_limits=PLOT_LIMITS,object_limits=OBJECT_LIMITS),routes=ROUTES,secrets=SECRETS,callings=CALLINGS,land=dict(start=LAND_START,max=LAND_MAX,steps=LAND_STEPS),upgrades=dict(max=MAX_BUILDING_LEVEL,levels=UPGRADES,recipe_speed=RECIPE_SPEED,animal=ANIMAL_CAPACITY,barn_bonus=BARN_SELL_BONUS,base_cost=UPGRADE_BASE_COST,costs={t:{str(n):upgrade_cost(t,n) for n in UPGRADES} for t in {*(r['building'] for r in RECIPES.values()),*(a['building'] for a in ANIMALS.values()),'barn'}},kinds={t:upgrade_kind(t) for t in {*(r['building'] for r in RECIPES.values()),*(a['building'] for a in ANIMALS.values()),'barn'}})))
 
@@ -1977,3 +1979,27 @@ for _item, _about in (('espresso', 'Час мастерские фермы ра�
 RECIPES['sundress_chintz'] = dict(id='sundress_chintz', name='Сшить ситцевый сарафан', building='tailor',
                                 inputs={'chintz': 1, 'cotton_yarn': 1}, outputs={'sundress': 1},
                                 seconds=38 * 60, level=41, xp=_xp_r9('tailor', 38 * 60))
+
+# «Заводская слобода», stage 1 (docs/tasks/FARM_KOMBINAT.md, owner approval 2026-12-18): the boxes of the factory lines,
+# goods of the catalog (the farm's store keeps them, neighbours can be given them). A box costs its raw goods plus a fifth
+# of the added value of an 8-hour shift at the line's level (the workshop law); qw_farm/kombinat.py runs the lines.
+KOMBINAT_LINE_LEVEL = {'canning': 71, 'dairy': 74, 'textile': 78}
+KOMBINAT_SHIFT_SECONDS = 8 * 3600
+KOMBINAT_BOXES = 5
+KOMBINAT_BOX_ROWS = (     # box id, line, name, raw goods of one box, colour
+    ('tomato_paste_box', 'canning', 'Ящик томатной пасты', {'tomato': 60}, '#c8452f'),
+    ('cucumber_jar_box', 'canning', 'Ящик огурцов в банках', {'cucumber': 80}, '#5f9a48'),
+    ('apricot_compote_box', 'canning', 'Ящик абрикосового компота', {'apricot': 20}, '#e59a3a'),
+    ('condensed_milk_box', 'dairy', 'Ящик сгущёнки', {'milk': 90}, '#4f7fb0'),
+    ('cheese_head_box', 'dairy', 'Ящик сыра головами', {'milk': 110}, '#e2b347'),
+    ('cottage_cheese_box', 'dairy', 'Ящик творога', {'milk': 70, 'egg': 10}, '#e9e3d0'),
+    ('chintz_roll', 'textile', 'Рулон ситца', {'chintz': 4}, '#d9667a'),
+    ('linen_roll', 'textile', 'Рулон льна', {'linen': 15}, '#c9b48a'),
+    ('wool_roll', 'textile', 'Рулон шерсти', {'yarn': 30}, '#9a7bb0'),
+)
+for _id, _line, _n, _raw, _col in KOMBINAT_BOX_ROWS:
+    ITEMS[_id] = dict(id=_id, name=_n, color=_col, kind='product', level=KOMBINAT_LINE_LEVEL[_line], kombinat=_line,
+                      price=sum(ITEMS[k]['price'] * q for k, q in _raw.items())
+                            + math.ceil(_av(KOMBINAT_SHIFT_SECONDS, KOMBINAT_LINE_LEVEL[_line]) / KOMBINAT_BOXES),
+                      about='Товар Заводской слободы: город берёт его по заказам, жители — с грузовика; годится в фонд '
+                            'деревни и в подарок.')

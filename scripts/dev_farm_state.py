@@ -25,6 +25,8 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --level 61 --calling none    # «Призвания»: the choice waits
     python scripts/dev_farm_state.py --level 61 --calling breeder:4 # rank 4 of the breeder, part way to rank 5
     python scripts/dev_farm_state.py --calling dyer:6,breeder:2   # dyer rank 6 with the breeder as the second calling
+    python scripts/dev_farm_state.py --level 78 --kombinat built=canning,dairy,textile   # «Заводская слобода»: all three lines
+    python scripts/dev_farm_state.py --kombinat shift=1 --kombinat wagon=0.15   # the shifts done, the wagon leaving for the city
 
 Plantation spec: ``empty`` or ``<culture>[@<when>]``; ``when`` is ``now``, ``winter`` (a day before the coming
 winter) or an offset like ``-3d``. ``--camps`` sets a resident's camp stage and friendship points (``LAND=CAMP:REP``); ``--star`` the chapters open and
@@ -46,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import asyncpg  # noqa: E402
 
-from qw_farm import alchemy_notes, callings, catalog, expeditions, festivals, land_fests, land_guides, plantations, star_map  # noqa: E402
+from qw_farm import alchemy_notes, callings, catalog, expeditions, festivals, kombinat, land_fests, land_guides, plantations, star_map  # noqa: E402
 from qw_farm.integration import dev_clock  # noqa: E402
 from qw_farm.domain import FarmError, apply, validate_state  # noqa: E402
 
@@ -156,6 +158,28 @@ async def main(args):
                 if catalog.ROUTES.get(route, {}).get('kind') != 'expedition':
                     raise SystemExit(f'not an expedition: {route}')
                 st['trips'][route] = int(n)
+        for pair in args.kombinat:         # «Заводская слобода»: built lines, the running shifts aged, the wagon or the truck on a run
+            key, _, val = pair.partition('=')
+            st = farm.setdefault(kombinat.KEY, kombinat.blank())
+            if key == 'built':
+                for line in val.split(','):
+                    if line not in kombinat.LINES:
+                        raise SystemExit(f'not a factory line: {line}')
+                    paid, goods = kombinat.cost(farm, line)
+                    st['build'][line] = dict(coins=paid, goods=dict(goods))
+            elif key == 'shift':
+                for ln in st['lines'].values():
+                    sh = ln['shift']
+                    if sh:
+                        span = sh['done_at'] - sh['started_at']
+                        sh['started_at'] = int(now - span * float(val))
+                        sh['done_at'] = sh['started_at'] + span
+            elif key in ('wagon', 'truck'):
+                span = kombinat.WAGON_RUN if key == 'wagon' else kombinat.TRUCK_RUN
+                left = int(now - span * float(val))
+                st[key] = dict(left_at=left, back_at=left + span)
+            else:
+                raise SystemExit(f'--kombinat takes built=, shift=, wagon= or truck=, not {key}')
         for pair in args.trip_age:         # an active trip as if this share of its time had passed (1 = back and waiting)
             route, _, share = pair.partition('=')
             trips = [t for t in farm.get('trips', []) if t['route'] == route]
@@ -277,7 +301,7 @@ async def main(args):
         validate_state(dict(farm, xp=xp, coins=coins))
         await conn.execute('update farm_states set payload=$1::jsonb, xp=$2, coins=$3, revision=revision+1 where id=$4',
                            json.dumps(farm, ensure_ascii=False), xp, coins, row['id'])
-        print(f'farm {row["id"]}: level {catalog.level(xp)}, {coins} coins, '
+        print(f'farm {row["id"]}: level {catalog.full_level(xp)}, {coins} coins, '
               f'{len(farm.get("plantations", []))} ha, notes {[k for k in alchemy_notes.keys() if k in farm]}')
     finally:
         await conn.close()
@@ -308,6 +332,9 @@ if __name__ == '__main__':
     parser.add_argument('--trips', metavar='ROUTE=N,...', help='expeditions per land, e.g. flood_meadows=1,steppe_kurgan=1')
     parser.add_argument('--trip-age', action='append', default=[], metavar='ROUTE=SHARE',
                         help='an active trip as if SHARE of its time had passed, e.g. steppe_kurgan=0.3 (1 = back, waiting to be unloaded)')
+    parser.add_argument('--kombinat', action='append', default=[], metavar='KEY=VALUE',
+                        help='«Заводская слобода»: built=LINE,... (paid in full), shift=SHARE (the running shifts as if SHARE of '
+                             'their time had passed; 1 = done), wagon=SHARE or truck=SHARE (a run under way)')
     parser.add_argument('--harvests', type=int, metavar='N', help='harvests counted on the farm (mischief opens after 4)')
     parser.add_argument('--ripe-beds', action='store_true', help='every bed gets ripe wheat (3 pieces), nothing stolen from it yet')
     parser.add_argument('--reset-daily', action='store_true', help='forget today\'s per-day limits (theft, pranks, help, gifts)')

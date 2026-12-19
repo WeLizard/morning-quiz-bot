@@ -65,7 +65,8 @@ test('the wait follows the panel, the farm menu and the catalogue; a change of t
  assert.match(render,/hintsWaiting=hintsWait\(\);const shown=holdHints\(toastList,hintsWaiting,at\);expireToasts\(toastList,at\)/);
  const wait=slice('function hintsWait(','\nconst hintsResync=');
  for(const cls of ['farm-menu-open','catalog-open','panel-open'])assert.ok(wait.includes(`'${cls}'`),cls);
- assert.match(wait,/narrowScreen\.matches\|\|villageVisible\(\)\|\|landsVisible\(\)/,'on a PC only the floating sheets of the village and the lands');
+ assert.match(wait,/narrowScreen\.matches\|\|worldMapVisible\(\)/,'on a PC only the floating sheets of the land maps');
+ assert.match(source,/function worldMapVisible\(\)\{return villageVisible\(\)\|\|landsVisible\(\)\|\|kombinatVisible\(\);\}/,'the village, the far lands and «Заводская слобода»');
  assert.match(source,/new MutationObserver\(hintsResync\)\.observe\(document\.body,\{attributes:true,attributeFilter:\['class'\]\}\)/);
  assert.ok(source.indexOf('let hintsWaiting=')<source.indexOf('const toastList=[]'),'declared before the first toast');
 });

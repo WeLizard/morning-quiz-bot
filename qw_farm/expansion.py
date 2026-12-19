@@ -11,7 +11,7 @@ from .catalog import (tick, VERSION, CROPS, ITEMS, RECIPES, ANIMALS, EQUIPMENT, 
                       level, animal_batch, animal_xp, ANIMAL_XP_LEGACY, queue_slots, effective_level, RECIPE_SPEED, land_bound, GROUPS,
                       MAX_SHIFT_ACTIONS, SHIFT_INTERVAL, route_level, trip_kind)
 from .domain import need, named, find, number, duration, inventory, pay, event, need_crop_open
-from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests, rows_market, callings, coffee, nursery
+from . import catalog, market, progression, economy, fields, projects, trip_games, swans, finds, login_week, festivals, horseman, textile, merchant, orchard, meadow, fertilizer, plantations, farm_rewards, expeditions, land_guides, star_map, land_fests, rows_market, callings, coffee, nursery, kombinat
 
 GRAINS = frozenset({'wheat', 'corn', 'oat', 'rye', 'rice', 'buckwheat'})
 ROOTS = frozenset({'carrot', 'beet', 'potato'})
@@ -51,6 +51,7 @@ SCHEMAS.update(merchant.SCHEMAS)  # Сорока-коробейница: merchan
 SCHEMAS.update(orchard.SCHEMAS)  # fruit orchard: plant_tree, tree_care
 SCHEMAS.update(land_guides.SCHEMAS)  # residents of the far lands: land_camp, land_order, land_gift
 SCHEMAS.update(nursery.SCHEMAS)      # the breeder's «Питомник»: nursery_cross, sort_sow
+SCHEMAS.update(kombinat.SCHEMAS)     # «Заводская слобода»: kombinat_build, _shift, _auto, _cancel, _sell, _take, _order
 SCHEMAS.update(star_map.SCHEMAS)  # «Карта звездочёта»: star_read
 SCHEMAS.update(land_fests.SCHEMAS)  # «События земель»: land_fest
 SCHEMAS.update(rows_market.SCHEMAS)  # residents' stalls on the market rows: rows_buy
@@ -717,6 +718,7 @@ def settle(farm, now):
     market.settle(farm, now)  # caravan arrival/expiry and the Moscow-day contract reset, even with no workers
     expeditions.settle(farm, now)  # a neighbours' caravan invitation nobody answered: the inviter's half comes back
     fields.settle(farm, now)  # r9 stage 15: autopilot/expired field runs and ripening, even with no workers
+    kombinat.settle(farm, now)  # «Заводская слобода»: finished shifts, the foreman's next shift, the city's orders
     meadow.update(farm, now)
     workers = [(key, val, EQUIPMENT[key] if key in EQUIPMENT else HELPERS[key])
                for source in (farm['equipment'], farm['helpers']) for key, val in source.items()
@@ -901,6 +903,10 @@ def apply_extension(farm, kind, data, now, command_id, speed, form='n', upkeep_c
             obj = find(farm['objects'], data['object'])
             need(type(data['revision']) is int and obj['revision'] == data['revision'], 'stale_object', 'Объект изменился. Попробуй ещё раз.')
         text = nursery.apply(farm, kind, data, now, obj)
+        event(farm, now, text, kind)
+        return text
+    if kind in kombinat.SCHEMAS:
+        text = kombinat.apply(farm, kind, data, now)
         event(farm, now, text, kind)
         return text
     if kind in star_map.SCHEMAS:
@@ -1176,6 +1182,7 @@ def validate_expansion(farm):
     wine_aging.validate(farm)
     fertilizer.validate(farm)
     nursery.validate(farm)
+    kombinat.validate(farm)
     projects.validate(farm)
     need(set(farm.get('equipment', {})) <= set(EQUIPMENT) and set(farm.get('helpers', {})) <= set(HELPERS),
          'invalid_team', 'Некорректный состав команды.', 500)

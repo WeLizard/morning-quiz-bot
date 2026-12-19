@@ -31,7 +31,7 @@ const rows=[{id:'apple',name:'Яблоня',sapling:'Саженец яблони
 test('the menu has five sections in the approved order with one entry per place',async()=>{
  const N=await load();
  assert.deepEqual(N.MENU.map(s=>s.title),['Хозяйство','Производство','За околицей','Деревня и соседи','Сведения']);
- assert.deepEqual(N.MENU_TABS,['orders','inventory','team','land','calling','farm-rewards','production','orchard','dyeworks','forest','lake','fields','plantations','expeditions','cooperative','village','tavern','neighbors','festival','secrets','journal']);
+ assert.deepEqual(N.MENU_TABS,['orders','inventory','team','land','calling','farm-rewards','production','orchard','dyeworks','forest','lake','fields','plantations','expeditions','cooperative','kombinat','village','tavern','neighbors','festival','secrets','journal']);
  assert.equal(new Set(N.MENU_TABS).size,N.MENU_TABS.length,'no place twice');
  for(const gone of ['build','more','settings','objects'])assert.ok(!N.MENU_TABS.includes(gone),`${gone} is not a menu place`);
  const plain=N.menuSections({});assert.ok(!plain.flatMap(s=>s.items).some(i=>i.id==='festival'),'«Праздник» only while a festival runs');
@@ -45,6 +45,10 @@ test('the menu has five sections in the approved order with one entry per place'
  assert.deepEqual([coopItem({coopLocked:51,coopStatus:'С 51 ур.'}).locked,coopItem({coopLocked:51,coopStatus:'С 51 ур.'}).status],[true,'С 51 ур.']);
  assert.equal(coopItem({coopStatus:'зовут в кооператив',coopBadge:1}).badge,1);
  assert.equal(N.menuTotal({coopBadge:2}),2,'an invite counts on the phone «Меню» button');
+ // «Заводская слобода»: locked below 71, its line from kombinat_view.kombinatFacts
+ const kbItem=f=>N.menuSections(f).flatMap(s=>s.items).find(i=>i.id==='kombinat');
+ assert.deepEqual([kbItem({kombinatLocked:71,kombinatStatus:'С 71 ур.'}).locked,kbItem({kombinatLocked:71,kombinatStatus:'С 71 ур.'}).status],[true,'С 71 ур.']);
+ assert.equal(kbItem({kombinatStatus:'смены идут: 1 из 1'}).locked,false);
 });
 
 test('«Призвание» shows from level 50, waits with a badge until chosen and then shows the title',async()=>{
@@ -314,13 +318,14 @@ test('return picture card works in guests and village; a late visit cannot reope
  let resolve;const own={id:'own'},guest={id:'guest'},calls=[];
  const ctx={S:{me:own,farm:guest,tab:'neighbors'},farmViewEpoch:0,API:'/api/farm',request:()=>new Promise(r=>{resolve=r;}),
  scene:{set:f=>calls.push(f.id),fit(){}},updateHUD(){},renderSeeds(){},renderPanel(){},renderRail(){},toast(){},
- document:{body:{classList:{remove(){}}}},villageVisible:()=>false,exitVillage:()=>calls.push('village-exit'),landsVisible:()=>false,exitLands:()=>calls.push('lands-exit')};
+ document:{body:{classList:{remove(){}}}},villageVisible:()=>false,exitVillage:()=>calls.push('village-exit'),landsVisible:()=>false,exitLands:()=>calls.push('lands-exit'),kombinatVisible:()=>false,exitKombinat:()=>calls.push('kombinat-exit')};
  vm.createContext(ctx);vm.runInContext(app.slice(app.indexOf('async function visit('),app.indexOf('function renderVisit(')),ctx);
  vm.runInContext(app.slice(app.indexOf('function returnToFarm('),app.indexOf('\n',app.indexOf('function returnToFarm('))),ctx);
  const pending=ctx.visit('other');ctx.returnToFarm();assert.equal(ctx.S.farm,own);assert.equal(ctx.S.tab,'orders');
  resolve({farm:{id:'other'}});await pending;assert.equal(ctx.S.farm,own);assert.deepEqual(calls,['own']);
  ctx.villageVisible=()=>true;ctx.returnToFarm();assert.equal(calls.at(-1),'village-exit');
  ctx.villageVisible=()=>false;ctx.landsVisible=()=>true;ctx.returnToFarm();assert.equal(calls.at(-1),'lands-exit');   // «На ферму» from the far lands map
+ ctx.landsVisible=()=>false;ctx.kombinatVisible=()=>true;ctx.returnToFarm();assert.equal(calls.at(-1),'kombinat-exit');   // and from «Заводская слобода»
 });
 
 test('catalogue hover keeps row gaps and outlined categories use the shared button gap',()=>{
@@ -384,7 +389,7 @@ test('a calling good stays out of sight of other farms: catalogue, building info
 // Owner 2026-12-13: every picture item of the menu («За околицей») also has its card in the header strip.
 test('every picture item of the menu has a card in the header strip',async()=>{
  const {MENU}=await load(),src=read('app.js')+read('index.html');
- const DOOR={forest:'forest-door',lake:'lake-door',fields:'fields-door',plantations:'plantations-door',expeditions:'expeditions-door',cooperative:'coop-door'};
+ const DOOR={forest:'forest-door',lake:'lake-door',fields:'fields-door',plantations:'plantations-door',expeditions:'expeditions-door',cooperative:'coop-door',kombinat:'kombinat-door'};
  for(const s of MENU.filter(x=>x.art))for(const [tab] of s.items){
   assert.ok(DOOR[tab],`menu picture item «${tab}» has no header card`);
   assert.ok([`id:'${DOOR[tab]}'`,`id="${DOOR[tab]}"`,`.id='${DOOR[tab]}'`].some(x=>src.includes(x)),`header card ${DOOR[tab]} is missing`);

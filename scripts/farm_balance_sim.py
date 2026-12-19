@@ -2,6 +2,7 @@
 """Deterministic progression simulator for the farm (qw_farm). Usage:
 
     python scripts/farm_balance_sim.py [--days 150] [--profile all|active|online|casual|grind|skilled] [--helpers] [--craft-masters 0..4] [--craft-capacity] [--visit-queues] [--debug] [--no-fields]
+           [--callings DAYS] [--kombinat DAYS]
            [--field-mode auto|reference|manual|max] [--field-q 1100] [--field-hits 1] [--field-elapsed-k 200] [--field-manual-share 100] [--field-payback]
            [--sim-field-upkeep N] [--sim-field-steps a,b,c,d,e] [--sim-field-machines a,b,c,d] [--sim-field-widths w2,w3] [--sim-field-fuel N] [--sim-land size:cost,...]
     (r9: e.g. --days 90; the run stops at the maximum level L50)
@@ -1122,6 +1123,121 @@ def callings_report(name, days_after, days_max=200):
     return '\n'.join(out)
 
 
+# -------------------------------------------------------------------- «Заводская слобода»
+def kombinat_lines(farm, lines, t, calling=None):
+    """A farm at its level with the factory's ``lines`` built (their cost paid aside) and the main ``calling``."""
+    from qw_farm import kombinat as K
+    if calling:
+        farm['calling'] = dict(main=calling, second=None, points={calling: 0}, season=None)
+    K.settle(farm, t)
+    st = K.state(farm)
+    for line in lines:
+        coins, goods = K.cost(farm, line)
+        st['build'][line] = dict(coins=coins, goods=dict(goods))
+    return st
+
+
+def kombinat_run(name, lv, lines, days, own_raw=True, calling=None):
+    """The factory alone on a farm of level ``lv`` with ``lines`` built, played by the profile's visits for ``days`` days
+    through the real server code (qw_farm/kombinat.py): the first box of every line, the orders sent when the boxes are
+    there, the other boxes sold to the residents. ``own_raw``: the raw goods come from the farm's store (counted at their
+    price — the coins the farm would get for them) and the lines run on «Автоповтор»; else every shift is started at a
+    visit with the raw goods bought from the residents at ×1.5 (the foreman does not buy).
+    Returns the coins and XP per day and the raw goods per day."""
+    from qw_farm import kombinat as K
+    sessions = sorted(PROFILES[name]['sessions'])
+    t0 = T_BASE + sessions[0]
+    f = D.new_farm(f'kombinat-sim-{name}-{lv}-{"-".join(lines)}', 'Sim', t0)
+    X.upgrade_state(f)
+    f['xp'] = C.LEVELS[lv - 1]
+    f['coins'] = 10 ** 9
+    st = kombinat_lines(f, lines, t0, calling)
+    raw_box = {line: next(b for b, ln, *_ in C.KOMBINAT_BOX_ROWS if ln == line) for line in lines}
+    if own_raw:
+        for line in lines:
+            for k, q in K.shift_raw(f, raw_box[line]).items():
+                f['inventory'][k] = f['inventory'].get(k, 0) + q * K.SHIFTS_A_DAY * (days + 2)
+    inv0, coins0, xp0 = dict(f['inventory']), f['coins'], f['xp']
+    got, n = Counter(), [0]
+
+    def do(kind, data, t):
+        n[0] += 1
+        D.apply(f, f, kind, data, t, f'kb{n[0]}')
+    for d in range(days):
+        for s in sessions:
+            t = T_BASE + d * DAY + s
+            X.settle(f, t)
+            for line in lines:
+                ln = st['lines'][line]
+                if ln['shift'] is None and not ln['auto'] and K._count(st, line, K.day_of(t)) < K.SHIFTS_A_DAY:
+                    do('kombinat_shift', dict(line=line, item=raw_box[line], buy=not own_raw), t)
+                    if own_raw:      # the foreman runs on the farm's own raw goods only; bought goods need a visit
+                        do('kombinat_auto', dict(line=line, enabled=True), t)
+            for o in list(st['orders']):
+                if st['store'].get(o['item'], 0) >= o['qty']:
+                    got['orders'] += o['pay']
+                    do('kombinat_order', dict(order=o['id']), t)
+            wanted = Counter()
+            for o in st['orders']:
+                wanted[o['item']] += o['qty']
+            for box, q in list(st['store'].items()):
+                extra = q - wanted[box]
+                if extra > 0:
+                    got['sold'] += K.box_price(box) * extra
+                    do('kombinat_sell', dict(item=box, qty=extra), t)
+    used = {k: inv0[k] - f['inventory'].get(k, 0) for k in inv0 if inv0[k] != f['inventory'].get(k, 0)}
+    raw_value = sum(C.ITEMS[k]['price'] * q for k, q in used.items())
+    coins = f['coins'] - coins0 - (raw_value if own_raw else 0)
+    return dict(coins=coins / days, xp=(f['xp'] - xp0) / days, raw={k: q / days for k, q in used.items()},
+                orders=got['orders'] / days, sold=got['sold'] / days)
+
+
+def kombinat_report(name, days_after=30, days_max=400):
+    """«Заводская слобода» (docs/tasks/FARM_KOMBINAT.md): the farm's own coins and XP per day where the factory opens —
+    the profile plays on past L50 until the full level reaches 71, then ``days_after`` more days are measured — and the
+    factory on top of it at 71 (canning), 74 (+dairy) and 78 (all three lines). The rules' limits: at most +35 % of coins
+    and +7 % of XP."""
+    from qw_farm import kombinat as K
+    sim = Sim(name, days_max, False, True, True, False, True, None, None, None, None, None, None, None).run()
+    if sim.maxlv < LEVEL_MAX:
+        return f'{name}: L{LEVEL_MAX} not reached in {days_max} days'
+    start = d = sim.days_run
+    while C.full_level(sim.f['xp']) < K.OPEN_LEVEL and d < days_max:
+        for s in sim.sessions:
+            sim.session(T_BASE + d * DAY + s)
+        d += 1
+    if C.full_level(sim.f['xp']) < K.OPEN_LEVEL:
+        return f'{name}: L{K.OPEN_LEVEL} not reached in {days_max} days'
+    at71 = d
+    inc0, xp0 = sum(sum(sim.income[b].values()) for b in BANDS), sim.f['xp']
+    raws = sorted({k for *_, raw, _ in C.KOMBINAT_BOX_ROWS for k in raw})
+    stock0 = {k: sim.f['inventory'].get(k, 0) for k in raws}
+    for d in range(at71, at71 + days_after):
+        for s in sim.sessions:
+            sim.session(T_BASE + d * DAY + s)
+    base_coins = (sum(sum(sim.income[b].values()) for b in BANDS) - inc0) / days_after
+    base_xp = (sim.f['xp'] - xp0) / days_after
+    out = [f'=== {name}: L{LEVEL_MAX} on day {start}, L{K.OPEN_LEVEL} on day {at71}; the next {days_after} days: farm net '
+           f'{base_coins:,.0f} coins/day, {base_xp:,.0f} XP/day, full level {C.full_level(sim.f["xp"])} at the end',
+           "the factory's raw goods on the farm's own store at L71 (change per day without the factory): "
+           + ', '.join(f'{C.ITEMS[k]["name"].lower()} {stock0[k]:,} ({(sim.f["inventory"].get(k, 0) - stock0[k]) / days_after:+,.0f})' for k in raws),
+           f'{"stage":>22} {"coins/day":>10} {"+% coins":>9} {"XP/day":>7} {"+% XP":>6} {"orders":>8} {"sold":>8}  raw goods per day']
+    over = ''
+    for lv, lines in ((71, ['canning']), (74, ['canning', 'dairy']), (78, ['canning', 'dairy', 'textile'])):
+        for own in (True, False):
+            r = kombinat_run(name, lv, lines, days_after, own)
+            pc, px = 100 * r['coins'] / max(base_coins, 1), 100 * r['xp'] / max(base_xp, 1)
+            if own and lv == 78:
+                over = ('' if pc <= 35 else ' coins over: cut the order bonus (ORDER_PCT), not the box prices.') \
+                    + ('' if px <= 7 else ' XP over: raise XP_DIV.')
+            raw = ', '.join(f'{C.ITEMS[k]["name"].lower()} {q:,.0f}' for k, q in sorted(r['raw'].items(), key=lambda x: -x[1])) if own else 'bought ×1.5'
+            label = f'L{lv} {"+".join(lines)}{"" if own else " (buy)"}'
+            out.append(f'{label:>22} {r["coins"]:>10,.0f} {pc:>8.1f}% {r["xp"]:>7,.0f} {px:>5.1f}% {r["orders"]:>8,.0f} {r["sold"]:>8,.0f}  {raw}')
+    who = '' if name == 'active' else ' (the rules set them for the active player; shown for comparison)'
+    out.append(f'limits (all three lines, own raw goods): coins ≤ +35 %, XP ≤ +7 %{who} —{over or " OK"}')
+    return '\n'.join(out)
+
+
 # -------------------------------------------------------------------- reporting
 def fmt_days(sim, lv):
     t = sim.level_t.get(lv)
@@ -1618,6 +1734,7 @@ def main():
     ap.add_argument('--profile', default='all', choices=['all', *PROFILES])
     ap.add_argument('--debug', action='store_true')
     ap.add_argument('--callings', type=int, metavar='DAYS', help='«Призвания»: play to L50, then DAYS more days; branch XP and rank pace per calling')
+    ap.add_argument('--kombinat', type=int, metavar='DAYS', help='«Заводская слобода»: play to L50, measure DAYS more days, then the factory at 71/74/78 on top')
     ap.add_argument('--helpers', action='store_true', help='hire one master, animal keeper and harvester; renew paid shifts only at visits')
     ap.add_argument('--craft-masters', type=int, choices=range(5), help='hire this many craft helpers (0–4; implies --helpers)')
     ap.add_argument('--craft-capacity', action='store_true', help='benchmark 1–4 masters on every workshop with full queues')
@@ -1642,6 +1759,10 @@ def main():
     ap.add_argument('--sim-land', type=parse_land, help='SIMULATION ONLY: land step prices as size:cost,size:cost')
     ap.add_argument('--no-orchard', action='store_true', help='baseline: the player never buys a fruit tree (fruit beds are closed by the catalog)')
     args = ap.parse_args()
+    if args.kombinat:
+        for name in (['active', 'casual'] if args.profile == 'all' else [args.profile]):
+            print(kombinat_report(name, args.kombinat))
+        return
     if args.callings:
         for name in (['active', 'casual'] if args.profile == 'all' else [args.profile]):
             print(callings_report(name, args.callings))

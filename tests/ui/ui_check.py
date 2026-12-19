@@ -190,7 +190,8 @@ ZONE_SCANNER = r"""
 
 def cached_shells():
     """Headless shells in the Playwright cache, newest build first: the installed Playwright may want a build that is not
-    there (it asked for 1200 while the cache had 1248), and a newer shell drives it fine."""
+    there (it asked for 1200 while the cache had 1248). A shell of another build is the last resort: it renders pages, but
+    `errors` fails on it (no report reaches the routed endpoint), while Edge passes all 63 checks."""
     cache = os.environ.get('PLAYWRIGHT_BROWSERS_PATH')
     if not cache:
         return []
@@ -201,10 +202,10 @@ def cached_shells():
 
 def browser(playwright, *env_names):
     """Chromium for the UI checks and farm_shots.py: an executable named in env_names or PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-    the Playwright default, the newest cached headless shell, then Edge and Chrome. None when nothing starts."""
+    the Playwright default, Edge, Chrome, then the newest cached headless shell. None when nothing starts."""
     named = [os.environ.get(name) for name in (*env_names, 'PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH')]
     candidates = [{'executable_path': exe} for exe in named if exe]
-    candidates += [{}, *({'executable_path': str(exe)} for exe in cached_shells()), {'channel': 'msedge'}, {'channel': 'chrome'}]
+    candidates += [{}, {'channel': 'msedge'}, {'channel': 'chrome'}, *({'executable_path': str(exe)} for exe in cached_shells())]
     for options in candidates:
         try:
             return playwright.chromium.launch(**options)
@@ -561,7 +562,12 @@ def gap_scenarios(base):
         # neighbours, the farm menu sheet and a village resident with an errand.
         *[(f'farm-{tab}', farm, f"document.querySelector('#rail [data-tab={tab}]')?.click()")
           for tab in ('orders', 'inventory', 'team', 'production', 'orchard', 'dyeworks', 'lake', 'fields', 'plantations',
-                      'cooperative', 'village', 'neighbors', 'land', 'festival', 'secrets', 'journal')],
+                      'cooperative', 'kombinat', 'village', 'neighbors', 'land', 'festival', 'secrets', 'journal')],
+        # «Заводская слобода» is a map (решение 9): a tap on a place opens its sheet — a line's shift or build, the city's orders
+        # (the dev farm needs the land: scripts/dev_farm_state.py --level 78 --kombinat built=canning).
+        *[(f'farm-kombinat-{place}', farm, "document.querySelector('#rail [data-tab=kombinat]')?.click(); await wait(1200); "
+                                           f"document.querySelector('.land-map-plate[data-place={place}]')?.click(); await wait(1000)")
+          for place in ('canning', 'dairy', 'station', 'store')],
         ('farm-workshop', farm, "document.querySelector('#rail [data-tab=production]')?.click(); await wait(800); "
                                               "document.querySelector('#panel-content .object-card')?.click()"),
         ('farm-expeditions', farm, "document.querySelector('#farm-menu-button')?.click(); await wait(800); "

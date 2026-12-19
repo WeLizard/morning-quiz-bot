@@ -159,6 +159,7 @@ function textile(s, x0, y0, stage = 2) {
   plaque(s, y1, x0 + 1.65, 20, 'spool');
   B.roofOf(s, g);
   B.chimney(s, x0 + .5, (y0 + y1) / 2, g.H + 8, g.H + 34, '#a8826a');
+  const smk = s.smk; s.smk = s.showSmoke ? null : smk; B.smoke(s, x0 + .5, (y0 + y1) / 2, g.H + 36); s.smk = smk;   // the looms work: smoke
   // bales of cloth on a cart at the side
   for (const [k, col] of [[0, '#c9564a'], [1, '#7f9fc4'], [2, '#e2c66e']]) B.cyl(s, x1 + .25, y1 - .2 - k * .2, .08, 2, 14, col, B.sh(col, .2));
   return g.H + g.R + 30;
@@ -168,24 +169,25 @@ function textile(s, x0, y0, stage = 2) {
    the main line runs through along the road on to the cooperative and the village, the loading siding leaves it by a
    switch at the city end and runs along the platform to a buffer stop; a level crossing over both, a semaphore ---------- */
 export const RAIL_Y = 5.35, GAUGE = .32, RAIL_Z = 7.5;   // the siding: the near rail at RAIL_Y + GAUGE; wheels stand on z = RAIL_Z
-const MAIN_Y = RAIL_Y + .8, SWITCH = [9.0, 11.6];   // the main line's far rail; the siding leaves it between these x
+export const MAIN_Y = RAIL_Y + .8, SWITCH = [9.0, 11.6];   // the main line's far rail; the siding leaves it between these x
 const rnd = i => { const v = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return v - Math.floor(v) };
 
 function spot(s, x, y, z, col, r = 16) { (s.spots ||= []).push([B.px(x, y), B.py(x, y, z), col, r]) }   // a coloured night light
 
-function crossingRoad(s) {   // the outskirts' own road crosses both tracks to the main road (drawn under the banks)
+export function crossingRoad(s) {   // the outskirts' own road crosses both tracks to the main road (drawn under the banks)
   B.ground(s, 3.5, 4.7, 4.15, 6.82, '#dbd3ae');
   B.L(s, 3.5, 4.7, .3, 3.5, 6.8, .3, 'rgba(150,130,95,.35)', 1); B.L(s, 4.15, 4.7, .3, 4.15, 6.8, .3, 'rgba(150,130,95,.35)', 1);
 }
 
-function rails(s, xa = -.4, xb = 12, y0 = RAIL_Y) {   // a straight track along x
+// cap: the bank's end face toward the city (off where the line goes on, as on the map); gravel: dots on the bank
+export function rails(s, xa = -.4, xb = 12, y0 = RAIL_Y, {cap = true, gravel = 260} = {}) {   // a straight track along x
   const y1 = y0 + GAUGE, bt0 = y0 - .16, bt1 = y1 + .16, bb0 = y0 - .3, bb1 = y1 + .3, zt = 4;
   // the ballast bank: the near slope, the crest, the end toward the city
   B.Q(s, '#a39a86', [xa, bt1, zt, xb, bt1, zt, xb, bb1, 0, xa, bb1, 0]);
   B.Q(s, '#b5ac97', [xa, bt0, zt, xb, bt0, zt, xb, bt1, zt, xa, bt1, zt]);
-  B.Q(s, '#978e7a', [xb, bb0, 0, xb, bt0, zt, xb, bt1, zt, xb, bb1, 0]);
+  if (cap) B.Q(s, '#978e7a', [xb, bb0, 0, xb, bt0, zt, xb, bt1, zt, xb, bb1, 0]);
   B.Q(s, '#aaa18c', [xa, bb0, 0, xb, bb0, 0, xb, bt0, zt, xa, bt0, zt]);
-  for (let i = 0; i < 260; i++) {   // gravel
+  for (let i = 0; i < gravel; i++) {   // gravel
     const x = xa + rnd(i + y0 * 97) * (xb - xa), u = rnd(i + 500 + y0 * 97), onTop = u < .55;
     const y = onTop ? bt0 + u / .55 * (bt1 - bt0) : bt1 + (u - .55) / .45 * (bb1 - bt1), z = onTop ? zt : zt * (1 - (y - bt1) / (bb1 - bt1));
     s.ellipse(B.px(x, y), B.py(x, y, z), 1.1, .7, rnd(i + 900) < .5 ? '#8d8573' : '#cbc3ae');
@@ -413,7 +415,7 @@ function farmSide(s) {
 }
 
 // Fixed places on the land; the game puts the layers together by разряд (each building by its build stage).
-const AT = {canning: [.2, .3], dairy: [4.4, .4], textile: [.3, 3.0], platform: [4.6, 8.6], tank: 4.45, wagon: 6.15, loco: 8.15,
+export const AT = {canning: [.2, .3], dairy: [4.4, .4], textile: [.3, 3.0], platform: [4.6, 8.6], tank: 4.45, wagon: 6.15, loco: 8.15,
   semaphore: [12.25, MAIN_Y - .4], sign: [11, 1.2]};
 export const DRAW = {
   land(s) {
@@ -425,6 +427,8 @@ export const DRAW = {
   dairy: (s, st) => dairy(s, ...AT.dairy, st),
   textile: (s, st) => textile(s, ...AT.textile, st),
   railway(s) { crossingRoad(s); rails(s, -.4, SWITCH[0] + .05); switchTrack(s); rails(s, -.4, 12.6, MAIN_Y); bufferStop(s, -.4); crossingDeck(s); crossingDeck(s, MAIN_Y); semaphore(s, ...AT.semaphore) },
+  // on the map (kombinat_world.js) the crossing road and the main line run under the land: the main line goes on past both ends
+  railwayMap(s) { rails(s, -.4, SWITCH[0] + .05); switchTrack(s); rails(s, -.4, 12.6, MAIN_Y, {cap: false}); bufferStop(s, -.4); crossingDeck(s); crossingDeck(s, MAIN_Y); semaphore(s, ...AT.semaphore) },
   platform: s => platform(s, ...AT.platform),
   train(s, razryad = 3) { if (razryad >= 2) tankWagon(s, AT.tank); wagon(s, AT.wagon, true); locomotive(s, AT.loco) },   // the milk tank comes with the dairy
   barrier: s => { barrier(s); switchLever(s) },

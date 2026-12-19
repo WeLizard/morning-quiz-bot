@@ -22,6 +22,7 @@ import {guestSvgs} from './guests.js';
 import {merchantCart,magpieSvg} from './merchant.js';
 import {contrastPaths} from './contrast_paths.js';
 import {rails as railTrack,semaphore,bufferStop,wagon as railWagon,tankWagon,locomotive,GAUGE} from './rail.js';
+import {SvgCtx} from './svg_ctx.js';
 
 export async function render(opts={}){
 const W=3200,H=2400,OX=1600,OY=300,K=1.3;
@@ -311,23 +312,32 @@ function owl(o){const xm=o.x+o.w/2,p=P(xm-.1,o.y+.6,32+26+6);s.ellipse(p.x,p.y,6
  const b=P(o.x+o.w+.12,o.y+o.h-.55,0);[['#b4506a',0],['#5f8fb0',4],['#e0b062',8]].forEach(([c,z])=>s.poly([{x:b.x-7,y:b.y-z},{x:b.x+7,y:b.y-z},{x:b.x+7,y:b.y-z-4},{x:b.x-7,y:b.y-z-4}],c))}
 function post(o){const x=o.x+o.w+.25,y=o.y+.45;B.L(s,x,y,0,x,y,16,'#6f6a5e',2.2);B.fullBox(s,'#c9604f',x-.13,y-.1,x+.13,y+.1,16,26,'#d97a68');B.Q(s,'#f4ece0',[x+.13,y-.06,19,x+.13,y+.06,19,x+.13,y+.06,22,x+.13,y-.06,22])}
 
-// the halt (opts.rail): the platform on the near side, toward the road; its west end slopes down to the ground
-function halt(){const {y0,xa,plat:[px0,px1],sema}=HALT,y1=y0+GAUGE,py0=y1+.36,py1=py0+.95,zp=6;
- claim(xa-.45,y0-.35,HALT.xb,y1+.35,'rail',12);claim(px0-.5,py0,px1,py1,'platform',zp);claim(sema-.2,y0-.6,sema+.2,y0-.2,'semaphore',62);
+// the halt: the platform on the near side, toward the road; its west end slopes down to the ground. The train is the game's
+// live layer (meta.rail), so what stands in front of the line here (the platform with its shelter, the near lamp) is recorded
+// once more as the layer over the train; opts.trainAt paints the train into the picture instead, that far along the line
+// toward the city (tiles): the reference the game's layers are checked against (preview_village_train.py).
+function haltPlatform(r){const {y0,plat:[px0,px1]}=HALT,y1=y0+GAUGE,py0=y1+.36,py1=py0+.95,zp=6;
+ B.fullBox(r,'#cbc4aa',px0,py0,px1,py1,0,zp,'#d9d3bc');B.boards(r,'y',py1,px0,px1,0,zp,4,'rgba(120,110,90,.18)');
+ B.L(r,px0,py0+.06,zp+.1,px1,py0+.06,zp+.1,'#e2c66e',1.6);B.L(r,px0,py0,zp,px1,py0,zp,'#efe7cf',1.6);   // the edge toward the track
+ B.Q(r,'#bdb59a',[px0-.45,py0,0,px0,py0,zp,px0,py1,zp,px0-.45,py1,0]);B.L(r,px0-.45,py1,0,px0,py1,zp,'#a39a86',1);   // the ramp
+ // the shelter, open toward the road: a side wall of boards at its west end, a bench, posts, a pitched roof
+ const sx0=px0+1.2,sx1=sx0+1.2,sy0=py0+.2,sy1=py1-.14,H=zp+30;
+ B.fullBox(r,'#b48f66',sx0,sy0,sx0+.06,sy1,zp,H,'#c9a57a');B.boards(r,'x',sx0+.06,sy0,sy1,zp,H,5,'rgba(80,55,30,.22)');
+ B.L(r,sx1-.05,sy0,zp,sx1-.05,sy0,H,'#8a6c4c',2.2);
+ B.fullBox(r,'#b48f66',sx0+.2,sy0+.05,sx1-.2,sy0+.3,zp+7,zp+9,'#c9a57a');for(const x of [sx0+.3,sx1-.3])B.L(r,x,sy0+.18,zp,x,sy0+.18,zp+7,'#8a6c4c',1.6);
+ B.L(r,sx1-.05,sy1,zp,sx1-.05,sy1,H,'#8a6c4c',2.2);
+ B.shedRoof(r,sx0-.1,sy0-.12,sx1+.1,sy1+.08,H,H+8,'#8f7a6a',.1,'y')}
+// the train: the milk tank at the buffer stop end, the goods wagon, the diesel at the city end (rail.js), d tiles toward the city
+const trainParts=d=>{const t=HALT.t0+d,y1=HALT.y0+GAUGE;return [[t+1.6+y1,r=>tankWagon(r,t,HALT.y0)],[t+3.6+y1,r=>railWagon(r,t+1.7,HALT.y0,true)],[t+5.2+y1,r=>locomotive(r,t+3.7,HALT.y0)]]};
+function halt(){const {y0,xa,plat:[px0,px1],sema}=HALT,y1=y0+GAUGE,py0=y1+.36,py1=py0+.95;
+ // the line: a figure never crosses it, and none walks behind it, where the passing train would be drawn over it
+ claim(xa-.45,y0-.35,HALT.xb,y1+.35,'rail',HALT.trainH);claim(px0-.5,py0,px1,py1,'platform',6);claim(sema-.2,y0-.6,sema+.2,y0-.2,'semaphore',62);
+ HOUSES.push({id:'halt',r:[px0-.45,py0,px1,py1],h:44});   // the tap area: the platform with its shelter
  add(xa+y1,()=>bufferStop(s,xa,y0));
- add(px1+py1,()=>{B.fullBox(s,'#cbc4aa',px0,py0,px1,py1,0,zp,'#d9d3bc');B.boards(s,'y',py1,px0,px1,0,zp,4,'rgba(120,110,90,.18)');
-  B.L(s,px0,py0+.06,zp+.1,px1,py0+.06,zp+.1,'#e2c66e',1.6);B.L(s,px0,py0,zp,px1,py0,zp,'#efe7cf',1.6);   // the edge toward the track
-  B.Q(s,'#bdb59a',[px0-.45,py0,0,px0,py0,zp,px0,py1,zp,px0-.45,py1,0]);B.L(s,px0-.45,py1,0,px0,py1,zp,'#a39a86',1);   // the ramp
-  // the shelter, open toward the road: a side wall of boards at its west end, a bench, posts, a pitched roof
-  const sx0=px0+1.2,sx1=sx0+1.2,sy0=py0+.2,sy1=py1-.14,H=zp+30;
-  B.fullBox(s,'#b48f66',sx0,sy0,sx0+.06,sy1,zp,H,'#c9a57a');B.boards(s,'x',sx0+.06,sy0,sy1,zp,H,5,'rgba(80,55,30,.22)');
-  B.L(s,sx1-.05,sy0,zp,sx1-.05,sy0,H,'#8a6c4c',2.2);
-  B.fullBox(s,'#b48f66',sx0+.2,sy0+.05,sx1-.2,sy0+.3,zp+7,zp+9,'#c9a57a');for(const x of [sx0+.3,sx1-.3])B.L(s,x,sy0+.18,zp,x,sy0+.18,zp+7,'#8a6c4c',1.6);
-  B.L(s,sx1-.05,sy1,zp,sx1-.05,sy1,H,'#8a6c4c',2.2);
-  B.shedRoof(s,sx0-.1,sy0-.12,sx1+.1,sy1+.08,H,H+8,'#8f7a6a',.1,'y')});
+ add(px1+py1,()=>haltPlatform(s));
  add(sema+y0,()=>semaphore(s,sema,y0-.4));
  for(const x of [px0-.9,px1+.5])lamp(x,py1-.15);
- if(opts.rail.train){const t0=xa+.4;add(t0+1.6+y1,()=>tankWagon(s,t0,y0));add(t0+3.6+y1,()=>railWagon(s,t0+1.7,y0,true));add(t0+5.2+y1,()=>locomotive(s,t0+3.7,y0))}
+ if(opts.trainAt!=null)for(const [key,fn] of trainParts(opts.trainAt))add(key,()=>fn(s));
 }
 
 /* ---------- compose ---------- */
@@ -377,14 +387,13 @@ fence(9.6,18.3,12.6,18.3);fence(6.6,18.3,8.4,18.3);
 // trees: forest edges, orchards, groves; never on roads, water, plaza or buildings
 function okTree(x,y,m=.7){if(nearGate(x,y))return false;if(isRoad(x,y)||isPlaza(x,y)||isLane(x,y))return false;for(const [dx,dy] of [[m,0],[-m,0],[0,m],[0,-m]])if(isRoad(x+dx,y+dy)||isPlaza(x+dx,y+dy)||isLane(x+dx,y+dy))return false;if(distRiver(x,y)<RW/2+1.1)return false;if(inPond(x,y,1))return false;return free(x,y,1.0)}
 const GATE=[36,36];const nearGate=(x,y)=>Math.hypot(x-GATE[0],y-GATE[1])<4.4;
-// «Полустанок «Деревня»» (docs/tasks/FARM_KOMBINAT.md «Железная дорога через всю игру»), opts.rail: the main line comes from
-// the city (+x, off the bottom-right edge, as on the cooperative's and the outskirts' maps) along the gate road, past the
-// fields, and ends at a buffer stop; a low platform faces the road, a shelter with a bench on it, a semaphore at the city end.
+// «Полустанок «Деревня»» (docs/tasks/FARM_KOMBINAT.md «Железная дорога через всю игру», connected 2026-12-19): the main line
+// comes from the city (+x, off the bottom-right edge, as on the cooperative's and the outskirts' maps) along the gate road, past
+// the fields, and ends at a buffer stop; a low platform faces the road, a shelter with a bench on it, a semaphore at the city end.
 // The forest is laid out as without the line, then what stands on it goes: the generator's sequence does not change, so the
-// rest of the forest stays where it is. opts.rail.train: a train standing at the platform (the preview; in the game the train
-// is a live layer).
-const HALT=opts.rail?{y0:32.9,xa:47,xb:64,plat:[47.8,51.4],sema:54.2}:null;
-const railCut=(x,y)=>!!HALT&&x>HALT.xa-1.3&&y>HALT.y0-1.1&&y<35;
+// rest of the forest stays where it is. The train standing at the platform starts at t0; trainH: how tall it stands (farm px).
+const HALT={y0:32.9,xa:47,xb:64,plat:[47.8,51.4],sema:54.2,t0:47.4,trainH:58,approach:[49.6,35.6]};   // approach: the player's place for it, on the road
+const railCut=(x,y)=>x>HALT.xa-1.3&&y>HALT.y0-1.1&&y<35;
 const trees=[];
 // wild lands: a closed ring of forest around the inhabited part, sparser groves inside
 const edgeOf=(sx,sy)=>Math.min(sx,W-sx,sy+40,H-sy+80);
@@ -401,16 +410,15 @@ for(let i=0;i<2600;i++){const x=-70+rnd()*190,y=-70+rnd()*190,[sx,sy]=scr(P(x,y)
  r<.12?log(x,y):r<.24?stumpSmall(x,y):r<.36?boulder(x,y):r<.6?bush(x,y,r<.4):r<.85?flowers(x,y):mushrooms(x,y)}
 for(let i=0;i<420;i++){const x=-30+rnd()*100,y=-30+rnd()*100;if(!okTree(x,y,.4))continue;const r=rnd();if(railCut(x,y))continue;r<.4?bush(x,y,r<.12):r<.8?flowers(x,y):rock(x,y)}
 
-if(HALT){   // the trees on the line go only now (their places kept the forest floor where it was); then the halt itself
- for(let i=occupied.length-1;i>=0;i--){const o=occupied[i];if(o.tag==='tree'&&railCut((o[0]+o[2])/2,(o[1]+o[3])/2))occupied.splice(i,1)}
- for(let i=trees.length-1;i>=0;i--)if(railCut(trees[i][0],trees[i][1]))trees.splice(i,1);
- meta.tree_crowns=trees.map(t=>[t[0],t[1],t[2],t[4]==='pine']);
- halt();
-}
+// the trees on the line go only now (their places kept the forest floor where it was); then the halt itself
+for(let i=occupied.length-1;i>=0;i--){const o=occupied[i];if(o.tag==='tree'&&railCut((o[0]+o[2])/2,(o[1]+o[3])/2))occupied.splice(i,1)}
+for(let i=trees.length-1;i>=0;i--)if(railCut(trees[i][0],trees[i][1]))trees.splice(i,1);
+meta.tree_crowns=trees.map(t=>[t[0],t[1],t[2],t[4]==='pine']);
+halt();
 groundTiles();
 const GROUND_PX=ctx.getImageData(0,0,W,H).data;   // the bare ground, before anything stands on it (festival snow: bare())
 fieldsDraw();gardensDraw();for(const [x,y,w,h] of PADS2){s.poly([P(x,y),P(x+w,y),P(x+w,y+h),P(x,y+h)],'#cbb894');s.poly([P(x,y),P(x+w,y),P(x+w,y+h),P(x,y+h)],null,'#b5a17a',1.2)}for(const [x,y] of PADS){s.poly([P(x,y),P(x+3,y),P(x+3,y+2.6),P(x,y+2.6)],'#ddd3ad');s.poly([P(x,y),P(x+3,y),P(x+3,y+2.6),P(x,y+2.6)],null,'#c5ba93',1.5)}riverDraw();pondDraw();
-if(HALT)railTrack(s,HALT.xa,HALT.xb,HALT.y0,{cap:false,gravel:360});   // flat: under everything that stands
+railTrack(s,HALT.xa,HALT.xb,HALT.y0,{cap:false,gravel:360});   // flat: under everything that stands
 items.sort((a,b)=>a.key-b.key);for(const it of items)it.fn();
 const FULL_PX=ctx.getImageData(0,0,W,H).data;     // everything painted, before the edge shade
 // soft edge of the world: forest shade toward the frame, matching the page background at the very edge
@@ -418,6 +426,32 @@ ctx.save();ctx.setTransform(1,0,0,1,0,0);
 const edgeG=(ax,ay,bx,by)=>{const g=ctx.createLinearGradient(ax,ay,bx,by);g.addColorStop(0,'rgba(104,136,92,.6)');g.addColorStop(.45,'rgba(104,136,92,.22)');g.addColorStop(1,'rgba(104,136,92,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)};
 edgeG(0,0,170,0);edgeG(W,0,W-170,0);edgeG(0,0,0,150);edgeG(0,H,0,H-150);
 ctx.restore();
+// The train at the halt as the game's live layer (app.js VILLAGE_RAIL, village-rail.svg, README «Полустанок»), world units:
+// vr-train — the train standing at the platform; vr-front — what of the halt stands in front of the line (the platform with its
+// shelter and the near lamp: the same calls as in the picture), over the train. The game moves the train by `away` along the
+// line to past the bottom edge of the world and back; `clip` is the box it runs in (cut at the world's edge, where `fade`
+// world units of the edge shade the picture has fade the train out too); `light` — its headlight, lit at night.
+{const M=[.75*K,0,0,.75*K,.75*OX,.75*OY],w=(x,y,z=0)=>{const p=P(x,y,z);return [M[0]*p.x+M[4],M[3]*p.y+M[5]]};
+ const rec=(id,fn)=>{const c=new SvgCtx(id),r=makeS(c);r.spots=[];fn(r);return {body:`<g transform="matrix(${M.map(v=>+v.toFixed(4)).join(' ')})">${c.svg()}</g>`,spots:r.spots}};
+ const box=(pts,m)=>{const xs=pts.map(q=>q[0]),ys=pts.map(q=>q[1]),x0=Math.floor(Math.min(...xs)-m),y0=Math.floor(Math.min(...ys)-m);return [x0,y0,Math.ceil(Math.max(...xs)+m)-x0,Math.ceil(Math.max(...ys)+m)-y0]};
+ const corners=(x0,y0,x1,y1,z)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]].flatMap(([x,y])=>[w(x,y,0),w(x,y,z)]);
+ const {y0,plat:[px0,px1],t0,trainH}=HALT,y1=y0+GAUGE,py0=y1+.36,py1=py0+.95;
+ const train=rec('vrt',r=>{for(const [,fn] of trainParts(0))fn(r)});
+ const tb=box(corners(t0-.15,y0-.2,t0+5.35,y1+.45,trainH),4);
+ const lampAt=[px1+.5,py1-.15],front=rec('vrf',r=>{haltPlatform(r);r.lantern(P(...lampAt))});
+ const fb=box([...corners(px0-.45,py0,px1,py1,44),...corners(lampAt[0]-.15,lampAt[1]-.15,lampAt[0]+.15,lampAt[1]+.15,60)],4);
+ // away: whole tiles toward the city until the train's top is past the bottom edge of the world
+ const step=w(1,0)[1]-w(0,0)[1],n=Math.ceil((1800+4-tb[1])/step),away=[+(w(n,0)[0]-w(0,0)[0]).toFixed(1),+(n*step).toFixed(1)];
+ const cx0=tb[0],cy0=tb[1],cx1=Math.min(2400,tb[0]+tb[2]+Math.ceil(away[0])),clip=[cx0,cy0,cx1-cx0,1800-cy0];
+ const [hx,hy]=train.spots.map(([x,y])=>[M[0]*x+M[4],M[3]*y+M[5]])[0];
+ const sym=(id,[x,y,bw,bh],body)=>`<symbol id="${id}" viewBox="${x} ${y} ${bw} ${bh}">${body}</symbol>`;
+ if(fb[1]+fb[3]>1800||clip[0]+clip[2]>2400)problems.push('rail layer box past the world edge');
+ meta.rail={svg:`<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${sym('vr-train',tb,train.body)}${sym('vr-front',fb,front.body)}</svg>`,
+  train:tb,front:fb,clip,away,light:[+hx.toFixed(1),+hy.toFixed(1)],fade:150*.75,
+  // the place sign over the shelter's roof and where the player stands for it, on the road in front (% of the world)
+  sign:(([X,Y])=>[+(X/24).toFixed(1),+(Y/18).toFixed(1)])(w(px0+1.8,(py0+py1)/2,74)),approach:(([X,Y])=>[+(X/24).toFixed(1),+(Y/18).toFixed(1)])(w(...HALT.approach))}}
+// preview_village_train.py: the picture and the train's layers are all it compares
+if(opts.check)return {world:cv.toDataURL('image/png'),meta,size:[W,H]};
 for(const [x,y,what,water] of anchors){const w=inWater(x,y);if(w&&!water)problems.push(`${what} in water at ${x.toFixed(1)},${y.toFixed(1)}`);if(!w&&water&&!/pier/.test(what))problems.push(`${what} should be on water at ${x.toFixed(1)},${y.toFixed(1)}`)}
 // exported coordinates (screen px of the 2400x1800 world)
 meta.windows.push(...s.win.map(w=>[...scr({x:w[1],y:w[2]}),w[0]]));
@@ -481,7 +515,7 @@ claim(...CART,'cart',40);claim(MAGPIE[0]-.25,MAGPIE[1]-.25,MAGPIE[0]+.25,MAGPIE[
 // the roads, lanes and plaza as walked before the meadows: the festival layers are placed by them (their art stays put);
 // the game's graph (meta.walk, below the festivals) adds the meadow paths and keeps figures out of what covers them
 const WALK_BASE={toWorld,toTile,roads:ROADS,lanes:LANES,plaza:PLAZA,bridges:BRIDGES,occupied:occupied.map(r=>({r:[r[0],r[1],r[2],r[3]],tag:r.tag,h:r.h||0})),toScreen:(x,y,z=0)=>P(x,y,z),
- trees:trees.map(t=>[t[0],t[1],t[2]]),fences:FENCES,inWater,targets:{...(opts.targets||{}),merchant:toWorld(...MAGPIE_APPROACH)}};
+ trees:trees.map(t=>[t[0],t[1],t[2]]),fences:FENCES,inWater,targets:{...(opts.targets||{}),merchant:toWorld(...MAGPIE_APPROACH),'place:halt':toWorld(...HALT.approach)}};   // the halt's: on the road, not its sign's foot (the track)
 const ROAD_WALK=buildWalk(WALK_BASE),FEST_FOOTPRINTS=[];
 meta.walk_blockers={occupied:occupied.filter(r=>r.tag!=='spot'&&r.tag!=='tree').map(r=>r.slice(0,4).map(v=>+v.toFixed(3))),trees:trees.map(t=>[+t[0].toFixed(3),+t[1].toFixed(3),+t[2].toFixed(3)]),
  fences:FENCES,bridges:BRIDGES,river:river.map(([a,b])=>[+a.toFixed(3),+b.toFixed(3)]),river_width:RW,pond:POND};
@@ -524,6 +558,7 @@ meta.walk=buildWalk({...WALK_BASE,occupied:[...WALK_BASE.occupied,...GATE_POSTS]
   cart:[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)].map(Math.round),foot:toWorld(...MAGPIE).map(Math.round)}}
 // construction (build.js): stages of the sites and the stalls of the rows, anchored to this render
 meta.build=buildArt({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],sites:SITES,slots:STALL_SLOTS,
+ signs:Object.fromEntries(meta.sites.map(s=>[s.id,s.at.map(v=>v*.75)])),buttons:BUTTONS,   // the captions over the sites and the tap targets, world units
  inSight:([X,Y])=>!covered(meta.cover,X,Y),freeAt:([X,Y])=>{const [x,y]=toTile(X,Y);return free(x,y,.1)&&!inWater(x,y)}});
 meta.build.figures=crewSvgs();
 meta.residents=residentSvgs();

@@ -135,6 +135,8 @@ def manifest(meta: dict) -> dict:
         "stalls": meta["build"]["stalls"],
         # the peddler (merchant.js): cart layer box and the magpie's foot point, world units
         "merchant": {"cart": meta["merchant"]["cart"], "foot": meta["merchant"]["foot"]},
+        # the train at the halt (village.js meta.rail, app.js VILLAGE_RAIL): the boxes of its two layers, where it runs, world units
+        "rail": {k: v for k, v in meta["rail"].items() if k != "svg"},
         # walk graph (walk.js, README «Граф проходимости»): flat world-unit node pairs, flat index pairs, named anchors
         "walk": {k: meta["walk"][k] for k in ("nodes", "edges", "anchors", "areas")},
         # the New Year fir on the plaza and its empty loops for the players' named toys (fest_ny_toy), world units
@@ -144,7 +146,7 @@ def manifest(meta: dict) -> dict:
 
 
 INPUTS = ("scripts/art/village/residents.js", "scripts/art/village/guests.js", "scripts/art/village/crew-residents.js",
-          "scripts/art/village/host-residents.js", "scripts/art/village/trickster-residents.js", "scripts/art/village/gate.js", "scripts/art/village/svg_ctx.js", "scripts/art/village/walk.js", "scripts/art/village/player.js", "scripts/art/village/fest_posidelki.js", "scripts/art/village/fest_kit.js", "scripts/art/village/fest_snow.js", "scripts/art/village/fest_newyear.js", "scripts/art/village/fest_maslenitsa.js", "scripts/art/village/fest_flowers.js", "scripts/art/village/fest_fools.js", "scripts/art/village/fest_cosmos.js", "scripts/art/village/build.js", "scripts/art/village/crew.js", "scripts/art/village/merchant.js", "scripts/art/village/contrast_paths.js", "qw_farm/static/scene_buildings.js", "qw_farm/static/scene.js", "qw_farm/static/scene_expansion.js",
+          "scripts/art/village/host-residents.js", "scripts/art/village/trickster-residents.js", "scripts/art/village/gate.js", "scripts/art/village/svg_ctx.js", "scripts/art/village/walk.js", "scripts/art/village/player.js", "scripts/art/village/fest_posidelki.js", "scripts/art/village/fest_kit.js", "scripts/art/village/fest_snow.js", "scripts/art/village/fest_newyear.js", "scripts/art/village/fest_maslenitsa.js", "scripts/art/village/fest_flowers.js", "scripts/art/village/fest_fools.js", "scripts/art/village/fest_cosmos.js", "scripts/art/village/build.js", "scripts/art/village/crew.js", "scripts/art/village/merchant.js", "scripts/art/village/contrast_paths.js", "scripts/art/village/rail.js", "scripts/art/village/coop_preview.js", "qw_farm/static/scene_buildings.js", "qw_farm/static/scene.js", "qw_farm/static/scene_expansion.js",
           "qw_farm/static/scene_map.js", "scripts/art/village/village.js", "scripts/art/village/common.js")
 
 
@@ -179,6 +181,7 @@ def build(out: Path, install: bool = False) -> dict:
                                                      "dropped": res["meta"]["walk"]["dropped"], "kept_covered": res["meta"]["walk"]["kept_covered"], "kept_at": res["meta"]["walk"]["kept_at"], "bent": res["meta"]["walk"]["bent"]}, ensure_ascii=False), encoding="utf-8")
     (out / "player.svg").write_text(res["meta"]["player"], encoding="utf-8", newline="")
     (out / "village-merchant.svg").write_text(res["meta"]["merchant"]["svg"], encoding="utf-8", newline="")
+    (out / "village-rail.svg").write_text(res["meta"]["rail"]["svg"], encoding="utf-8", newline="")
     (out / "build").mkdir(exist_ok=True)   # construction pieces one by one (previews) and the sprite the game uses
     for pid, svg_text in res["meta"]["build"]["files"].items():
         (out / "build" / f"{pid}.svg").write_text(svg_text, encoding="utf-8", newline="")
@@ -219,6 +222,7 @@ def build(out: Path, install: bool = False) -> dict:
               "pooh_roaming_sha256": hashlib.sha256(res["meta"]["pooh_roaming"].encode()).hexdigest(),
               "merchant_sha256": hashlib.sha256((res["meta"]["merchant"]["svg"] + res["meta"]["merchant"]["figure"]).encode()).hexdigest(),
               "build_sha256": hashlib.sha256(res["meta"]["build"]["sprite"].encode()).hexdigest(),
+              "rail_sha256": hashlib.sha256(res["meta"]["rail"]["svg"].encode()).hexdigest(),
               "contrast_paths_sha256": hashlib.sha256(res["meta"]["contrast_paths"]["svg"].encode()).hexdigest()}
     (out / "hashes.json").write_text(json.dumps(hashes, indent=1), encoding="utf-8")
     if man["problems"]:
@@ -229,6 +233,7 @@ def build(out: Path, install: bool = False) -> dict:
             (GAME_SVG.parent / f"village-fest-{fid}.svg").write_text(layer["svg"], encoding="utf-8", newline="")
         (GAME_SVG.parent / "village-merchant.svg").write_text(res["meta"]["merchant"]["svg"], encoding="utf-8", newline="")
         (GAME_SVG.parent / "village-build.svg").write_text(res["meta"]["build"]["sprite"], encoding="utf-8", newline="")
+        (GAME_SVG.parent / "village-rail.svg").write_text(res["meta"]["rail"]["svg"], encoding="utf-8", newline="")
         if guests:
             (GAME_SVG.parent / "santa-guests.svg").write_text(guests["svg"], encoding="utf-8", newline="")
         (GAME_SVG.parent / "village-contrast-paths.svg").write_text(res["meta"]["contrast_paths"]["svg"], encoding="utf-8", newline="")
@@ -241,7 +246,8 @@ APP_JS = ROOT / "qw_farm" / "static" / "app.js"
 
 def sync_app(man: dict, out: Path = DEFAULT_OUT) -> list[str]:
     """Copy what app.js must hold verbatim from the generator (test_walk.py, test_reproducible.py, audit_village.py compare
-    them): the walk graph, the construction boxes and crew foot points, the houses' tap silhouettes, the gate arch layer.
+    them): the walk graph, the construction boxes and crew foot points, the houses' tap silhouettes, the gate arch layer,
+    the night lights, the chimney smoke and the train's layer boxes.
     Which house opens what (the second field of VILLAGE_HOUSES) is decided in app.js and stays. Returns the names of the
     constants it changed."""
     with open(APP_JS, encoding="utf-8", newline="") as f:
@@ -274,6 +280,10 @@ def sync_app(man: dict, out: Path = DEFAULT_OUT) -> list[str]:
     g = man["gate_board"]
     put("VILLAGE_GATE_ARCH", "const VILLAGE_GATE_ARCH=" + j({"svg": (out / "gate_arch.svg").read_text(encoding="utf-8"),
                                                           "box": g["arch_pct"], "depth": g["arch_depth"]}))
+    put("VILLAGE_LIGHTS", "const VILLAGE_LIGHTS=[" + ",".join(f"[{x},{y},'{k}']" for x, y, k in man["lights"]) + "]")
+    put("VILLAGE_SMOKE", "const VILLAGE_SMOKE=" + j(man["smoke"]))
+    r = man["rail"]
+    put("VILLAGE_RAIL", "const VILLAGE_RAIL=" + j({"asset": "village-rail.svg", **{k: r[k] for k in ("clip", "train", "front", "away", "light", "fade")}}))
     if changed:
         with open(APP_JS, "w", encoding="utf-8", newline="") as f:
             f.write(src)

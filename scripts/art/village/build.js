@@ -263,11 +263,18 @@ export function buildArt(V) {
   // nearest free ground in sight (V.inSight / V.freeAt, world units; walk.js covered), apart from the other two of its crew
   // as the game keeps figures apart (app.js villageRoamCrowds: 48×60 phone boxes 8 px apart, phone scale 2/3)
   const apart = (o, q) => Math.abs(o[0] - q[0]) * 2 / 3 >= 56 || Math.abs(o[1] - q[1]) * 2 / 3 >= 68;
+  // ... and the new spot keeps clear of what the game draws over the figures: the site captions (app.js .village-site:
+  // 140×58 phone px at the sign point, 57 px higher over its own working site; V.signs) and the tap targets (V.buttons:
+  // place signs, residents, guests, hall, gate; 48×48 phone px as the gap test counts a guest), with the same 8 px gap
+  // and a little slack
+  const clearOf = (q, [X, Y], hw, hh) => Math.abs(q[0] - X) * 2 / 3 >= 24 + hw + 10 || Math.abs((q[1] - Y) * 2 / 3 - 25.56) >= 30 + hh + 10;
+  const offSigns = (id, q) => Object.entries(V.signs || {}).every(([s, [X, Y]]) => clearOf(q, [X, Y + (s === id && s !== 'stalls' ? -85.5 : 10.5)], 70, 29))
+    && (V.buttons || []).every(b => clearOf(q, b, 24, 24));
   if (V.inSight) for (const id of Object.keys(crew)) crew[id] = crew[id].reduce((done, p, i, all) => {
     const ok = q => V.inSight(q) && V.freeAt(q) && [...done, ...all.slice(i + 1)].every(o => apart(o, q));
-    if (!ok(p)) for (let r = 6, hit = null; r <= 120 && !hit; r += 6) for (let a = 0; a < 24 && !hit; a++) {
+    if (!ok(p)) for (let r = 6, hit = null; r <= 180 && !hit; r += 6) for (let a = 0; a < 24 && !hit; a++) {
       const q = [Math.round(p[0] + r * Math.cos(a * Math.PI / 12)), Math.round(p[1] + r * Math.sin(a * Math.PI / 12))];
-      if (ok(q)) { hit = q; p = q }
+      if (ok(q) && offSigns(id, q)) { hit = q; p = q }
     }
     return [...done, p];
   }, []);

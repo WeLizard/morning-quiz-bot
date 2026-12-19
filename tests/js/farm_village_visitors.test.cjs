@@ -14,7 +14,7 @@ const {setup}=new Function('fs','path','vm','source','block','declarations',harn
 const targets=[
  ...vm.runInNewContext('['+source.slice(source.indexOf('const VILLAGE_VISITORS=')+'const VILLAGE_VISITORS='.length,source.indexOf(';',source.indexOf('const VILLAGE_VISITORS='))+0)+']')[0].map(v=>['visitor '+v[0],v[5]]),
  ...vm.runInNewContext('['+source.slice(source.indexOf('const VILLAGE_EGGS=')+'const VILLAGE_EGGS='.length,source.indexOf('];',source.indexOf('const VILLAGE_EGGS='))+1)+']')[0].map(v=>['egg '+v[0],v[5]]),
- ...vm.runInNewContext('['+source.slice(source.indexOf('const VILLAGE_PLACES=')+'const VILLAGE_PLACES='.length,source.indexOf('];',source.indexOf('const VILLAGE_PLACES='))+1)+']')[0].map(v=>['place '+v[0],v[5]]),
+ ...vm.runInNewContext('['+source.slice(source.indexOf('const VILLAGE_PLACES=')+'const VILLAGE_PLACES='.length,source.indexOf('];',source.indexOf('const VILLAGE_PLACES='))+1)+']')[0].filter(v=>v[0]!=='halt').map(v=>['place '+v[0],v[5]]),   // the halt has its own way (farm_village_rail.test.cjs)
 ];
 
 test('guest and place buttons route through selectTab to a section that exists',()=>{

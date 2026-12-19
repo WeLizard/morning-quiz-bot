@@ -24,6 +24,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots fair      # the weekend fair and the tray of the day (stand up on a Sat/Sun, --date)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots village   # the square, the gate arch with walkers, a resident's step, hover names
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots kombinat  # «Заводская слобода»: the map, each place's sheet, «Списком»
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots halt      # the halt «Деревня»: the train by the clock, the sheet, the land's map
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots coop      # «Кооператив»: the same, and the grain dialog
 
 ``pack`` needs a second player: the review stand started with MQB_DEV_GUEST_ENABLED=1 (guests on); the scenario opens a guest
@@ -1952,6 +1953,64 @@ def scenario_village(page, tag, full):
     finally:
         ctx.close()
 
+
+def scenario_halt(page, tag, full):
+    """The halt «Деревня» (FARM_KOMBINAT.md, решение 7, 2026-12-19): the village with the halt in view while the fairground
+    is built; close-ups at 3× of the train at the platform, coming in, going away and gone (the one timetable of the game
+    set through the animation's clock), of the fairground crew by the platform and, on a computer, of the halt's name
+    under the pointer; a tap on the halt's icon before the factory land's level opens the halt's sheet, a tap on the
+    platform from that level opens the land's map."""
+    _stand_state('--level', '70', '--village', 'stalls=done,tavern=done,greenhouse=done,fairground=working')
+    reload(page)
+    _village(page)
+    page.locator('[data-village-place="halt"]').evaluate("n => n.scrollIntoView({block: 'center', inline: 'center'})")
+    page.wait_for_timeout(600)
+    shot(page, 'halt-village', tag)
+    ctx = page.context.browser.new_context(viewport=page.viewport_size, device_scale_factor=3, storage_state=page.context.storage_state())
+    try:
+        p3 = ctx.new_page()
+        p3.goto(page.url, wait_until='load')
+        p3.wait_for_timeout(2500)
+        _village(p3)
+        p3.locator('[data-village-place="halt"]').evaluate("n => n.scrollIntoView({block: 'center', inline: 'center'})")
+        p3.wait_for_timeout(600)
+        vw, vh = page.viewport_size['width'], page.viewport_size['height']
+        front = p3.locator('.village-rail-front').first.bounding_box()
+        mx, my = front['width'] * .9, front['height'] * .9
+        area = dict(x=max(0, front['x'] - mx), y=max(0, front['y'] - my))
+        area.update(width=min(vw, front['x'] + front['width'] + mx * 1.4) - area['x'], height=min(vh, front['y'] + front['height'] + my * .8) - area['y'])
+        for name, sec in (('standing', 120), ('coming', 12), ('going', 285), ('gone', 400)):
+            n = p3.evaluate("""s => { let n = 0; for (const t of document.querySelectorAll('.village-train'))
+                for (const a of t.getAnimations()) { a.pause(); a.currentTime = s * 1000 + a.effect.getTiming().delay; n++; } return n; }""", sec)
+            p3.wait_for_timeout(300)
+            p3.screenshot(path=str(OUT / f'halt-train-{name}-{tag}.png'), clip=area)
+            print(tag, 'halt: train', name, f'at {sec} s of the cycle, animations set', n)
+        if vw >= 1024:
+            icon = p3.locator('[data-village-place="halt"]')
+            icon.hover()
+            p3.wait_for_timeout(400)
+            name = p3.locator('.village-hover-name')
+            print(tag, 'halt: hover name', repr(name.inner_text()) if name.is_visible() else None)
+            box = icon.bounding_box()
+            p3.screenshot(path=str(OUT / f'halt-hover-{tag}.png'), clip=dict(x=max(0, box['x'] - 110), y=max(0, box['y'] - 50),
+                                                                           width=box['width'] + 220, height=box['height'] + 70))
+    finally:
+        ctx.close()
+    page.locator('[data-village-place="halt"]').dispatch_event('click')
+    page.wait_for_timeout(3500)                 # the player walks to the road before the platform, then the sheet opens
+    print(tag, 'halt: level 70 opens', repr(page.locator('#panel-head h2').first.inner_text()))
+    shot(page, 'halt-sheet', tag)
+    _stand_state('--level', '71')
+    reload(page)
+    _village(page)
+    front = page.locator('.village-rail-front').first
+    front.evaluate("n => n.scrollIntoView({block: 'center', inline: 'center'})")
+    page.wait_for_timeout(600)
+    box = front.bounding_box()
+    page.mouse.click(box['x'] + box['width'] * .45, box['y'] + box['height'] * .55)   # the platform itself, not the icon
+    page.wait_for_timeout(3500)
+    print(tag, 'halt: level 71 platform opens the land map', page.locator('.land-map-plate:visible').count() > 0)
+    shot(page, 'halt-kombinat', tag)
 
 def scenario_fair(page, tag, full):
     """«Ярмарка выходного дня» on the built field and the tray of the day (owner 2026-12-13): the «?» over the field, Kaya's

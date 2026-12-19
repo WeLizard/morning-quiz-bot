@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE))
 import build_village  # noqa: E402
 
 WORK = ROOT / ".local" / "village-generator" / "test"
-KEYS = ("rgba_sha256", "webp_sha256", "svg_sha256", "fest_sha256", "merchant_sha256", "build_sha256", "contrast_paths_sha256", "residents_sha256")
+KEYS = ("rgba_sha256", "webp_sha256", "svg_sha256", "fest_sha256", "merchant_sha256", "build_sha256", "contrast_paths_sha256", "residents_sha256", "rail_sha256")
 
 
 def _app_const(src: str, name: str):
@@ -61,6 +61,8 @@ def test_village_generator_is_reproducible():
     for fid in a["fest_sha256"]:   # the installed festival layer is the generated one
         game = ROOT / "qw_farm" / "static" / f"village-fest-{fid}.svg"
         assert game.read_bytes() == (WORK / "a" / f"village-fest-{fid}.svg").read_bytes(), f"{game.name}: rebuild with --install"
+    rail = ROOT / "qw_farm" / "static" / "village-rail.svg"   # the train at the halt and the platform over it (village.js meta.rail)
+    assert rail.read_bytes() == (WORK / "a" / "village-rail.svg").read_bytes(), "village-rail.svg: rebuild with --install"
     cart = ROOT / "qw_farm" / "static" / "village-merchant.svg"
     assert cart.read_bytes() == (WORK / "a" / "village-merchant.svg").read_bytes(), "village-merchant.svg: rebuild with --install"
     app = (ROOT / "qw_farm" / "static" / "app.js").read_text(encoding="utf-8")
@@ -87,6 +89,10 @@ def test_live_layers_match_app():
     assert man["problems"] == []
     assert man["lights"] == _app_const(app, "VILLAGE_LIGHTS")
     assert man["smoke"] == _app_const(app, "VILLAGE_SMOKE")
+    # the train at the halt: its layers' boxes, and the halt's sign over the shelter with the player's place on the road
+    r = man["rail"]
+    assert _app_const(app, "VILLAGE_RAIL") == {"asset": "village-rail.svg", **{k: r[k] for k in ("clip", "train", "front", "away", "light", "fade")}}
+    assert f"['halt','Полустанок «Деревня»','train',{r['sign'][0]},{r['sign'][1]},'kombinat',{json.dumps(r['approach'], separators=(',', ':'))}]" in app
     c = re.search(r"const VILLAGE_C=\[(\d+),(\d+)\].*?VILLAGE_HALL=\[([\d.]+),([\d.]+)\]", app)
     assert man["plaza_corner"] == [int(c.group(1)), int(c.group(2))]
     assert man["hall"] == [float(c.group(3)), float(c.group(4))]

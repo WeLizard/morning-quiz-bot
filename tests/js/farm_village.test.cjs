@@ -450,7 +450,7 @@ test('construction leaves a gap between its workers and nearby buttons at phone 
  const markers=(name,[x,y],hw,hh)=>({name,x:x*16,y:y*12,hw,hh});
  const oleg='Петух Олег',olegFoot=figures[oleg][0],olegStops=[0,1,2,3].map(i=>{const p=ctx.villageResidentRoute(oleg,olegFoot,20400+i);return p[p.length-1];});
  const targets=[
-  markers('market',vm.runInContext("VILLAGE_PLACES.find(p=>p[0]==='market').slice(3,5)",ctx),22,22),
+  ...vm.runInContext('VILLAGE_PLACES',ctx).map(([id,,,x,y])=>markers(id,[x,y],22,22)),   // every place sign, the halt's too
   markers('hall',vm.runInContext('VILLAGE_HALL',ctx),31,22),
   markers('guest',vm.runInContext('VILLAGE_VISITOR_SPOTS[1]',ctx),24,24),
   resident(oleg,olegFoot),...olegStops.map(p=>resident(oleg,p)),   // where Oleg stands: at home and at the end of his strolls

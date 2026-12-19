@@ -89,10 +89,14 @@ def walk_targets() -> dict:
 
 
 def walk_sites() -> dict:
-    """The construction sites' approach points (app.js VILLAGE_SITES buttons walk to [x, y + 3.2] %), world units. Only the
-    game's graph gets them (village.js meta.walk): the festival layers were placed by the roads without them."""
+    """Approach points only the game's graph gets (village.js meta.walk; the festival layers were placed by the roads without
+    them), world units: the construction sites' (app.js VILLAGE_SITES buttons walk to [x, y + 3.2] %) and the post's, at its
+    door by the letter box. The post's yard is part of its plot, and from the button's point under the roof the nearest way in
+    was the plot's back corner: a walk from the square went round the next house (2026-12-19)."""
+    d = _app_consts()
     w = lambda x, y: [round(x * 24, 1), round(y * 18, 1)]  # noqa: E731
-    return {f"site:{s[0]}": w(s[2], s[3] + 3.2) for s in _app_consts()["sites"]}
+    post = next(p for p in d["places"] if p[0] == "post")
+    return {**{f"site:{s[0]}": w(s[2], s[3] + 3.2) for s in d["sites"]}, "place:post": w(post[3] + 2.3, post[4] + 5.6)}
 
 
 def manifest(meta: dict) -> dict:
@@ -145,7 +149,7 @@ def manifest(meta: dict) -> dict:
         # the train at the halt (village.js meta.rail, app.js VILLAGE_RAIL): the boxes of its two layers, where it runs, world units
         "rail": {k: v for k, v in meta["rail"].items() if k != "svg"},
         # walk graph (walk.js, README «Граф проходимости»): flat world-unit node pairs, flat index pairs, named anchors
-        "walk": {k: meta["walk"][k] for k in ("nodes", "edges", "anchors", "areas")},
+        "walk": {k: meta["walk"][k] for k in ("nodes", "edges", "anchors", "areas", "cond", "keys")},
         # the New Year fir on the plaza and its empty loops for the players' named toys (fest_ny_toy), world units
         "new_year_fir": {k: meta["fest"]["new_year"][k] for k in ("fir", "hooks")},
         "problems": meta.get("problems", []) + meta["walk"]["problems"] + [p for f in meta["fest"].values() for p in f["problems"]],
@@ -185,7 +189,7 @@ def build(out: Path, install: bool = False) -> dict:
     (out / "world.png").write_bytes(png)
     (out / "village.svg").write_text(svg, encoding="utf-8", newline="")
     (out / "walk_check.json").write_text(json.dumps({"graph": res["meta"]["walk"]["debug"], "blockers": res["meta"]["walk_blockers"],
-                                                     "dropped": res["meta"]["walk"]["dropped"], "kept_covered": res["meta"]["walk"]["kept_covered"], "kept_at": res["meta"]["walk"]["kept_at"], "bent": res["meta"]["walk"]["bent"], "shortcuts": res["meta"]["walk"]["shortcuts"], "slipped": res["meta"]["walk"]["slipped"]}, ensure_ascii=False), encoding="utf-8")
+                                                     "dropped": res["meta"]["walk"]["dropped"], "kept_covered": res["meta"]["walk"]["kept_covered"], "kept_at": res["meta"]["walk"]["kept_at"], "bent": res["meta"]["walk"]["bent"], "shortcuts": res["meta"]["walk"]["shortcuts"], "slipped": res["meta"]["walk"]["slipped"], "loose_dropped": res["meta"]["walk"]["loose_dropped"]}, ensure_ascii=False), encoding="utf-8")
     (out / "player.svg").write_text(res["meta"]["player"], encoding="utf-8", newline="")
     (out / "village-merchant.svg").write_text(res["meta"]["merchant"]["svg"], encoding="utf-8", newline="")
     (out / "village-rail.svg").write_text(res["meta"]["rail"]["svg"], encoding="utf-8", newline="")
@@ -274,7 +278,7 @@ def sync_app(man: dict, out: Path = DEFAULT_OUT) -> list[str]:
             changed.append(name)
 
     w = man["walk"]
-    put("VILLAGE_WALK", f"const VILLAGE_WALK={{n:{j(w['nodes'])},e:{j(w['edges'])},a:{j(w['anchors'])},z:{j(w['areas'])}}}")
+    put("VILLAGE_WALK", f"const VILLAGE_WALK={{n:{j(w['nodes'])},e:{j(w['edges'])},a:{j(w['anchors'])},z:{j(w['areas'])},c:{j(w['cond'])},k:{j(w['keys'])}}}")
     a, b = span("VILLAGE_BUILD")
     build = json.loads(src[a + len("const VILLAGE_BUILD="):b])
     build["boxes"], build["crew"] = man["build"]["boxes"], man["build"]["crew"]

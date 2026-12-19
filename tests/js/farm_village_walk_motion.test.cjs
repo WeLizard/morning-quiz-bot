@@ -110,3 +110,10 @@ test('walk: leaving the village cancels the frame chain and clears the walking s
  assert.match(app,/if\(!visible\)\{villageWalkStop\(\)/);assert.match(app,/function resetVillageView\(\)\{[^}]*villageWalkStop\(\)/);
  assert.doesNotMatch(src,/setTimeout|setInterval/);
 });
+test('plan: variety picks among near-equal ways, never a long way round',()=>{
+ const {api}=make(),len=p=>p.reduce((s,q,i)=>i?s+Math.hypot(q[0]-p[i-1][0],q[1]-p[i-1][1]):0,0);
+ const a=[W.n[2*W.a.start],W.n[2*W.a.start+1]],key=Object.keys(W.a).find(k=>Math.hypot(W.n[2*W.a[k]]-a[0],W.n[2*W.a[k]+1]-a[1])>900);
+ const best=len(api.villagePlan(W,a,{node:W.a[key]})),ways=new Set();
+ for(let i=0;i<30;i++){const p=api.villagePlan(W,a,{node:W.a[key]},.25);assert.ok(len(p)<=best*1.25+1e-6,'within the variety of the shortest');ways.add(p.map(q=>q.join()).join(';'));}
+ assert.ok(ways.size>1,'not always the same way');
+});

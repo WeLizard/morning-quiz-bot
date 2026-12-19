@@ -143,9 +143,11 @@ def figure_points(man: dict, app: dict) -> list:
     nodes = [(w["nodes"][2 * i], w["nodes"][2 * i + 1]) for i in range(len(w["nodes"]) // 2)]
     for i in range(0, len(w["edges"]), 2):
         a, b = nodes[w["edges"][i]], nodes[w["edges"][i + 1]]
+        # an edge with conditions (walk.js mergeWalk) is walked only while the sites it names are not built
+        skip = frozenset(key for bit, key in enumerate(w.get("keys", [])) if w["cond"][i // 2] >> bit & 1)
         steps = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 12))
         for k in range(steps + 1):
-            pts.append(("дорожка", f"ребро {w['edges'][i]}–{w['edges'][i + 1]}", (a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps)))
+            pts.append(("дорожка", f"ребро {w['edges'][i]}–{w['edges'][i + 1]}", (a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps), skip))
     for name, idx in w["anchors"].items():
         pts.append(("подход", name, nodes[idx]))
     for name, fig in app["residents"].items():
@@ -167,8 +169,10 @@ def audit(gen: Path, out: Path) -> dict:
     app = app_consts()
     occ = occluders(man)
     conflicts = []
-    for kind, name, foot in figure_points(man, app):
+    for kind, name, foot, *skip in figure_points(man, app):
         for oid, okind, poly, base, depth in occ:
+            if skip and oid in skip[0]:
+                continue
             if covered_columns(poly, base, foot, depth) >= MIN_COLUMNS:
                 conflicts.append({"kind": kind, "name": name, "foot": [round(foot[0]), round(foot[1])], "by": oid, "by_kind": okind})
     # the walk graph in app.js is the generated one, and the tap shapes are the generated silhouettes
@@ -197,7 +201,7 @@ def draw_map(gen: Path, out: Path, man: dict, occ: list, app: dict, conflicts: l
         fx, fy = tile_to_world(x, y)
         d.ellipse([fx - 5, fy - 5, fx + 5, fy + 5], fill=(150, 30, 30, 160))
     marks = {"житель": (40, 90, 220), "гость": (230, 150, 20), "бригада": (120, 60, 160), "коробейница": (0, 150, 150), "игрок": (0, 0, 0)}
-    for kind, _name, foot in figure_points(man, app):
+    for kind, _name, foot, *_ in figure_points(man, app):
         if kind in marks:
             d.ellipse([foot[0] - 9, foot[1] - 9, foot[0] + 9, foot[1] + 9], fill=marks[kind] + (255,), outline=(255, 255, 255, 255), width=2)
     for c in conflicts:

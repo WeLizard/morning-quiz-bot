@@ -5,7 +5,7 @@
 // layers of the game (app.js) placed from the coordinates this render exports (meta).
 import {B,makeS,P,TW,TH} from './common.js';
 import {paintGate,boardSvg,archSvg,gateCover,NEAR as GATE_NEAR,SPAN as GATE_SPAN} from './gate.js';
-import {buildWalk,covered} from './walk.js';
+import {buildWalk,covered,mergeWalk} from './walk.js';
 import {playerSvg} from './player.js';
 import {posidelki} from './fest_posidelki.js';
 import {newYear} from './fest_newyear.js';
@@ -524,11 +524,13 @@ claim(...CART,'cart',40);claim(MAGPIE[0]-.25,MAGPIE[1]-.25,MAGPIE[0]+.25,MAGPIE[
 // the game's graph (meta.walk, below the festivals) adds the meadow paths and keeps figures out of what covers them
 const WALK_BASE={toWorld,toTile,roads:ROADS,lanes:LANES,plaza:PLAZA,bridges:BRIDGES,occupied:occupied.map(r=>({r:[r[0],r[1],r[2],r[3]],tag:r.tag,h:r.h||0})),toScreen:(x,y,z=0)=>P(x,y,z),
  trees:trees.map(t=>[t[0],t[1],t[2]]),fences:FENCES,inWater,targets:{...(opts.targets||{}),merchant:toWorld(...MAGPIE_APPROACH),'place:halt':toWorld(...HALT.approach)}};   // the halt's: on the road, not its sign's foot (the track)
-const ROAD_WALK=buildWalk(WALK_BASE),FEST_FOOTPRINTS=[];
+const ROAD_WALK=buildWalk(WALK_BASE),FEST_FOOTPRINTS=[],FEST_BY=[];
+// whose decorations each footprint is (walk.js mergeWalk: a meadow path through them is closed only in that festival)
+const festFoot=id=>({push:t=>{FEST_FOOTPRINTS.push(t);FEST_BY.push([id,t]);}});
 meta.walk_blockers={occupied:occupied.filter(r=>r.tag!=='spot'&&r.tag!=='tree').map(r=>r.slice(0,4).map(v=>+v.toFixed(3))),trees:trees.map(t=>[+t[0].toFixed(3),+t[1].toFixed(3),+t[2].toFixed(3)]),
  fences:FENCES,bridges:BRIDGES,river:river.map(([a,b])=>[+a.toFixed(3),+b.toFixed(3)]),river_width:RW,pond:POND};
 // festival layers (vector, live in the game, shown by html[data-festival] flags): anchored to this render
-meta.fest={posidelki:posidelki({footprints:FEST_FOOTPRINTS,B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],windows:s.win,chimneys:s.smk,fences:FENCES,bridges:BRIDGES,
+meta.fest={posidelki:posidelki({footprints:festFoot('posidelki'),B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],windows:s.win,chimneys:s.smk,fences:FENCES,bridges:BRIDGES,
  benches:BENCHES.filter(b=>isPlaza(b[0],b[1])),lamps:LAMPS,spots:SPOT,free:(x,y)=>free(x,y,.05),samovar:[20.3,18.9],plaza:PLAZA,
  tall:occupied.filter(r=>r.h>=20).map(r=>({r:[r[0],r[1],r[2],r[3]],h:r.h}))})};
 {const festV={footprints:FEST_FOOTPRINTS,B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],windows:s.win,chimneys:s.smk,fences:FENCES,bridges:BRIDGES,
@@ -548,18 +550,23 @@ meta.fest={posidelki:posidelki({footprints:FEST_FOOTPRINTS,B,P,matrix:[.75*K,0,0
   // trees stand in front of things too: crowns as tall boxes
   tall:occupied.filter(r=>r.h>=20).map(r=>({r:[r[0],r[1],r[2],r[3]],h:r.h})).concat(trees.map(t=>({r:[t[0]-.3,t[1]-.3,t[0]+.3,t[1]+.3],h:80*t[2]})))};
  // Focused art previews skip expensive unrelated festival searches; normal builds always include every layer.
- if(!opts.pumpkinPreview){meta.fest.new_year=newYear(festV);meta.fest.maslenitsa=maslenitsa(festV);meta.fest.spring_flowers=springFlowers(festV);}
- meta.fest.pumpkin_night=pumpkinNight({...festV,pond:POND});
- if(!opts.pumpkinPreview)meta.fest.april_fools=aprilFools({...festV,pond:POND});
- if(!opts.pumpkinPreview)meta.fest.cosmonautics=cosmonautics(festV);
- meta.fest.stages=villageStages(festV);   // «Праздник 1/4…4/4»: the village fund's plaza decor, shown by stage (not a calendar festival)
+ const as=id=>{festV.footprints=festFoot(id);return festV};
+ if(!opts.pumpkinPreview){meta.fest.new_year=newYear(as('new_year'));meta.fest.maslenitsa=maslenitsa(as('maslenitsa'));meta.fest.spring_flowers=springFlowers(as('spring_flowers'));}
+ meta.fest.pumpkin_night=pumpkinNight({...as('pumpkin_night'),pond:POND});
+ if(!opts.pumpkinPreview)meta.fest.april_fools=aprilFools({...as('april_fools'),pond:POND});
+ if(!opts.pumpkinPreview)meta.fest.cosmonautics=cosmonautics(as('cosmonautics'));
+ meta.fest.stages=villageStages(as('stages'));   // «Праздник 1/4…4/4»: the village fund's plaza decor, shown by stage (not a calendar festival)
  // «Контрастный режим» (UI_RULES §16): vector path edges over the art, a game layer shown only in that mode (contrast_paths.js)
- meta.contrast_paths=contrastPaths(festV)}
+ meta.contrast_paths=contrastPaths(as('contrast_paths'))}
 // the game's walk graph: these roads, the meadow paths (kept off every season's decorations), and no figure where what stands
 // in front of it covers it (walk.js covered)
 // the gate's posts stand on the ground of the game's paths (the festival layers were placed without them)
 const GATE_POSTS=[GATE_NEAR,[GATE_NEAR[0]+GATE_SPAN,GATE_NEAR[1]-GATE_SPAN/2]].map(([X,Y])=>toTile(X,Y)).map(([x,y])=>({r:[x-.15,y-.15,x+.15,y+.15],tag:'gate post',h:74}));
-meta.walk=buildWalk({...WALK_BASE,targets:{...WALK_BASE.targets,...(opts.sites||{})},occupied:[...WALK_BASE.occupied,...GATE_POSTS],cover:meta.cover,meadow:2,avoid:FEST_FOOTPRINTS.flat()});
+{const GAME={...WALK_BASE,targets:{...WALK_BASE.targets,...(opts.sites||{})},occupied:[...WALK_BASE.occupied,...GATE_POSTS],meadow:2};
+ // two graphs: one clear of every building the sites may get and every season's decorations, one without them; the game walks
+ // the second's edges only while what they cross is not there (walk.js mergeWalk, app.js villageWalkNow)
+ meta.walk=mergeWalk(buildWalk({...GAME,cover:meta.cover,avoid:FEST_FOOTPRINTS.flat()}),buildWalk({...GAME,cover:meta.cover.filter(c=>!c.id.startsWith('site:')),avoid:[]}),
+  {cover:meta.cover,fest:FEST_BY.map(([id,t])=>[id,t])})}
 {const corners=[];for(const [x,y] of [[CART[0],CART[1]],[CART[2],CART[1]],[CART[2],CART[3]],[CART[0],CART[3]]])for(const z of [0,64])corners.push(scr(P(x,y,z)).map(v=>v*.75));
  const xs=corners.map(c=>c[0]),ys=corners.map(c=>c[1]);
  meta.merchant={svg:merchantCart({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],box:CART}),figure:magpieSvg(),

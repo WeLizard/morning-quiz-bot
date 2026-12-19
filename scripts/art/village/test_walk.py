@@ -128,7 +128,7 @@ def test_app_uses_generated_graph():
     src = (ROOT / "qw_farm" / "static" / "app.js").read_text(encoding="utf-8")
     line = src[src.index("const VILLAGE_WALK="):src.index(";\n", src.index("const VILLAGE_WALK="))]
     j = lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)  # noqa: E731
-    assert line == f"const VILLAGE_WALK={{n:{j(walk['nodes'])},e:{j(walk['edges'])},a:{j(walk['anchors'])},z:{j(walk['areas'])}}}"
+    assert line == f"const VILLAGE_WALK={{n:{j(walk['nodes'])},e:{j(walk['edges'])},a:{j(walk['anchors'])},z:{j(walk['areas'])},c:{j(walk['cond'])},k:{j(walk['keys'])}}}"
 
 
 def _distances(walk: dict, start: int) -> list:
@@ -204,7 +204,8 @@ def test_walker_never_drawn_behind_things():
     """The audit's test (audit_village.py) on every edge as exported, every 12 world units: a figure there is not covered by a
     house or a crown standing in front of it, and the gate arch's one layer is not drawn over a figure in front of a post
     (audit 2026-12-19: a shortcut past the gate's near post, a meadow path along a pine's top, the tavern's plot linked
-    behind a tree). Only the edges the village needs and walk_check.json counts as kept may break it."""
+    behind a tree). Only the edges the village needs and walk_check.json counts as kept may break it, and an edge with
+    conditions (walk.js mergeWalk) only behind the building of a site it names: the game leaves it out once that stands."""
     import audit_village
     walk, chk = _load()
     occ = audit_village.occluders(json.loads((OUT / "manifest.json").read_text(encoding="utf-8")))
@@ -215,11 +216,12 @@ def test_walker_never_drawn_behind_things():
         a, b = (n[2 * e[k]], n[2 * e[k] + 1]), (n[2 * e[k + 1]], n[2 * e[k + 1] + 1])
         if tuple(sorted([a, b])) in kept:
             continue
+        cond = {key for bit, key in enumerate(walk["keys"]) if walk["cond"][k // 2] >> bit & 1}
         steps = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 12))
         for s in range(steps + 1):
             x, y = a[0] + (b[0] - a[0]) * s / steps, a[1] + (b[1] - a[1]) * s / steps
             by = next((oid for (oid, _, poly, base, depth), (x0, y0, x1, y1) in zip(occ, boxes)
-                       if x + audit_village.BODY_W >= x0 and x - audit_village.BODY_W <= x1 and y - 6 >= y0 and y - audit_village.BODY_H <= y1
+                       if oid not in cond and x + audit_village.BODY_W >= x0 and x - audit_village.BODY_W <= x1 and y - 6 >= y0 and y - audit_village.BODY_H <= y1
                        and audit_village.covered_columns(poly, base, (x, y), depth) >= audit_village.MIN_COLUMNS), None)
             if by:
                 bad.append(f"edge {e[k]}-{e[k + 1]} at {round(x)},{round(y)}: behind {by}")

@@ -17,6 +17,25 @@ test('walk graph: one connected network inside the world, compact integers',()=>
  assert.equal(seen.size,n,'every node reachable');
  for(const q of W.z)assert.equal(q.length,8,'walkable areas are quads');
 });
+test('walk graph: the edges with conditions close one by one, what stays always reaches every approach node',()=>{
+ const W=value('VILLAGE_WALK'),n=W.n.length/2;
+ assert.equal(W.c.length*2,W.e.length,'a condition mask per edge');
+ assert.ok(W.k.length>0&&W.k.every(k=>/^(site|fest):[a-z_]+$/.test(k))&&W.c.every(m=>Number.isInteger(m)&&m>=0&&m<1<<W.k.length));
+ assert.ok(W.c.some(m=>m)&&W.c.some(m=>!m));
+ // with every condition holding (all sites built, a festival's decor and the plaza's) the strict part alone is left
+ const adj=Array.from({length:n},()=>[]);W.c.forEach((m,i)=>{if(!m){adj[W.e[2*i]].push(W.e[2*i+1]);adj[W.e[2*i+1]].push(W.e[2*i]);}});
+ const seen=new Set([W.a.start]),todo=[W.a.start];while(todo.length)for(const m of adj[todo.pop()])if(!seen.has(m)){seen.add(m);todo.push(m);}
+ for(const [k,i] of Object.entries(W.a))assert.ok(seen.has(i),`${k} reachable when everything stands`);
+ // the game's filter (app.js villageWalkNow): the keys it knows, and it keeps the part joined to the start
+ const src=app.slice(app.indexOf('function villageWalkHolds('),app.indexOf('// Snap a point to the nearest point'));
+ const now=new Function('VILLAGE_WALK','CONSTR','villageWorldEl',src+';return {villageWalkNow,villageWalkHolds};');
+ const open=now(W,{rowsOpen:()=>false,art:()=>({stage:'soon'})},{dataset:{stage:''}}),all=open.villageWalkNow();
+ assert.equal(all.e.length,W.e.length,'nothing built and no festival: every edge is walked');
+ const built=now(W,{rowsOpen:()=>true,art:()=>({stage:'done'})},{dataset:{stage:'2'}}).villageWalkNow();
+ assert.ok(built.e.length<W.e.length&&built.e.length>=2*W.c.filter(m=>!m).length*0.9);
+ const left=new Set();for(let k=0;k<built.e.length;k+=2)left.add(built.e[k]+','+built.e[k+1]);
+ W.c.forEach((m,i)=>{if(m&W.k.reduce((r,k,b)=>k.startsWith('site:')||k==='fest:stages'?r|1<<b:r,0))assert.ok(!left.has(W.e[2*i]+','+W.e[2*i+1]),'a built site closes its edges');});
+});
 test('walk graph: an approach node for every place the player is sent to',()=>{
  const W=value('VILLAGE_WALK'),n=W.n.length/2;
  const want=[...Object.keys(value('VILLAGE_SPOTS')),...value('VILLAGE_PLACES').map(p=>'place:'+p[0]),...value('VILLAGE_VISITOR_SPOTS').map((_,i)=>'visitor:'+i),...value('VILLAGE_SITES').map(s=>'site:'+s[0]),'gate','hall','start','merchant'];

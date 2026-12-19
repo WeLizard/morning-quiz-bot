@@ -532,3 +532,71 @@ export function buildWalk(V) {
     debug: {nodes: used.map(i => nodes[i].map(v => +v.toFixed(4))), edges: E},
   };
 }
+
+/** The game's graph as the village changes (owner 2026-12-19: «дорожки не для обходов, а чтобы у игрока было разнообразие»).
+ *  `strict` keeps clear of everything that may ever stand there: the finished buildings of the construction sites and every
+ *  season's decorations. `loose` is built the same way without them, so it walks across an empty plot and a meadow with no
+ *  fair on it. Each edge of `loose` gets the conditions it breaks: `site:<id>` where that site's building would stand in front
+ *  of a figure, `fest:<id>` where that festival's decorations stand. The game leaves out the edges of the conditions that hold
+ *  (app.js villageWalkNow). The two graphs share nodes by their world point; a node lying on the other graph's edge splits it.
+ *  `fest`: [[id, rects]] in tile space, as V.avoid. Edges of the strict graph carry no condition, so it is always all there. */
+export function mergeWalk(strict, loose, {cover, fest}) {
+  const site = cover.filter(o => o.id.startsWith('site:')), rest = cover.filter(o => !o.id.startsWith('site:'));
+  const keys = [...site.map(o => o.id), ...[...new Set(fest.map(([id]) => id))].map(id => 'fest:' + id)];
+  const bit = k => 1 << keys.indexOf(k);
+  const X = [], Y = [], T = [], at = new Map(), edges = [];
+  const node = (g, i) => { const x = g.nodes[2 * i], y = g.nodes[2 * i + 1], key = x + ',' + y;
+    if (!at.has(key)) { at.set(key, X.length); X.push(x); Y.push(y); T.push(g.debug.nodes[i]) }
+    return at.get(key) };
+  const along = (a, b, step, f) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    for (let s = 0; s <= n; s++) if (f(a[0] + (b[0] - a[0]) * s / n, a[1] + (b[1] - a[1]) * s / n)) return true;
+    return false };
+  for (let k = 0; k < strict.edges.length; k += 2) edges.push([node(strict, strict.edges[k]), node(strict, strict.edges[k + 1]), 0]);
+  const have = new Set(edges.map(([a, b]) => a < b ? a + ',' + b : b + ',' + a));
+  let dropped = 0;
+  for (let k = 0; k < loose.edges.length; k += 2) {
+    const a = node(loose, loose.edges[k]), b = node(loose, loose.edges[k + 1]), A = [X[a], Y[a]], B = [X[b], Y[b]];
+    if (have.has(a < b ? a + ',' + b : b + ',' + a)) continue;
+    // what never moves stays in front of the figure as in the strict graph (walk.js 7b, the audit's test)
+    if (along(A, B, 3, (x, y) => covered(rest, x, y, true))) { dropped++; continue }
+    let m = 0;
+    for (const o of site) if (along(A, B, 3, (x, y) => covered([o], x, y, true))) m |= bit(o.id);
+    for (const [id, rects] of fest) if (along(T[a], T[b], SAMPLE, (x, y) => rects.some(r => x > r[0] - .15 && x < r[2] + .15 && y > r[1] - .15 && y < r[3] + .15))) m |= bit('fest:' + id);
+    edges.push([a, b, m]);
+  }
+  // a node on the other graph's edge joins them there (within a world unit, away from the edge's ends)
+  const out = [];
+  for (const [a, b, m] of edges) {
+    const dx = X[b] - X[a], dy = Y[b] - Y[a], L2 = dx * dx + dy * dy || 1, on = [];
+    const x0 = Math.min(X[a], X[b]) - 1, x1 = Math.max(X[a], X[b]) + 1, y0 = Math.min(Y[a], Y[b]) - 1, y1 = Math.max(Y[a], Y[b]) + 1;
+    for (let v = 0; v < X.length; v++) {
+      if (v === a || v === b || X[v] < x0 || X[v] > x1 || Y[v] < y0 || Y[v] > y1) continue;
+      const t = ((X[v] - X[a]) * dx + (Y[v] - Y[a]) * dy) / L2;
+      if (t <= 0 || t >= 1 || Math.hypot(X[a] + t * dx - X[v], Y[a] + t * dy - Y[v]) > 1) continue;
+      if (Math.hypot(X[v] - X[a], Y[v] - Y[a]) <= 1 || Math.hypot(X[v] - X[b], Y[v] - Y[b]) <= 1) continue;
+      on.push([t, v]);
+    }
+    on.sort((p, q) => p[0] - q[0]);
+    const chain = [a, ...on.map(([, v]) => v), b];
+    for (let i = 1; i < chain.length; i++) out.push([chain[i - 1], chain[i], m]);
+  }
+  // one edge per pair of nodes: the one with fewer conditions, when its conditions are among the other's
+  const best = new Map();
+  for (const [a, b, m] of out) {
+    if (a === b) continue;
+    const key = a < b ? a + ',' + b : b + ',' + a, list = best.get(key) || [];
+    if (list.some(q => (q & m) === q)) continue;
+    best.set(key, [...list.filter(q => (q & m) !== m), m]);
+  }
+  const used = [...new Set([...best.keys()].flatMap(k => k.split(',').map(Number)))];
+  used.sort((i, j) => Y[i] - Y[j] || X[i] - X[j] || i - j);
+  const idx = new Map(used.map((i, k) => [i, k]));
+  const E = [...best].flatMap(([k, ms]) => { const [i, j] = k.split(',').map(n => idx.get(Number(n))); return ms.map(m => [Math.min(i, j), Math.max(i, j), m]) })
+    .sort((u, v) => u[0] - v[0] || u[1] - v[1] || u[2] - v[2]);
+  const anchors = Object.fromEntries(Object.entries(strict.anchors).map(([n, i]) => [n, idx.get(at.get(strict.nodes[2 * i] + ',' + strict.nodes[2 * i + 1]))]));
+  const usedKeys = keys.filter((_, b) => E.some(e => e[2] & (1 << b))), remap = m => usedKeys.reduce((r, k, i) => m & bit(k) ? r | (1 << i) : r, 0);
+  return {
+    ...strict, nodes: used.flatMap(i => [X[i], Y[i]]), edges: E.flatMap(([i, j]) => [i, j]), cond: E.map(e => remap(e[2])), keys: usedKeys, anchors,
+    loose_dropped: dropped, debug: {nodes: used.map(i => T[i]), edges: E.map(([i, j]) => [i, j])},
+  };
+}

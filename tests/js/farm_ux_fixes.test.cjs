@@ -32,9 +32,11 @@ test('mill tap box follows the drawn silhouette and no longer steals from neighb
  assert.notEqual(at(0,-125),'m');assert.notEqual(at(0,-110),'m');
  assert.notEqual(at(42,-60),'m','beside the tower is not the mill');
 });
-test('village residents move the native 48×60 touch target together with the figure',()=>{
+test('village residents move their touch target (48 px wide, at least 44 px tall) together with the figure',()=>{
  assert.match(css,/\.village-npc,\.village-townhall\{[^}]*;width:48px/);
- assert.match(css,/\.village-npc\[data-resident-mode\][^\n]*\{height:60px/);
+ // the box is 60 figure units tall (rule «Фигурки на карте», farm_village_figures.test.cjs); ::before keeps 44 px on a phone
+ assert.match(css,/\.village-npc\[data-resident-mode\][^\n]*\{height:calc\(60 \* var\(--vpx\)\)/);
+ assert.match(css,/\.village-npc\[data-resident-mode\]::before\{[^}]*height:max\(100%,44px\)/);
  assert.match(css,/\[data-resident-mode=roaming\]\{animation:var\(--roam\) var\(--cycle\) linear infinite/);
  // Native buttons retain at least 8px of space at their resting positions.
  const figures=JSON.parse(app.match(/const VILLAGE_RESIDENT_FIGURES=(.*);/)[1]);

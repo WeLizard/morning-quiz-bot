@@ -279,6 +279,11 @@ SVG с тремя кадрами `vp-stand`, `vp-stepA`, `vp-stepB` (лицом 
 В игре это `VILLAGE_PLAYER_SVG` внутри `.village-player`; CSS показывает `vp-stand`, а у `.is-walking` чередует
 шаги (при `prefers-reduced-motion` — стоит); `data-face=left` зеркалит фигурку.
 
+Масштаб фигурок (2026-12-20): рост взрослого 48 единиц мира. В игре все фигурки (`.village-npc`, `.village-visitor`,
+`.village-player`, `.village-crew`, `.village-merchant-figure`, всадник) меряются через `--vpx` от ширины мира, ночью
+получают фильтр `#vf-night`. Правило — навык `mqb-vector-art`, раздел «Фигурки на карте», проверка —
+`tests/js/farm_village_figures.test.cjs`. Гости Деда Мороза (`santa_guests.js`) рисуются в единицах мира в том же росте.
+
 ## Праздничные слои деревни
 
 `fest_<id>.js` рисует слой праздника функциями фермы в записывающий контекст: только вектор, без растра, без `<style>`

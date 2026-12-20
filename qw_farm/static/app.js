@@ -4047,7 +4047,8 @@ function syncVillageScene(){
  if(jack){
   const rider=button(null,e=>villageWalk([1176/24,605/18],()=>openHorsemanDialog(festivalHelpers()),!e.detail,'horseman'),'village-horseman');
   rider.dataset.villageHorseman='1';rider.dataset.qwCrumb='horseman-dialog';rider.setAttribute('aria-label','Джек — призрачный всадник. Бесплатный подарок');
-  rider.style.left=`${(1090.8/24).toFixed(3)}%`;rider.style.top=`${(467.48/18).toFixed(3)}%`;
+  // a rider at the village figure scale (48-unit adult, rule «Фигурки на карте»): box 62×76.9 units, ground point (1138.6,580.6) kept
+  rider.style.left=`${(1108.2/24).toFixed(3)}%`;rider.style.top=`${(508.7/18).toFixed(3)}%`;
   const art=el('img');art.src='/app/farm/assets/pumpkin-jack.svg';art.alt='';art.setAttribute('aria-hidden','true');rider.append(art);parts.push(rider);
  }
  // «Битва с Сантой» (FARM_SANTA_BATTLE.md §2): Дед Мороз, Снегурочка and the guests by the swan pond while the New Year lasts;

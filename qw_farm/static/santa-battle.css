@@ -84,6 +84,8 @@ body.santa-game-open .workspace>#rail,body.santa-game-open .workspace>.scene-are
 .village-santa-guests{position:absolute;z-index:4;min-width:44px;min-height:44px;padding:0;border:0;background:transparent;cursor:pointer}
 .village-santa-guests img{display:block;width:100%;height:100%;pointer-events:none;filter:drop-shadow(0 3px 3px #2b251a55)}
 .village-santa-guests:hover img,.village-santa-guests:focus-visible img{filter:drop-shadow(0 0 8px #ffd680)}
+:root[data-farm-theme=night]:not([data-qw-contrast="1"]) .village-santa-guests img{filter:url(#vf-night) drop-shadow(0 3px 3px #2b251a55)}
+:root[data-farm-theme=night]:not([data-qw-contrast="1"]) :is(.village-santa-guests:hover,.village-santa-guests:focus-visible) img{filter:url(#vf-night) drop-shadow(0 0 8px #ffd680)}
 .village-santa-guests:focus-visible{outline:3px solid var(--qw-game-accent,var(--qw-accent));outline-offset:3px;border-radius:8px}
 /* Contrast mode (UI_RULES §16) */
 :root[data-qw-contrast="1"] #santa-game-view .sb-stage-card,:root[data-qw-contrast="1"] #santa-game-view .sb-controls,:root[data-qw-contrast="1"] #santa-game-view .sb-plate{border-width:2px}

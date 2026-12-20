@@ -20,7 +20,7 @@ test('Pumpkin Night village art and Jack are served, gated by the server project
  assert.ok(css.includes(':root[data-festival=pumpkin_night][data-festival-decor=on] .village-fest[data-fest=pumpkin_night]'));
  assert.match(app,/jack=own\(\)&&horsemanDisplay\(S\.me\.horseman,now\(\)\)\?\.stale===false&&S\.me\.horseman\?\.active===true/);
  assert.match(app,/villageWalk\(\[1176\/24,605\/18\],\(\)=>openHorsemanDialog\(festivalHelpers\(\)\)/);
- assert.match(app,/rider\.style\.left=`\$\{\(1090\.8\/24\)\.toFixed\(3\)\}%`;rider\.style\.top=`\$\{\(467\.48\/18\)\.toFixed\(3\)\}%`/);
+ assert.match(app,/rider\.style\.left=`\$\{\(1108\.2\/24\)\.toFixed\(3\)\}%`;rider\.style\.top=`\$\{\(508\.7\/18\)\.toFixed\(3\)\}%`/);
  assert.match(css,/\.village-horseman\{[^}]*min-width:44px;min-height:44px/);
  assert.doesNotMatch(css,/\.village-horseman\{[^}]*translate/,'no transform may lift the approved foot from the road');
 });

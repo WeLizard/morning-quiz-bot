@@ -42,6 +42,11 @@ test('figures: at night every figure takes the night tint, except in the contras
  for(const [,art] of FIGURES)assert.ok(night.includes(art),`${art} is tinted at night`);
  for(const art of ['.village-santa-guests img','.village-horseman img'])assert.ok(night.includes(art),`${art} is tinted at night`);
 });
+test('figures: a guest keeps a 44 px tap target and its feet on the spot',()=>{
+ const r=rule('.village-visitor[data-figure]');
+ assert.match(r,/height:max\(calc\(60 \* var\(--vpx\)\),44px\)/);assert.match(r,/width:max\(calc\(44 \* var\(--vpx\)\),44px\)/);
+ assert.match(r,/align-items:flex-end;margin:calc\(4 \* var\(--vpx\) - max\(calc\(60 \* var\(--vpx\)\),44px\)\)/);
+});
 test('figures: a resident keeps a 44 px tap target round its feet',()=>{
  assert.match(css,/\.village-npc\[data-resident-mode\]::before\{content:'';position:absolute;left:50%;bottom:0;width:max\(100%,44px\);height:max\(100%,44px\)/);
 });

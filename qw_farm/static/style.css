@@ -754,7 +754,9 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-visitor .village-thought{pointer-events:auto;transform:scale(0)}
 /* a guest with a drawn figure (guests.js, app.js VILLAGE_VISITOR_FIGURES): stands with its feet on the spot like a resident,
    no plate; the 44px-wide button keeps the tap size, the ::after ring of .village-visitor widens it further */
-.village-visitor[data-figure]{width:calc(44 * var(--vpx));height:calc(60 * var(--vpx));margin:calc(-56 * var(--vpx)) 0 0 calc(-22 * var(--vpx));border-radius:14px}
+/* the box keeps a 44 px tap target on a phone (figure units are smaller there): the art sits on the box bottom and the
+   top margin moves with the box height, so the feet stay 4 figure units above the bottom, on the guest's spot */
+.village-visitor[data-figure]{width:max(calc(44 * var(--vpx)),44px);height:max(calc(60 * var(--vpx)),44px);align-items:flex-end;margin:calc(4 * var(--vpx) - max(calc(60 * var(--vpx)),44px)) 0 0 calc(max(calc(44 * var(--vpx)),44px) / -2);border-radius:14px}
 .village-visitor[data-figure] .village-walker>svg{display:block;width:calc(40 * var(--vpx));height:calc(60 * var(--vpx));flex:none;overflow:visible;transform-origin:50% 92.6%}
 .village-visitor[data-figure]:is(:hover,:focus-visible) .village-walker>svg{filter:var(--farm-lit)}
 .village-guest-portrait{display:grid;place-items:end center;width:35px;height:40px;flex-shrink:0;border-radius:11px;background:#f0e7d4;overflow:hidden}

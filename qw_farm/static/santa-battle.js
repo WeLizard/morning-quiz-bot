@@ -263,6 +263,7 @@ export function mountSantaBattle(host,{getState,command,onBack,isCommandPending=
  function begin2(active,s,log){
   local={run_id:active.run_id,plan:active.plan,battle:active.battle,state:s,log,ended:!!s.outcome};
   view=clone(s);phase=s.outcome?'done':'pick';chosen=null;transient={};
+  setText(status,'');   // the picking hint («Выбери бой…») is not the battle's: the first step writes the status
   if(s.outcome)void submit();
  }
  function choose(action,target=null){

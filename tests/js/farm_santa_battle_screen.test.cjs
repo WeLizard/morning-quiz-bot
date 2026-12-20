@@ -143,3 +143,13 @@ test('village: the guests stand by the pond only while the New Year lasts and op
  assert.match(svg,/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" class="ny-guests-art" viewBox="-72 -60 144 66"/);
  assert.ok(!/<image|data:image|<filter| style=/.test(svg));
 });
+
+test('every village minigame view scrolls inside the workspace (the farm page itself never scrolls)',()=>{
+ // tester 2026-12-20 (report 14): «Битва с Сантой» grew with its content and its lower part could not be reached
+ const css=['style.css','dasha-game.css','oleg-game.css','pie-game.css','ballista-game.css','santa-battle.css'].map(f=>read('qw_farm/static/'+f)).join('\n');
+ assert.match(read('qw_farm/static/style.css'),/html,body\{[^}]*overflow:hidden/);
+ for(const id of ['dasha','oleg','pie','ballista','santa']){
+  const rules=[...css.matchAll(new RegExp(`#${id}-game-view\\{([^}]*)\\}`,'g'))].map(m=>m[1]).join(';');
+  for(const want of [/position:absolute/,/inset:0/,/overflow:auto/,/min-height:0/])assert.match(rules,want,`${id}: ${want}`);
+ }
+});

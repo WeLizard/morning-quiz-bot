@@ -3,7 +3,9 @@
 body.santa-game-open .workspace{position:relative;display:block;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);padding-bottom:0}
 body.santa-game-open .workspace>#rail,body.santa-game-open .workspace>.scene-area,body.santa-game-open .workspace>.side-panel,body.santa-game-open .header-destinations{display:none!important}
 #santa-game-view[hidden],#santa-game-view [hidden]{display:none!important}
-#santa-game-view{min-width:0;min-height:calc(100dvh - var(--qw-header-h));overflow:auto;background:var(--paper);color:var(--qw-game-text)}
+/* the view scrolls itself inside the workspace: the farm page never scrolls (html, body overflow hidden), and a view that only
+   grew with its content was cut off below the fold (tester 2026-12-20, report 14) */
+#santa-game-view{position:absolute;inset:0;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--paper);color:var(--qw-game-text)}
 #santa-game-view *{box-sizing:border-box}
 #santa-game-view .sb-page{max-width:1350px;margin:auto;padding:24px var(--qw-gutter) calc(24px + var(--qw-safe-bottom));display:grid;gap:16px}
 #santa-game-view h1,#santa-game-view p{margin:0}

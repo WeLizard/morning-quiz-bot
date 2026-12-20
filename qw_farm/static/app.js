@@ -3,7 +3,7 @@ import {mountDashaGame,dashaReasonText,localizeWagerNotice} from './dasha-game.j
 import {mountOlegGame} from './oleg-game.js?v=20261126-exit';
 import {mountBallistaGame} from './ballista-game.js?v=20261126-exit';
 import {mountPieGame} from './pie-game.js?v=20261126-exit';
-import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261212-calm';
+import {mountSantaBattle,playerLook} from './santa-battle.js?v=20261220-scroll';
 import {FarmScene,farmLightingAt} from './scene.js?v=20261218-callings6';
 import {CATEGORIES,categoryOf,swansLeft,readyInfo,listObjects,countByCategory,pushToast,expireToasts,toastText,wheelScrollDelta,buildingPurpose} from './scene_map.js';
 import {openFieldGame} from './field_overlay.js?v=20261219-repeat';

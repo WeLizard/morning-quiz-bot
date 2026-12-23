@@ -170,10 +170,24 @@ class DirectorTests(unittest.TestCase):
         payload = ctx.narrative_job(job_id='j', expires_at=NOW+timedelta(minutes=5)).provider_payload
         self.assertNotIn('selection-1', str(payload))
         self.assertNotIn('library', str(payload))
+        said = {'request_token': payload['request_token'], 'kind': 'story_offer', 'text': 'Можно осмотреть библиотеку.', 'references': []}
+        told = lambda marks: validate_director_result(ctx, {**said, 'catalog_ids': marks}, job_id='j', now=NOW, current_window=2).source
+        self.assertEqual([told([]), told(['c01']), told(['c02'])], ['candidate', 'candidate', 'fallback'])
         self.assertEqual(ctx.resolve_offer('c01', current_window=2, legal_actions=(action,)), action)
         self.assertIsNone(ctx.resolve_offer('c01', current_window=3, legal_actions=(action,)))
         self.assertIsNone(ctx.resolve_offer('c01', current_window=2, legal_actions=(
             LegalAction('selection-1', 'move', 'library', 2, 'room', {'location':'library'}, 'rev1'),)))
+
+    def test_an_offer_may_name_every_deed_of_its_menu(self):
+        # The instruction asks to name them all; a model that marked all three was refused, and the players saw a dry line.
+        actions = [LegalAction(f'selection-{n}', 'act', f'deed_{n}', 1, 'case', {'action_id': f'deed_{n}'}, 'rev1') for n in range(3)]
+        offers = tuple(SafeOffer(MenuChoice('choice', a.selection_id, label, a)) for a, label in
+                       zip(actions, ('Осмотреть дверь', 'Напечатать пробу', 'Заглянуть в бумаги')))
+        ctx = built(AuthorizedSource('story_offer', 'digest-2', ACCOUNT, 2, 1, (), (), ''), (), offers)
+        job = ctx.narrative_job(job_id='j', expires_at=NOW+timedelta(minutes=5))
+        said = {'request_token': job.request_token, 'kind': 'story_offer', 'references': [], 'catalog_ids': ['c01', 'c02', 'c03'],
+                'text': 'Можно осмотреть дверь, напечатать пробу или заглянуть в бумаги.'}
+        self.assertEqual(validate_director_result(ctx, said, job_id='j', now=NOW, current_window=2).source, 'candidate')
 
     def test_critical_overflow_and_output_validation(self):
         source = AuthorizedSource('npc_reply', 'talk-result', ACCOUNT, 2, None, (), (), 'x' * 17000, 'Садовник')

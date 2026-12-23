@@ -499,6 +499,7 @@ def validate_director_result(context: FrozenContext, result, *, job_id, now, cur
     if type(current_window) is not int or current_window!=d['action_window']: return fallback
     decision=validate_narrative_result(job,result,now=now)
     if decision.source!='candidate': return fallback
-    if len(decision.catalog_ids)>(1 if job.kind=='story_offer' else 0) or refusal(decision.text,job.view.facts):
+    # An offer names the deeds of the frozen menu and marks which; the marks choose nothing and have no effect.
+    if decision.catalog_ids and job.kind!='story_offer' or refusal(decision.text,job.view.facts):
         return fallback
     return decision

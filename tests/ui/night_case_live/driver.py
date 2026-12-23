@@ -17,7 +17,8 @@ import stand  # noqa: E402
 from guest_api import GuestApi  # noqa: E402
 from ui_check import MIN_GAP, MIN_TAP, SCANNER, ZONE_SCANNER  # noqa: E402
 
-BASE = f'http://localhost:{stand.PORT}'
+# NC_LIVE_SITE plays on a live site instead of the stand, by its real clock; its AI host costs the owner money there.
+BASE = os.environ.get('NC_LIVE_SITE') or f'http://localhost:{stand.PORT}'
 WIDTHS = ((360, 780), (390, 844), (768, 1024), (1280, 800))
 PHONE_AGENT = ('Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) '
                'Chrome/131.0.0.0 Mobile Safari/537.36')

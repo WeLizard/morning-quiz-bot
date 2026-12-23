@@ -170,11 +170,11 @@ class NarratorProbe:
     async def run(self, profile: ProfileRevision, secret: bytes | None):
         case = sample_case()
         moments = (*samples(case, self.clock()), *talk_samples(case, sample_voices()))
-        rows = await asyncio.gather(*(self._one(profile, secret, sample) for sample in moments))
+        rows = await asyncio.gather(*(self.ask(profile, secret, sample) for sample in moments))
         return {'model_id': profile.document()['model_id'], 'provider': (profile.document()['routing'] or {}).get('provider'),
                 'samples': list(rows)}
 
-    async def _one(self, profile, secret, sample):
+    async def ask(self, profile, secret, sample):
         row = {'kind': sample.kind, 'title': sample.title, 'original': sample.original, 'asked': sample.asked, 'text': None,
                'error': None, 'http_status': None, 'seconds': None, 'usage': None}
         document = profile.document()

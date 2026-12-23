@@ -249,7 +249,7 @@ Provider получает existing `NarrativeJob.provider_payload`:
 
 Pipeline: bounded strict JSON из T → exact keys/token/kind/expiry → existing
 validate_narrative_result → N checks Unicode/NUL/control chars, plain text, bounded
-refs/maps, catalog cardinality≤1 для story_offer и0 для остальных → T fresh fences
+refs/maps, catalog — любое подмножество offers для story_offer и 0 для остальных → T fresh fences
 → `commit_rendering` и возвращение фактического first-write winner.
 Freshness сверяет именно action_window с открытым current window и saved expires_at;
 summarized_window не сравнивается с текущим clock как будто это окно команды.
@@ -260,7 +260,7 @@ Late response не получает новый window/token/map: он откло
 
 Ненулевые catalog_ids у story_offer только выбирают existing offer. Их нельзя хранить
 как будто это уже применённый gameplay event. В Rendering.catalog_ids сохраняются
-только выбранные job-local aliases (0..1), не global gameplay catalog IDs;
+только названные в тексте job-local aliases (0..3; до 2026-12-23 — 0..1), не global gameplay catalog IDs;
 выбранный offer обслуживает отдельная safe UI projection через frozen job map и
 fresh available_actions/quote в том же action_window, не скрытый эффект commit_rendering.
 В другом окне это исторический stale offer, не автоматически обновлённое предложение.

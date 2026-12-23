@@ -489,7 +489,8 @@
             const notifications = card(body, 'Уведомления · проверка доставки');
             notice(notifications, 'Общий ключ админки обозначает оператора local-admin. Решение закрывает неопределённость и не отправляет сообщение повторно.');
             const notificationStatus = selectField(notifications, 'Статус уведомлений', 'uncertain', [
-                ['uncertain', 'Требуют проверки'], ['sending', 'Отправляются · только чтение'], ['resolved', 'Закрыты · только чтение'],
+                ['uncertain', 'Требуют проверки'], ['sending', 'Отправляются · только чтение'], ['rejected', 'Telegram отказал · только чтение'],
+                ['resolved', 'Закрыты · только чтение'],
             ]);
             const notificationItems = element('div'); notifications.append(notificationItems);
             let notificationOffset = 0, notificationLoad = 0;
@@ -500,6 +501,7 @@
                         notice(form, `ID ${record.id} · ${record.kind} · ${record.status} · версия ${record.version}`);
                         notice(form, `Чат: ${record.chat_id ?? '—'} · пользователь: ${record.user_id ?? '—'} · попыток: ${record.attempts} · ошибка: ${record.has_error ? 'есть' : 'нет'}`);
                         if (record.status !== 'uncertain') {
+                            if (record.refusal) notice(form, `Ответ Telegram: ${record.refusal}`);
                             if (record.resolution) notice(form, `Решение: ${record.resolution.decision} · оператор ${record.resolution.operator_id}`);
                             notice(form, 'Эта запись доступна только для чтения.');
                             return async () => {};

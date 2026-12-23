@@ -145,6 +145,20 @@ class NotificationQueue:
                      version=NotificationOutbox.version + 1))
             return result.rowcount == 1
 
+    async def rejected(
+        self, item_id: str, worker_id: str, error: str, *, claim_version: int,
+    ) -> bool:
+        """Telegram answered and refused: nothing was sent, and the same message will be refused again."""
+        async with self.database.transaction() as session:
+            result = await session.execute(update(NotificationOutbox).where(
+                NotificationOutbox.id == item_id,
+                NotificationOutbox.status == 'sending',
+                NotificationOutbox.claimed_by == worker_id,
+                NotificationOutbox.version == claim_version,
+            ).values(status='rejected', last_error=error[:200],
+                     version=NotificationOutbox.version + 1))
+            return result.rowcount == 1
+
     async def resolve(self, **request) -> dict:
         """Close uncertainty without any transport or game-state side effects."""
         async with self.database.transaction() as session:

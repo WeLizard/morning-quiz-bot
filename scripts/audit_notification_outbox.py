@@ -32,13 +32,13 @@ def summarize(rows, *, now=None, stale_after=timedelta(minutes=5)):
     oldest = {}
     for row in rows:
         stamp = (row.available_at if row.status == 'pending' else
-                 row.claimed_at if row.status in {'sending', 'uncertain'} else
+                 row.claimed_at if row.status in {'sending', 'uncertain', 'rejected'} else
                  getattr(row, 'resolved_at', None) if row.status == 'resolved' else row.delivered_at)
         if stamp is not None and (row.status not in oldest or stamp < oldest[row.status]):
             oldest[row.status] = stamp
     errors = Counter(
         f'{row.status}:{(row.last_error or "unknown")[:80]}'
-        for row in rows if row.status in {'uncertain', 'sending'}
+        for row in rows if row.status in {'uncertain', 'sending', 'rejected'}
     )
     return {
         'generated_at': now.isoformat(),

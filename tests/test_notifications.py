@@ -4,10 +4,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
-from telegram.error import RetryAfter, TelegramError
+from telegram.error import BadRequest, Forbidden, RetryAfter, TelegramError
 
 from handlers.mafia_handlers import MafiaHandlers
-from storage.models import NotificationOutbox
+from storage.models import Chat, NotificationOutbox
 from storage.notifications import NotificationQueue
 from tests.local_database import isolated_database
 from tests.test_postgres_members import pg_env
@@ -146,6 +146,57 @@ def test_telegram_delivery_distinguishes_retry_after_from_uncertain_failure(pg_e
                 assert row.status == 'uncertain' and row.attempts == 2
                 assert row.last_error == 'TelegramError'
 
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('error, note, gone', [
+    (BadRequest('Chat not found'), 'BadRequest: Chat not found', True),
+    (Forbidden('bot was kicked from the group chat'), 'Forbidden: bot was kicked from the group chat', True),
+    (BadRequest('Message is too long'), 'BadRequest: Message is too long', False),
+])
+def test_explicit_refusal_is_rejected_with_its_reason_and_retires_a_lost_group(pg_env, error, note, gone):
+    async def run():
+        async with isolated_database(pg_env) as (database, _):
+            async with database.transaction() as session:
+                session.add(Chat(id=-103, type='group', title='Group'))
+                await session.flush()
+                await NotificationQueue.enqueue_in(session, kind='mafia.phase', dedupe_key='phase:refused',
+                                                   payload={'lobby': _lobby()}, chat_id=-103)
+            bot = SimpleNamespace(username='MorningQuizTestBot', send_message=AsyncMock(side_effect=error))
+            await MafiaHandlers(database)._deliver_notifications(SimpleNamespace(bot=bot))
+            await MafiaHandlers(database)._deliver_notifications(SimpleNamespace(bot=bot))
+            bot.send_message.assert_awaited_once()
+            async with database.transaction() as session:
+                row = await session.scalar(select(NotificationOutbox))
+                assert (row.status, row.last_error) == ('rejected', note)
+                assert (await session.get(Chat, -103)).is_active is not gone
+    asyncio.run(run())
+
+
+def test_schedule_rests_a_week_after_a_private_chat_refused_and_wakes_on_delivery(pg_env):
+    from datetime import datetime, timedelta, timezone
+    from storage.schedule_source import ScheduleSource
+
+    async def run():
+        async with isolated_database(pg_env) as (database, _):
+            now = datetime.now(timezone.utc)
+
+            def row(chat_id, name, status, ago, error=None):
+                return NotificationOutbox(id=name, kind='classic.question', dedupe_key=name, chat_id=chat_id, payload={},
+                                          status=status, last_error=error, claimed_at=now - ago)
+            async with database.transaction() as session:
+                session.add_all([Chat(id=n, type='private', title='Player') for n in (1, 2, 3, 4)])
+                await session.flush()
+                blocked = 'Forbidden: bot was blocked by the user'
+                session.add_all([
+                    row(1, 'one', 'delivered', timedelta(days=2)), row(1, 'two', 'rejected', timedelta(days=1), blocked),
+                    row(2, 'three', 'rejected', timedelta(days=2), blocked), row(2, 'four', 'delivered', timedelta(days=1)),
+                    row(3, 'five', 'rejected', timedelta(days=8), blocked),
+                    row(4, 'six', 'rejected', timedelta(days=1), 'BadRequest: Message is too long')])
+            states = await ScheduleSource(database, SimpleNamespace(default_chat_settings={}, daily_quiz_defaults={})).read()
+            assert {chat_id: state.active for chat_id, state in states.items()} == {1: False, 2: True, 3: True, 4: True}
+            async with database.transaction() as session:   # the Mini App still opens for the player who blocked the bot
+                assert (await session.get(Chat, 1)).is_active is True
     asyncio.run(run())
 
 

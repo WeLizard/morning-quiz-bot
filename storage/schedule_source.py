@@ -1,11 +1,31 @@
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
 from .bot_handover import waiting_chats_in
-from .models import Chat, User, SystemState
+from .models import Chat, NotificationOutbox, User, SystemState
 from .schedule_plan import build_schedule_plan
+
+
+REFUSED_PAUSE = timedelta(days=7)
+
+
+async def refused_chats_in(session, *, now=None):
+    """Private chats whose last message Telegram refused as unreachable (the player blocked the bot): one try a week.
+
+    A group has ``Chat.is_active`` for this. A private chat keeps it: the Mini App opens by the same flag, and a player
+    who blocked the bot still plays there. Any delivered message ends the pause by itself.
+    """
+    since = (now or datetime.now(timezone.utc)) - REFUSED_PAUSE
+    last = (select(NotificationOutbox.chat_id, NotificationOutbox.status, NotificationOutbox.last_error)
+            .where(NotificationOutbox.chat_id > 0, NotificationOutbox.claimed_at > since,
+                   NotificationOutbox.status.in_(('delivered', 'rejected')))
+            .order_by(NotificationOutbox.chat_id, NotificationOutbox.claimed_at.desc())
+            .distinct(NotificationOutbox.chat_id))
+    return {chat_id for chat_id, status, error in (await session.execute(last)).all()
+            if status == 'rejected' and ((error or '').startswith('Forbidden') or 'chat not found' in (error or '').lower())}
 
 
 @dataclass
@@ -30,9 +50,10 @@ class ScheduleSource:
             maintenance = bool(control and control.payload.get('maintenance_mode'))
             # Chats the old bot still serves: no scheduled pushes from here until they are released.
             waiting = await waiting_chats_in(session)
+            refused = await refused_chats_in(session)
         return {cid: ScheduleState(deepcopy(values or {}), revision,
                                    active and not blocked and not private_blocked and not maintenance
-                                   and cid not in waiting)
+                                   and cid not in waiting and cid not in refused)
                 for cid, values, revision, active, blocked, private_blocked in rows}
 
     def plan(self, state, kind):

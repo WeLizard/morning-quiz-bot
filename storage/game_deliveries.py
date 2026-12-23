@@ -85,6 +85,15 @@ class GameDeliveries:
         if result.rowcount != 1:
             raise DeliveryConflict('Статус доставки уже изменился.')
 
+    async def rejected(self, *, delivery_id: str, error: str) -> None:
+        """The transport refused the effect: it is known not to have been sent."""
+        result = await self.session.execute(update(GameDelivery).where(
+            GameDelivery.id == delivery_id,
+            GameDelivery.status == 'sending',
+        ).values(status='rejected', metadata_json={'error': str(error)[:500]}))
+        if result.rowcount != 1:
+            raise DeliveryConflict('Статус доставки уже изменился.')
+
     async def retryable(self, *, delivery_id: str) -> None:
         result = await self.session.execute(update(GameDelivery).where(
             GameDelivery.id == delivery_id,

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import case, select
 
 from storage.models import NotificationOutbox, NotificationResolution
 from storage.notifications import NotificationQueue, NotificationResolutionConflict
@@ -62,7 +62,9 @@ def _projection():
     return select(row.id, row.game_id, row.chat_id, row.user_id, row.kind,
                   row.status, row.attempts, row.version, row.available_at,
                   row.claimed_at, row.delivered_at, row.resolved_at,
-                  row.last_error.is_not(None).label('has_error'))
+                  row.last_error.is_not(None).label('has_error'),
+                  # Telegram's own answer to a refused message; other errors stay a yes/no.
+                  case((row.status == 'rejected', row.last_error)).label('refusal'))
 
 
 def _public_row(row):
@@ -80,7 +82,7 @@ def make_notifications_router():
 
     @router.get('/api/notifications')
     async def notifications(request: Request,
-                            status: Literal['uncertain', 'sending', 'resolved'] = 'uncertain',
+                            status: Literal['uncertain', 'sending', 'resolved', 'rejected'] = 'uncertain',
                             limit: Annotated[int, Query(ge=1, le=50)] = 25,
                             offset: Annotated[int, Query(ge=0)] = 0):
         async with request.app.state.admin_database.transaction() as session:
@@ -94,7 +96,7 @@ def make_notifications_router():
     async def notification(item_id: item_path, request: Request):
         async with request.app.state.admin_database.transaction() as session:
             row = (await session.execute(_projection().where(NotificationOutbox.id == item_id))).mappings().first()
-            if row is None or row['status'] not in {'uncertain', 'sending', 'resolved'}:
+            if row is None or row['status'] not in {'uncertain', 'sending', 'resolved', 'rejected'}:
                 raise HTTPException(404, 'Уведомление не найдено.')
             result = _public_row(row)
             receipt = (await session.execute(select(

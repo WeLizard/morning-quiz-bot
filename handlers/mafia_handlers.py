@@ -7,7 +7,7 @@ import os
 import time
 
 from telegram import InputPollOption, InlineKeyboardButton as Button, InlineKeyboardMarkup, Poll, Update
-from telegram.error import ChatMigrated, Forbidden, RetryAfter, TelegramError
+from telegram.error import BadRequest, ChatMigrated, Forbidden, RetryAfter, TelegramError
 from telegram.ext import CallbackQueryHandler, CommandHandler
 
 from application.mafia import MafiaApplicationService
@@ -613,14 +613,32 @@ class MafiaHandlers:
                 if hasattr(seconds, 'total_seconds'):
                     seconds = seconds.total_seconds()
                 await queue.retry_after(item['id'], worker_id, float(seconds), claim_version=item['claim_version'])
-            except TelegramError as error:
-                # Telegram has no idempotency key for sendMessage. A lost HTTP
-                # response is an unknown outcome, so automatic resend could duplicate.
-                await queue.uncertain(item['id'], worker_id, type(error).__name__, claim_version=item['claim_version'])
             except Exception as error:
-                await queue.uncertain(item['id'], worker_id, type(error).__name__, claim_version=item['claim_version'])
+                await self._not_delivered(queue, worker_id, item, error)
             else:
                 await queue.delivered(item['id'], worker_id, claim_version=item['claim_version'])
+
+    async def _not_delivered(self, queue, worker_id, item, error, delivery_id=None):
+        """Record a failed send: an explicit refusal as ``rejected`` with its reason, anything else as ``uncertain``.
+
+        Telegram has no idempotency key for sendMessage. A lost HTTP response is an unknown outcome, so an automatic
+        resend could duplicate. ``BadRequest`` and ``Forbidden`` are answers: nothing was sent. (BadRequest is a
+        NetworkError to python-telegram-bot, so it must be told apart by name.)
+        """
+        from storage.chat_availability import set_chat_active
+        from storage.game_deliveries import GameDeliveries
+        refused = isinstance(error, (BadRequest, Forbidden))
+        note = f'{type(error).__name__}: {error}' if refused else type(error).__name__
+        if delivery_id is not None:
+            async with self.database.transaction() as session:
+                deliveries = GameDeliveries(session)
+                await (deliveries.rejected if refused else deliveries.uncertain)(delivery_id=delivery_id, error=note)
+        close = queue.rejected if refused else queue.uncertain
+        await close(item['id'], worker_id, note, claim_version=item['claim_version'])
+        gone = isinstance(error, Forbidden) or 'chat not found' in str(error).lower()
+        if refused and gone and item['chat_id'] < 0:
+            # The bot was removed from the group while it was down: my_chat_member never came.
+            await set_chat_active(self.database, item['chat_id'], False)
 
     async def _deliver_room_phase(self, context, queue, worker_id, item):
         """One private room-phase nudge of a room mafia game."""
@@ -772,8 +790,7 @@ class MafiaHandlers:
                 seconds = seconds.total_seconds()
             await queue.retry_after(item['id'], worker_id, float(seconds), claim_version=item['claim_version'])
         except Exception as error:
-            # Unknown outcome of a non-idempotent send: never resend blindly.
-            await queue.uncertain(item['id'], worker_id, type(error).__name__, claim_version=item['claim_version'])
+            await self._not_delivered(queue, worker_id, item, error)
         else:
             await queue.delivered(item['id'], worker_id, claim_version=item['claim_version'])
 
@@ -920,11 +937,7 @@ class MafiaHandlers:
                 seconds = seconds.total_seconds()
             await queue.retry_after(item['id'], worker_id, float(seconds), claim_version=item['claim_version'])
         except Exception as error:
-            async with self.database.transaction() as session:
-                await GameDeliveries(session).uncertain(
-                    delivery_id=delivery['id'], error=type(error).__name__
-                )
-            await queue.uncertain(item['id'], worker_id, type(error).__name__, claim_version=item['claim_version'])
+            await self._not_delivered(queue, worker_id, item, error, delivery['id'])
         else:
             await queue.delivered(item['id'], worker_id, claim_version=item['claim_version'])
 
@@ -976,11 +989,7 @@ class MafiaHandlers:
                 seconds = seconds.total_seconds()
             await queue.retry_after(item['id'], worker_id, float(seconds), claim_version=item['claim_version'])
         except Exception as error:
-            async with self.database.transaction() as session:
-                await GameDeliveries(session).uncertain(
-                    delivery_id=delivery['id'], error=type(error).__name__
-                )
-            await queue.uncertain(item['id'], worker_id, type(error).__name__, claim_version=item['claim_version'])
+            await self._not_delivered(queue, worker_id, item, error, delivery['id'])
         else:
             await queue.delivered(item['id'], worker_id, claim_version=item['claim_version'])
 

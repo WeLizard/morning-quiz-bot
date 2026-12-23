@@ -18,7 +18,7 @@ ASSETS.update({'village-building-effects.svg','village_building_effects_manifest
 # Developer performance overlay (docs/FARM_PERF_DEBUG.md): app.js imports it only with ?debug=perf.
 ASSETS.update({'perf_debug.js','perf_debug.css','scene_profiler.js'})
 ASSETS.update({'crew_art.js','kennel_art.js'})   # the farm crew and Дружок's kennel (scene_expansion.js helper)
-ASSETS.update({'far-lands.svg','far_lands_manifest.js','far_lands_map.js','far_lands_map.css','far-lands-tract.svg','keepsake_art.js','land_fest_art.js','calling_art.js','tapestry_art.js'})
+ASSETS.update({'far-lands.svg','far_lands_manifest.js','far_lands_map.js','far_lands_map.css','far-lands-tract.svg','keepsake_art.js','land_fest_art.js','festival_art.js','new_year_guests.js','name_board.js','calling_art.js','tapestry_art.js'})
 ASSETS.update({'land_map.js','kombinat-map.svg','coop-map.svg'})   # the maps of «Заводская слобода» and «Кооператив» (land_map.js is the shared map of a land)
 ASSETS.update({'field_art.js'})   # field-minigame machines, trucks and tankers (field_overlay.js helper)   # «Дальние земли» map, keepsakes and festival decor (§4а.9)
 

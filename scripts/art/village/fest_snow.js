@@ -127,6 +127,25 @@ export function snowCover(V, K, opts) {
   strips(fine.snow, f => f === 3 ? SNOW : `rgba(242,245,247,${alpha(1, f)})`, m);
   strips(fine.shade, f => f === 3 ? SHADE : `rgba(223,231,236,${alpha(1, f)})`, m);   // snow in the shadows, and the crumb
   if (opts.trodden) strips(byKey(runs.trodden), f => `rgba(244,246,247,${alpha(opts.trodden, f)})`, n);
+  // Lamp posts are thinner than the five points of a diamond, so the snow could close over them and leave the lantern hanging
+  // in the air: the closed stretches of a post are drawn again over the snow, in the farm's own strokes (scene.js perimeterLantern).
+  const shut = (x, y, z) => [-1.3, 0, 1.3].some(dx => { const u = Math.floor((x - z / 36 + dx / 72) * m), v = Math.floor((y - z / 36 - dx / 72) * m); return fine.snow.has(key(u, v)) || fine.shade.has(key(u, v)) });
+  // seen: the post's own colour is painted there, so nothing stands in front (under the edge shade the colours differ: ask the boxes)
+  const POST = [[101, 116, 95], [160, 165, 128]], seen = (x, y, z) => { const q = [x - z / 36, y - z / 36];
+    return V.edge(...q) < 1 ? !hidden(x, y, z) : [-.6, 0, .6].some(dx => { const i = V.ink(q[0] + dx / 72, q[1] - dx / 72); return POST.some(k => Math.hypot(i[0] - k[0], i[1] - k[1], i[2] - k[2]) < 34) }) };
+  let posts = 0;
+  for (const [x, y] of V.lamps || []) {
+    const p = pt(x, y); let from = null;
+    for (let z = 2; z <= 41; z++) {
+      const on = z <= 40 && shut(x, y, z) && seen(x, y, z);
+      if (on && from === null) from = z;
+      if (!on && from !== null) {
+        const a = Math.max(2, from - 1), b = Math.min(40, z);
+        s.line(p.x, p.y - a, p.x, p.y - b, '#65745f', 3); s.line(p.x - 1, p.y - Math.max(4, a), p.x - 1, p.y - Math.min(36, b), '#a0a580', .8);
+        from = null; posts++;
+      }
+    }
+  }
   const snowSet = new Set(coarse.keys());
   const snowAt = (x, y) => snowSet.has(key(Math.floor(x * n), Math.floor(y * n)));
 
@@ -149,9 +168,10 @@ export function snowCover(V, K, opts) {
   // snow caps on tree crowns, firs and bushes that nothing stands in front of; one path per colour (thousands of trees)
   let caps = 0;
   if (opts.caps) {
-    const shapes = {[SHADE]: [], [SNOW]: []}, r1 = Math.round;
-    const blob = (col, x, y, rx, ry) => shapes[col].push(() => c.ellipse(r1(x), r1(y), r1(rx), r1(ry)));
-    const poly = (col, pts) => shapes[col].push(() => { pts.forEach((q, i) => i ? c.lineTo(r1(q.x), r1(q.y)) : c.moveTo(r1(q.x), r1(q.y))); c.closePath() });
+    // written as relative steps between whole pixels: thousands of caps, and this is a third shorter
+    const shapes = {[SHADE]: '', [SNOW]: ''}, r1 = Math.round, sp = v => v < 0 ? `${v}` : ` ${v}`;
+    const blob = (col, x, y, rx, ry) => { rx = r1(rx); ry = r1(ry); const arc = w => `a${rx} ${ry} 0 1 0${sp(w)} 0`; shapes[col] += `M${r1(x) - rx}${sp(r1(y))}${arc(2 * rx)}${arc(-2 * rx)}z` };
+    const poly = (col, pts) => { let X, Y; pts.forEach((q, i) => { const x = r1(q.x), y = r1(q.y); shapes[col] += i ? `l${x - X}${sp(y - Y)}` : `M${x}${sp(y)}`; X = x; Y = y }); shapes[col] += 'z' };
     const own = (x, y) => r => x > r[0] && x < r[2] && y > r[1] && y < r[3];
     for (const [x, y, k, pine] of V.trees || []) {
       if (hidden(x, y, 60 * k, own(x, y)) || hidden(x, y, 90 * k, own(x, y))) continue;
@@ -169,7 +189,7 @@ export function snowCover(V, K, opts) {
       const p = pt(x, y); blob(SNOW, p.x - 1, p.y - 11.6, 5, 2.4); blob(SNOW, p.x + 4, p.y - 8.6, 4.4, 2); blob(SNOW, p.x - 5.6, p.y - 7.6, 3.8, 1.8);
       caps++;
     }
-    for (const col of [SHADE, SNOW]) { c.beginPath(); shapes[col].forEach(f => f()); c.fillStyle = col; c.fill() }
+    for (const col of [SHADE, SNOW]) { c.beginPath(); c.d = shapes[col]; c.fillStyle = col; c.fill() }
   }
-  return {snow: runs.snow.length + runs.shade.length, trodden: runs.trodden.length, drifts, caps};
+  return {snow: runs.snow.length + runs.shade.length, trodden: runs.trodden.length, drifts, caps, posts};
 }

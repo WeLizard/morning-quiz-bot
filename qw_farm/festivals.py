@@ -18,9 +18,11 @@ Commands (owner only, idempotent by ``command_id`` in the service):
   a finished festival in the «Лавка прошлых праздников» (x1.5). The memorable item of a year («Носки года») is given for
   finishing every task of the fair and is never sold.
 
-Decor, saplings and graftings here are COLLECTION/DECOR-ONLY placeholders: ``wired`` is False, ``place`` names the drawing slot
-the designer will fill (farm cell, fence, roof, path, village square, mascot). Orchard lots (a voucher, a graft) are wired with
-the orchard and deliver a warehouse item (``orchard.deliver_festival_good``). A recipe scroll that opens nothing yet is not sold
+``wired`` says whether an item lives in the world. Decor of ``farm1``/``farm2`` stands on the farm like any decor (catalog
+``FESTIVAL_DECOR``, as many as ``owned_total``); decor of the fence, the roof, the path, the mascot and the village square takes no
+cells: it is worn while its festival acts (``dress``, drawn by qw_farm/static/festival_art.js and the festival layer of the village).
+An item that is not drawn yet stays a collection placeholder (``wired`` False). Orchard lots (a voucher, a graft) are wired with the
+orchard and deliver a warehouse item (``orchard.deliver_festival_good``). A recipe scroll that opens nothing yet is not sold
 (``for_sale``).
 """
 from datetime import date, timedelta
@@ -257,7 +259,7 @@ CONTENT = {
             _g('fest_posid_socks', 'Носки года', 'keepsake', 'fence', 5, 0, source='keepsake', limit=1),
             # the common pie-tower reward: granted lazily to every participant after the village threshold
             _g('fest_posid_tower', 'Пирог-башня', 'decor', 'farm1', 1, 60, source='tower', limit=1,
-               note='награда общей башни «Пирог до небес»'),
+               note='награда общей башни «Пирог до небес»', wired=True),
         ],
         tower=dict(goal=40, item='fest_posid_tower')),
 }
@@ -274,33 +276,42 @@ CONTENT['new_year'] = dict(
         _t('ginger', 'Пряники на ёлку', 'Агата', 7, [{'gingerbread': 3}, {'honey': 4, 'flour': 3}], 'fest_ny_sign'),
     ],
     goods=[
-        _g('fest_ny_fir', 'Ёлочка в кадке', 'tree_decor', 'farm1', 8, 120, note='декор, вне лимита сада'),
-        _g('fest_ny_snowman', 'Снеговик', 'decor', 'farm1', 5, 80),
-        _g('fest_ny_sleigh', 'Сани с подарками', 'decor', 'farm1', 10, 150),
-        _g('fest_ny_icicles', 'Гирлянда-сосульки', 'wall', 'fence', 5, 40),
-        _g('fest_ny_lights', 'Фонарики вдоль дорожки', 'path', 'path', 8, 90),
-        _g('fest_ny_toy', 'Именная ёлочная игрушка', 'village', 'village', 5, 60, note='ячейка площади, на большой ёлке'),
-        _g('fest_ny_bullfinch', 'Снегирь', 'mascot', 'mascot', 12, 200, note='ходит за игроком по деревне'),
+        _g('fest_ny_fir', 'Ёлочка в кадке', 'tree_decor', 'farm1', 8, 120, note='декор, вне лимита сада', wired=True),
+        _g('fest_ny_snowman', 'Снеговик', 'decor', 'farm1', 5, 80, wired=True),
+        _g('fest_ny_sleigh', 'Сани с подарками', 'decor', 'farm1', 10, 150, wired=True),
+        _g('fest_ny_icicles', 'Гирлянда-сосульки', 'wall', 'fence', 5, 40,
+           note='на забор фермы, пока идёт праздник', wired=True),
+        _g('fest_ny_lights', 'Фонарики вдоль дорожки', 'path', 'path', 8, 90,
+           note='у ворот фермы, пока идёт праздник', wired=True),
+        _g('fest_ny_toy', 'Именная ёлочная игрушка', 'village', 'village', 5, 60,
+           note='с твоим именем, на большой ёлке в деревне', wired=True),
+        _g('fest_ny_bullfinch', 'Снегирь', 'mascot', 'mascot', 12, 200,
+           note='сидит на заборе фермы и летает за тобой по деревне', wired=True),
         _g('fest_ny_graft', 'Прививка «Яблоня в инее»', 'graft', 'orchard', 16, 10, note='облик дерева', wired=ORCHARD_WIRED),
         _g('fest_ny_voucher', 'Талон сада со скидкой 25%', 'voucher', 'orchard', 16, 2, wired=ORCHARD_WIRED,
            ref='voucher_orchard'),
-        _g('fest_ny_scarf_post', 'Шарф с оленями на столбик', 'wall', 'fence', 7, 50, seller='sonya'),
+        _g('fest_ny_scarf_post', 'Шарф с оленями на столбик', 'wall', 'fence', 7, 50, seller='sonya',
+           note='на столбик у ворот, пока идёт праздник', wired=True),
         _g('fest_ny_scroll', 'Свиток «Варежки и шарф с оленями»', 'scroll', 'none', 7, 25, seller='sonya',
            note='рецепт узора; откроется в портновской, когда его подключат'),
         _g('fest_ny_ball', 'Заморский шар-диковинка', 'curio', 'farm1', 10, 250, seller='magpie',
-           note='диковинка Сороки'),  # TODO: семена «Зимний перец», когда появятся в каталоге заморских культур
+           note='диковинка Сороки', wired=True),  # TODO: семена «Зимний перец», когда появятся в каталоге заморских культур
         # earned by tasks, not sold
-        _g('fest_ny_cap', 'Снежная шапка с флажком', 'roof', 'roof', 6, 60, source='task:table'),
-        _g('fest_ny_mitten_garland', 'Гирлянда из варежек', 'wall', 'fence', 7, 60, source='task:warm'),
-        _g('fest_ny_plaid', 'Плед на скамейку у ёлки', 'village', 'village', 8, 60, source='task:plaid'),
-        _g('fest_ny_sign', 'Снеговик с табличкой фермы', 'village', 'village', 7, 60, source='task:ginger', note='общий ряд на площади'),
+        _g('fest_ny_cap', 'Снежная шапка с флажком', 'roof', 'roof', 6, 60, source='task:table',
+           note='на крышу дома, пока идёт праздник', wired=True),
+        _g('fest_ny_mitten_garland', 'Гирлянда из варежек', 'wall', 'fence', 7, 60, source='task:warm',
+           note='на забор фермы, пока идёт праздник', wired=True),
+        _g('fest_ny_plaid', 'Плед на скамейку у ёлки', 'village', 'village', 8, 60, source='task:plaid',
+           note='в деревне, пока идёт праздник', wired=True),
+        _g('fest_ny_sign', 'Снеговик с табличкой фермы', 'village', 'village', 7, 60, source='task:ginger',
+           note='на площади в деревне, пока идёт праздник', wired=True),
         # earned by the first win of each «Битва с Сантой» battle (application/farm_santa_battle.py), not sold
-        _g('fest_ny_krampus_bell', 'Колокольчик Крампуса', 'decor', 'farm1', 5, 60, source='battle:1'),
-        _g('fest_ny_santa_sack', 'Мешок Санты', 'decor', 'farm1', 5, 60, source='battle:2'),
+        _g('fest_ny_krampus_bell', 'Колокольчик Крампуса', 'decor', 'farm1', 5, 60, source='battle:1', wired=True),
+        _g('fest_ny_santa_sack', 'Мешок Санты', 'decor', 'farm1', 5, 60, source='battle:2', wired=True),
         _g('fest_ny_santa_visit', 'Санта и Крампус в гостях', 'decor_big', 'farm2', 5, 60, source='battle:3',
-           note='2×2: оба пьют чай у ёлки на ферме'),
+           note='2×2: оба пьют чай у ёлки на ферме', wired=True),
         # the memorable item of the year: every task, never sold, never returns (one per year: «Ёлочная игрушка 2027» and so on)
-        _g('fest_ny_year_toy', 'Ёлочная игрушка года', 'keepsake', 'farm1', 8, 0, source='keepsake'),
+        _g('fest_ny_year_toy', 'Ёлочная игрушка года', 'keepsake', 'farm1', 8, 0, source='keepsake', wired=True),
     ])
 
 # «Масленица» (9.2 item 2): the show «Проводы Зимы», the straw effigy, the slide and the village tables are scene layers (art);
@@ -921,12 +932,27 @@ def apply(farm, kind, data, now):
 # ----------------------------------------------------------------------------------------------------------------------
 # Read models
 # ----------------------------------------------------------------------------------------------------------------------
+WORN = ('fence', 'roof', 'path', 'mascot', 'village')   # places that take no cells: the item is worn while its festival acts
+
+
+def owned_total(farm, item):
+    """How many of a festival item the farm has over all the years."""
+    return collection(farm).get(item, {}).get('count', 0)
+
+
+def dress(farm, cur):
+    """What the farm and the village wear now: the owned items of the festival acting today that take no cells."""
+    mine = collection(farm) if cur else {}
+    return [g['id'] for g in content(cur['id'])['goods'] if g['wired'] and g['place'] in WORN and g['id'] in mine] if mine else []
+
+
 def public_calendar(farm, now):
-    """What any visitor may see of a farm's festival: the shared world calendar and the farm's own birthday. No economy."""
+    """What any visitor may see of a farm's festival: the shared world calendar, the festive dress of the farm and its own
+    birthday. No economy."""
     now = tick(now)
     cur = current(now)
     return dict(current=cur and {k: cur[k] for k in ('id', 'name', 'key', 'phase', 'host', 'starts_at', 'ends_at')},
-                upcoming=upcoming(now), birthday=birthday(farm, now))
+                upcoming=upcoming(now), birthday=birthday(farm, now), dress=dress(farm, cur))
 
 
 def _good_view(g, e, lvl, cost, extra=None):

@@ -25,7 +25,10 @@ export function buildingEffectState(me){
  const build=view(me),honor=build?.honor_details||{};
  const tavern=project(build,'tavern')?.status==='done'?(honor.tavern||[]):[];
  const fair=!!build?.fairground?.open;
- return {tavern,flag:fair&&!!me?.festival?.fair&&(honor.fairground||[]).length>0,
+ // The third tier's name on the players' stall and on the verst post: the viewer's own farm if it earned the board, else the
+ // first of the honoured (hidden from the ratings, a farm is not among them, but still sees its own name).
+ const board=id=>{const p=project(build,id);return p?.status!=='done'?'':Number(p.mine?.tier)===3&&me?.name?me.name:honor[id]?.[0]?.name||'';};
+ return {tavern,plate:board('stalls'),post:board('road'),flag:fair&&!!me?.festival?.fair&&(honor.fairground||[]).length>0,
   stalls:fair&&fairDay(me), podium:fair&&fairDay(me)};
 }
 /** A fair on the field today: a festival's fair or the weekend fair (fair_weekend.py). */

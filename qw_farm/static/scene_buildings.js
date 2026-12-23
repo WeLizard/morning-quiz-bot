@@ -150,7 +150,7 @@ function house(s,o){
   if(s.farm?.house_frames){carvedFrame(s,'y',g.y1,xm-.34,10,.3,12);carvedFrame(s,'y',g.y1,xm+.34,10,.3,12);carvedFrame(s,'x',g.x1,g.y0+.38,11,.3,12);carvedFrame(s,'x',g.x1,g.y1-.3,11,.28,12)}
   Q(s,'#8aa98f',[g.x1,yd-.28,27,g.x1,yd+.28,27,g.x1+.24,yd+.28,23,g.x1+.24,yd-.28,23]);L(s,g.x1+.24,yd-.28,23,g.x1+.24,yd+.28,23,'#5f806a',1.6);
   L(s,g.x1+.22,yd+.26,0,g.x1+.22,yd+.26,23,'#cdb98f',1.8);L(s,g.x1+.22,yd-.26,0,g.x1+.22,yd-.26,23,'#cdb98f',1.8);
-  roofOf(s,g);
+  roofOf(s,g);if(s.worn?.includes('fest_ny_cap'))snowCap(s,g,xm);
   chimney(s,xm+.06,g.y0+.5,g.H+10,g.H+R_(g)+8);smoke(s,xm+.06,g.y0+.5,g.H+R_(g)+8,true,.9);
   flowerPot(s,g.x1+.3,g.y1-.05);flowerPot(s,g.x0-.02,g.y1+.2);
   const entry=s.projectStage('flower_entry');
@@ -170,6 +170,16 @@ function house(s,o){
   }
   return g.H+R_(g)+12}
 function R_(g){return g.R}
+/* «Снежная шапка с флажком» (the New Year fair, festivals.py): snow over the upper half of the gable roof with a wavy hem, a
+   red pennant on the front end of the ridge. */
+function snowCap(s,g,xm){
+  const b0=g.y0-g.ov,b1=g.y1+g.ov,half=(g.x1-g.x0)/2+g.ov,z=g.H+g.R,n=9,hem=(k,side)=>{const d=.5+[.04,.13,.02,.16,.06,.12,0,.14,.05,.1][k%10];return [xm+side*half*d,b0+(b1-b0)*k/n,z-g.R*d+1.6]};
+  for(const side of [-1,1]){const p=[xm,b0,z+2.4,xm,b1,z+2.4];for(let k=n;k>=0;k--)p.push(...hem(k,side));Q(s,side<0?'#f6f9fa':'#e6eef2',p)}
+  for(let k=0;k<n;k++){const a=hem(k,1),b=hem(k+1,1);L(s,a[0],a[1],a[2]-.6,b[0],b[1],b[2]-.6,'#c9d8e1',1.4)}
+  const l=hem(n,-1),r=hem(n,1);L(s,l[0],l[1],l[2],xm,b1,z+2.6,'#ffffff',4);L(s,xm,b1,z+2.6,r[0],r[1],r[2],'#ffffff',4);L(s,xm,b0,z+2.6,xm,b1,z+2.6,'#ffffff',4.6);
+  const w=s.motion?Math.sin((s.time||0)*2.4)*1.6:0,X=px(xm,b1-.1),Y=py(xm,b1-.1,z+2);
+  s.line(X,Y,X,Y-19,'#8a6a45',1.8);s.ellipse(X,Y-19.6,1.6,1.6,'#e8c25a');
+  s.poly([{x:X+.8,y:Y-18.6},{x:X+8,y:Y-17+w*.5},{x:X+15,y:Y-14.4+w},{x:X+8,y:Y-12.4+w*.5},{x:X+.8,y:Y-10.6}],'#d9553f','#b9432f',.6)}
 
 function barn(s,o){
   const g=gparams({x0:o.x+.14,y0:o.y+.12,x1:o.x+o.w-.14,y1:o.y+o.h-.52,H:30,col:'#c18b70',roof:'#85685a',axis:'y',prof:GAMBREL,R:30,ov:.12,base:'#8f7766',trim:'#f2e8d2',courses:3},{});

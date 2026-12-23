@@ -1,5 +1,6 @@
 /* Festivals panel (FARM_FESTIVALS_DESIGN.md section 9): existing card/button components, UI_RULES tokens only. */
 .fest-banner .note{margin:6px 0 0}
+.fest-banner .reward{white-space:normal}
 .fest-task,.fest-good{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
 .fest-task:first-of-type,.fest-group>.fest-good:first-of-type{border-top:0}
 .fest-task.done strong{color:var(--muted)}
@@ -11,4 +12,5 @@
 .fest-good.owned{opacity:.7}
 .fest-collection{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
 .fest-collection li{display:grid;gap:2px}
+.fest-collection b{display:flex;align-items:center;gap:8px}
 .fest-collection small{color:var(--muted);font-size:var(--qw-fs-small,13px)}

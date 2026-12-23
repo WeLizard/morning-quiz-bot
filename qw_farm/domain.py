@@ -485,6 +485,11 @@ def apply(me, other, kind, data, now, command_id, speed=1, form='n', upkeep_conf
             from . import land_fests
             need(land_fests.owns(me,typ),'land_fest_locked','Эту вещь дарят жители дальних земель за праздник своей земли.')
             need(not any(o['type']==typ for o in me['objects']),'land_fest_placed','Эта вещь уже стоит на ферме.')
+        if c.get('festival'):
+            from . import festivals
+            mine=festivals.owned_total(me,typ)
+            need(mine,'festival_locked',f'«{c["name"]}» достаётся на празднике: {c["source"]}.')
+            need(sum(o['type']==typ for o in me['objects'])<mine,'festival_placed',f'«{c["name"]}» уже стоит на ферме.')
         if c.get('shop'):
             from . import feather_shop
             need(feather_shop.owns(me,typ),'shop_locked',f'«{c["name"]}» продаётся в «Лавке Филиныча» за золотые перья.')

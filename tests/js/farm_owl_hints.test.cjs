@@ -60,6 +60,16 @@ test('advice waits while a panel or the farm menu is open: hidden, its time stan
  assert.equal(hint.until,101000);assert.equal('paused' in hint,false);
 });
 
+test('one bubble at a time: the newest advice is up, the earlier one waits and comes back with the time it had left',async()=>{
+ const {expireToasts}=await import('../../qw_farm/static/scene_map.js');
+ const holdHints=new Function(`${slice('function holdHints(','\nlet hintsWaiting=')};return holdHints;`)();
+ const gift={text:'Неделя Филиныча',hint:true,until:12000},fox={text:'Лиса Даша',hint:true,until:13000},list=[gift,fox];
+ assert.deepEqual(holdHints(list,false,4000),[fox]);assert.equal(gift.paused,8000);
+ assert.deepEqual(holdHints(list,false,13000),[gift],'the newest is over: the earlier one is up at once, not at the next redraw');
+ expireToasts(list,13000);assert.deepEqual(list,[gift]);assert.equal(gift.until,21000);
+ assert.deepEqual(holdHints(list,false,21000),[]);expireToasts(list,21000);assert.deepEqual(list,[],'and it ends in its turn');
+});
+
 test('the wait follows the panel, the farm menu and the catalogue; a change of them redraws the corner',()=>{
  const render=slice('function renderToasts(','\nconst rateUntil=');
  assert.match(render,/hintsWaiting=hintsWait\(\);const shown=holdHints\(toastList,hintsWaiting,at\);expireToasts\(toastList,at\)/);

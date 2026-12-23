@@ -227,3 +227,15 @@ test('outside the fair: the task list is shown in advance and the unfinished tas
  assert.deepEqual(h.calls[0],['festival_task',{festival:'posidelki',task:'yarn',option:0}],'the same intent, no price');
  assert.match(all.map(n=>n.text).join('|'),/ярмарка прошла/);
 });
+
+test('a path lamp lights its own foot and its own glass, not the ground in front of it',async()=>{
+ const {pathLamp}=await import(pathToFileURL(path.join(STATIC,'festival_art.js')).href);
+ const pools=[],lanternLights=[],quiet=()=>{};
+ const s={lighting:{darkness:.9},lanternLights,shadow:quiet,ellipse:quiet,line:quiet,poly:quiet,lampPool:(x,y,k)=>pools.push([x,y,k])};
+ pathLamp(s,{x:100,y:200});
+ assert.deepEqual(pools.map(p=>p.slice(0,2)),[[100,200]],'the light lies on the ground under the lamp, in its own depth slot');
+ assert.equal(lanternLights.length,1);
+ const [light]=lanternLights,glass=light.y-43;         // scene.js lanternSprites: the halo is centred 43 above its point
+ assert.equal(light.ground,true,'no second pool is painted over the scene');
+ assert.ok(glass>200-18&&glass<200-11,`the halo sits on the glass, got ${200-glass} above the foot`);
+});

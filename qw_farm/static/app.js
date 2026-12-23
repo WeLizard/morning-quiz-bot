@@ -18,7 +18,7 @@ import * as ORCH from './orchard.js';
 const REFUND=ORCH;   // demolition / cancel-sowing refund helpers live in orchard.js (the ASSETS list of qw_farm/api.py)
 import {createFriendRequests} from './friend_requests.js';
 import {createConstruction,clearOfHeader,cashBonusText} from './construction.js?v=20261219-hover';
-import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261116-approved';
+import {VILLAGE_BUILDING_EFFECTS} from './village_building_effects_manifest.js?v=20261223-plate';
 import {renderBulletin} from './village_bulletin.js';
 import * as NAV from './farm_nav.js?v=20261219-kombinat';
 import {renderCooperative,coopFacts,createCoopMap,COOP_MAP_CENTER} from './coop_view.js?v=20261219-coopmap';
@@ -26,11 +26,13 @@ import {renderKombinat,kombinatFacts,createKombinatMap,KOMBINAT_MAP_CENTER} from
 import {FIGURE as OUTFIT_FIGURE,AVATAR as OUTFIT_AVATAR} from './feather_outfits.js?v=20261213-feather-shop';
 import {WINTER as WINTER_CLOTHES} from './winter_outfits.js?v=20261213-winter';
 import {drawPlotCard} from './lumberjack_art.js';
-import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261218-bridges';
+import {createFarLands,landOf,tractStage,FAR_LANDS} from './far_lands_map.js?v=20261223-post';
 import {openTripGame,canPlay,finalOutputs,bonusLine,grams as tripGrams} from './trip_game.js?v=20261212-stars';
 import {LONG_HINT,cropLock,callingOpen,seedStats,sortSeeds,planMachine,planRepeat,planTap,remember} from './farm_runs.js?v=20261213-goods';
 import * as LAYOUT from './layout_edit.js?v=20261217-relayout';
 import {parseInvite,parseInviteHint,incomingInvite,clearInvite,openTelegram,shareLink,mailtoUrl} from './invite.js';
+import {BULLFINCH_SVG} from './festival_art.js';
+import {boardName,writeBoard} from './name_board.js';
 // The Telegram bridge (SDK, safe-area, fullscreen, BackButton, header colors) is the shared shell: window.QW from /app/shell/qw-shell.js.
 const QW=globalThis.QW;
 const inTelegram=()=>Boolean(QW?.isTelegram?.());
@@ -279,14 +281,15 @@ function updateGrowthMeter(bar){const width=`${Math.max(0,Math.min(100,100*(now(
 // on a PC the village's and the lands' sheet floats over the corner of the bubble. His advice comes back when it closes,
 // with the time it had left (holdHints).
 // While waiting a bubble is not shown and its time stands still: ``t.paused`` keeps what was left (a repeat of the same
-// advice may only add to it). Returns the toasts to show now; call before expireToasts.
+// advice may only add to it). One bubble at a time: the newest is up, the earlier ones wait for it in the same way
+// (two bubbles covered half of a narrow phone in the village). Returns the toasts to show now; call before expireToasts.
 function holdHints(list,wait,at){
- for(const t of list){
-  if(!t.hint)continue;
-  if(wait){t.paused=Math.max(t.paused??0,t.until-at);t.until=at+t.paused;}
+ const alive=list.filter(t=>t.hint&&(t.paused!=null||t.until>at)),up=wait?null:alive[alive.length-1];
+ for(const t of alive){
+  if(t!==up){t.paused=Math.max(t.paused??0,t.until-at);t.until=at+t.paused;}
   else if(t.paused!=null){t.until=at+t.paused;delete t.paused;}
  }
- return wait?list.filter(t=>!t.hint):list;
+ return list.filter(t=>!t.hint||t===up);
 }
 let hintsWaiting=false;
 const narrowScreen=matchMedia('(max-width:850px)');
@@ -1456,7 +1459,7 @@ async function saveLayout(){
 }
 // Beds and decor can be placed one after another: the mode stays open until «Готово», Esc, or the money/limit runs out.
 // A curio, a keepsake, a festival gift, Филиныч's statue and «Лавка Филиныча» decor stand once per farm: after placing one the mode closes.
-const repeatable=spec=>{const b=spec&&S.catalog.buildings[spec.id];return !!spec&&!spec.obj&&(spec.id==='plot'||!!b?.decor&&!b.curio&&!b.keepsake&&!b.land_fest&&!b.statue&&!b.shop);};
+const repeatable=spec=>{const b=spec&&S.catalog.buildings[spec.id];return !!spec&&!spec.obj&&(spec.id==='plot'||!!b?.decor&&!b.curio&&!b.keepsake&&!b.land_fest&&!b.festival&&!b.statue&&!b.shop);};
 function renderPlacement(){let n=$('placement'),p=S.placing;if(!p){n.hidden=true;return;}n.hidden=false;const again=repeatable(p.spec);
  const hint=(p.committing?'Сохраняем размещение…':p.cell?`Клетка ${p.cell.x+1}, ${p.cell.y+1} · нажми ещё раз или «Поставить»`:'Нажми на свободную клетку карты')+(p.count?` · поставлено: ${p.count}`:again?' · можно ставить подряд':'');
  const tree=p.spec.tree?ORCH.saplingRows(S.catalog,S.me,ORCH.view(S.me)).find(r=>r.id===p.spec.tree.species):null;
@@ -2249,7 +2252,7 @@ function landsState(){
  }
  // part 2-3: the residents met (camp stage, qw_farm/land_guides.py) and the «Большой тракт» site (construction.py)
  const road=(S.me.village_build?.projects||[]).find(x=>x.id==='road'),stage=tractStage(road);
- return {lands,trips,selected:landsSheet,guides:S.me.land_guides||{},beyond:!!S.me.star_map?.finale,road:stage<0?null:{stage,status:road.status==='done'?'все экспедиции на 20 % быстрее':road.status==='working'?`${road.stage_name} · работы идут`:`${road.stage_name} · ${typeof CONSTR!=='undefined'?CONSTR.siteLabel('road','Большой тракт').split(' · ').pop():''}`}};
+ return {lands,trips,selected:landsSheet,guides:S.me.land_guides||{},beyond:!!S.me.star_map?.finale,road:stage<0?null:{stage,status:road.status==='done'?'все экспедиции на 20 % быстрее':road.status==='working'?`${road.stage_name} · работы идут`:`${road.stage_name} · ${typeof CONSTR!=='undefined'?CONSTR.siteLabel('road','Большой тракт').split(' · ').pop():''}`,name:typeof CONSTR!=='undefined'?CONSTR.effects().post:''}};
 }
 // The map opens over the village end of the roads (bottom middle); phones pan sideways and a little up.
 function landsCenter(){const r=$('lands-scene');if(!r||!r.scrollWidth)return;const [vx,vy]=FAR_LANDS.village;r.scrollLeft=Math.max(0,vx/2400*r.scrollWidth-r.clientWidth/2);r.scrollTop=r.scrollHeight<=r.clientHeight*1.2?0:Math.max(0,vy/1800*r.scrollHeight-r.clientHeight*.72);}   // a map that almost fits shows its top: the far plates stay clear of the header
@@ -2784,6 +2787,7 @@ function syncPrankHint(){
 }
 function syncFestivalWorld(){
  const view=festivalView(),flags=FEST.applyWorld(view);syncVillageFest();
+ if(typeof scene!=='undefined')scene.wear?.(festivalDress(S.farm||S.me));
  const cur=view?.current;if(!cur||!own())return;
  const mark=cur.key||`${cur.id}:${cur.starts_at}`;let seen=null;try{seen=localStorage.getItem('qw-farm.festival-seen');}catch{}
  if(seen!==mark){try{localStorage.setItem('qw-farm.festival-seen',mark);}catch{}owlHint(`В деревне праздник: ${cur.name}.`);}
@@ -2795,7 +2799,7 @@ function festivalHelpers(){
   santa:()=>S.me?.village_games?.santa_battle||null,santaGame:()=>openSantaGame(),
   getHorseman:()=>S.me?.horseman||null,pending:()=>S.busy||!!S.pending,closeDialog:()=>$('dialog').close(),
   horsemanCard:parent=>renderHorsemanCard(parent,festivalHelpers()),
-  busy:()=>S.busy,coins:()=>S.me?.coins||0,rerender:()=>{if(S.me)renderPanel();}};
+  busy:()=>S.busy,coins:()=>S.me?.coins||0,rerender:()=>{if(S.me){syncFestivalWorld();renderPanel();}}};
 }
 function renderFestivalTab(p){
  heading('Праздник','ДЕРЕВНЯ НАРЯЖАЕТСЯ');
@@ -3923,8 +3927,9 @@ function syncVillageBuildingEffects(layer){
  const effect=CONSTR.effects(),pieces={
   'tavern-honor-bench':effect.tavern.length>0,'tavern-favorite-menu':effect.tavern.length>0,
   'fairground-honor-flag':effect.flag,'fairground-extra-stall-agata':effect.stalls,
-  'fairground-extra-stall-sonya':effect.stalls,'fairground-kaya-podium':effect.podium};
+  'fairground-extra-stall-sonya':effect.stalls,'fairground-kaya-podium':effect.podium,'stalls-honor-plate':!!effect.plate};
  for(const [id,show] of Object.entries(pieces))villageBuildPiece(layer,'effect-'+id,show?id:'',VILLAGE_BUILDING_EFFECTS);
+ if(effect.plate)writeBoard([...layer.children].find(n=>n.dataset.build==='effect-stalls-honor-plate'),VILLAGE_BUILDING_EFFECTS.pieces['stalls-honor-plate']?.name,effect.plate);
  const controls=$('village-scene')?.querySelector('.village-places');
  for(const [seller,name] of [['agata','Агата'],['sonya','Соня']]){
   const id='fairground-extra-stall-'+seller,existing=controls?.querySelector(`[data-fair-stall="${seller}"]`);
@@ -3951,11 +3956,30 @@ function villageFestLayer(kind){const n=el('div',null,`village-fest village-fest
 function syncVillageFest(){
  const d=globalThis.document?.documentElement?.dataset,id=d?.festivalDecor==='on'?d.festival:'',file=VILLAGE_FEST[id];
  const layers=[...($('village-scene')?.querySelectorAll?.('.village-fest')||[])];
+ syncVillagePet();
  if(!file||!layers.length)return;
- const fill=svg=>{for(const n of layers)if(n.dataset.fest!==id){n.innerHTML=svg;n.dataset.fest=id;}};
+ const fill=svg=>{for(const n of layers)if(n.dataset.fest!==id){n.innerHTML=svg;n.dataset.fest=id;}syncVillageOwn(layers);};
  if(villageFestCache[id]){fill(villageFestCache[id]);return;}
  if(typeof fetch!=='function')return;
  fetch(`/app/farm/assets/${file}`).then(r=>r.ok?r.text():'').then(svg=>{if(svg.startsWith('<svg')){villageFestCache[id]=svg;fill(svg);}}).catch(()=>{});
+}
+// Festival things that take no cells (S.me.festival.dress, qw_farm/festivals.py): the farm in view wears its own, the village the
+// player's; both follow the device's «Праздничное оформление» switch.
+function festivalDress(farm){return globalThis.document?.documentElement?.dataset?.festivalDecor==='on'?farm?.festival?.dress||[]:[];}
+// The player's own things in the festival layer (groups .vf-own-<item> of fest_newyear.js): shown when owned, with the farm's name.
+function syncVillageOwn(layers){
+ const worn=festivalDress(S.me),short=boardName(S.me?.name);
+ for(const layer of layers)for(const g of layer.querySelectorAll?.('.vf-own')||[]){
+  const item=[...g.classList].find(c=>c.startsWith('vf-own-'))?.slice(7);g.classList.toggle('is-on',worn.includes(item));
+  const text=g.querySelector('text');if(text&&text.textContent!==short){text.textContent=short;text.setAttribute('font-size',String(Math.min(8,+(76/Math.max(8,Array.from(short).length)).toFixed(1))));}
+ }
+}
+// «Снегирь» of the New Year fair flies after the player through the village.
+function syncVillagePet(){
+ const player=$('village-scene')?.querySelector?.('.village-player');if(!player?.querySelector)return;
+ const on=festivalDress(S.me).includes('fest_ny_bullfinch'),pet=player.querySelector('.village-pet');
+ if(on===!!pet)return;if(pet){pet.remove();return;}
+ const bird=el('span',null,'village-pet');bird.innerHTML=BULLFINCH_SVG;player.append(bird);
 }
 // «Праздник 1/4…4/4»: one vector layer of the plaza decor (generator: scripts/art/village/fest_stages.js); CSS shows its groups by
 // .village-world[data-stage], the glow copy sits above the night tint.

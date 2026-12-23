@@ -119,7 +119,7 @@ function santaCard(p,h){
  const {el,button,card}=h,wins=(game.battles||[]).filter(b=>b.stars>0).length;
  const c=card('Битва с Сантой','Дед Мороз зовёт на площадь у ёлки','journal');c.classList.add('fest-santa');
  const rows=(game.battles||[]).map(b=>`бой ${b.n}: ${b.stars?'★'.repeat(b.stars)+'☆'.repeat(3-b.stars):b.open?'ждёт':'закрыт'}`).join(' · ');
- c.append(el('p',`Снежная дуэль: ты, Дед Мороз и Снегурочка против Санты и Крампуса. ${rows}.`,'note'));
+ c.append(el('p',`Снежная дуэль: ты, Дед Мороз и Снегурочка против Санты и Крампуса.${rows?` Б${rows.slice(1)}.`:''}`,'note'));
  const label=game.active?'Продолжить бой':wins?'К боям':'Играть';
  const play=button(label,()=>h.santaGame?.(),'qw-btn primary',!!h.busy?.()||!!game.locked);play.dataset.openSanta='';
  c.append(play);

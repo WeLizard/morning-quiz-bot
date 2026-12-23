@@ -585,7 +585,7 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 :root[data-festival=pumpkin_night][data-festival-decor=on] .village-fest[data-fest=pumpkin_night],
 :root[data-festival=april_fools][data-festival-decor=on] .village-fest[data-fest=april_fools],
 :root[data-festival=cosmonautics][data-festival-decor=on] .village-fest[data-fest=cosmonautics]{display:block}
-.village-fest-base .vf-night,.village-fest-glow .vf-decor,.village-fest-glow .vf-day{display:none}
+.village-fest-base .vf-night,.village-fest-glow .vf-decor,.village-fest-glow .vf-day,.vf-own:not(.is-on),.village-fest-glow .vf-own{display:none}
 /* «Праздник 1/4…4/4» (village fund): the plaza decor of village-fest-stages.svg (scripts/art/village/fest_stages.js), by stage */
 .village-stage{position:absolute;inset:0;pointer-events:none}
 .village-stage>svg{display:block;width:100%;height:100%}
@@ -685,6 +685,15 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-player .vp-art{display:block;width:100%;height:100%;overflow:visible}
 .village-player[data-face=left] .vp-art{transform:scaleX(-1)}
 .vp-stepA,.vp-stepB{display:none}
+/* «Снегирь» (New Year fair): hops behind the player's heels while they stand, flies at the shoulder while they walk. */
+.village-pet{position:absolute;left:calc(-13 * var(--vpx));bottom:calc(2 * var(--vpx));width:calc(17 * var(--vpx));height:calc(12.75 * var(--vpx));transition:transform .25s ease-out}
+.village-pet svg{display:block;width:100%;height:100%;overflow:visible}
+.village-player[data-face=left] .village-pet{left:auto;right:calc(-13 * var(--vpx))}.village-player[data-face=left] .village-pet svg{transform:scaleX(-1)}
+.village-pet .vb-fly,.is-walking .village-pet .vb-sit{display:none}.is-walking .village-pet .vb-fly{display:inline}
+.village-player.is-walking .village-pet{transform:translateY(calc(-26 * var(--vpx)))}
+@media(prefers-reduced-motion:no-preference){.village-pet svg{animation:village-pet-hop 5s ease-in-out infinite}.is-walking .village-pet svg{animation:none}.is-walking .village-pet .vb-fly{animation:village-pet-wing .22s steps(2) infinite}}
+@keyframes village-pet-hop{0%,86%,100%{translate:0 0}90%{translate:0 -28%}94%{translate:0 0}97%{translate:0 -16%}}
+@keyframes village-pet-wing{to{visibility:hidden}}
 /* The gate arch as the village's own layer (app.js villageGateArch): app.js stacks it and the board at the arch plane's depth among
    the figures (villageDepth), so a figure behind the gate is under the beam. At night it takes the tint's colour (#vga-night). */
 .village-arch{position:absolute;pointer-events:none}.village-arch .vga-art{display:block;width:100%;height:100%;overflow:visible}

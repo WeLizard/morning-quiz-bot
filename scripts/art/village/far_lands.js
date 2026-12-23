@@ -900,7 +900,10 @@ export async function render(opts = {}) {
     return lit;
   }
   // the road's site: the stages of the «Большой тракт» and, open, the striped verst post at the start of the road
-  function tractDraw(cs, stage) {
+  // ``named``: the post also carries a blank plank for the farms that helped most («Имя фермы на верстовом столбе»); the
+  // game writes the name on it (TRACT_NAME: where, how wide, the slope of the plank's face).
+  const TRACT_NAME = {y: .115, x0: -.62, x1: .62, z0: 25, z1: 37};
+  function tractDraw(cs, stage, named) {
     const p = P(0, 0); cs.shadow(p.x, p.y, 40, 14);
     const stake = (x, y) => { B.L(cs, x, y, 0, x, y, 16, '#9a7a52', 1.6); const q = P(x, y, 14); cs.poly([{x: q.x, y: q.y}, {x: q.x + 7, y: q.y + 1}, {x: q.x, y: q.y + 4}], '#d0453a'); };
     if (stage === 0) {                                  // the clearing: survey stakes, a stump with an axe, logs
@@ -927,6 +930,8 @@ export async function render(opts = {}) {
     for (let k = 0; k < 9; k++) { const za = 4 + k * 6, zb = za + 6; B.fullBox(cs, k % 2 ? '#2f2d2c' : '#f2efe6', -.08, -.08, .08, .08, za, zb, k % 2 ? '#3a3836' : '#f8f6ee'); }
     const sg = P(0, .12, 50); cs.poly([{x: sg.x - 2, y: sg.y - 2}, {x: sg.x + 20, y: sg.y + 8}, {x: sg.x + 20, y: sg.y + 20}, {x: sg.x - 2, y: sg.y + 10}], '#f2efe6');
     cs.line(sg.x + 2, sg.y + 5, sg.x + 16, sg.y + 11, '#3a3836', 1); cs.line(sg.x + 2, sg.y + 9, sg.x + 12, sg.y + 13.4, '#3a3836', 1);
+    if (named) { const {y, x0, x1, z0, z1} = TRACT_NAME, face = (col, m, z) => B.Q(cs, col, [x0 + m, y, z0 + z, x1 - m, y, z0 + z, x1 - m, y, z1 - z, x0 + m, y, z1 - z]);
+      face('#8a6c4c', 0, 0); face('#f4ede0', .035, 1.2); for (const x of [x0 + .08, x1 - .08]) { const q = P(x, y, (z0 + z1) / 2); cs.ellipse(q.x, q.y, .9, .9, '#8a6c4c'); } }
     s_bench: { B.fullBox(cs, '#b6af9a', .3, .32, .44, .4, 0, 5, '#c9c3af'); B.fullBox(cs, '#b6af9a', .3, .82, .44, .9, 0, 5, '#c9c3af'); B.fullBox(cs, '#c4bda8', .26, .3, .48, .92, 5, 8, '#d6d0bf'); }
     void b;
   }
@@ -971,7 +976,10 @@ export async function render(opts = {}) {
       const svg = sprite(`ff${i}`, cs => { lit = festDraw(id, cs); });
       return [id, {at: [ax, ay], svg, lights: lit.map(([x, y, kind]) => [ax + x * K, ay + y * K, kind])}];
     }))};
-    meta.tract = {box, scale: K, at: TRACT_SITE, stages: [0, 1, 2, 3].map(k => sprite('ft' + k, cs => tractDraw(cs, k)))}; }
+    meta.tract = {box, scale: K, at: TRACT_SITE, stages: [0, 1, 2, 3].map(k => sprite('ft' + k, cs => tractDraw(cs, k))),
+      named: sprite('ftn', cs => tractDraw(cs, 3, true)),
+      name: (() => { const {y, x0, x1, z0, z1} = TRACT_NAME, a = P(x0 + .14, y, (z0 + z1) / 2), b = P(x1 - .14, y, (z0 + z1) / 2);
+        return {at: [(a.x + b.x) / 2, (a.y + b.y) / 2], width: b.x - a.x, slope: (b.y - a.y) / (b.x - a.x), size: 8}; })()}; }
 
   for (const l of LANDS) {
     const [x, y] = T(...l.at);

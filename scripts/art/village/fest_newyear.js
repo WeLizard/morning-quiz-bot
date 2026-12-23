@@ -170,6 +170,49 @@ export function newYear(V) {
   const [ma, , , md, me, mf] = V.matrix, W = ([x, y]) => [Math.round(ma * x + me), Math.round(md * y + mf)];
   // «Битва с Сантой» guests by the swan pond: a live button over the layer (santa_guests.js); the fir and the snowman are taken
   K.taken.push([fx - .8, fy - .8, fx + .8, fy + .8]); if (sm) K.taken.push([sm[0] - .4, sm[1] - .4, sm[0] + .4, sm[1] + .4]);
-  const svg = K.wrap(), guests = placeGuests(K, V, [fx, fy]);
+  const guests = placeGuests(K, V, [fx, fy]);
+  ownThings(V, K, [fx, fy], base, sm);
+  const svg = K.wrap();
   return {svg, problems, fir: W([base.x, base.y]), hooks: hooks.map(W), snow, guests};
+}
+
+// The player's own things of the fair (qw_farm/festivals.py dress): one group per item, hidden until the farm owns it
+// (style.css .vf-own, app.js syncVillageOwn). The text is a sample: the game writes the farm's name into it.
+function ownThings(V, K, fir, base, snowman) {
+  const {c, s, pt, problems} = K;
+  const plate = (x, y, w, h, fill, edge) => { s.poly([{x: x - w / 2, y: y - h / 2}, {x: x + w / 2, y: y - h / 2}, {x: x + w / 2, y: y + h / 2}, {x: x - w / 2, y: y + h / 2}], fill, edge, .9);
+    c.font = '700 8px "Segoe UI",sans-serif'; c.textAlign = 'center'; c.fillStyle = '#5b4630'; c.fillText('Ферма', x, y + 2.8) };
+  // «Именная ёлочная игрушка»: a big red ball on the front boughs with a wooden name tag
+  c.group('vf-own vf-own-fest_ny_toy');
+  { const x = base.x + 2, y = base.y - 40;
+    // the loop above and the two strings of the tag: one stroke, the layer has a weight limit (farm_village_fest.test.cjs)
+    c.beginPath(); c.moveTo(x, y - 15); c.lineTo(x, y - 9); c.moveTo(x - 5, y + 6.4); c.lineTo(x - 8, y + 12); c.moveTo(x + 5, y + 6.4); c.lineTo(x + 8, y + 12); c.strokeStyle = '#b08a5e'; c.lineWidth = 1; c.stroke();
+    s.poly([{x: x - 2.6, y: y - 10}, {x: x + 2.6, y: y - 10}, {x: x + 2.6, y: y - 7}, {x: x - 2.6, y: y - 7}], '#d9a650');
+    s.ellipse(x, y, 8, 8, '#b9432f'); s.ellipse(x - .8, y - .7, 7.2, 7.2, '#d9553f');
+    c.beginPath(); c.moveTo(x - 7.4, y - 1); c.quadraticCurveTo(x, y + 2.6, x + 7.4, y - 1); c.strokeStyle = '#f4ede0'; c.lineWidth = 1.6; c.stroke();
+    s.ellipse(x - 3, y - 4, 2, 1.3, '#ffffff8c');
+    plate(x, y + 16.5, 48, 11, '#f1e6c9', '#a8814f'); }
+  c.end();
+  // «Плед на скамейку у ёлки»: the owner's own plaid, green and red, over the bench nearest to the fir the layer left bare
+  c.group('vf-own vf-own-fest_ny_plaid');
+  const bare = V.benches.slice(2).sort((a, b) => Math.hypot(a[0] - fir[0], a[1] - fir[1]) - Math.hypot(b[0] - fir[0], b[1] - fir[1]))[0];
+  K.benchPlaid(bare || V.benches[0], ['#6f9a5f', '#f4ede0', '#c9473a']);
+  c.end();
+  // «Снеговик с табличкой фермы»: a snowman in a red cap holds the board with the farm's name
+  const at = K.place({w: .7, d: .5, h: 52, near: snowman || fir, area: [V.plaza[0] - 1.5, V.plaza[1] - 1.5, V.plaza[2] + 1.5, V.plaza[3] + 1.5], cover: .35, button: 60, what: 'own snowman'});
+  if (!at) { problems.push('new_year: no place for the own snowman'); return }
+  c.group('vf-own vf-own-fest_ny_sign');
+  { const q = pt(at[0] + .35, at[1] + .25), x = q.x - 10, y = q.y, bx = x + 24;
+    s.ellipse(x, y - .4, 13, 4.4, '#d8e3ea');
+    s.ellipse(x, y - 8, 10, 8.6, '#e3ebef'); s.ellipse(x - 1, y - 8.6, 9, 7.6, '#f4f7f8');
+    s.ellipse(x, y - 21.6, 7.4, 6.6, '#e3ebef'); s.ellipse(x - .8, y - 22, 6.6, 5.8, '#f4f7f8');
+    s.line(bx, y + 1, bx, y - 22, '#8a6a45', 2.4);
+    s.ellipse(x, y - 32.6, 5.8, 5.4, '#f4f7f8');
+    s.poly([{x: x - 5.6, y: y - 28.6}, {x: x + 5.6, y: y - 28.6}, {x: x + 5, y: y - 25.6}, {x: x - 5, y: y - 25.6}], '#7fa3c4'); s.line(x - 3.6, y - 26, x - 5, y - 18.4, '#6d91b3', 2.8);
+    s.poly([{x: x + .8, y: y - 33}, {x: x + 7.4, y: y - 31.6}, {x: x + .8, y: y - 30.8}], '#e8955a');
+    s.ellipse(x - 2, y - 34, .9, 1, '#2f3338'); s.ellipse(x + 2, y - 34, .9, 1, '#2f3338');
+    s.poly([{x: x - 5.8, y: y - 36}, {x: x + 5.8, y: y - 36}, {x: x + 4.4, y: y - 41}, {x: x, y: y - 43.4}, {x: x - 4.4, y: y - 41}], '#d9553f'); s.line(x - 5.6, y - 36, x + 5.6, y - 36, '#f4ede0', 2.2); s.ellipse(x, y - 43.8, 2, 2, '#f4ede0');
+    for (const dy of [-20, -10]) s.ellipse(x, y + dy, .9, .9, '#3d4a3f');
+    plate(bx + 7, y - 22, 52, 14, '#e8d6b0', '#a8714a'); s.ellipse(bx - 17, y - 23, 3, 2.6, '#7fa3c4'); s.ellipse(bx - 14.6, y - 25, 1.3, 1.5, '#7fa3c4'); }
+  c.end();
 }

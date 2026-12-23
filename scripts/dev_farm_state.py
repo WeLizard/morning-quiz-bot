@@ -22,6 +22,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --camps flood_meadows=2:9 --star flood_meadows=4/1   # «Карта звездочёта»: chapters 2-4 to read
     python scripts/dev_farm_state.py --star all=4/4 --star-finale   # every sheet given, the finale read (the globe, the trail)
     python scripts/dev_farm_state.py --fest flood_meadows=2      # «События земель» (stand up with --date 2027-07-06): third task
+    python scripts/dev_farm_state.py --festival-goods all --build fest_ny_fir,fest_ny_sleigh   # the fair's goods owned (--date 2026-12-31)
     python scripts/dev_farm_state.py --level 61 --calling none    # «Призвания»: the choice waits
     python scripts/dev_farm_state.py --level 61 --calling breeder:4 # rank 4 of the breeder, part way to rank 5
     python scripts/dev_farm_state.py --calling dyer:6,breeder:2   # dyer rank 6 with the breeder as the second calling
@@ -290,6 +291,16 @@ async def main(args):
             farm.setdefault(land_guides.KEY, {}).setdefault(land, dict(camp=0, rep=0, day=None))['camp'] = 2
             farm.setdefault('expeditions', expeditions.blank())['trips'].setdefault(land, 1)
             farm.setdefault(land_fests.KEY, {})[land] = dict(key=cur['key'], step=int(step), gift=gift == 'gift')
+        if args.festival_goods:            # everything of the fair is owned, or nothing; what stood on the farm is put away
+            cur = festivals.current(now)
+            if not cur:
+                raise SystemExit('no festival goes on this day; start the stand with --date in its window')
+            goods = festivals.content(cur['id'])['goods'] if args.festival_goods == 'all' else []
+            farm.setdefault('festivals', {})[cur['key']] = dict(
+                tasks={t['id']: 1 for t in festivals.content(cur['id'])['tasks']} if goods else {},
+                bought={g['id']: 1 for g in goods if festivals.for_sale(g)}, keepsake=bool(goods),
+                rewards={g['id']: 1 for g in goods if g['source'] not in ('fair', 'keepsake')})
+            farm['objects'] = [o for o in farm['objects'] if not catalog.BUILDINGS.get(o['type'], {}).get('festival')]
         if args.calling == 'none':        # «Призвания»: no calling chosen yet
             farm.pop(callings.KEY, None)
         elif args.calling:                 # MAIN:RANK[,SECOND:RANK]; a rank is shown 40 % of the way to the next one
@@ -348,6 +359,11 @@ async def main(args):
                                   speedup=0, fund_speed=0, version=farm_village_projects.version+1""",
                                pid, values['status'], values['stage'], json.dumps(values['need']), json.dumps(values['got']),
                                values['work_until'])
+        for pid in filter(None, (args.honor or '').split(',')):     # the third tier of the help to a village building
+            account = await conn.fetchval('select account_id from farm_states where id=$1', row['id'])
+            await conn.execute("""insert into farm_village_contribs (project_id, account_id, farm_id, value, share_bp, tier, updated_at)
+                                  values ($1, $2, $3, 1000, 10000, 3, $4)
+                                  on conflict (project_id, account_id) do update set tier=3""", pid, account, row['id'], int(now))
         if args.reset_help:                # «Помочь бригаде»: the three-hour rest forgotten
             farm.pop('village_help', None)
         if args.fair_goods:                # three goods of this week's fair theme: the dearest, a middle one, the cheapest
@@ -423,6 +439,7 @@ if __name__ == '__main__':
     parser.add_argument('--rows', action='store_true', help='«Торговые ряды» built in the village: the residents\' stalls open')
     parser.add_argument('--reset-rows', action='store_true', help='the residents\' stalls: forget today\'s purchases')
     parser.add_argument('--village', metavar='PROJECT=STATE,...', help='village projects: done, soon, working or legacy (the pre-cap need)')
+    parser.add_argument('--honor', metavar='PROJECT,...', help='the third tier («Почётный строитель») of the farm at these village projects')
     parser.add_argument('--reset-help', action='store_true', help='«Помочь бригаде»: forget the three-hour rest')
     parser.add_argument('--fair-goods', action='store_true', help='three goods of this week\'s fair theme (dearest, middle, cheapest)')
     parser.add_argument('--reset-fair', action='store_true', help='the weekend fair\'s entry and the tray of the day forgotten')
@@ -431,6 +448,7 @@ if __name__ == '__main__':
     parser.add_argument('--star', action='append', default=[], metavar='LAND=CH/READ', help='«Карта звездочёта»: chapters open / read (LAND may be all)')
     parser.add_argument('--fest', action='append', default=[], metavar='LAND=STEP[:gift]',
                         help='«События земель»: the chain step 0-3 of the land whose festival goes now (:gift = the gift owned)')
+    parser.add_argument('--festival-goods', choices=['all', 'none'], help='every item of the festival going on the stand\'s day owned (or none), the decor put away')
     parser.add_argument('--calling', metavar='MAIN:RANK[,SECOND:RANK]|none', help='«Призвания»: the chosen callings and their ranks (none: the choice waits)')
     parser.add_argument('--boons', choices=['none'], help='«Призвания», stage 2: forget the grease and the carved frames on the house')
     parser.add_argument('--star-finale', action=argparse.BooleanOptionalAction, default=None, help='the finale read (or --no-star-finale)')

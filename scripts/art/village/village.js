@@ -542,6 +542,7 @@ meta.fest={posidelki:posidelki({footprints:festFoot('posidelki'),B,P,matrix:[.75
    if(Math.abs(g[0]-f[0])+Math.abs(g[1]-f[1])+Math.abs(g[2]-f[2])<6)return 0;
    const sc=[65,98,53],dv=g.map((v,k)=>sc[k]-v),L=dv.reduce((a,v)=>a+v*v,0)||1,t=f.reduce((a,v,k)=>a+(v-g[k])*dv[k],0)/L;
    const off=Math.hypot(...f.map((v,k)=>v-(g[k]+t*dv[k])));return t>0&&t<.35&&off<6?1:2},
+  ink:(x,y)=>{const [sx,sy]=scr(P(x,y)),i=(sy*W+sx)*4;return sx<0||sy<0||sx>=W||sy>=H?[0,0,0]:[FULL_PX[i],FULL_PX[i+1],FULL_PX[i+2]]},   // the painted colour under a ground point
   kind:(x,y)=>{if(isPlaza(x,y))return 'plaza';if(isRoad(x,y))return 'road';const tx=Math.floor(x),ty=Math.floor(y),fx=x-tx,fy=y-ty;
    return isLane(tx,ty)&&fx>.18&&fx<.82&&fy>.18&&fy<.82?'lane':'grass'},
   trees:trees.map(t=>[t[0],t[1],t[2],t[4]==='pine']),bushes:BUSHES,

@@ -2,6 +2,7 @@ import {drawTeamZones,teamSprites,smallAnimal,specialDecor,machineAt,resetWalkin
 import {drawBuilding,drawUpgrade,drawBadge,drawRoad,drawBirdhouse} from './scene_buildings.js?v=20261218-callings6';
 import {drawTree} from './scene_orchard.js';
 import {reached as decorReached,aura as decorAura} from './decor_buffs.js?v=20261217-buffs';
+import {dressFence,pathLamp,bullfinchOnFence} from './festival_art.js';
 import {Minimap,viewRect,overlaps,objectBounds,panToCenter,clampWorldPoint,sortByDepth,spriteSlots,compareDepth,isoInverse,todayFinds} from './scene_map.js';
 const LATE_CROPS={zucchini:['leaf','#8fb86a'],beans:['pod','#a9c079'],currant:['berry','#4b3f6b'],ginger:['root','#d9b87a'],broccoli:['leaf','#6fa65a'],turnip:['root','#e6d9a8'],gooseberry:['berry','#a8c96a'],barley:['grain','#d7bf74'],celery:['stalk','#8fc07a'],apple:['tree','#d9534f'],cherry:['tree','#b3263e'],millet:['grain','#e2c35a'],leek:['stalk','#a7cf8a'],pear:['tree','#c6cf5a'],rosehip:['berry','#d0453c'],chickpea:['pod','#d8b878'],kohlrabi:['root','#b7d68a'],plum:['tree','#6b4a8c'],sea_buckthorn:['berry','#f09a2a'],ginseng:['root','#d8c49a'],asparagus:['stalk','#9bc872'],apricot:['tree','#f0a64a'],viburnum:['berry','#c4232f'],pomegranate:['tree','#b3262f'],artichoke:['leaf','#8fae6a'],peach:['tree','#f2a07a']};
 /* Original procedural farm artwork + isometric renderer. No third-party assets.
@@ -63,7 +64,7 @@ export class FarmScene {
   this.farmToken=0;this.layout=null;this.cache=null;this.sorted=null;this.anim=null;this.keys=new Set();this.cost=0;this.frameInterval=32;this.lastTick=0;this.pinch=null;
   this.stats={objects:0,drawn:0,staticPaints:0,staticBlits:0,frames:0};
   this.mini=callbacks.minimap?new Minimap(callbacks.minimap,this):null;
-  this.paused=false;this.raf=0;
+  this.paused=false;this.raf=0;this.worn=[];
   // «Контрастный режим» (UI_RULES §16): <html data-qw-contrast="1"> set by qw-shell.js; the scene only reads it.
   this.contrast=false;this.nightDim=1;this.applyContrast();
   try{globalThis.addEventListener?.('qw:contrast',()=>this.applyContrast())}catch{}
@@ -72,6 +73,9 @@ export class FarmScene {
   document.addEventListener('visibilitychange',()=>this.syncLoop());this.syncLoop();
  }
  grid(){return Math.max(12,this.farm?.size||12)}
+ // Festival things that take no cells (S.me.festival.dress): worn on the fence, the roof and by the paths while the festival acts
+ // and the device shows the decorations. app.js tells the scene; the depth order and the building sprites are painted anew.
+ wear(list=[]){if(list.join()===(this.worn||[]).join())return;this.worn=[...list];this.renderOrder=null;this.dropSprites();this.dirty=true}
  layoutKey(){const id=this.farm.id;return `${this.grid()}|${this.farm.size}${id===undefined?'':'|'+id}`}
  set(farm,catalog){this.dirty=true;this.farmToken++;this.sorted=null;this.renderOrder=null;const before=this.grid();this.farm=farm;this.catalog=catalog;resetWalkingGeese(this);resetLivestock(this);this.serverOffset=farm.server_time-Date.now()/1000;if(!this.initialized){this.fit();this.initialized=true}else if(this.grid()!==before)this.fit()}
  projectStage(id){const stage=this.farm?.home_projects?.entries?.[id]?.stage;return stage===1||stage===2?stage:0}
@@ -480,8 +484,20 @@ export class FarmScene {
     point(x,y,()=>this.perimeterLantern(p),bounds);
    }
   }
-  const fence=(x,y,w,h)=>{const a=P(x,y),b=P(x+w,y+h);sprites.push({x,y,w,h,draw:()=>this.fence(x,y,x+w,y+h),bounds:{x0:Math.min(a.x,b.x)-5,x1:Math.max(a.x,b.x)+5,y0:Math.min(a.y,b.y)-24,y1:Math.max(a.y,b.y)+5}})};
+  const worn=this.worn||[];
+  const fence=(x,y,w,h)=>{const a=P(x,y),b=P(x+w,y+h),i=w?x:y;sprites.push({x,y,w,h,draw:()=>{this.fence(x,y,x+w,y+h);if(worn.length)dressFence(this,a,b,i,worn,!!w&&i===3)},bounds:{x0:Math.min(a.x,b.x)-5,x1:Math.max(a.x,b.x)+5,y0:Math.min(a.y,b.y)-24,y1:Math.max(a.y,b.y)+5}})};
   for(let i=0;i<area;i++)if(i!==2){fence(i,area+.08,1,0);fence(area+.08,i,0,1)}
+  // «Фонарики вдоль дорожки» stand along both lanes, the bullfinch hops over the posts of the front fence.
+  // The trees outside the fence are painted over them: a lamp under a crown moves along the lane, or is left out.
+  const crowned=q=>this.layout.after.some(t=>Math.abs(t.p.x-q.x)<24*t.s&&q.y>t.p.y-74*t.s&&q.y-22<t.p.y-12*t.s);
+  if(worn.includes('fest_ny_lights'))for(const out of [.5,1.2,1.9])for(const side of [1.8,3.2])for(const at of [d=>[side,area+out+d],d=>[area+out+d,side]]){
+   const spot=[0,.3,-.3].map(at).find(([x,y])=>!crowned(P(x,y)));if(!spot)continue;
+   const [x,y]=spot,p=P(x,y);point(x,y,()=>pathLamp(this,p),{x0:p.x-28,x1:p.x+28,y0:p.y-50,y1:p.y+26});
+  }
+  if(worn.includes('fest_ny_bullfinch')){
+   const posts=[area-3,area-2,area-1].map(x=>P(x,area+.08)),mid=posts[1];
+   point(area-2,area+.12,()=>bullfinchOnFence(this,posts),{x0:mid.x-60,x1:mid.x+60,y0:mid.y-70,y1:mid.y+30});
+  }
   point(signCell.x,signCell.y,()=>this.welcomeSign(area),{x0:sign.x-signWidth/2-10,x1:sign.x+signWidth/2+24,y0:sign.y-72-signExtra,y1:sign.y+12});
   const list=sortByDepth(buildings),slots=spriteSlots(list,sprites),entries=[];
   for(let i=0;i<=list.length;i++){entries.push(...slots[i]);if(i<list.length)entries.push(list[i])}
@@ -605,13 +621,17 @@ export class FarmScene {
    c.save();c.globalAlpha=alpha;c.drawImage(this.fogSprite,x-fog.rx,y-fog.ry,fog.rx*2,fog.ry*2);c.restore();
   });
  }
+ // The light pool lies on the ground in the lamp's own depth slot, so a house standing in front hides it
+ // (painted over the whole scene it showed up as a yellow blot on that house's roof). It goes down before
+ // the night tint, so its alpha is raised by the tint's share to keep the same brightness. k: size for a lower lamp.
+ lampPool(x,y,k=1){
+  const pool=this.lanternStrength(),tint=this.lightingAlpha();
+  if(!pool||!this.lanternLights)return;
+  const c=this.c;c.save();c.globalAlpha=Math.min(1,pool/(1-tint)/POOL_BOOST);c.drawImage(this.lanternSprites().groundPool,x-28*k,y-72*k,56*k,88*k);c.restore();
+ }
  perimeterLantern(p){
   const {x,y}=p;this.shadow(x,y,7,3);
-  // The light pool lies on the ground in the lamp's own depth slot, so a house standing in front hides it
-  // (painted over the whole scene it showed up as a yellow blot on that house's roof). It goes down before
-  // the night tint, so its alpha is raised by the tint's share to keep the same brightness.
-  const pool=this.lanternStrength(),tint=this.lightingAlpha();
-  if(pool&&this.lanternLights){const c=this.c;c.save();c.globalAlpha=Math.min(1,pool/(1-tint)/POOL_BOOST);c.drawImage(this.lanternSprites().groundPool,x-28,y-72,56,88);c.restore()}
+  this.lampPool(x,y);
   this.ellipse(x,y,5,2.3,'#7c8267');this.line(x,y-2,x,y-40,'#65745f',3);
   this.line(x-1,y-4,x-1,y-36,'#a0a580',.8);
   this.poly([{x:x-5,y:y-49},{x:x+5,y:y-49},{x:x+4,y:y-37},{x:x-4,y:y-37}],lightingColor([229,211,160],[255,237,177],this.lighting?.darkness||0),'#65745f',1.3);

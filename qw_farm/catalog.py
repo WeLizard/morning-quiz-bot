@@ -1583,6 +1583,19 @@ for _lf, _n, _land, _fid in LAND_FEST_DECOR:
     BUILDINGS[_lf] = dict(id=_lf, name=_n, cost=0, level=1, w=1, h=1, decor=True, land_fest=True,
                           source=f'«События земель»: подарок жителя земли «{ROUTES[_land]["name"]}» за праздник')
 
+# Festival goods that stand on the farm (festivals.py): free decor owned by buying it at the fair, by its task or by a won battle;
+# as many stand as the farm owns (one a year). Never sold or given by rewards. (festival item id, name, side in cells, festival id)
+FESTIVAL_DECOR = [
+    ('fest_ny_fir', 'Ёлочка в кадке', 1, 'new_year'), ('fest_ny_snowman', 'Снеговик', 1, 'new_year'),
+    ('fest_ny_sleigh', 'Сани с подарками', 1, 'new_year'), ('fest_ny_ball', 'Заморский шар-диковинка', 1, 'new_year'),
+    ('fest_ny_krampus_bell', 'Колокольчик Крампуса', 1, 'new_year'), ('fest_ny_santa_sack', 'Мешок Санты', 1, 'new_year'),
+    ('fest_ny_santa_visit', 'Санта и Крампус в гостях', 2, 'new_year'), ('fest_ny_year_toy', 'Ёлочная игрушка года', 1, 'new_year'),
+    ('fest_posid_tower', 'Пирог-башня', 1, 'posidelki'),
+]
+FESTIVAL_DECOR_SOURCE = {'new_year': 'Новый год: ярмарка, задания и «Битва с Сантой»', 'posidelki': 'Посиделки: общая башня «Пирог до небес»'}
+for _fd, _n, _side, _fid in FESTIVAL_DECOR:
+    BUILDINGS[_fd] = dict(id=_fd, name=_n, cost=0, level=1, w=_side, h=_side, decor=True, festival=_fid, source=FESTIVAL_DECOR_SOURCE[_fid])
+
 # «Призвания» (callings.py, docs/tasks/FARM_CALLINGS.md): the nine paths after level 50. ``feeds`` says what raises the rank,
 # ``bonus`` what the ranks add, {p} standing for the percent (1 % per rank of the main calling, half for the second), ``titles`` the farm's title for ranks
 # 1-3, 4-6, 7-9 and 10.

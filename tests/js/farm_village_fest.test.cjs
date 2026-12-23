@@ -64,3 +64,9 @@ test('fund stages: one vector layer, groups shown by stage, glow over the night 
  assert.ok(css.includes('.village-world[data-stage="3"] .village-stage-base :is(.vs-lights,.vs-balloons)'),'lights and balloons at stage 3');
  assert.ok(css.includes(':root[data-farm-theme=night] .village-world[data-stage="3"] .village-stage-glow .vs-glow'),'the bulbs glow at night');
 });
+
+test('the snow never leaves a lantern hanging: the posts it closes over are drawn again',()=>{
+ // scripts/art/village/fest_snow.js; the post's colour and width are scene.js perimeterLantern's
+ for(const file of ['village-fest-new_year.svg','village-fest-maslenitsa.svg'])
+  assert.match(fs.readFileSync(path.join(stat,file),'utf8'),/<path [^>]*stroke="#65745f"[^>]*stroke-width="3"/,file);
+});

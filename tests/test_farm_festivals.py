@@ -2,12 +2,14 @@
 import asyncio
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
 from qw_farm import economy, festivals as F
-from qw_farm.catalog import LEVELS, income_ref
+from qw_farm.catalog import BUILDINGS, LEVELS, income_ref
+from qw_farm.decor_buffs import TABLE
 from qw_farm.domain import FarmError, apply, new_farm, project, validate_state
 from qw_farm.expansion import upgrade_state
 from qw_farm.service import FarmService, Principal
@@ -166,6 +168,54 @@ def test_birthday_needs_a_real_creation_date():
     assert F.birthday(f, ts(2025, 2, 28)) == {'years': 1}
 
 
+def lives(good):
+    """A wired item is really in the world: placed decor of the catalog or a drawn dress of the farm and the village."""
+    static = Path(F.__file__).parent / 'static'
+    if good['orchard']:
+        return True
+    if good['place'] in ('farm1', 'farm2'):
+        spec, side = BUILDINGS[good['id']], int(good['place'][-1])
+        return (spec['name'], spec['w'], spec['h'], spec['cost'], spec['decor']) == (good['name'], side, side, 0, True) and good['id'] in TABLE
+    if good['place'] == 'village':
+        return any(f'vf-own-{good["id"]}"' in p.read_text(encoding='utf-8') for p in static.glob('village-fest-*.svg'))
+    return good['place'] in F.WORN and any(f"'{good['id']}'" in (static / f).read_text(encoding='utf-8')
+                                           for f in ('scene.js', 'scene_buildings.js', 'festival_art.js'))
+
+
+def test_every_new_year_item_that_is_sold_or_given_lives_in_the_world():
+    assert [g['id'] for g in F.CONTENT['new_year']['goods'] if not g['wired']] == ['fest_ny_scroll']   # not for sale
+    assert {b['id'] for b in BUILDINGS.values() if b.get('festival')} == {
+        g['id'] for fid in F.FESTIVALS for g in F.content(fid)['goods'] if g['wired'] and g['place'] in ('farm1', 'farm2')}
+
+
+def test_festival_decor_stands_as_many_times_as_the_farm_owns_it():
+    day, later = ts(2026, 12, 30), ts(2027, 12, 30)
+    f = farm(at=day)
+    at = lambda n: dict(type='fest_ny_fir', x=n, y=1)
+    f['objects'] = []
+    assert code(f, 'build', at(0), day) == 'festival_locked'
+    cmd(f, 'festival_buy', buy('fest_ny_fir', 'new_year'), day)
+    coins = f['coins']
+    cmd(f, 'build', at(0), day)
+    assert f['coins'] == coins and code(f, 'build', at(1), day) == 'festival_placed'
+    cmd(f, 'festival_buy', buy('fest_ny_fir', 'new_year'), later)          # the fair of the next year: a second one
+    cmd(f, 'build', at(1), later)
+    assert code(f, 'build', at(2), later) == 'festival_placed'
+    validate_state(f)
+
+
+def test_the_farm_wears_its_cell_free_goods_only_while_their_festival_acts_and_guests_see_them():
+    day = ts(2026, 12, 30)
+    f = farm(at=day)
+    f['settings']['visibility'] = 'public'
+    for item in ('fest_ny_icicles', 'fest_ny_bullfinch', 'fest_ny_fir'):
+        cmd(f, 'festival_buy', buy(item, 'new_year'), day)
+    assert project(f, f, day)['festival']['dress'] == ['fest_ny_icicles', 'fest_ny_bullfinch']   # the fir stands on a cell
+    assert project(f, farm(), day)['festival']['dress'] == ['fest_ny_icicles', 'fest_ny_bullfinch']
+    assert F.owner_view(f, ts(2027, 1, 20))['dress'] == []
+    assert F.owner_view(f, ts(2027, 12, 25))['dress'] == ['fest_ny_icicles', 'fest_ny_bullfinch']   # next year they are out again
+
+
 # ---- content contract --------------------------------------------------------------------------------------------------------
 def test_content_contract_and_pilot_shape():
     F.validate_content()
@@ -173,7 +223,7 @@ def test_content_contract_and_pilot_shape():
     assert 3 <= len(c['tasks']) <= 5
     sold = [g for g in c['goods'] if g['source'] == 'fair']
     assert {g['kind'] for g in sold} >= {'decor_big', 'tree_decor', 'graft', 'voucher', 'mascot', 'curio'}
-    assert all(g['bound'] and (g['orchard'] or not g['wired']) for g in c['goods'])   # decor is a placeholder; orchard lots go with the orchard
+    assert all(g['bound'] for g in c['goods']) and all(lives(g) for g in c['goods'] if g['wired'])
     assert any(g['seller'] == 'magpie' for g in sold) and any(g['seller'] == 'sonya' for g in sold)
     assert all(F.CONTENT[f] for f in F.FESTIVALS)                                    # every festival of the calendar has its content
     for g in sold:
@@ -339,7 +389,7 @@ def test_neighbours_see_the_world_calendar_but_never_the_collection_or_economy()
     mine = project(owner, owner, FAIR)
     assert mine['festival']['fair']['tasks'][0]['done'] and mine['festival']['collection']
     seen = project(owner, guest, FAIR)
-    assert set(seen['festival']) == {'current', 'upcoming', 'birthday'}
+    assert set(seen['festival']) == {'current', 'upcoming', 'birthday', 'dress'}
     assert seen['festival']['current']['id'] == 'posidelki' and 'festivals' not in seen
     flat = repr(seen)
     for secret in ('fest_posid_basket', 'fest_posid_wreath', 'bought', 'rewards', 'keepsake'):
@@ -434,7 +484,7 @@ def test_postgres_festival_commands_replay_once_and_neighbour_view_is_clean(farm
             mine = await view(owner)
             assert mine['festival']['fair']['tasks'][0]['done'] and mine['festival']['collection']
             seen = await view(other, owner.farm_id)
-            assert set(seen['festival']) == {'current', 'upcoming', 'birthday'} and 'festivals' not in seen
+            assert set(seen['festival']) == {'current', 'upcoming', 'birthday', 'dress'} and 'festivals' not in seen
             assert (await command(other, 'festival_buy', buy('fest_posid_lights'), target=owner.farm_id)).status_code == 403
             env.now[0] = ts(2026, 12, 2)
             assert (await command(owner, 'festival_task', task('warm'))).status_code == 409   # the fair is over
@@ -514,7 +564,7 @@ def test_filled_festival_content_contract(fid):
             assert g['kind'] in ('voucher', 'graft') and g['place'] == 'orchard' and g['wired'] == bool(ORCHARD_WIRED)
             assert g['ref'] == '' or (g['ref'] in ITEMS and ITEMS[g['ref']].get('orchard'))
         else:
-            assert not g['wired'] and not g['ref']
+            assert not g['ref'] and (not g['wired'] or lives(g)), g['id']
         if g['source'] == 'fair':
             assert g['seller'] in ('agata', 'sonya', 'magpie', 'host')
             lo, hi = K_RANGE[g['kind']]

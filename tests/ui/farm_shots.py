@@ -1,6 +1,6 @@
 """Frames of the farm on a running dev stand (scripts/review_stand.py or the shared 4185), for the visual check before a release.
 
-    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots main      # the farm screen and its menu
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots main      # the farm screen, its menu and the catalogue
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots lands     # «Плетёнка» and «Корень марены»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots pack      # «Вьюк на двоих» with a guest
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots split     # «Раскол» at the «Каменный карьер»
@@ -448,7 +448,73 @@ def scenario_main(page, tag, full):
     if menu.count():
         menu.first.click()
         shot(page, 'farm-menu', tag)
+        reload(page)
+    page.locator('#catalog-button').click()       # the catalogue «Всё»: as it opens and its decor
+    page.wait_for_timeout(600)
+    shot(page, 'farm-catalog', tag)
+    decor = page.locator('#panel-content .catalog-sections button[data-section=decor]')
+    if decor.count():
+        decor.click()
+        page.wait_for_timeout(600)
+        shot(page, 'farm-catalog-decor', tag)
 
+
+NEW_YEAR_DECOR = ('fest_ny_fir', 'fest_ny_snowman', 'fest_ny_sleigh', 'fest_ny_ball', 'fest_ny_krampus_bell', 'fest_ny_santa_sack',
+                  'fest_ny_year_toy', 'fest_ny_santa_visit')
+
+
+def _closeup(page, name, tag, x, y, scale, w, h):
+    """The farm canvas centred on cell (x, y) at ``scale``; the page shot is cut to w×h around the middle. The page's own scene is
+    caught by its next frame: the module is the one app.js loaded (same URL)."""
+    page.evaluate("""async ([x, y, k]) => {
+        if (!window.__qwScene) { const url = performance.getEntriesByType('resource').map(e => e.name).find(n => n.includes('/assets/scene.js'));
+            const proto = (await import(url)).FarmScene.prototype, draw = proto.draw;
+            await new Promise(done => { proto.draw = function (t) { window.__qwScene = this; proto.draw = draw; done(); return draw.call(this, t); };
+                document.getElementById('farm-canvas').dispatchEvent(new PointerEvent('pointerleave')); setTimeout(done, 5000); }); }   // a still scene draws nothing until something changes
+        const s = window.__qwScene; s.anim = null; s.scale = k; s.centerOn((x - y) * 36, (x + y) * 18); s.dirty = true;
+        await new Promise(r => setTimeout(r, 900)); }""", [x, y, scale])
+    size = page.viewport_size
+    page.screenshot(path=str(OUT / f'{name}-{tag}.png'), clip=dict(x=max(0, size['width'] / 2 - w / 2), y=max(0, size['height'] / 2 - h / 2),
+                                                                 width=min(w, size['width']), height=min(h, size['height'])))
+
+
+def scenario_newyear(page, tag, full):
+    """The New Year goods on the farm and in the village (stand up with --date 2026-12-31): the farm as it opens, the fence, the
+    roof and the gate close, the catalogue, the collection, the plaza with the player's own things and the bullfinch."""
+    if not any(o['type'] == 'fest_ny_fir' for o in farm_state(page)['objects']):
+        _stand_state('--level', '30', '--festival-goods', 'all', '--build', ','.join(NEW_YEAR_DECOR))
+    reload(page)
+    shot(page, 'ny-farm', tag)
+    farm = farm_state(page)
+    at = lambda typ: next((o['x'] + o['w'] / 2, o['y'] + o['h'] / 2) for o in farm['objects'] if o['type'] == typ)
+    if full:
+        w, h = (620, 520) if page.viewport_size['width'] > 700 else (390, 420)
+        _closeup(page, 'ny-near-house', tag, *at('house'), 2, w, h)
+        _closeup(page, 'ny-near-gate', tag, 2.6, farm['size'] + .4, 2, w, h)
+        _closeup(page, 'ny-near-fence', tag, farm['size'] - 2, farm['size'], 2, w, h)
+        for typ in NEW_YEAR_DECOR:
+            _closeup(page, f'ny-near-{typ[8:]}', tag, *at(typ), 2, 300, 260)
+    page.locator('#catalog-button').click()
+    page.wait_for_timeout(600)
+    page.locator('#panel-content .catalog-sections button[data-section=decor]').click()
+    page.wait_for_timeout(500)
+    page.locator('#panel-content .catalog-cell', has_text='Снеговик').first.scroll_into_view_if_needed()
+    shot(page, 'ny-catalog', tag)
+    page.locator('.panel-close:visible').first.click()
+    page.wait_for_timeout(500)
+    open_tab(page, 'festival')
+    shot(page, 'ny-fair', tag)
+    page.locator('.fest-collection').scroll_into_view_if_needed()
+    shot(page, 'ny-collection', tag)
+    page.locator('.panel-close:visible').first.click()
+    page.wait_for_timeout(500)
+    open_tab(page, 'village')
+    page.wait_for_timeout(1800)
+    shot(page, 'ny-village', tag)
+    own = page.locator('.village-fest-base .vf-own.is-on')
+    for i in range(own.count()):
+        own.nth(i).evaluate("n => n.scrollIntoView({block: 'center', inline: 'center'})")
+        shot(page, f'ny-village-own{i}', tag)
 
 
 def scenario_sources(page, tag, full):
@@ -1950,6 +2016,35 @@ def scenario_village(page, tag, full):
             print(tag, 'village: hover over the market icon', repr(name.inner_text()) if name.is_visible() else None)
             box = icon.bounding_box()
             clip({'x': box['x'], 'y': box['y'] - 40, 'width': box['width'], 'height': box['height'] + 40}, 90, 20, 'hover')
+    finally:
+        ctx.close()
+
+
+def scenario_boards(page, tag, full):
+    """The third tier's promises «Именная табличка на лавке» and «Имя фермы на верстовом столбе» (2026-12-23): the players' stall in
+    the market rows and the verst post of the «Большой тракт», both with the farm's name, close at 3×."""
+    _stand_state('--level', '34', '--village', 'stalls=done,road=done', '--honor', 'stalls,road')
+    reload(page)
+    ctx = page.context.browser.new_context(viewport=page.viewport_size, device_scale_factor=3, storage_state=page.context.storage_state())
+    try:
+        big = ctx.new_page()
+        big.goto(page.url, wait_until='load')
+        _settle(big, 2500)
+
+        def near(target, name):
+            target.evaluate("n => n.scrollIntoView({block: 'center', inline: 'center'})")
+            big.wait_for_timeout(700)
+            box, view = target.bounding_box(), page.viewport_size
+            w, h = 260, 200
+            x, y = box['x'] + box['width'] / 2 - w / 2, box['y'] + box['height'] / 2 - h / 2
+            big.screenshot(path=str(OUT / f'boards-{name}-{tag}.png'),
+                           clip=dict(x=max(0, min(view['width'] - w, x)), y=max(0, min(view['height'] - h, y)), width=w, height=h))
+            print(tag, 'boards:', name, repr(target.locator('[data-name-board]').text_content()))
+        _village(big)
+        near(big.locator('.village-build-base [data-build="effect-stalls-honor-plate"]'), 'stall')
+        reload(big)
+        open_tab(big, 'expeditions')
+        near(big.locator('.lands-tract'), 'post')
     finally:
         ctx.close()
 

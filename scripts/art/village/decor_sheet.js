@@ -6,9 +6,12 @@ import {specialDecor} from '/static/scene_expansion.js';
 import {KEEPSAKE_ART} from '/static/keepsake_art.js';
 import {LAND_FEST_ART} from '/static/land_fest_art.js';
 import {TAPESTRY_ART} from '/static/tapestry_art.js';
+import {FESTIVAL_ART} from '/static/festival_art.js';
 
-const SETS = {keepsakes: KEEPSAKE_ART, land_fests: LAND_FEST_ART, tapestries: TAPESTRY_ART};
-const NAMES = {lf_telescope: 'Телескоп Луни', lf_planter: 'Каменная клумба', lf_wreath: 'Купальский венок на шесте',
+const SETS = {keepsakes: KEEPSAKE_ART, land_fests: LAND_FEST_ART, tapestries: TAPESTRY_ART, festivals: FESTIVAL_ART};
+const NAMES = {fest_ny_fir: 'Ёлочка в кадке', fest_ny_snowman: 'Снеговик', fest_ny_sleigh: 'Сани с подарками', fest_ny_ball: 'Заморский шар-диковинка',
+  fest_ny_year_toy: 'Ёлочная игрушка года', fest_ny_krampus_bell: 'Колокольчик Крампуса', fest_ny_santa_sack: 'Мешок Санты',
+  fest_ny_santa_visit: 'Санта и Крампус в гостях (2×2)', lf_telescope: 'Телескоп Луни', lf_planter: 'Каменная клумба', lf_wreath: 'Купальский венок на шесте',
   lf_lifebuoy: 'Спасательный круг', lf_spice_chest: 'Сундучок пряностей', lf_cheese: 'Сырная голова на бочке',
   lf_pouf: 'Войлочный пуф', tapestry_meadow: 'Луговой гобелен', tapestry_lands: 'Гобелен «Дальние земли»', lf_cedar: 'Кедровая ёлочка в кадке', ks_basket: 'Корзина Варвары', ks_stone_baba: 'Каменная баба', ks_star_stone: 'Камень со звездой',
   ks_kumgan: 'Медный кумган', ks_anchor: 'Якорь с косы', ks_yak_bell: 'Колокольчик яка', ks_tuesok: 'Кедровый туесок',

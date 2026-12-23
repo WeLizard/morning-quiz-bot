@@ -69,6 +69,17 @@ export function buildingEffects(layout){
   });
   const icon=world((menu[0]+menu[2])/2,menu[1]+.18,17);
   placements['tavern-favorite-menu'].favoriteIcon=[icon[0]-4,icon[1]-4,8,8];
+  // «Именная табличка на лавке»: an enamel plate on the counter front of the players' stall. The board is blank here,
+  // the game writes the farm's name on it along the same slope (placements.name: centre, width, slope; app.js).
+  const [px,py,px1,py1]=layout.slots[5];      // build.js STALL_OWNERS: the sixth place is the players' stall
+  const plate=[px+.1,py1+.005,px1-.1,py1+.045],[pz0,pz1]=[.6,10.8];
+  piece('stalls-honor-plate',plate,12,'stalls','honor.stalls.visible',s=>{
+    const [x,,x1,y]=plate,face=(col,edge,m,z)=>B.Q(s,col,[x+m,y,pz0+z,x1-m,y,pz0+z,x1-m,y,pz1-z,x+m,y,pz1-z],edge);
+    face(DARK,null,0,0);face(GOLD,null,.025,.7);face(CREAM,null,.05,1.5);
+    for(const a of [x+.085,x1-.085]){const p=P(a,y,(pz0+pz1)/2);s.ellipse(p.x,p.y,.8,.8,DARK);}
+  });
+  { const mid=world((px+px1)/2,plate[3],(pz0+pz1)/2),a=world(px+.22,plate[3]),b=world(px1-.22,plate[3]);
+    placements['stalls-honor-plate'].name={at:mid,width:b[0]-a[0],size:7,slope:(b[1]-a[1])/(b[0]-a[0])}; }
   const [fx,fy,fx1,fy1]=sites.fairground;
   // The existing stage stays intact. The small awards blocks sit ON its 7px
   // platform, below the existing curtain, and do not block either tent.

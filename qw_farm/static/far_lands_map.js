@@ -8,7 +8,8 @@
 // - part 2-3: the player's camp on every land (frame, then built), the land's resident beside it once met, the «Большой тракт»
 //   site south of the village by stage and, when it is open, the paved map far-lands-tract.svg.
 // Motion is CSS only (transform/opacity) and off for reduced motion, as in the village.
-import {FAR_LANDS} from './far_lands_manifest.js?v=20261218-bridges';
+import {FAR_LANDS} from './far_lands_manifest.js?v=20261223-post';
+import {writeBoard} from './name_board.js';
 
 export {FAR_LANDS};
 export const LAND_ICONS = {flood_meadows: 'woad', steppe_kurgan: 'madder_root', stone_quarry: 'alum', south_caravan: 'saffron_stigma',
@@ -181,7 +182,10 @@ export function createFarLands({icon, onLand, onCart, onTract, now}) {
       guides[id].hidden = !(g && next.lands[id]?.open);
     }
     const st = next.road ? next.road.stage : -1;
-    if (tract.dataset.stage !== String(st)) { tract.dataset.stage = String(st); tract.innerHTML = st >= 0 ? FAR_LANDS.tract.stages[st] : ''; }
+    // open, the verst post carries a plank with the name of a farm that built the most of the road, if there is one
+    const named = st === 3 ? next.road.name || '' : '', art_ = named ? 'named' : String(st);
+    if (tract.dataset.stage !== art_) { tract.dataset.stage = art_; tract.innerHTML = named ? FAR_LANDS.tract.named : st >= 0 ? FAR_LANDS.tract.stages[st] : ''; }
+    if (named) writeBoard(tract.querySelector('svg'), FAR_LANDS.tract.name, named);
     tract.hidden = st < 0; tractPlate.hidden = st < 0;
     if (st >= 0) {
       tractPlate.querySelector('small').textContent = next.road.status;

@@ -14,6 +14,12 @@ export const VILLAGE_BUILDING_EFFECTS = {
       53,
       65
     ],
+    "stalls-honor-plate": [
+      1154,
+      1003,
+      68,
+      58
+    ],
     "fairground-kaya-podium": [
       1688,
       1504,
@@ -91,6 +97,38 @@ export const VILLAGE_BUILDING_EFFECTS = {
         8,
         8
       ]
+    },
+    "stalls-honor-plate": {
+      "site": "stalls",
+      "gate": "honor.stalls.visible",
+      "box": [
+        1154,
+        1003,
+        68,
+        58
+      ],
+      "footprint": [
+        22.400000000000002,
+        23.305,
+        23.599999999999998,
+        23.345000000000002
+      ],
+      "height": 12,
+      "anchor": [
+        1187.8905,
+        1038.35475
+      ],
+      "rendering": "world-vector-live-layer",
+      "interactive": false,
+      "name": {
+        "at": [
+          1187.8905,
+          1032.79725
+        ],
+        "width": 33.69600000000014,
+        "size": 7,
+        "slope": 0.4999999999999966
+      }
     },
     "fairground-kaya-podium": {
       "site": "fairground",

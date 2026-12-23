@@ -60,12 +60,40 @@ test('pure helpers: need rows, percent, time, site captions and the tier gap',as
 
 test('building scene effects use public honours and active festival shops',async()=>{
  const {buildingEffectState}=await load();
- assert.deepEqual(buildingEffectState({}),{tavern:[],flag:false,stalls:false,podium:false});
+ assert.deepEqual(buildingEffectState({}),{tavern:[],plate:'',post:'',flag:false,stalls:false,podium:false});
  const me={village_build:build({projects:[project({id:'tavern',status:'done'})],honor_details:{tavern:[{name:'Сосед',favorite:'bread'}],fairground:[{name:'Сосед'}]},fairground:{open:true}})};
- assert.deepEqual(buildingEffectState(me),{tavern:[{name:'Сосед',favorite:'bread'}],flag:false,stalls:false,podium:false});
+ assert.deepEqual(buildingEffectState(me),{tavern:[{name:'Сосед',favorite:'bread'}],plate:'',post:'',flag:false,stalls:false,podium:false});
  me.festival={fair:{id:'posidelki'}};assert.equal(buildingEffectState(me).stalls,true);assert.equal(buildingEffectState(me).flag,true);
  me.village_build.honor_details={};assert.equal(buildingEffectState(me).flag,false);
  assert.deepEqual(buildingEffectState(me).tavern,[]);
+});
+
+test('the third tier puts a farm name on the stall plate and on the verst post',async()=>{
+ const {buildingEffectState}=await load();
+ const me=(status,tier,honor)=>({name:'Ферма Роса',village_build:build({projects:['stalls','road'].map(id=>project({id,status,mine:{tier}})),honor_details:honor?{stalls:[{name:'Ферма Сосед'}],road:[{name:'Ферма Сосед'}]}:{}})});
+ const names=(...a)=>{const e=buildingEffectState(me(...a));return [e.plate,e.post];};
+ assert.deepEqual(names('done',3,true),['Ферма Роса','Ферма Роса'],'the player sees the board they earned');
+ assert.deepEqual(names('done',3,false),['Ферма Роса','Ферма Роса'],'also when the farm is hidden from the ratings');
+ assert.deepEqual(names('done',1,true),['Ферма Сосед','Ферма Сосед'],'others see the honoured builder');
+ assert.deepEqual(names('done',1,false),['','']);
+ assert.deepEqual(names('collecting',3,true),['',''],'no board on a building that is not finished');
+});
+
+test('a board name loses «Ферма», is cut at twelve letters and shrinks to the board; the generators say where it goes',async()=>{
+ const {boardName,writeBoard}=await import('../../qw_farm/static/name_board.js');
+ assert.equal(boardName('Ферма Роса'),'Роса');assert.equal(boardName('ферма'),'ферма');assert.equal(boardName(''),'Ферма');assert.equal(boardName('Ферма  '),'Ферма');
+ assert.equal(boardName('Ферма Очень длинное имя'),'Очень длинн…');
+ const {VILLAGE_BUILDING_EFFECTS:E}=await import('../../qw_farm/static/village_building_effects_manifest.js'),{FAR_LANDS:F}=await import('../../qw_farm/static/far_lands_manifest.js');
+ assert.ok(F.tract.named.length>F.tract.stages[3].length,'the named post has a plank more');
+ const old=globalThis.document;globalThis.document={createElementNS:(_,tag)=>({tag,attrs:{},dataset:{},textContent:'',setAttribute(k,v){this.attrs[k]=v;},remove(){this.gone=true;}})};
+ try{for(const spec of [E.pieces['stalls-honor-plate'].name,F.tract.name]){
+  assert.ok(spec.width>20&&Math.abs(spec.slope-.5)<.02,'the name follows the slope of the board');
+  const kids=[],svg={append:n=>kids.push(n),querySelector:()=>kids[0]||null};
+  writeBoard(svg,spec,'Ферма Роса');writeBoard(svg,spec,'Ферма <b>Очень длинное');
+  assert.equal(kids.length,1,'one text, rewritten');assert.equal(kids[0].textContent,'<b>Очень дл…','text, not markup');
+  assert.ok(Number(kids[0].attrs['font-size'])*12*.62<=spec.width+.1);
+  writeBoard(svg,spec,'');assert.equal(kids[0].gone,true);
+ }}finally{globalThis.document=old;}
 });
 
 test('scene controls keep eight pixels clear of the fixed header',async()=>{

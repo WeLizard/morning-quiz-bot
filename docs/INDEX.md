@@ -24,6 +24,7 @@
 | Узнать текущее состояние и блокеры | [STATUS.md](STATUS.md) |
 | Начать или проверить задачу | [tasks/README.md](tasks/README.md) |
 | Понять архитектуру и долг | [аудит 2026-10-15](audits/2026-10-15/ARCHITECTURE_AUDIT.md) |
+| Увидеть слабые места и недоделки всего приложения | [аудит 2026-12-23](audits/2026-12-23/APP_AUDIT.md) |
 | Найти написанное, но не подключённое | [аудит 2026-11-21](audits/2026-11-21/UNWIRED_CODE_AUDIT.md), ферма — [2026-12-13](audits/2026-12-13/FARM_LOOSE_ENDS.md) |
 | Проверить критерии выпуска | [RELEASE_CRITERIA](engineering/RELEASE_CRITERIA.md) |
 | Заняться фермой | [FARM_FEEDBACK_2026-10-21](tasks/FARM_FEEDBACK_2026-10-21.md), [FARM_GROWTH_PLAN](tasks/FARM_GROWTH_PLAN.md), [FARM_ECONOMY_AUDIT](tasks/FARM_ECONOMY_AUDIT.md) |

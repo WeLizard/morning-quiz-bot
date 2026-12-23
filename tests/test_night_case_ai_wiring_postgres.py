@@ -127,7 +127,7 @@ class AIWiringPostgresTests(unittest.IsolatedAsyncioTestCase):
             'client_request_id': uuid4().hex})
         self.assertEqual(approved.status_code, 200, approved.text)
         seen = (await self.game.get(path, headers=self.as_player(1))).json()
-        self.assertEqual(seen, {'status': 'ai', 'model_label': 'safe-model'})
+        self.assertEqual(seen, {'status': 'ai', 'model_label': 'safe-model', 'own_words': True})
         bindings = (await self.admin.get('/api/admin/night-case/ai/bindings')).json()['items']
         self.assertEqual((bindings[0]['mode'], bindings[0]['status']), ('admin', 'active'))
         starter = (await self.game.get(path, headers=self.as_player(0))).json()

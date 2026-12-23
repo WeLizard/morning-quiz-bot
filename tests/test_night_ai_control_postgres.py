@@ -22,6 +22,12 @@ from storage.notifications import NotificationQueue
 from tests import test_night_case_application as base
 
 
+async def no_default_profile(db):
+    # The default profile is one for the whole database, and it answers every request at once.
+    async with db.transaction() as session:
+        await session.execute(update(NightAIProfile).where(NightAIProfile.is_default).values(is_default=False))
+
+
 @unittest.skipUnless(os.getenv('NIGHT_AI_CONTROL_TESTS') == '1', 'explicit NIGHT_AI_CONTROL_TESTS=1 required')
 class NightAIControlPostgresTests(unittest.IsolatedAsyncioTestCase):
     service = base.NightApplicationPostgresTests.service
@@ -44,17 +50,12 @@ class NightAIControlPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.settings = {'preset': 'openai', 'model_id': 'synthetic-model'}
         async with self.db.transaction() as session:
             version = await session.scalar(text('SELECT version_num FROM alembic_version'))
-        await self._no_default_profile()
+        await no_default_profile(self.db)
         # The newest migration, not a pinned one: a pin made these tests fail for a month unnoticed.
         self.assertEqual(version, ScriptDirectory(str(Path(__file__).resolve().parents[1] / 'alembic')).get_current_head())
 
-    async def _no_default_profile(self):
-        # The default profile is one for the whole database, and it answers every request at once.
-        async with self.db.transaction() as session:
-            await session.execute(update(NightAIProfile).where(NightAIProfile.is_default).values(is_default=False))
-
     async def asyncTearDown(self):
-        await self._no_default_profile()
+        await no_default_profile(self.db)
         async with self.db.transaction() as session:
             await session.execute(update(GameDeadline).where(GameDeadline.game_id.in_(
                 select(NightGameSealed.game_id).where(NightGameSealed.case_id == self.ref.case_id))).values(status='cancelled', claimed_by=None, claimed_at=None))

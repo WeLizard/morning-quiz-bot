@@ -22,6 +22,7 @@ from config.night_case_ai import ProfileRevision
 from domain.night_case_projection import available_actions
 from domain.night_case_state import PlayerActor
 from domain.night_case_narrative import LegalAction
+from domain.night_case_text import Renderer
 from storage.admin_actions import operation_fence
 from storage.models import GamePlayer
 from storage.night_ai_control import NightAIControlRepository
@@ -30,6 +31,26 @@ from storage.night_cases import NightStorageConflict, canonical_json, json_hash
 
 
 CLARIFICATION = {'kind': 'clarification', 'code': 'choose_available_action'}
+# Leaving the case is irreversible and has a button with its own warning: the host never reads it into the player's words.
+NOT_GUESSED = frozenset({'forfeit'})
+MENU_LIMIT = 48
+
+
+def _spoken_label(case_doc, looks, quote, label):
+    """The action as the player's screen names it: with the place, the person or the clue it is about."""
+    params = json.loads(quote.params)
+    title = lambda character: looks[character]['title']
+    clue = lambda: next(o['title'] for o in case_doc['observations'] if o['id'] == params['observation_id'])
+    if quote.kind == 'move': return f'Перейти: {label}'
+    if quote.kind == 'talk':
+        speaker = next(d['character'] for d in case_doc['dialogues'] if d['id'] == params['dialogue_id'])
+        return f'Поговорить, {title(speaker)}: {label}'
+    if quote.kind == 'archive_request': return f'Запросить в архиве: {label}'
+    if quote.kind == 'version_mark': return f"{'Отправить в архив' if params['state'] == 'archived' else 'Вернуть'} версию: {label}"
+    if quote.kind == 'pin': return f'Показать всем на доске: {clue()}'
+    if quote.kind == 'ghost_share': return f'Выложить воспоминание на доску: {clue()}'
+    if quote.kind == 'ghost_whisper': return f"Передать воспоминание лично, {title(params['recipient'])}: {clue()}"
+    return label or quote.kind
 
 
 def _jsonb_bound(value, limit):
@@ -239,18 +260,17 @@ class NightCaseOrchestrator:
 
     @staticmethod
     def _legal(case, rules, state, account_id, now):
-        items = []
+        items, pins, case_doc = [], [], case.document()
+        looks = Renderer(case_doc, state.document()).looks
         for choice in available_actions(case, rules, state, PlayerActor(str(account_id)), now_utc=now):
-            if not hasattr(choice, 'quote'): continue
+            if not hasattr(choice, 'quote') or choice.quote.kind in NOT_GUESSED: continue
             action = choice.quote
             item = asdict(action)
             item['params'] = json.loads(action.params)
-            label = action.kind + (': ' + choice.label if choice.label else '')
-            if not 1 <= len(label) <= 256: raise ValueError('intent_menu_bound')
-            item['label'] = label
-            items.append(item)
-        if len(items) > 64: raise ValueError('intent_menu_bound')
-        value = {'schema': 'night-ai-legal/1', 'items': items}
+            item['label'] = _spoken_label(case_doc, looks, action, choice.label)[:256]
+            (pins if action.kind == 'pin' else items).append(item)
+        # A full notebook offers dozens of clues to publish: what can be done here comes first, then the newest finds.
+        value = {'schema': 'night-ai-legal/1', 'items': (items + pins[::-1])[:MENU_LIMIT]}
         _jsonb_bound(value,32768)
         return value
 

@@ -115,8 +115,9 @@
         QW.menu.setAccount(profile ? {name: profile.display_name || 'Гость',
             subtitle: state.authenticated ? 'Telegram · профиль и настройки' : profile.login ? `${profile.login} · профиль` : 'Гостевой профиль'} : null);
     }
+    // ``timeout``: a request that a model answers takes longer than the usual twelve seconds.
     async function request(path, options = {}) {
-        const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 12000);
+        const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), options.timeout || 12000);
         try {
             const method = String(options.method || 'GET').toUpperCase();
             const headers = {...(options.headers || {})};
@@ -135,7 +136,7 @@
         } finally { clearTimeout(timeout); }
     }
     async function guestRequest(path, method = 'GET', options = {}) {
-        const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 12000);
+        const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), options.timeout || 12000);
         const abort = () => controller.abort();
         if (options.signal?.aborted) abort();
         else options.signal?.addEventListener('abort', abort, {once: true});

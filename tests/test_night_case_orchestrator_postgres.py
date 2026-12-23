@@ -186,6 +186,17 @@ class NightCaseOrchestratorPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.now+=timedelta(seconds=120)
         self.assertEqual(await orchestrator.prepare_intent(account_id=self.owner,game_id=game,request_id=request,text='look'),proposal)
 
+    async def test_words_that_fit_nothing_ask_to_clarify_and_leave_no_proposal(self):
+        game,_,_=await self.start()
+        await self.bind(game)
+        async def nothing(payload):
+            return {'request_token':payload['request_token'],'kind':'intent_selection','selection_id':'none'}
+        result=await self.orchestration(self.fake(nothing)).propose_intent(account_id=self.owner,game_id=game,
+            request_id=uuid4().hex,text='sing')
+        self.assertEqual(result,{'kind':'clarification','code':'choose_available_action'})
+        async with self.db.transaction() as session:
+            self.assertEqual(await session.scalar(select(func.count()).select_from(NightIntentProposal).where(NightIntentProposal.game_id==game)),0)
+
     async def test_finalize_stale_epoch_expiry_and_wrong_actor_are_safe(self):
         game,_,_=await self.start()
         await self.bind(game)

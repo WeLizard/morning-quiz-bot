@@ -45,7 +45,7 @@ class NightCaseAIViews:
 
     Constructor flags are trusted deployment readiness, default OFF. ``ai`` and
     ``app`` are the real services with the exact same caller-owned session.
-    Non-starter game status has exactly ``status,model_label``. Admin list
+    Non-starter game status has exactly ``status,model_label`` and, while the AI host speaks, ``own_words``. Admin list
     methods (profiles, profile revisions, requests, bindings) return
     ``{items,has_more}``; no raw config or credential is exposed.
     """
@@ -176,6 +176,9 @@ class NightCaseAIViews:
                 reason = 'binding_unavailable'
         status = 'ai' if active else 'fallback' if binding is not None else 'pending' if pending else 'authored'
         result = {'status': status, 'model_label': model_label}
+        if active:
+            # Whether the host reads this viewer's free words: the starter's own key answers the starter alone.
+            result['own_words'] = binding.mode == 'admin' or is_starter
         if not is_starter:
             return result
         # True: "AI host" starts at once on the operator's default profile. False: it is a request.

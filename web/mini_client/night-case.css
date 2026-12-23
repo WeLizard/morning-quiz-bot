@@ -422,7 +422,7 @@
 :root.nc[data-qw-contrast="1"] .ncase-theory.archived :is(strong,.nc-muted){opacity:1}
 :root.nc[data-qw-contrast="1"] .ncase-theory{border-top-width:2px}
 :root.nc[data-qw-contrast="1"] .ncase-evi-tile{border-width:2px;background:var(--nc-surface)}
-:root.nc[data-qw-contrast="1"] .ncase-evi-tile .mark{background:var(--nc-page);border:1px solid var(--nc-edge)}
+:root.nc[data-qw-contrast="1"] .ncase-evi-flag{background:var(--nc-page);border:1px solid var(--nc-edge)}
 :root.nc[data-qw-contrast="1"] .nc-sheet{border-top-width:2px}
 /* live-case additions to the mockups */
 /* «Улики» as tiles; a tile opens its record in a sheet from below (owner decision 2026-12-10: the live board grew to
@@ -435,7 +435,7 @@
 .ncase-evi-tile .pic img{width:100%;height:100%;object-fit:contain;padding:6px;box-sizing:border-box}
 .ncase-evi-tile .pic .sign{color:var(--nc-accent-text)}
 .ncase-evi-tile .pic .sign .ic{--s:34px}
-.ncase-evi-tile .mark{position:absolute;left:6px;top:6px;padding:2px 7px;border-radius:999px;background:rgb(var(--nc-page-rgb)/.86);color:var(--nc-accent-text);font-size:var(--qw-fs-caption);line-height:1.3}
+.ncase-evi-flag{position:absolute;z-index:1;white-space:nowrap;left:6px;top:6px;padding:2px 7px;border-radius:999px;background:rgb(var(--nc-page-rgb)/.86);color:var(--nc-accent-text);font-size:var(--qw-fs-caption);line-height:1.3}
 .ncase-evi-tile .nm{font:650 var(--qw-fs-small)/1.25 var(--qw-font);overflow-wrap:anywhere;hyphens:auto}
 .ncase-evi-tile .sub{font-size:var(--qw-fs-caption);line-height:1.3;color:var(--qw-game-muted)}
 .nc-sheet-scrim{position:fixed;inset:0;z-index:40;background:rgb(0 0 0/.58)}

@@ -420,7 +420,7 @@ admin/game replacements ещё `expected_epoch`/`expected_revision`; эти fenc
 | Метод / предлагаемый маршрут | Кто и результат |
 | --- | --- |
 | list_presets → GET /api/night-case/ai/presets | Authenticated Account; только enabled BYOK presets, public fields schema, capabilities; no endpoints/credentials/admin models. |
-| get_ai_status(game) → GET /api/night-case/games/{id}/ai | Game ACL; `{status:"authored"|"pending"|"ai"|"fallback",model_label:null|string}` — оба внутренних ai_* отображаются как ai. Starter дополнительно `{mode:"authored"|"admin"|"byok",epoch,request_id,request_status,expires_at,credential_configured,can_configure,reason}`. Others не получают mode/byok owner/key/profile IDs/budgets. |
+| get_ai_status(game) → GET /api/night-case/games/{id}/ai | Game ACL; `{status:"authored"|"pending"|"ai"|"fallback",model_label:null|string}` — оба внутренних ai_* отображаются как ai; пока ведёт ИИ, ещё `own_words:bool` — читает ли он слова этого игрока (свой ключ отвечает только тому, кто его ввёл). Starter дополнительно `{mode:"authored"|"admin"|"byok",epoch,request_id,request_status,expires_at,credential_configured,can_configure,reason}`. Others не получают mode/byok owner/key/profile IDs/budgets. |
 | stage_or_activate_byok(game,expected_epoch,preset,model_id,project_fields,secret,client_request_id) → POST …/ai/byok | Lobby start-authorized actor: staged ID/expiry; running starter: immediately active binding/status. Server-derived profile, без approval/probe requirement. Неверный рабочий ключ даёт последующий fallback, не hidden admin gate. |
 | request_admin(game,expected_epoch,client_request_id) → POST …/ai/request | Starter; pending request view, TTL; first request также внутри start. |
 | use_authored(game,expected_epoch,client_request_id) → POST …/ai/off | Starter; revoke own binding/cancel request/erase BYOK. |
@@ -545,12 +545,12 @@ live probe passed с датой; полноценный пользователь
 - Свой ключ работает только с облачными пресетами и требует `NIGHT_NARRATOR_EXTERNAL_ALLOWED`;
   локальные модели (`ollama` и др.) выдаёт администратор, модели разрешаются манифестом или
   `NIGHT_AI_MANUAL_PRESETS`.
-- Не подключено: свободное намерение игрока через ИИ (`free_intent`, диспетчер в HTTP-процессе).
+- Свободные слова игрока (`free_intent`) разбирает тот же диспетчер в HTTP-процессе; подробнее — ниже, «Своими словами».
 - 2026-12-10: ветка `backup/night-narration-wip-20261121` влита в `main` (MQB-012, этап 10). Проверено:
   цикл генерации и диспетчер на PostgreSQL с поддельным провайдером (`test_night_ai_narration_worker_postgres.py`,
   `test_night_ai_dispatch_application_postgres.py`), подключение флагов (`test_night_case_ai_wiring.py`), кнопка
   «Прочитать описание» с подписью «Рассказ ведущего» (`night_case_ui.test.cjs`).
-  **Написано, но не подключено: нет ключа.** Ни на одном контуре нет провайдера: не выставлены
+  На 2026-12-10 было написано, но не подключено; включено в песочнице 2026-12-23 (следующий раздел). Тогда ни на одном контуре нет провайдера: не выставлены
   `NIGHT_NARRATOR_ENABLED`, манифест `NIGHT_AI_MANIFEST_PATH`, ключи `NIGHT_AI_MASTER_KEYS` /
   `NIGHT_AI_RECEIPT_HMAC_KEY` и `NIGHT_AI_NARRATION_WORKER`. Чтобы подключить: владелец даёт ключ облачного
   провайдера (с лимитами) или разрешает локальную модель; манифест оператора с этим пресетом; четыре переменные —
@@ -605,5 +605,18 @@ live probe passed с датой; полноценный пользователь
   отвечает герой, а лишние запросы ждут следующей минуты;
 - тихое окно без событий больше не просит у модели итог.
 
-**Не подключено:** «Своими словами» (свободное действие игрока, `free_intent`). Разбор намерения написан, но в приложении
-выключен. Озвучка тоже выключена.
+**«Своими словами».** Игрок пишет, что хочет сделать, а ведущий находит это среди доступных сейчас действий. Экран показывает,
+что ведущий понял, и ничего не тратит, пока игрок не подтвердит. Поле видно только в партии, которую ведёт ИИ, и только тому,
+кому он отвечает (`own_words` в статусе). Каждое действие модель видит с названием: место, собеседник, улика. Если слова не
+подходят ни к одному действию, модель отвечает `none`, и игра просит уточнить. «Покинуть дело» модели не предлагается никогда:
+выход необратим, для него есть своя кнопка с предупреждением. Если записей в тетради очень много, модель видит 48 действий:
+сначала всё, что можно сделать на месте, потом самые новые находки.
+
+У партии один ведущий, и он отвечает по одному запросу за раз. Занятый ведущий — не отказ: слова игрока ждут, пока он освободится,
+экран переспрашивает раз в секунду и показывает «Ведущий читает…». Рассказы уступают словам дорогу 20 секунд (`WORDS_FIRST`),
+но не заменяются авторским текстом только из-за занятости. Если минутный предел запросов исчерпан, ждут и слова, и рассказы.
+
+**В песочнице** ведущий включён 2026-12-23: файл `/etc/mqb/night-ai.env` и drop-in трёх служб. Ключа ещё нет, поэтому все партии
+начинаются «Без ИИ», а «С ИИ» честно пишет, что ведущий пока не подключён.
+
+**Не подключено:** озвучка.

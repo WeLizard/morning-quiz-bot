@@ -408,6 +408,44 @@ class DispatchApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
         result=await self.dispatcher.dispatch(source,actor=actor,worker_id='render:test')
         self.assertEqual(result.result['rendering']['source'],'ai')
 
+    async def test_a_players_words_wait_for_the_busy_host_and_go_before_the_stories(self):
+        game,_=await self.start();self.narrate=True;await self.next_window(game)
+        async with self.db.transaction() as s:
+            job=await s.scalar(select(NightRenderJob).where(NightRenderJob.game_id==game,NightRenderJob.kind=='window_digest',
+                NightRenderJob.audience_key=='account:'+str(self.owner)))
+        story,teller=DispatchSource('render',job.job_id),WorkerPrincipal('render:test')
+        # The host is telling a story: the words are not answered with «не понял», they wait.
+        permit=await self.dispatcher.reserve(story,actor=teller,worker_id='render:test')
+        self.assertIs(type(permit),ReservedPermit)
+        words=DispatchSource('intent',(await self.prepare(game)).id)
+        speak=lambda:self.dispatcher.dispatch(words,actor=AccountPrincipal(self.owner),worker_id='intent:test')
+        busy=await speak()
+        self.assertEqual((busy.status,busy.result['code']),('deferred','intent_pending'))
+        ticket=await self.dispatcher.authorize_inference(permit,actor=teller,worker_id='render:test')
+        await self.dispatcher.complete(permit,actor=teller,worker_id='render:test',outcome=await self.dispatcher.gateway.exchange(ticket))
+        # The next story of the same busy minute lets them pass and is not replaced by the authored text.
+        async with self.db.transaction() as s:
+            other=await s.scalar(select(NightRenderJob).where(NightRenderJob.game_id==game,NightRenderJob.kind=='window_digest',
+                NightRenderJob.audience_key=='account:'+str(self.accounts[1])))
+        tell=lambda:self.dispatcher.dispatch(DispatchSource('render',other.job_id),actor=teller,worker_id='render:test')
+        self.assertEqual((await tell()).status,'deferred')
+        async with self.db.transaction() as s:
+            self.assertIsNone(await s.get(NightRendering,other.job_id))
+        self.assertEqual((await speak()).result['kind'],'proposal')
+        self.assertEqual((await tell()).result['rendering']['source'],'ai')
+
+    async def test_abandoned_words_do_not_hold_the_stories_for_long(self):
+        from application.night_case_ai_dispatch import WORDS_FIRST
+        game,_=await self.start();self.narrate=True;await self.next_window(game)
+        await self.prepare(game)  # the player closed the page before the answer
+        async with self.db.transaction() as s:
+            job=await s.scalar(select(NightRenderJob).where(NightRenderJob.game_id==game,NightRenderJob.kind=='window_digest',
+                NightRenderJob.audience_key=='account:'+str(self.owner)))
+        tell=lambda:self.dispatcher.dispatch(DispatchSource('render',job.job_id),actor=WorkerPrincipal('render:test'),worker_id='render:test')
+        self.assertEqual((await tell()).status,'deferred')
+        self.now+=WORDS_FIRST+timedelta(seconds=1)
+        self.assertEqual((await tell()).result['rendering']['source'],'ai')
+
     async def test_intent_and_render_workers_share_one_union_slot_and_debit(self):
         game,binding=await self.start();self.narrate=True;await self.next_window(game)
         work=await self.prepare(game)

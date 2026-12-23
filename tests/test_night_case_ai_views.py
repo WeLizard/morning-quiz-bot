@@ -180,7 +180,7 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
                 owner=await views.get_ai_status(self.ids[0],self.game)
                 other=await views.get_ai_status(self.ids[1],self.game)
                 self.assertEqual((owner['status'],owner['model_label'],owner['can_configure']),('ai','safe-model',True))
-                self.assertEqual(other,{'status':'ai','model_label':'safe-model'})
+                self.assertEqual(other,{'status':'ai','model_label':'safe-model','own_words':True})
                 self.assertEqual((await self.views(s,runtime_enabled=True,external_enabled=False,
                     vault_ready=True).get_ai_status(self.ids[1],self.game))['status'],'fallback')
                 admin=AdminPrincipal('test')
@@ -212,6 +212,32 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
             status=await self.views(s,runtime_enabled=True,external_enabled=True,vault_ready=True).get_ai_status(self.ids[1],self.game)
             self.assertEqual(status,{'status':'fallback','model_label':None})
 
+    async def test_the_starters_own_key_reads_the_words_of_the_starter_only(self):
+        await self.running()
+        cred,profile=uuid4(),uuid4()
+        config=build_profile(registry=self.registry,preset='openai',model_id='safe-model',credential_id=cred).document()
+        subject='account:'+str(self.ids[0])
+        async with self.sessions.begin() as s:
+            s.add(NightAICredential(id=cred,scope='game',owner_subject=subject,game_id=self.game,preset='openai',status='usable',
+                key_id='canary-key-id',nonce=b'0'*12,ciphertext=b'SECRET_CIPHERTEXT_CANARY',aad_version=1,created_at=NOW,
+                expires_at=NOW+timedelta(days=30)))
+            s.add(NightAIProfile(id=profile,scope='game',game_id=self.game,label='Own key',current_revision=1,
+                enabled=True,is_default=False,created_by_subject=subject,created_at=NOW))
+            await s.flush()
+            s.add(NightAIProfileRevision(profile_id=profile,revision=1,config=config,config_hash=config['config_hash'],
+                credential_id=cred,created_by_subject=subject,created_at=NOW))
+            await s.flush()
+            binding=NightAIBinding(id=uuid4(),game_id=self.game,epoch=1,mode='byok',profile_id=profile,profile_revision=1,
+                config_hash=config['config_hash'],granted_by_subject=subject,status='active',valid_until=NOW+timedelta(days=1),
+                caps=BindingCaps().document(),health='ok',created_at=NOW)
+            s.add(binding)
+            control=await s.get(NightAIGameControl,self.game);control.epoch=1;control.current_binding_id=binding.id
+        async with self.sessions() as s:
+            views=self.views(s,runtime_enabled=True,external_enabled=True,vault_ready=True)
+            owner=await views.get_ai_status(self.ids[0],self.game)
+            self.assertEqual((owner['status'],owner['mode'],owner['own_words']),('ai','byok',True))
+            self.assertEqual(await views.get_ai_status(self.ids[1],self.game),{'status':'ai','model_label':'safe-model','own_words':False})
+
     async def test_local_anonymous_is_ready_without_external_or_vault(self):
         await self.install_local_binding()
         sql=[]
@@ -221,7 +247,7 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
             async with self.sessions() as s:
                 status=await self.views(s,runtime_enabled=True,external_enabled=False,
                     vault_ready=False).get_ai_status(self.ids[1],self.game)
-                self.assertEqual(status,{'status':'ai','model_label':'local-model'})
+                self.assertEqual(status,{'status':'ai','model_label':'local-model','own_words':True})
         finally:
             event.remove(self.engine.sync_engine,'before_cursor_execute',capture)
         self.assertFalse(any('key_id' in q or 'ciphertext' in q or 'nonce' in q for q in sql))

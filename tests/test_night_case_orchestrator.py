@@ -84,7 +84,51 @@ def test_legal_uses_authorized_menu_labels_across_id_namespaces():
     legal_move = next(item for item in legal if item['selection_id'] == move.quote.selection_id)
     legal_act = next(item for item in legal if item['selection_id'] == act.quote.selection_id)
     assert move.label == 'platform'
-    assert legal_move['label'] == 'move: ' + move.label
+    assert legal_move['label'] == 'Перейти: ' + move.label
     assert 'SEALED_OTHER_VARIANT_CANARY' not in json.dumps(legal, ensure_ascii=False)
-    assert legal_act['label'] == 'act: ' + act.label
+    assert legal_act['label'] == act.label
+    assert 'forfeit' in {c.quote.kind for c in menu if isinstance(c, MenuChoice)}
+    assert 'forfeit' not in {item['kind'] for item in legal}  # never read into the player's words
 
+
+def test_the_host_chooses_between_named_actions_of_the_manor():
+    """Every choice says what it is about, two never read the same, and a full notebook does not empty the menu."""
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+    from application.night_case_orchestrator import MENU_LIMIT, NightCaseOrchestrator, _spoken_label
+    from domain.night_case_engine import _initialize
+    from domain.night_case_state import rules_snapshot
+    from domain.night_case_text import Renderer
+    from domain.night_case_v2_format import compile_v2, load_v2
+    from tests.test_night_case_engine import NOW
+
+    case = compile_v2(load_v2((Path(__file__).parents[1] / 'content/night_city/manor_lake.case.json').read_bytes()))
+    content = case.document()
+    roster = {'players': [{'account_id': f'account{i}', 'display_name': f'Player {i}'} for i in range(5)],
+              'npc_name_pool': [f'NPC {i}' for i in range(20)]}
+    composition = next(c['id'] for c in content['compositions'] if c['players'] == 5)
+    state = _initialize(case, rules_snapshot('Europe/Moscow'), roster, game_id='testgame', seed=42, composition_id=composition,
+                        selected_variant_id=content['variants'][0]['id'], now_utc=NOW).state
+    looks = Renderer(content, state.document()).looks
+    for player in range(5):
+        items = NightCaseOrchestrator._legal(case, rules_snapshot('Europe/Moscow'), state, f'account{player}', NOW)['items']
+        labels = [item['label'] for item in items]
+        assert labels and len(labels) == len(set(labels)) <= MENU_LIMIT
+        for item in items:
+            if item['kind'] == 'talk':
+                speaker = next(d['character'] for d in content['dialogues'] if d['id'] == item['params']['dialogue_id'])
+                assert item['label'].startswith(f"Поговорить, {looks[speaker]['title']}: ")
+    clues = [_spoken_label(content, looks, SimpleNamespace(kind='pin', params=json.dumps({'observation_id': o['id']})), 'Опубликовать улику')
+             for o in content['observations']]
+    assert f"Показать всем на доске: {content['observations'][0]['title']}" == clues[0]
+
+
+def test_the_host_may_answer_that_nothing_offered_fits():
+    from application.night_case_ai_dispatch import INTENT_SYSTEM, NO_CHOICE, NightCaseAIDispatcher
+    from storage.night_ai_dispatch import DispatchSource
+    from uuid import uuid4
+    payload = {'request_token': 'a' * 64, 'kind': 'intent_selection', 'text': 'спеть', 'choices': [{'selection_id': 'x', 'kind': 'act', 'label': 'Осмотреть стол'}]}
+    schema = NightCaseAIDispatcher._output_schema(DispatchSource('intent', uuid4()), payload)
+    assert schema['properties']['selection_id']['enum'] == ['x', NO_CHOICE]
+    assert f'"{NO_CHOICE}"' in INTENT_SYSTEM

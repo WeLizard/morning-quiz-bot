@@ -18,7 +18,8 @@ When the paths name them, the disposable container is started there and the opt-
     py -3 scripts/farm_pg_tests.py tests/test_night_case_nudges_postgres.py
 
 ``--jobs N`` runs the test files in N pytest processes on one disposable server. tests/conftest.py rebuilds the database
-at the start of every pytest, so here it is migrated once and the rebuild is off (MQB_TEST_DB_RESET=0).
+at the start of every pytest, so here it is migrated once and the rebuild is off (MQB_TEST_DB_RESET=0). The tests of the
+AI host always share one process: its settings lock and its default model are one for the whole database.
 """
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -58,14 +59,22 @@ def start(port):
     raise SystemExit('PostgreSQL did not become ready in 60 s')
 
 
+def deal(paths, jobs):
+    """Files for every process. The AI host tests stay together: side by side they switch off each other's model."""
+    host = [p for p in paths if Path(p.split('::')[0]).name.startswith(('test_night_ai_', 'test_night_case_ai', 'test_night_case_orchestrator'))]
+    rest = [p for p in paths if p not in host]
+    free = jobs - bool(host)
+    return [part for part in ([host] + [rest[i::free] for i in range(free)] if free else [paths]) if part]
+
+
 def run_tests(args, paths, jobs, env):
     """pytest over the paths; with several jobs the files are dealt out in turn. 5 = a part had nothing to run."""
     command = [sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider']
     if jobs < 2 or len(paths) < 2:
         return subprocess.run([*command, *args], env=env).returncode
     options = [a for a in args if a not in paths]
-    parts = [subprocess.Popen([*command, *paths[i::jobs], *options], env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, encoding='utf-8') for i in range(min(jobs, len(paths)))]
+    parts = [subprocess.Popen([*command, *part, *options], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, encoding='utf-8') for part in deal(paths, jobs)]
     with ThreadPoolExecutor(len(parts)) as pool:     # every pipe is read at once: a full one would stop its pytest
         outputs = list(pool.map(lambda part: part.communicate()[0], parts))
     print('\n'.join(outputs))

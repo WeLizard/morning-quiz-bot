@@ -143,7 +143,7 @@ class AIHTTPPostgresTests(unittest.IsolatedAsyncioTestCase):
             json=decision,headers=self.admin_headers())
         self.assertEqual(approved.status_code,200,approved.text)
         status=await self.client.get(path,headers=self.game_headers(self.db.ids[1]))
-        self.assertEqual(status.json(),{'status':'ai','model_label':'safe-model'})
+        self.assertEqual(status.json(),{'status':'ai','model_label':'safe-model','own_words':True})
         async with self.db.sessions() as session:
             rows=(await session.scalars(select(NightAIRequest))).all()
             self.assertEqual(len(rows),1)

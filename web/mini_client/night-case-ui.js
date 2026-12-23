@@ -170,7 +170,7 @@ function open(options) {
     let lostLabel = '';
     let boot = options.bootstrap, fresh = null, ownDraft = '', channel = 'square', recipients = [], invitation = null, lookPick = null, lobbyDraft = '', chatFocus = false;
     // Choices of the removed-player forms outlive the poll re-render, like the chat draft.
-    let askGhost = null, askText = '', freeText = ''; const whisperTo = new Map(), hearingPick = new Map(), citePick = new Map(); let accuseOpen = false;
+    let askGhost = null, askText = '', freeText = '', freeNote = '', asking = false; const whisperTo = new Map(), hearingPick = new Map(), citePick = new Map(); let accuseOpen = false;
     // «Улики» are tiles; a tapped tile opens its full record in a sheet from below (owner decision 2026-12-10).
     let sheetKey = null, feedToBottom = false;
     let viewer = boot?.viewer_account_id || null;
@@ -197,7 +197,7 @@ function open(options) {
             throw error;
         }
     };
-    const outbox = createOutbox((path, payload) => request(path, {method: 'POST', body: payload}));
+    const outbox = createOutbox((path, payload) => request(path, {method: 'POST', body: payload, ...(payload?.text && path.endsWith('/intent') ? {timeout: 20000} : {})}));
     const api = suffix => `/api/night-case/games/${encodeURIComponent(game)}/${suffix}`;
     const el = (tag, cls, value) => { const node = document.createElement(tag); if (cls) node.className = cls; if (value != null) node.textContent = String(value); return node; };
     const put = (node, ...children) => { for (const child of children.flat(Infinity)) if (child != null) node.append(child); return node; };
@@ -225,7 +225,7 @@ function open(options) {
     const formList = () => arr(view?.menu).filter(row => row.kind === 'form');
     // «Выслушать дворецкого · Дворецкий»: the speaker is appended only when the label does not already name them.
     const mentions = (label, title) => { const stem = text(title).toLowerCase().slice(0, Math.max(4, text(title).length - 2)); return Boolean(stem) && text(label).toLowerCase().includes(stem); };
-    const actionButton = (row, label = row.npc_title && !mentions(row.label, row.npc_title) ? `${row.label} · ${row.npc_title}` : row.label) => button(`${label}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => selectAction(row, label));
+    const actionButton = (row, label = deed(row)) => button(`${label}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => selectAction(row, label));
     const female = () => view?.self?.role?.gender === 'f';
     const said = (male, fem) => female() ? fem : male;
     // A record the viewer may know: public ones, own finds and what is published on the board.
@@ -252,7 +252,7 @@ function open(options) {
         if (locked || !alive) return;
         locked = true; epoch++; controller.abort(); clearInterval(poll); timer?.stop(); timer = null;
         view = proposal = room = game = boot = invitation = viewer = null;
-        ownDraft = selectedOriginal = notice = askText = freeText = ''; recipients = []; channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
+        ownDraft = selectedOriginal = notice = askText = freeText = freeNote = ''; recipients = []; channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
         ai = aiPresets = aiMode = null; aiAt = 0; aiKeyForm = false;
         outbox.clear(); clearHistory(); assets.clear(); assetWorld = null; worldPack = null; kit.useWorld?.(null);
         Q.nav.pop?.('night-case-room'); Q.nav.pop?.('night-case-section'); Q.nav.pop?.('night-case-pick'); popFlow(); Q.menu.register([], 'Ночной город');
@@ -290,7 +290,7 @@ function open(options) {
             serverNow: Date.parse(view.server_now) / 1000, alive: live, onExpire: refresh});
         header.set({eyebrow, title, clock: timer?.clock});
         // A sheet from below lives beside the dock, over the page, not inside the scrolled column.
-        const floating = children.filter(child => /nc-sheet(-scrim)?/.test(child?.className || ''));
+        const floating = children.filter(child => /\bnc-sheet(-scrim)?\b/.test(child?.className || ''));
         children = children.filter(child => !floating.includes(child));
         const main = put(el('main', 'nc-main ncase-main'), ...children);
         if (info && !notice) main.prepend(kit.alert({tone: 'ok', icon: 'check', title: info}));
@@ -419,7 +419,7 @@ function open(options) {
                 openTalk({...sent.talk, events: arr(result.caused_event_ids), cost: Number(sent.cost) || 0});
         } finally {
             // The dialog leaves at once; the fresh view arrives after.
-            proposal = null; sending = ''; render();
+            proposal = null; sending = ''; if (sent.free) freeText = ''; render();
         }
         await refresh();
         if (sent.talk) hearHost();
@@ -1436,8 +1436,8 @@ function open(options) {
         const people = card('people', 'Кто рядом', nearby.length ? String(nearby.length) : '',
             nearby.length ? put(el('ul', 'ncase-people'), ...nearby.map(person)) : p(said('Сейчас ты здесь один.', 'Сейчас ты здесь одна.')));
         if (own.finished_window && !actingAgain()) return [scene, shared, recap(), found, people];
-        const free = boot?.capabilities?.free_intent === true ? field('Что ты хочешь сделать?', freeText, true) : null;
-        free?.input.addEventListener('input', () => { freeText = free.input.value; });
+        const free = hostListens() ? field('Что ты хочешь сделать?', freeText, true) : null;
+        free?.input.addEventListener('input', () => { freeText = free.input.value; freeNote = ''; });
         const go = moves.length ? card('door', 'Куда пойти', costLine(moves), put(el('div', 'ncase-map'), ...moves.map(placeTile))) : null;
         return [scene, shared, recap(), found, letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
@@ -1445,26 +1445,58 @@ function open(options) {
             talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talkTiles(talks))) : null,
             acts.length || talks.length ? null : card('lens', 'Действия', '', p('Здесь пока нет доступных действий. Можно перейти в другое место или дождаться следующего окна.')),
             go,
-            ...(free ? freeIntent(free, acts.concat(talks)) : [])];
+            ...(free ? freeIntent(free) : [])];
+    }
+    // Free words need a server that can read them and an AI host in this very case that answers this very player.
+    const hostListens = () => boot?.capabilities?.free_intent === true && ai?.own_words === true;
+    // Any offered action by its full name, as its own button would confirm it.
+    function deed(row) {
+        const params = row.quote.params || {};
+        if (row.quote.kind === 'move') return `Перейти: ${placeName(params.location)}`;
+        if (row.quote.kind === 'pin') return `На доску: ${observationTitle(params.observation_id) || 'твоя находка'}`;
+        return row.npc_title && !mentions(row.label, row.npc_title) ? `${row.label} · ${row.npc_title}` : row.label || 'действие';
     }
     // Screen 20 «Своими словами» (with the AI host): the host maps the words to one of the actions offered here;
-    // nothing is spent until the player confirms, and words it cannot map are answered with «Уточни действие».
-    function freeIntent(free, rows) {
+    // nothing is spent until the player confirms, and words it cannot map are answered beside the field.
+    // The party has one host: while it tells a story the words wait, and the same request is asked again until it is read.
+    async function hearWords(words) {
+        const body = {request_id: id(), text: words, selection_id: null}, at = windowKey();
+        let result = await mutate(api('intent'), body);
+        for (let left = 20; result?.code === 'intent_pending' && left > 0; left--) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            if (!live() || at !== windowKey()) return null;
+            if (!outbox.busy && !outbox.pending) result = await request(api('intent'), {method: 'POST', body, timeout: 20000});
+        }
+        return live() && at === windowKey() ? result : null;
+    }
+    async function askHost(words) {
+        if (asking || outbox.busy || outbox.pending) return;
+        if (!words.trim()) { freeNote = 'Сначала напиши, что хочешь сделать.'; render(); return; }
+        asking = true; freeNote = 'Ведущий читает…'; let result = null;
+        try { result = await hearWords(words.trim()); }
+        finally {
+            asking = false;
+            freeNote = result?.kind !== 'clarification' ? '' : result.code === 'intent_pending' ? 'Ведущий сейчас занят. Попробуй ещё раз через минуту или выбери действие кнопкой. Ничего не потрачено.'
+                : 'Ведущий не понял. Напиши точнее или выбери одну из доступных кнопок. Ничего не потрачено.';
+        }
+        if (result?.kind === 'proposal') {
+            const row = choiceList().find(item => item.quote.selection_id === result.proposal.selection_id);
+            proposal = {...result.proposal, free: true, kind: row?.quote.kind, label: `Предложенное действие: ${row ? deed(row) : 'действие'}`,
+                talk: row?.quote.kind === 'talk' ? {npc: row.npc_character_id, question: row.label} : null};
+        }
+        render();
+    }
+    function freeIntent(free) {
         const intro = put(el('div', 'ncase-free'), stateObj('pen'), el('p', 'nc-muted',
             'Опиши, что хочешь сделать. Ведущий подберёт подходящее действие из доступных. Пока ты не подтвердишь, ничего не тратится.'));
-        const ask = card('story', 'Своими словами', '', intro, free.node, kit.row(button('Предложить действие', async () => {
-            const result = await mutate(api('intent'), {request_id: id(), text: free.input.value, selection_id: null});
-            notice = result?.kind === 'clarification' ? 'Уточни действие: выбери одну из доступных кнопок. Пока ничего не потрачено.' : '';
-            if (result?.kind === 'proposal') {
-                const row = rows.find(item => item.quote.selection_id === result.proposal.selection_id);
-                proposal = {...result.proposal, free: true, kind: row?.quote.kind, label: `Предложенное действие: ${row?.npc_title ? `${row.label} · ${row.npc_title}` : row?.label || 'действие'}`};
-            }
-            render();
-        })));
-        const row = proposal?.free ? rows.find(item => item.quote.selection_id === proposal.selection_id) : null;
+        // The answer stands here, by the field: at the top of the page nobody would see it.
+        const ask = card('story', 'Своими словами', '', intro, free.node, freeNote ? status(freeNote) : null,
+            asking ? null : kit.row(button('Предложить действие', () => askHost(free.input.value))));
+        const row = proposal?.free ? choiceList().find(item => item.quote.selection_id === proposal.selection_id) : null;
         const understood = row ? card('vial', 'Ведущий понял так', '', put(el('div', 'ncase-acts one'),
-            actTile(row, row.npc_title || row.label, {face: row.npc_character_id || null, sub: plural(Number(row.quote.cost) || 0, 'действие', 'действия', 'действий')})),
-            el('p', 'nc-muted', 'Если ведущий не поймёт, он скажет: «Уточни действие: выбери одну из доступных кнопок. Пока ничего не потрачено».')) : null;
+            actTile(row, row.npc_title || deed(row), {face: row.npc_character_id || null, full: deed(row), sign: {move: 'door', pin: 'papers'}[row.quote.kind] || GROUP_SIGN[row.quote.kind] || 'eye',
+                sub: [row.npc_title ? row.label : '', Number(row.quote.cost) ? plural(Number(row.quote.cost), 'действие', 'действия', 'действий') : 'без траты действий'].filter(Boolean).join(' · ')})),
+            el('p', 'nc-muted', 'Не то? Нажми «Отмена» и напиши точнее. Пока ты не подтвердишь, ничего не тратится.')) : null;
         return [ask, understood];
     }
     // A removed player: one free action per window (MANOR_MODULES_V2 §9). Everything offered comes from the menu.
@@ -1570,7 +1602,7 @@ function open(options) {
         const {key, item, line, mark} = entry, claim = item.kind === 'claim', art = assets.get(item.art?.asset_id);
         const pic = art ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'sign'), icon(claim ? 'story' : 'lens'));
         const title = item.title || (claim ? 'Утверждение' : 'Улика');
-        const tile = put(el('button', `ncase-evi-tile${claim ? ' claim' : ''}`), put(el('span', 'pic'), pic, mark ? el('span', 'mark', mark) : null),
+        const tile = put(el('button', `ncase-evi-tile${claim ? ' claim' : ''}`), put(el('span', 'pic'), pic, mark ? el('span', 'ncase-evi-flag', mark) : null),
             el('span', 'nm', title), line ? el('span', 'sub', line) : null);
         tile.type = 'button'; tile.setAttribute('aria-haspopup', 'dialog'); tile.setAttribute('aria-label', `Открыть: ${title}`);
         tile.addEventListener('click', () => openSheet(key));

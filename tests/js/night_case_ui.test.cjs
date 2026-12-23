@@ -187,6 +187,9 @@ test('new case defaults to the device IANA zone, filters all supplied zones and 
     fixture.handle.close();
 });
 
+// A case led by the AI host, on a server that can read free words.
+const HOSTED = {status: 'ai', model_label: 'model', own_words: true};
+const FREE_BOOT = {enabled: true, cases: [], viewer_account_id: VIEWER, capabilities: {free_intent: true, ai_narrator: true}};
 function view() {
     return {game_id: 'game', mode: 'night_case', server_now: '2026-11-16T10:00:00Z', runtime_status: 'running',
         public: {clock: {window_idx: 1, window_seq: 1, phase: 'investigation'}, locations: [{id: 'library', name: 'Библиотека', body: {text: 'Пахнет старой бумагой.'}}], players: [], npcs: [], board: []},
@@ -321,8 +324,9 @@ test('profile change is detected while an old private form keeps focus', async (
 test('focused same-view probes preserve exact draft nodes on success and 503 but still detect ACL loss on resume', async () => {
     let status = 200;
     const fixture = controller(view(), async url => {
+        if (url.endsWith('/ai')) return HOSTED;
         if (url.includes('/view') && status !== 200) { const error = new Error(); error.status = status; throw error; }
-    }, {bootstrap: {enabled: true, cases: [], viewer_account_id: VIEWER, capabilities: {free_intent: true}}});
+    }, {bootstrap: FREE_BOOT});
     await settle();
     const input = find(fixture.host, node => node.attrs?.['aria-label'] === 'Что ты хочешь сделать?');
     input.value = 'UNSENT_PRIVATE_DRAFT'; fixture.doc.activeElement = {tagName: 'TEXTAREA'};
@@ -606,6 +610,57 @@ test('publish buttons name the evidence in the sheet, a second publication is on
     assert.ok(mine, 'own line is on the right');
     assert.match(mine.textContent, /ты/);
     assert.match(mine.textContent, /Привет/);
+    fixture.handle.close();
+});
+
+test('own words are offered only in a case whose AI host answers this player', async () => {
+    const shown = async status => {
+        const fixture = controller(view(), url => url.endsWith('/ai') ? status : undefined, {bootstrap: FREE_BOOT}); await settle();
+        const seen = Boolean(byText(fixture.host, 'Предложить действие')); fixture.handle.close(); return seen;
+    };
+    assert.equal(await shown(HOSTED), true);
+    assert.equal(await shown({status: 'authored', model_label: null}), false, 'a case without AI promises no host');
+    assert.equal(await shown({status: 'fallback', model_label: null}), false);
+    assert.equal(await shown({...HOSTED, own_words: false}), false, 'the key of the starter does not work for the others');
+});
+
+test('own words: the host names what it understood, whatever kind of action it is, or asks to clarify', async () => {
+    const quote = (kind, params, cost) => ({kind, params, selection_id: `pick-${kind}`, cost});
+    const state = view(); state.public.locations.push({id: 'hall', name: 'Парадный зал'});
+    state.self.observations = [{observation_id: 'ash', title: 'Тёплый пепел', kind: 'proof'}];
+    state.menu = [{kind: 'choice', label: 'Осмотреть стол', quote: quote('act', {action_id: 'inspect_desk'}, 1)},
+        {kind: 'choice', label: 'Парадный зал', quote: quote('move', {location: 'hall'}, 1)},
+        {kind: 'choice', label: 'Опубликовать улику', quote: quote('pin', {observation_id: 'ash'}, 0)},
+        {kind: 'choice', label: 'Что было ночью?', npc_title: 'Дворецкий', npc_character_id: 'butler', quote: quote('talk', {dialogue_id: 'd'}, 1)}];
+    let answer;
+    const fixture = controller(state, (url, init) => url.endsWith('/ai') ? HOSTED : url.endsWith('/intent') && init.body.text ? answer : undefined, {bootstrap: FREE_BOOT});
+    await settle();
+    const say = async (words, reply) => {
+        answer = reply;
+        const box = find(fixture.host, node => node.attrs?.['aria-label'] === 'Что ты хочешь сделать?'); box.value = words; box.events.input();
+        await byText(fixture.host, 'Предложить действие').click(); await settle();
+        return fixture.host.textContent;
+    };
+    const proposal = kind => ({kind: 'proposal', proposal: {proposal_id: `saved-${kind}`, selection_id: `pick-${kind}`, cost: kind === 'pin' ? 0 : 1}});
+    for (const [kind, name] of [['act', 'Осмотреть стол'], ['move', 'Перейти: Парадный зал'], ['pin', 'На доску: Тёплый пепел'], ['talk', 'Что было ночью? · Дворецкий']]) {
+        const text = await say('хочу', proposal(kind));
+        assert.match(text, /Ведущий понял так/, kind);
+        assert.ok(text.includes(`Предложенное действие: ${name}`), `${kind}: ${name}`);
+        await byText(fixture.host, 'Отмена').click(); await settle();
+    }
+    let text = await say('спеть', {kind: 'clarification', code: 'choose_available_action'});
+    assert.match(text, /Ведущий не понял/); assert.doesNotMatch(text, /Ведущий понял так/);
+    // The host is telling a story: the same request waits for it, and the player sees that it is being read.
+    const asked = () => fixture.calls.filter(call => call.url.endsWith('/intent'));
+    const before = asked().length;
+    answer = {kind: 'clarification', code: 'intent_pending'};
+    const waiting = byText(fixture.host, 'Предложить действие').click(); await settle();
+    assert.match(fixture.host.textContent, /Ведущий читает/);
+    assert.equal(byText(fixture.host, 'Предложить действие'), undefined, 'one question at a time');
+    answer = proposal('act'); await waiting; await settle();
+    assert.match(fixture.host.textContent, /Ведущий понял так/);
+    assert.equal(asked().length, before + 2);
+    assert.equal(new Set(asked().slice(before).map(call => call.body.request_id)).size, 1, 'the wait does not become a second request');
     fixture.handle.close();
 });
 

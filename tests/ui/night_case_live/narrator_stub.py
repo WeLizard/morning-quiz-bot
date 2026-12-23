@@ -3,7 +3,7 @@
     .venv-local/Scripts/python tests/ui/night_case_live/narrator_stub.py [--delay 1.5]
 
 It returns the given facts as a story, marked «[стенд]», so a text that passed through the whole AI path is easy to
-tell from the authored one. Every request (template, facts, size) is written to HOME/narrator_requests.jsonl: that is
+tell from the authored one. «Своими словами» it matches to an action by common words. Every request (template, facts, size) is written to HOME/narrator_requests.jsonl: that is
 the exact material a real model receives, and the measure of what a week of play costs.
 """
 import argparse
@@ -20,7 +20,21 @@ import stand  # noqa: E402
 PREFIX = re.compile(r'^\[[^\]]*\] ?')
 
 
+def stems(text):
+    return {word[:5] for word in re.findall(r'[а-яё]{4,}', text.lower())}
+
+
+def choose(payload):
+    """Free words of a player: the one action that shares the most word stems with them, or "none" on a tie or no match."""
+    said = stems(payload['text'])
+    scores = sorted(((len(said & stems(item['label'])), item['selection_id']) for item in payload['choices']), reverse=True)
+    clear = scores and scores[0][0] and (len(scores) == 1 or scores[0][0] > scores[1][0])
+    return {'request_token': payload['request_token'], 'kind': payload['kind'], 'selection_id': scores[0][1] if clear else 'none'}
+
+
 def answer(payload):
+    if payload['kind'] == 'intent_selection':
+        return choose(payload)
     facts = [PREFIX.sub('', fact) for fact in payload.get('facts', []) if re.match(r'\[[rc][0-9]{2};', fact)]
     text = '[стенд] ' + ' '.join(fact for fact in facts if fact)
     return {'request_token': payload['request_token'], 'kind': payload['kind'], 'text': text[:3000],

@@ -18,7 +18,7 @@
     };
     const REQUEST = {pending: 'ждёт решения', approved: 'одобрен', denied: 'отказ', expired: 'истёк', cancelled: 'отменён', superseded: 'заменён'};
     const BINDING = {active: 'активна', revoked: 'отозвана', expired: 'истекла', closed: 'закрыта', superseded: 'заменена'};
-    const FIELD = {organization_id: 'Organization ID', project_id: 'Project ID', workspace_id: 'Workspace ID', folder_id: 'Folder ID', scope: 'Scope'};
+    const FIELD = {organization_id: 'Organization ID', project_id: 'Project ID', workspace_id: 'Workspace ID', folder_id: 'ID каталога (Folder ID)', scope: 'Scope'};
     // Why a trial answer would not be shown in a party; the key is the server code or the HTTP status of the provider.
     const TRIAL = {
         402: 'На счёте провайдера нет денег.', 401: 'Ключ не подошёл.',
@@ -251,15 +251,15 @@
             return box;
         };
         return table(['Модель', 'Ключ', 'Состояние', ''], state.profiles.map((item) => cells([
-            named(item), item.masked_key || 'нет', MODE(item),
+            named(item), item.available ? item.masked_key || 'нет' : '—', MODE(item),
             actions(
                 ...(item.available ? [button('Проверить', 'btn-secondary', () => trial(item))] : []),
                 ...(item.is_default ? [button('Только по запросам', 'btn-secondary', () => lead(item, false))]
                     : item.available ? [button('Сделать ведущим', 'btn-primary', () => lead(item, true))] : []),
-                button(item.enabled ? 'Выключить' : 'Включить', 'btn-secondary', async () => {
+                ...(item.available || item.enabled ? [button(item.enabled ? 'Выключить' : 'Включить', 'btn-secondary', async () => {
                     await api(`/profiles/${item.profile_id}/enabled`, {enabled: !item.enabled, client_request_id: requestId()});
                     await load();
-                }),
+                })] : []),
                 button('Изменить', 'btn-secondary', async () => {
                     state.editing = item;
                     const box = document.getElementById('nightAiForm');

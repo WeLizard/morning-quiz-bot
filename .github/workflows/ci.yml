@@ -90,14 +90,18 @@ jobs:
             --format cyclonedx-json --output .local/acceptance/runtime-sbom.json
 
       - name: Verify database migrations
+        # A new CVE fails the audit above and the whole job, but must not silence the tests (2026-12-20 to 23).
+        if: ${{ !cancelled() }}
         run: |
           python -m alembic upgrade head
           python -m alembic check
 
       - name: Verify reproducible Alchemy build
+        if: ${{ !cancelled() }}
         run: python scripts/check_alchemy_build.py
 
       - name: Run Python and PostgreSQL tests
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p .local/acceptance
           python -m pytest -q --disable-warnings -rfE --tb=line \

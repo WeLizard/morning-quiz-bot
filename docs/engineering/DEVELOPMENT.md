@@ -146,6 +146,9 @@ pwsh -File scripts/Test-LocalMilestone.ps1
 Запасной порт нужен потому, что Windows (Hyper-V/WSL) резервирует диапазон с 55433
 (`netsh int ipv4 show excludedportrange protocol=tcp`). Тестовая защита пускает только
 эти два loopback-порта (`tests/local_database.LOOPBACK_PORTS`).
+Тестам «Ночного города» (`tests/test_night_*_postgres.py`) нужен свой сервер на `127.0.0.1:55434`, иначе они молча
+пропускаются: скрипт сам поднимает его, когда в путях есть `test_night_*`, и включает тесты ведущего-ИИ, которые в CI
+не идут. `--jobs 3` делит файлы на три процесса на одном одноразовом сервере.
 
 `Test-LocalMilestone.ps1` собирает образ, пересоздаёт только `morning_quiz_test`, применяет миграции,
 выполняет Alembic check, pytest и проверки backup/restore согласно конфигурации.

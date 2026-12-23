@@ -4,9 +4,11 @@ import copy
 import os
 import unittest
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
+from alembic.script import ScriptDirectory
 from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError
 
@@ -41,7 +43,9 @@ class NightAIControlPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.receipts = ReceiptFingerprinter(KeyRing('stable', {'stable': b'h' * 32}))
         self.settings = {'preset': 'openai', 'model_id': 'synthetic-model'}
         async with self.db.transaction() as session:
-            self.assertEqual(await session.scalar(text('SELECT version_num FROM alembic_version')), '20261116_0049')
+            version = await session.scalar(text('SELECT version_num FROM alembic_version'))
+        # The newest migration, not a pinned one: a pin made these tests fail for a month unnoticed.
+        self.assertEqual(version, ScriptDirectory(str(Path(__file__).resolve().parents[1] / 'alembic')).get_current_head())
 
     async def asyncTearDown(self):
         async with self.db.transaction() as session:

@@ -10,7 +10,17 @@ test then works in its own throwaway schema). This script provides that database
 
     py -3 scripts/farm_pg_tests.py                       # tests/test_farm_*.py
     py -3 scripts/farm_pg_tests.py tests/test_farm_village_construction.py -k tavern
+
+The Night City tests (tests/test_night_*.py) never touch the shared server: their own guard
+(tests/night_case_test_database.py) wants a server of their own on 127.0.0.1:55434, and without it they skip in silence.
+When the paths name them, the disposable container is started there and the opt-in AI host tests are switched on:
+
+    py -3 scripts/farm_pg_tests.py tests/test_night_case_nudges_postgres.py
+
+``--jobs N`` runs the test files in N pytest processes on one disposable server. tests/conftest.py rebuilds the database
+at the start of every pytest, so here it is migrated once and the rebuild is off (MQB_TEST_DB_RESET=0).
 """
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import socket
@@ -20,6 +30,7 @@ import time
 import uuid
 
 HOST, SHARED, SPARE = '127.0.0.1', 55433, 54433     # tests/local_database.LOOPBACK_PORTS
+NIGHT = 55434                                       # tests/night_case_test_database.py
 USER, PASSWORD, DB = 'mqb_dev', 'local-development-only', 'morning_quiz_test'
 IMAGE = 'postgres:17-alpine'
 
@@ -47,18 +58,40 @@ def start(port):
     raise SystemExit('PostgreSQL did not become ready in 60 s')
 
 
+def run_tests(args, paths, jobs, env):
+    """pytest over the paths; with several jobs the files are dealt out in turn. 5 = a part had nothing to run."""
+    command = [sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider']
+    if jobs < 2 or len(paths) < 2:
+        return subprocess.run([*command, *args], env=env).returncode
+    options = [a for a in args if a not in paths]
+    parts = [subprocess.Popen([*command, *paths[i::jobs], *options], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, encoding='utf-8') for i in range(min(jobs, len(paths)))]
+    with ThreadPoolExecutor(len(parts)) as pool:     # every pipe is read at once: a full one would stop its pytest
+        outputs = list(pool.map(lambda part: part.communicate()[0], parts))
+    print('\n'.join(outputs))
+    codes = [part.returncode for part in parts]
+    return max((code for code in codes if code not in (0, 5)), default=5 if set(codes) == {5} else 0)
+
+
 def main(argv):
+    jobs = 1
+    if '--jobs' in argv:
+        at = argv.index('--jobs')
+        jobs, argv = int(argv[at + 1]), [*argv[:at], *argv[at + 2:]]
     # a test path is a positional argument that names an existing file or folder (node ids: file::test);
     # values of options such as `-p no:cacheprovider` or `-k name` are not paths
     paths = [a for a in argv if not a.startswith('-') and Path(a.split('::')[0]).exists()]
-    args = argv if paths else [*sorted(str(p) for p in Path('tests').glob('test_farm_*.py')), *argv]
+    if not paths:
+        paths = sorted(str(p) for p in Path('tests').glob('test_farm_*.py'))
+        argv = [*paths, *argv]
+    night = any(Path(a.split('::')[0]).name.startswith('test_night_') for a in paths)
     name, port = None, SHARED
-    if listening(SHARED):
+    if not night and jobs == 1 and listening(SHARED):
         print(f'using the PostgreSQL already on {HOST}:{SHARED}')
     else:
-        port = SPARE      # 55433 is often inside a Windows reserved port range; the spare port is not
+        port = NIGHT if night else SPARE      # 55433 is often inside a Windows reserved port range; these are not
         if listening(port):
-            raise SystemExit(f'{HOST}:{port} is busy; stop what holds it or start the shared PostgreSQL on {SHARED}')
+            raise SystemExit(f'{HOST}:{port} is busy; stop what holds it: these tests need a server of their own there')
         name = start(port)
         print(f'disposable PostgreSQL {name} on {HOST}:{port}')
     url = f'postgresql+asyncpg://{USER}:{PASSWORD}@{HOST}:{port}/{DB}'
@@ -66,7 +99,13 @@ def main(argv):
                BOT_TOKEN='', OPENROUTER_API_KEY='', SENTRY_DSN='', PYTHON_DOTENV_DISABLED='1', PYTHONIOENCODING='utf-8',
                PTB_TIMEDELTA='1', ADMIN_ALLOWED_HOSTS='localhost,127.0.0.1,::1')
     try:
-        return subprocess.run([sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider', *args], env=env).returncode
+        if night:
+            env.update(NIGHT_CASE_TEST_DATABASE_URL=url, NIGHT_AI_CONTROL_TESTS='1', NIGHT_AI_ORCHESTRATION_TESTS='1',
+                       NIGHT_AI_MIGRATION_TESTS='1')
+        if jobs > 1:
+            subprocess.run([sys.executable, '-m', 'alembic', 'upgrade', 'head'], env=env, check=True, capture_output=True)
+            env['MQB_TEST_DB_RESET'] = '0'
+        return run_tests(argv, paths, jobs, env)
     finally:
         if name:
             docker('rm', '-f', name, check=False)

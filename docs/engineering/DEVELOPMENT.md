@@ -162,6 +162,10 @@ Dev-контейнер и CI ставят Python-набор из `requirements-l
 CycloneDX SBOM вместе с JUnit-отчётом тестов на 14 дней. Обновляй lock через
 `uv pip compile --generate-hashes --python-version 3.13 -o requirements-local-lock.txt
 requirements-local-test.txt`.
+Аудит пропускает ровно одну уязвимость, GHSA-rr9w-vmjp-9cg9 в `ImageMath` из Pillow (решение владельца проекта,
+2026-12-23): проект эту функцию не вызывает, а выпущенной версии без ошибки ещё нет, исправление ждём в 13.1.0
+(срок у авторов — 2027-01-02). Когда она выйдет, обнови Pillow в `requirements-local-test.txt` и lock;
+`tests/test_dependency_lock.py` тогда потребует убрать исключение, а до того не даёт начать пользоваться `ImageMath`.
 Тестовая БД герметична: в начале каждого прогона pytest (`tests/conftest.py`, фикстура 
 `_fresh_test_database`) схема `public` одноразовой `morning_quiz_test` (пользователь `mqb_dev`, 
 loopback или `postgres`) пересоздаётся и мигрируется до `head`, утёкшие схемы 

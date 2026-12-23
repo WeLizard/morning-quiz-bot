@@ -77,16 +77,19 @@ jobs:
       - name: Install hash-verified Python dependencies
         run: python -m pip install --no-cache-dir --require-hashes -r requirements-local-lock.txt
 
+      # GHSA-rr9w-vmjp-9cg9: a crash in Pillow's ImageMath, which this project never calls. No released Pillow is free
+      # of it; the fix is merged for 13.1.0. Owner's decision of 2026-12-23, for this one finding only:
+      # tests/test_dependency_lock.py keeps ImageMath out and demands these two flags back with the next Pillow.
       - name: Audit locked dev/test environment and generate SBOM
         run: |
           mkdir -p .local/acceptance
-          python -m pip_audit --local --vulnerability-service osv \
+          python -m pip_audit --local --vulnerability-service osv --ignore-vuln GHSA-rr9w-vmjp-9cg9 \
             --format cyclonedx-json --output .local/acceptance/dev-sbom.json
 
       - name: Audit runtime manifest and generate SBOM
         if: always()
         run: |
-          python -m pip_audit --vulnerability-service osv --requirement requirements.txt \
+          python -m pip_audit --vulnerability-service osv --ignore-vuln GHSA-rr9w-vmjp-9cg9 --requirement requirements.txt \
             --format cyclonedx-json --output .local/acceptance/runtime-sbom.json
 
       - name: Verify database migrations

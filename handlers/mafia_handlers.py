@@ -44,7 +44,8 @@ NIGHT_NUDGE_LINES = {
 # Added to the 'window' line of a player who missed the last windows (application/night_case_nudges.py absence).
 NIGHT_ABSENCE_LINES = {
     'fog': 'Прошлое окно прошло без тебя. Пропустишь и это — твой герой пропадёт из виду, пока ты не вернёшься.',
-    'hidden': 'Твой герой пропал из виду: два окна прошли без тебя. Зайди в дело — и он вернётся.',
+    'hidden': 'Твой герой пропал из виду: тебя давно не было. Зайди в дело — и он вернётся. Так можно в любой день до развязки.',
+    # Only in parties started before 2026-12-23: by their rule four missed windows give the hero to the host.
     'last': '⚠️ Это последнее окно, когда ещё можно вернуться. Не зайдёшь — героя насовсем заберёт ведущий.',
 }
 

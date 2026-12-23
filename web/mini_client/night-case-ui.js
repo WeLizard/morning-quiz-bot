@@ -986,8 +986,8 @@ function open(options) {
         try { return new Intl.DateTimeFormat('en', {timeZone: zone, timeZoneName: 'shortOffset'}).formatToParts(new Date()).find(part => part.type === 'timeZoneName')?.value || ''; }
         catch { return ''; }
     }
-    // What missed windows cost (domain/night_case_state.py RULE_DEFAULTS: afk_fog_windows 2, afk_depart_windows 4).
-    const ABSENCE_RULE = 'Заглядывай в дело хотя бы раз в сутки. Пропустишь два окна подряд — твой герой пропадёт из виду, пока ты не вернёшься. Пропустишь четыре — героя насовсем заберёт ведущий.';
+    // What missed windows cost (domain/night_case_state.py RULE_DEFAULTS: afk_fog_windows 2, afk_depart_windows 0 — never).
+    const ABSENCE_RULE = 'Заглядывай в дело хотя бы раз в сутки. Пропустишь два окна подряд — твой герой пропадёт из виду, пока ты не вернёшься. Вернуться можно в любой день до развязки.';
     function windowsCard(data) {
         const slots = arr(data.windows?.slots), count = Number(data.windows?.count) || 14, zone = text(data.timezone) || 'UTC', offset = zoneOffset(zone);
         const when = slots.length === 2 ? `Утро в ${slots[0]}, вечер в ${slots[1]}` : slots.length ? `Окна открываются в ${slots.join(', ')}` : 'Окна открываются утром и вечером';

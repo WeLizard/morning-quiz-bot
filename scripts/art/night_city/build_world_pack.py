@@ -36,11 +36,11 @@ CANON = ROOT / 'docs/tasks/night_city/worlds/canon'
 TIMES = ['morning', 'day', 'evening', 'night']
 PREVIEW_WORLDS = ['manor_lake', 'neon_city', 'circus']
 SCHEMA = 'nc-world-pack/1'
-MANOR_CASE_CANONICAL_SHA256 = '58d436ac56b17bd9107892fa92ab7f420076c9da87c9fe6189ec1c653f137e4f'
+MANOR_CASE_CANONICAL_SHA256 = '31e4c440f01e2813bd5baa1c28fbe3f83dc521800c07f55c63d257dc1a454262'
 MANOR_LOOKS = 20                                  # extra appearance portraits from characters_variants/
 MANOR_SCENES = 10                                 # public scenes from scenes_events/: 6 case events, 4 turning scenes
 MANOR_SEALED = 5                                  # per-variant finales: withheld from the pack until the final
-MANOR_CASE_VERSION = 6
+MANOR_CASE_VERSION = 7
 # Case item -> source picture under the style pack (MANOR_V5_PLOT.md section 4). Every authored item has one.
 MANOR_ITEM_SOURCES = {
     'service_key': 'items/i_S1_06_tagged_key.png', 'housekeeper_keys': 'items/i_S1_03_key_ring.png',
@@ -1000,6 +1000,45 @@ def publish_immutable_manor_assets(assets_out, packs_root, report_out, compare_a
     return manifest_sha
 
 
+def rebind_case_art(from_hash, packs_root, sealed_out=SEALED_DIR):
+    """Bind the pinned case to the pack of an earlier version whose pictures it still uses (only the text changed).
+
+    No picture is written and no private report is needed: every byte of the pack and of the sealed finales is
+    checked by its own hash, and the case must ask for exactly the same pictures with the same alt text."""
+    sealed_dir = Path(sealed_out)
+    if not re.fullmatch(r'[0-9a-f]{64}', from_hash):
+        raise SystemExit('--rebind-from needs the full content hash of the earlier case version')
+    pointer_path = sealed_dir / f'case-{from_hash}.json'
+    if not pointer_path.is_file():
+        raise SystemExit(f'the earlier case version has no published pack: {pointer_path}')
+    pointer = json.loads(pointer_path.read_text(encoding='utf-8'))
+    manifest_sha = pointer['manifest_sha256']
+    index = json.loads((sealed_dir / f'pack-{manifest_sha}-case-{from_hash}.json').read_text(encoding='utf-8'))
+    case_path = ROOT / 'content/night_city/manor_lake.case.json'
+    refs, case_hash = case_art_refs(case_path)
+    case = json.loads(case_path.read_text(encoding='utf-8'))
+    if any(row[key] != value for row in (pointer, index)
+           for key, value in (('world', 'manor_lake'), ('style_pack', case['meta']['style_pack']))):
+        raise SystemExit('the earlier pack belongs to another world or style')
+
+    directory = Path(packs_root) / manifest_sha
+    manifest_bytes = (directory / 'assets.json').read_bytes()
+    if hashlib.sha256(manifest_bytes).hexdigest() != manifest_sha:
+        raise SystemExit(f'pack manifest does not match its address: {directory}')
+    manifest = json.loads(manifest_bytes.decode('utf-8'))
+    verify_immutable_pack(directory, manifest_bytes, manifest['files'])
+    if {asset_id: ref['alt'] for asset_id, ref in refs.items()} != \
+            {asset_id: entry['alt'] for asset_id, entry in manifest['assets'].items()}:
+        raise SystemExit('the case asks for other pictures or alt text; publish a new pack with --immutable-only')
+    finales = {(entry.get('art') or {}).get('asset_id') for group in SEALED_GROUPS for entry in case.get(group, [])}
+    if finales != set(index['sealed']) or len(finales) != MANOR_SEALED:
+        raise SystemExit('the case has other sealed finales; publish a new pack with --immutable-only')
+    write_pack_index(sealed_dir, world='manor_lake', style_pack=case['meta']['style_pack'], case_hash=case_hash,
+                     manifest_sha=manifest_sha, sealed=index['sealed'])
+    print(f'case {case_hash} bound to the pack of {from_hash[:8]}: sha256={manifest_sha} files={len(manifest["files"])}')
+    return manifest_sha
+
+
 def inventory(config, out_root):
     defaults = config['defaults']
     rows = []
@@ -1050,6 +1089,8 @@ def main():
     parser.add_argument('--out', default=str(ROOT / '.local/night-city-packs/worlds'))
     parser.add_argument('--assets-only', action='store_true', help='build only the Manor Lake H asset manifest and WebPs')
     parser.add_argument('--immutable-only', action='store_true', help='publish a content-addressed pack from existing Manor Lake WebPs')
+    parser.add_argument('--rebind-from', metavar='CASE_HASH', help='the case text changed, its pictures did not: '
+                        'bind the pinned case to the pack of this earlier version')
     parser.add_argument('--assets-out', default=str(ROOT / 'web/mini_client/night/worlds/manor_lake'))
     parser.add_argument('--immutable-out', default=str(ROOT / 'web/mini_client/night/packs'))
     parser.add_argument('--compare-assets', help='optional legacy WebP directory for a private byte comparison')
@@ -1058,6 +1099,12 @@ def main():
     args = parser.parse_args()
     config = json.loads((HERE / 'worlds.json').read_text(encoding='utf-8'))
     out_root = Path(args.out)
+    if args.rebind_from:
+        if args.immutable_only or args.assets_only or args.worlds or args.all or args.inventory or args.places \
+                or args.report_out or args.compare_assets:
+            parser.error('--rebind-from is standalone; do not combine it with build options')
+        rebind_case_art(args.rebind_from, args.immutable_out, args.sealed_out)
+        return
     if args.immutable_only:
         if args.assets_only or args.worlds or args.all or args.inventory or args.places:
             parser.error('--immutable-only is standalone; do not combine it with other build options')

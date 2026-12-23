@@ -17,7 +17,7 @@ SCHEMA = ROOT / 'scripts/art/night_city/assets_manifest.schema.json'
 IMMUTABLE_SCHEMA = ROOT / 'scripts/art/night_city/immutable_assets_manifest.schema.json'
 CASE = ROOT / 'content/night_city/manor_lake.case.json'
 ART = ROOT / 'docs/tasks/night_city/art_batch2/noir_print_a'
-PINNED_CASE_HASH = '58d436ac56b17bd9107892fa92ab7f420076c9da87c9fe6189ec1c653f137e4f'
+PINNED_CASE_HASH = '31e4c440f01e2813bd5baa1c28fbe3f83dc521800c07f55c63d257dc1a454262'
 
 
 def case_art_refs(groups=('characters', 'locations', 'scenes', 'items')):
@@ -275,7 +275,7 @@ class ManorAssetExportTests(unittest.TestCase):
     def test_pinned_case_version_and_hash(self):
         case = json.loads(CASE.read_text(encoding='utf-8'))
         canonical = json.dumps(case, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('utf-8')
-        self.assertEqual(case['meta']['version'], 6)
+        self.assertEqual(case['meta']['version'], 7)
         self.assertEqual(hashlib.sha256(canonical).hexdigest(), PINNED_CASE_HASH)
 
 
@@ -328,6 +328,81 @@ class ImmutableManifestPureContractTests(unittest.TestCase):
             manifest['files']['assets/portrait.webp'] = digest
             with self.subTest(digest=digest), self.assertRaises(ValidationError):
                 Draft202012Validator(self.schema).validate(manifest)
+
+
+
+class RebindTests(unittest.TestCase):
+    """A new case version with the same pictures takes the pack of the earlier one; needs no raw art."""
+    EARLIER = 'a' * 64
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='mqb-manor-rebind-')
+        self.addCleanup(temp.cleanup)
+        self.packs, self.sealed = Path(temp.name) / 'packs', Path(temp.name) / 'sealed'
+        self.sealed.mkdir()
+        self.style = json.loads(CASE.read_text(encoding='utf-8'))['meta']['style_pack']
+        self.finales = {}
+        for asset_id in case_art_refs(('variants',)):
+            data = asset_id.encode()
+            self.finales[asset_id] = hashlib.sha256(data).hexdigest()
+            (self.sealed / f'{self.finales[asset_id]}.webp').write_bytes(data)
+        self.publish({asset_id: ref['alt'] for asset_id, ref in case_art_refs().items()}, self.finales)
+
+    def publish(self, alts, finales):
+        """A small pack in the published format: one stand-in picture per asset."""
+        data = {f'assets/{asset_id}.webp': asset_id.encode() for asset_id in alts}
+        manifest = json.dumps({'schema': 'nc-assets/2', 'world': 'manor_lake',
+                               'files': {name: hashlib.sha256(body).hexdigest() for name, body in data.items()},
+                               'assets': {asset_id: {'url': f'assets/{asset_id}.webp', 'alt': alt} for asset_id, alt in alts.items()}},
+                              ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+        self.manifest_sha = hashlib.sha256(manifest).hexdigest()
+        self.pack = self.packs / self.manifest_sha
+        (self.pack / 'assets').mkdir(parents=True)
+        (self.pack / 'assets.json').write_bytes(manifest)
+        for name, body in data.items():
+            (self.pack / name).write_bytes(body)
+        common = {'world': 'manor_lake', 'style_pack': self.style, 'case_content_hash': self.EARLIER,
+                  'manifest_sha256': self.manifest_sha}
+        (self.sealed / f'case-{self.EARLIER}.json').write_text(json.dumps({'schema': 'nc-case-art/1', **common}), encoding='utf-8')
+        (self.sealed / f'pack-{self.manifest_sha}-case-{self.EARLIER}.json').write_text(
+            json.dumps({'schema': 'nc-pack-index/1', **common, 'sealed': finales}), encoding='utf-8')
+
+    def rebind(self, earlier=EARLIER):
+        return subprocess.run([sys.executable, '-I', str(BUILDER), '--rebind-from', earlier, '--immutable-out', str(self.packs),
+                               '--sealed-out', str(self.sealed)], cwd=ROOT, capture_output=True, text=True)
+
+    def assertRefused(self, result):
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse((self.sealed / f'case-{PINNED_CASE_HASH}.json').exists())
+
+    def test_the_new_version_finds_the_same_pack_and_finales(self):
+        from application import night_art
+        for _ in range(2):  # repeating it changes nothing
+            result = self.rebind()
+            self.assertEqual(result.returncode, 0, result.stderr)
+        meta = json.loads(CASE.read_text(encoding='utf-8'))['meta']
+        for case_hash in (PINNED_CASE_HASH, self.EARLIER):
+            self.assertEqual(night_art.binding_for_case(meta, case_hash, self.sealed)['manifest_sha256'], self.manifest_sha)
+            self.assertEqual(night_art.sealed_pictures(self.manifest_sha, case_hash, self.sealed), self.finales)
+
+    def test_a_changed_picture_text_or_finale_needs_a_new_pack(self):
+        alts = {asset_id: ref['alt'] for asset_id, ref in case_art_refs().items()}
+        first = next(iter(alts))
+        for name, changed, finales in (
+                ('alt', {**alts, first: 'Другая подпись'}, self.finales),
+                ('missing', {key: alt for key, alt in alts.items() if key != first}, self.finales),
+                ('finale', alts, dict(list(self.finales.items())[1:]))):
+            with self.subTest(name):
+                if name == 'finale':
+                    shutil.rmtree(self.pack.parent)
+                self.publish(changed, finales)
+                self.assertRefused(self.rebind())
+
+    def test_damaged_bytes_and_unknown_versions_are_refused(self):
+        self.assertRefused(self.rebind('b' * 64))
+        self.assertRefused(self.rebind('not-a-hash'))
+        next((self.pack / 'assets').iterdir()).write_bytes(b'damaged')
+        self.assertRefused(self.rebind())
 
 
 if __name__ == '__main__':

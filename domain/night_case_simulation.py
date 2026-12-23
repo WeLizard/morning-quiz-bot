@@ -559,8 +559,8 @@ def find_witness(case, rules, composition_id, variant_id, *, seed, budget=None, 
                         if reason and reason != "unavailable": return _result(runner, "inconclusive", reason)
                 elif reason != "unavailable": return _result(runner, "inconclusive", reason)
         # Presence is a bounded once-per-window action. Every player at a cooperative table opens the case each window:
-        # a player the route has no work for would otherwise miss windows, fade into fog and leave the case
-        # (afk_depart_windows), and a table whose only investigators left ends «no_investigators» (rule П1, 2026-12-09).
+        # a player the route has no work for would otherwise miss windows and fade into fog, where a hero cannot vote
+        # (rule П1, 2026-12-09).
         doc = runner.transition.state.document()
         present = {"active"} if c["ruleset_ref"]["version"] == 1 else {"active", "fog"}
         for p in doc["players"]:

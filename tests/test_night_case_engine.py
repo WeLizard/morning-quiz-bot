@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from domain.night_case_engine import _initialize, start, step
-from domain.night_case_state import PlayerActor, SystemActor, decode_state, encode_state, rules_snapshot
+from domain.night_case_state import PlayerActor, RulesSnapshot, SystemActor, decode_state, encode_state, rules_snapshot
 from domain.night_case_v2_format import compile_v2, load_v2
 
 
@@ -14,9 +14,14 @@ FIXTURE = Path(__file__).parent / "fixtures" / "night_city" / "core_case_v2.json
 NOW = datetime(2026, 11, 15, 10, tzinfo=timezone.utc)
 
 
-def setup(count=4, variant="variant_a"):
+def earlier_rules():
+    """The rules a party was sealed with before 2026-12-23: four missed windows gave the hero to the host."""
+    return RulesSnapshot.from_document({**rules_snapshot("Europe/Berlin").document(), "afk_depart_windows": 4})
+
+
+def setup(count=4, variant="variant_a", rules=None):
     case = compile_v2(load_v2(FIXTURE.read_bytes()))
-    rules = rules_snapshot("Europe/Berlin")
+    rules = rules or rules_snapshot("Europe/Berlin")
     roster = {"players": [{"account_id": f"account{i}", "display_name": f"Player {i}"} for i in range(count)], "npc_name_pool": [f"NPC {i}" for i in range(20)]}
     transition = _initialize(case, rules, roster, game_id="testgame", seed=42, composition_id=f"players_{count:02d}", selected_variant_id=variant, now_utc=NOW)
     return case, rules, roster, transition
@@ -359,8 +364,35 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(final.state.final["code"], "forgotten")
         self.assertTrue(all(f["total_windows"] == 6 for f in final.state.final["reward_facts"]))
 
-    def test_individual_afk_four_departures_after_table_presence(self):
+    def test_a_missing_player_is_never_put_out_and_comes_back_on_any_day(self):
+        """Owner decision В19 (2026-12-23): missed windows hide the hero, they never take the seat away."""
         case, rules, _, t = setup()
+        actor, late = PlayerActor("account0"), PlayerActor("account1")
+        for idx in range(12):
+            opened = datetime.fromisoformat(t.state.clock["opened_at"].replace("Z", "+00:00"))
+            t = step(case, rules, t.state, actor, player_cmd(t.state, actor.account_id, "seen", command_id=f"seen{idx:04d}"), now_utc=opened)
+            t = tick(case, rules, t.state, command_id=f"advance{idx:02d}")
+        self.assertEqual(t.state.clock["window_idx"], 13)
+        self.assertEqual([p["status"] for p in t.state.players], ["active", "fog", "fog", "fog"])
+        self.assertEqual(t.state.players[1]["missed_windows"], 12)
+        self.assertFalse([n for n in t.state.npcs if n["origin"] == "former_player"])
+        self.assertEqual(decode_state(encode_state(t.state), case, rules).document(), t.state.document())
+        opened = datetime.fromisoformat(t.state.clock["opened_at"].replace("Z", "+00:00"))
+        t = step(case, rules, t.state, late, player_cmd(t.state, late.account_id, "seen", command_id="back0001"), now_utc=opened)
+        t = step(case, rules, t.state, late, player_cmd(t.state, late.account_id, "act", {"action_id": "inspect_desk"}, "back0002"), now_utc=opened)
+        self.assertTrue(t.receipt["accepted"], t.receipt)
+        self.assertEqual((t.state.players[1]["status"], t.state.players[1]["missed_windows"], t.state.players[1]["ap"]), ("active", 0, 2))
+
+    def test_only_known_earlier_values_of_the_rule_are_accepted(self):
+        document = rules_snapshot("Europe/Berlin").document()
+        self.assertEqual(document["afk_depart_windows"], 0)
+        self.assertEqual(earlier_rules().afk_depart_windows, 4)
+        for wrong in (1, 3, 5, 14, "4", True):
+            with self.assertRaises(ValueError): RulesSnapshot.from_document({**document, "afk_depart_windows": wrong})
+        with self.assertRaises(ValueError): RulesSnapshot.from_document({**document, "afk_fog_windows": 4})
+
+    def test_a_party_started_by_the_earlier_rule_plays_by_it_to_the_end(self):
+        case, rules, _, t = setup(rules=earlier_rules())
         actor = PlayerActor("account0")
         for idx in range(4):
             opened = datetime.fromisoformat(t.state.clock["opened_at"].replace("Z", "+00:00"))
@@ -668,11 +700,11 @@ class ModuleEngineTests(unittest.TestCase):
 PERSONAL_FIXTURE = FIXTURE.with_name("personal_case_v2.json")
 
 
-def personal_setup(mutate=None):
+def personal_setup(mutate=None, rules=None):
     c = json.loads(PERSONAL_FIXTURE.read_bytes())
     if mutate: mutate(c)
     case = compile_v2(load_v2(json.dumps(c).encode()))
-    rules = rules_snapshot("Europe/Berlin")
+    rules = rules or rules_snapshot("Europe/Berlin")
     roster = {"players": [{"account_id": f"account{i}", "display_name": f"Player {i}"} for i in range(4)], "npc_name_pool": [f"NPC {i}" for i in range(20)]}
     t = _initialize(case, rules, roster, game_id="personalgame", seed=42, composition_id="players_04", selected_variant_id="variant_a", now_utc=NOW)
     accounts = {p["character_id"]: p["account_id"] for p in t.state.players}
@@ -809,7 +841,7 @@ class PersonalEngineTests(unittest.TestCase):
         self.assertTrue(t.receipt["accepted"])
         self.assertEqual(next(e["payload"]["body"] for e in t.events if e["kind"] == "story_result"), case.document()["personal_tasks"]["commitments"][0]["document"])
         def scheduled(c): c["events"].append({"id": "scheduled_publication", "window": 6, "body": {"text": "archive", "mentions": []}, "effects": [{"kind": "grant_observation", "observation": "archive_copy", "audience": "public"}]})
-        case, rules, t, actors = personal_setup(scheduled)
+        case, rules, t, actors = personal_setup(scheduled, earlier_rules())
         t = personal_act(case, rules, t, actors, "person_01", "return_letter")
         for idx in range(5):
             for char in ("person_00", "person_02", "person_03"): t = module_play(case, rules, t, "seen", account=actors[char])

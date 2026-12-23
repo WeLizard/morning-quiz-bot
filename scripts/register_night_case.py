@@ -75,7 +75,8 @@ def check(path: Path) -> None:
     print(json.dumps({'case_id': case.case_id, 'version': case.case_version, 'content_hash': case.content_hash,
                       'art': binding}, ensure_ascii=False))
     if binding is None:
-        raise SystemExit('no art pack is bound to this content hash: run build_world_pack.py --immutable-only first')
+        raise SystemExit('no art pack is bound to this content hash: run build_world_pack.py first '
+                         '(--rebind-from when only the text changed, --immutable-only for new pictures)')
 
 
 def main(argv=None) -> int:

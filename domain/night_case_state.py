@@ -170,17 +170,21 @@ def _unique(rows, fields, label):
         seen.add(key)
 
 
+# afk_depart_windows 0: a seat is never taken away for missed windows. The hero drops out of sight and comes back with
+# the player on any day before the end; only «Покинуть дело» gives the hero up (owner decision В19, 2026-12-23).
 RULE_DEFAULTS = {
     "slots": ["09:00", "19:00"], "quiet_start": "23:00", "quiet_end": "08:00",
     "window_count": 14, "ap_per_window": 3, "move_cost": 1, "act_cost": 1, "talk_cost": 1,
     "early_min_seconds": 1800, "outage_extension_min_seconds": 3600,
     "outage_extension_max_seconds": 21600, "afk_notice_windows": 1,
-    "afk_fog_windows": 2, "afk_depart_windows": 4,
+    "afk_fog_windows": 2, "afk_depart_windows": 0,
     "freeze_after_idle_windows": 6, "forget_after_days": 14,
     "first_accusation_window": 3, "last_ordinary_accusation_window": 12,
     "accusations_per_player": 1, "final_hearing_window": 14,
     "support_policy": "strict_majority", "idle_policy": "table_idle_first",
 }
+# Values a party may have been sealed with before the current ones: it plays by them to its end.
+EARLIER_RULES = {"afk_depart_windows": (4,)}
 
 
 class _Snapshot:
@@ -230,7 +234,7 @@ class RulesSnapshot(_Snapshot):
                 _int(doc[key], key)
             elif type(expected) is str:
                 _str(doc[key], key)
-        if not allow_custom and any(type(doc[key]) is not type(expected) or doc[key] != expected for key, expected in RULE_DEFAULTS.items()):
+        if not allow_custom and any(type(doc[key]) is not type(expected) or doc[key] not in (expected, *EARLIER_RULES.get(key, ())) for key, expected in RULE_DEFAULTS.items()):
             raise ValueError("unsupported core rules")
         return cls(doc)
 

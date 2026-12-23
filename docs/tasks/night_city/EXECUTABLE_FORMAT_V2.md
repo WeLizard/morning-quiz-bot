@@ -636,7 +636,7 @@ pending cursor не уменьшается ради reward facts, иначе н�
  window_count:14,ap_per_window:3,move_cost:1,act_cost:1,talk_cost:1,
  early_min_seconds:1800,outage_extension_min_seconds:3600,
  outage_extension_max_seconds:21600,afk_notice_windows:1,afk_fog_windows:2,
- afk_depart_windows:4,freeze_after_idle_windows:6,forget_after_days:14,
+ afk_depart_windows:0,freeze_after_idle_windows:6,forget_after_days:14,
  first_accusation_window:3,last_ordinary_accusation_window:12,
  accusations_per_player:1,final_hearing_window:14,
  support_policy:"strict_majority",idle_policy:"table_idle_first"}
@@ -675,7 +675,9 @@ pending cursor не уменьшается ради reward facts, иначе н�
 - Presence — `seen` или любое принятое player действие, записанное в текущее окно;
   GET/project не меняет state. Missed counter увеличивается только на реально закрытом
   окне. 1 → адресное afk_notice при следующем фактическом открытии окна; 2 → fog;
-  4 → бывший PC/NPC при индивидуальном отсутствии. Напоминание не является window_digest;
+  дальше герой остаётся в fog и ждёт игрока до конца дела (`afk_depart_windows:0`, решение
+  владельца 2026-12-23). В партиях, запечатанных раньше с `afk_depart_windows:4`, 4 → бывший PC/NPC
+  («AFK4» ниже и в §5–§7 — только о них). Напоминание не является window_digest;
   его payload указывает пропущенное окно, envelope — открытое следующее, как в §5.
 - Если **ни один неушедший человек** не присутствовал в закрываемом окне, увеличивается
   `idle_windows`; любое закрытое окно с presence сбрасывает этот счётчик в 0.

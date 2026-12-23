@@ -82,7 +82,8 @@ class Game(Table):
         heroes = self.args.heroes.split(',') if self.args.heroes else [None] * len(self.players)
         for pl, hero in zip(self.players, heroes):
             if hero:
-                pl.lobby(self.game, 'seat', {'character_id': hero, 'look_id': None})
+                hero, _, look = hero.partition('/')
+                pl.lobby(self.game, 'seat', {'character_id': hero, 'look_id': look or None})
             if pl is not lead:
                 pl.lobby(self.game, 'ready', {'name': pl.name, 'address_form': pl.form, 'ready': True})
         self.report['game'] = self.game
@@ -433,7 +434,8 @@ def main(argv=None):
     sub = parser.add_subparsers(dest='command', required=True)
     play = sub.add_parser('play')
     play.add_argument('--players', type=int, default=4)
-    play.add_argument('--heroes', help='comma-separated heroes in player order; default: every player takes any seat')
+    play.add_argument('--heroes', help='comma-separated heroes in player order, hero/look for a chosen look (doctor/f61); '
+                                         'default: every player takes any seat')
     play.add_argument('--solve', action='store_true', help='read the sealed variant and accuse the culprit')
     play.add_argument('--wrong-accusation', action='store_true', help='first send an innocent seated hero off (screen 15)')
     play.add_argument('--goals', help='comma-separated action ids the table makes first, e.g. act_return_letter (screen 23)')

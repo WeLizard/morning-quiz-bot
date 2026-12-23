@@ -8,7 +8,7 @@ from pathlib import Path
 # The mini app's own health check: the worker asks it before applying deadlines. Port 8081 is where the mini app
 # runs (docs/DEPLOYMENT.md); 8000 is the admin panel.
 READINESS_URL = 'http://127.0.0.1:8081/healthz'
-MANOR_HASH = '58d436ac56b17bd9107892fa92ab7f420076c9da87c9fe6189ec1c653f137e4f'
+MANOR_HASH = '31e4c440f01e2813bd5baa1c28fbe3f83dc521800c07f55c63d257dc1a454262'
 
 
 def _flag(env, key):

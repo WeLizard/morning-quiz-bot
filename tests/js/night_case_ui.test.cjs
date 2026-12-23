@@ -516,8 +516,9 @@ test('the missed-windows rule is told in the feed, in the rules and in the lobby
     const {source} = require('./night_case_harness.cjs');
     const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../domain/night_case_state.py'), 'utf8');
     // The words name the numbers of the rules: change both together.
-    assert.match(rules, /"afk_fog_windows": 2, "afk_depart_windows": 4/);
-    assert.match(source, /ABSENCE_RULE = '[^']*два окна подряд[^']*четыре/);
+    assert.match(rules, /"afk_fog_windows": 2, "afk_depart_windows": 0/);
+    assert.match(source, /ABSENCE_RULE = '[^']*два окна подряд[^']*Вернуться можно в любой день до развязки/);
+    assert.doesNotMatch(source, /насовсем заберёт/, 'no window takes the hero away');
     assert.equal(source.match(/ABSENCE_RULE/g).length, 4, 'the constant and its three places');
 });
 

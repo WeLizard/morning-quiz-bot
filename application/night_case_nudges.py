@@ -6,8 +6,8 @@ public), that a whisper or a letter arrived — never a clue or the text of a me
 start nudge: it carries the player's own «Досье» (role, side, secrets, goal; owner decision В12, 2026-12-10),
 built from that player's own projection and sent only to their private chat. It goes to every seated player,
 the one who pressed «Начать» included, so the dossier is at hand in Telegram. A player who missed windows is
-also told in the next window's nudge what the next miss costs: the rule takes the seat away for good after two
-days, and the one it concerns is by definition not looking at the app.
+also told in the next window's nudge that the hero is about to drop out of sight, or already has and waits for them:
+the one it concerns is by definition not looking at the app.
 
 Nudges are written into the shared notification outbox in the same transaction as the move that caused
 them. Dedupe is per game, event and Telegram user, so a replayed command or a racing deadline never sends
@@ -70,15 +70,17 @@ def absence(player, rules_doc, *, final_hearing=False):
     """What the player who missed the last window risks in the one that opens now: None, 'fog', 'hidden' or 'last'.
 
     'fog' — one more miss and the hero drops out of sight; 'hidden' — it already has, a visit brings it back;
-    'last' — one more miss and the host takes the hero for good (domain/night_case_engine.py closes a window the
-    same way). After the final hearing nobody is taken away, so that window gives no warning.
+    'last' — one more miss and the host takes the hero for good: only in parties started before 2026-12-23, by the
+    rule they were sealed with (domain/night_case_engine.py closes a window the same way). The final hearing is the
+    last window, so it gives no warning.
     """
     missed = player.get('missed_windows') or 0
     if not missed or final_hearing or player['status'] not in {'active', 'fog'}:
         return None
     if player['status'] == 'active':
         return 'fog' if missed + 1 >= rules_doc['afk_fog_windows'] else None
-    return 'last' if missed + 1 >= rules_doc['afk_depart_windows'] else 'hidden'
+    leaves = rules_doc['afk_depart_windows']
+    return 'last' if leaves and missed + 1 >= leaves else 'hidden'
 
 
 def case_nudges(case_doc, before, after, messages, events, *, actor_account=None, rules_doc=None):

@@ -12,7 +12,7 @@ from domain.night_case_simulation import (
     DEFAULT_START, SearchBudget, Witness, find_witness, replay_witness, run_smoke_policy,
     seating_plan, seating_report, validate_matrix,
 )
-from domain.night_case_state import PlayerActor, canonical_hash, rules_snapshot
+from domain.night_case_state import PlayerActor, RulesSnapshot, canonical_hash, rules_snapshot
 from domain.night_case_v2_format import compile_v2, load_v2
 
 
@@ -42,10 +42,6 @@ class SimulationTests(unittest.TestCase):
         report = validate_matrix(self.case, self.rules, seed=42, budget=SearchBudget())
         self.assertEqual(len(report.results), 8)
         self.assertTrue(report.scope_passed)
-        for result, historical_hash in zip(report.results, CORE_TRACE_HASHES):
-            actual = result.witness.document()["trace_hash"]
-            if historical_hash is not None:
-                self.assertEqual(actual, historical_hash)
         for result in report.results:
             self.assertEqual(result.status, "found")
             self.assertTrue(replay_witness(self.case, self.rules, result.witness).passed)
@@ -53,6 +49,19 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(report.results[0].witness.document()["trace_hash"], again.witness.document()["trace_hash"])
         self.assertEqual(self.case.document(), before_case)
         self.assertEqual(self.rules.document(), before_rules)
+
+    def test_parties_sealed_with_the_earlier_rules_replay_to_the_recorded_history(self):
+        # The hashes were recorded when four missed windows took the hero away; a trace covers the rules it was played by.
+        earlier = RulesSnapshot.from_document({**self.rules.document(), "afk_depart_windows": 4})
+        before = validate_matrix(self.case, earlier, seed=42, budget=SearchBudget()).results
+        self.assertEqual(tuple(result.witness.document()["trace_hash"] for result in before), CORE_TRACE_HASHES)
+        # Where nobody goes missing, the new rule changes neither the moves nor the outcome.
+        now = validate_matrix(self.case, self.rules, seed=42, budget=SearchBudget()).results
+        for old, new in zip(before, now, strict=True):
+            old, new = old.witness.document(), new.witness.document()
+            self.assertEqual([(s["actor"], s["command"], s["now_utc"]) for s in old["steps"]],
+                             [(s["actor"], s["command"], s["now_utc"]) for s in new["steps"]])
+            self.assertEqual(old["final_code"], new["final_code"])
 
     def test_witness_strict_and_tamper_resistant(self):
         result = find_witness(self.case, self.rules, "players_04", "variant_a", seed=42, budget=SearchBudget())

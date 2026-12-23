@@ -115,24 +115,29 @@ def test_a_new_window_is_one_nudge_per_playing_seat_and_a_frozen_table_is_silent
     assert final_hearing[0][3]['final_hearing'] is True
 
 
-ABSENCE_RULES = {**RULES, 'afk_fog_windows': 2, 'afk_depart_windows': 4}
+ABSENCE_RULES = {**RULES, 'afk_fog_windows': 2, 'afk_depart_windows': 0}
+EARLIER_ABSENCE_RULES = {**ABSENCE_RULES, 'afk_depart_windows': 4}   # parties started before 2026-12-23
 
 
-@pytest.mark.parametrize('status, missed, final_hearing, risk', [
-    ('active', 0, False, None), ('active', 1, False, 'fog'), ('fog', 2, False, 'hidden'), ('fog', 3, False, 'last'),
-    ('fog', 9, False, 'last'),          # the table was idle, nobody left: still the last chance
-    ('fog', 3, True, None),             # after the final hearing nobody is taken away
-    ('ghost', 3, False, None), ('departed', 4, False, None),
+@pytest.mark.parametrize('status, missed, final_hearing, risk, earlier', [
+    ('active', 0, False, None, None), ('active', 1, False, 'fog', 'fog'), ('fog', 2, False, 'hidden', 'hidden'),
+    ('fog', 3, False, 'hidden', 'last'),    # nobody is put out any more: the hero waits
+    ('fog', 9, False, 'hidden', 'last'),    # by the earlier rule: the table was idle, nobody left, still the last chance
+    ('fog', 3, True, None, None),           # the final hearing is the last window
+    ('ghost', 3, False, None, None), ('departed', 4, False, None, None),
 ])
-def test_the_next_miss_is_named_by_what_it_costs(status, missed, final_hearing, risk):
-    assert absence({'status': status, 'missed_windows': missed}, ABSENCE_RULES, final_hearing=final_hearing) == risk
+def test_the_next_miss_is_named_by_what_it_costs(status, missed, final_hearing, risk, earlier):
+    player = {'status': status, 'missed_windows': missed}
+    assert absence(player, ABSENCE_RULES, final_hearing=final_hearing) == risk
+    assert absence(player, EARLIER_ABSENCE_RULES, final_hearing=final_hearing) == earlier
 
 
 def test_a_new_window_warns_only_the_player_who_missed_the_last_one():
     after = state(window_seq=5)
     after['players'][1]['missed_windows'], after['players'][2]['missed_windows'] = 1, 3
-    result = case_nudges(CASE, state(window_seq=4), after, [], [], rules_doc=ABSENCE_RULES)
-    assert {a: extra.get('absence') for a, _, _, extra in result} == {'a0': None, 'a1': 'fog', 'a2': 'last'}
+    for rules, waiting in ((ABSENCE_RULES, 'hidden'), (EARLIER_ABSENCE_RULES, 'last')):
+        result = case_nudges(CASE, state(window_seq=4), after, [], [], rules_doc=rules)
+        assert {a: extra.get('absence') for a, _, _, extra in result} == {'a0': None, 'a1': 'fog', 'a2': waiting}
     payload = {'case_title': 'Тайна усадьбы', 'event': 'window', 'window_idx': 5, 'window_count': 14}
     plain = render_night_nudge(payload)[0]
     for risk, line in NIGHT_ABSENCE_LINES.items():

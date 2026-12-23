@@ -659,7 +659,7 @@ def _tick(doc, c, rules, batch, now):
     if idx == rules.final_hearing_window:
         _resolve_final(doc, c, rules, batch, now)
         return
-    if present:
+    if present and rules.afk_depart_windows:   # 0: never, see RULE_DEFAULTS
         for p in doc["players"]:
             if p["status"] == "fog" and p["missed_windows"] >= rules.afk_depart_windows:
                 _depart(doc, c, batch, p)

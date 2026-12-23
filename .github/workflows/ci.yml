@@ -134,3 +134,27 @@ jobs:
             .local/acceptance/runtime-sbom.json
           if-no-files-found: ignore
           retention-days: 14
+
+  # These files want a database of their own and an explicit flag; in the job above they skip in silence.
+  night-host:
+    runs-on: ubuntu-24.04
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-local-lock.txt
+
+      - name: Install hash-verified Python dependencies
+        run: python -m pip install --no-cache-dir --require-hashes -r requirements-local-lock.txt
+
+      - name: Run the AI host tests on their own PostgreSQL
+        run: >-
+          python scripts/farm_pg_tests.py -rs tests/test_night_ai_control_postgres.py
+          tests/test_night_case_orchestrator_postgres.py tests/test_night_ai_migrations.py

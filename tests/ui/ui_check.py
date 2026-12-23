@@ -5,6 +5,7 @@
     python tests/ui/ui_check.py gaps-selftest       # the button-gap scanner catches glued buttons (no server)
     python tests/ui/ui_check.py gaps --base URL     # real screens of a running app: glued buttons, rounded buttons touching,
                                                     # uneven heights in one row, tap height
+                                                    # [--only farm] [--width 320|390|1280]: a part, to run several at once
     python tests/ui/ui_check.py dasha --base URL    # real guest game view at 320/390/desktop, with screenshots
 
 Prints "SKIP: ..." and exits 0 when no browser is available (Playwright Chromium, Edge or Chrome).
@@ -621,10 +622,13 @@ def sign_in_dev(page, base):
         if (b) { b.click(); await new Promise(r => setTimeout(r, 2500)); } }""")
 
 
-def run_gaps(pw_browser, base, only=None):
+def run_gaps(pw_browser, base, only=None, width_only=None):
+    """``only``: a prefix of the screen names; ``width_only``: one of the widths, so the three can run side by side."""
     c = Checks()
     report = {}
     for width, height in ((320, 640), (390, 844), (1280, 800)):
+        if width_only and width != width_only:
+            continue
         context = pw_browser.new_context(viewport={'width': width, 'height': height})
         page = context.new_page()
         sign_in_dev(page, base)
@@ -1186,7 +1190,7 @@ def main(argv):
                     print('SKIP: gaps needs --base URL of a running app')
                     return 0
                 only = argv[argv.index('--only') + 1] if '--only' in argv else None
-                checks, report = run_gaps(pw_browser, base, only)
+                checks, report = run_gaps(pw_browser, base, only, int(argv[argv.index('--width') + 1]) if '--width' in argv else None)
                 if '--json' in argv:
                     print(json.dumps(report, ensure_ascii=False))
             elif command == 'hover':

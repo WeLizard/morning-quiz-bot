@@ -5,7 +5,9 @@ It carries public facts only — the window number, that a hearing opened and on
 public), that a whisper or a letter arrived — never a clue or the text of a message. The one exception is the
 start nudge: it carries the player's own «Досье» (role, side, secrets, goal; owner decision В12, 2026-12-10),
 built from that player's own projection and sent only to their private chat. It goes to every seated player,
-the one who pressed «Начать» included, so the dossier is at hand in Telegram.
+the one who pressed «Начать» included, so the dossier is at hand in Telegram. A player who missed windows is
+also told in the next window's nudge what the next miss costs: the rule takes the seat away for good after two
+days, and the one it concerns is by definition not looking at the app.
 
 Nudges are written into the shared notification outbox in the same transaction as the move that caused
 them. Dedupe is per game, event and Telegram user, so a replayed command or a racing deadline never sends
@@ -64,17 +66,36 @@ def _public_facts(case_doc, before, after):
     return facts
 
 
-def case_nudges(case_doc, before, after, messages, events, *, actor_account=None):
+def absence(player, rules_doc, *, final_hearing=False):
+    """What the player who missed the last window risks in the one that opens now: None, 'fog', 'hidden' or 'last'.
+
+    'fog' — one more miss and the hero drops out of sight; 'hidden' — it already has, a visit brings it back;
+    'last' — one more miss and the host takes the hero for good (domain/night_case_engine.py closes a window the
+    same way). After the final hearing nobody is taken away, so that window gives no warning.
+    """
+    missed = player.get('missed_windows') or 0
+    if not missed or final_hearing or player['status'] not in {'active', 'fog'}:
+        return None
+    if player['status'] == 'active':
+        return 'fog' if missed + 1 >= rules_doc['afk_fog_windows'] else None
+    return 'last' if missed + 1 >= rules_doc['afk_depart_windows'] else 'hidden'
+
+
+def case_nudges(case_doc, before, after, messages, events, *, actor_account=None, rules_doc=None):
     """What each player should hear about one transition: [(account id, event, dedupe part, extra)].
 
     ``before`` is the kernel before the transition (None at start); ``events`` and ``messages`` are the
     transition's own. The actor already saw the change in the app and is not nudged about it, except at the
-    start: that nudge carries the player's own dossier.
+    start: that nudge carries the player's own dossier. With ``rules_doc`` the nudge of a new window tells a
+    player who missed the last one what the next miss costs (``absence``).
     """
     result = []
+    seats = {p['account_id']: p for p in after['players']}
     for event, part, extra, accounts in _public_facts(case_doc, before, after):
         extra = {k: v for k, v in extra.items() if k != 'final_code'}
-        result += [(a, event, part, extra) for a in accounts]
+        for a in accounts:
+            risk = absence(seats[a], rules_doc, final_hearing=extra['final_hearing']) if event == 'window' and rules_doc else None
+            result.append((a, event, part, {**extra, 'absence': risk} if risk else extra))
     for message in messages:
         if message['channel'] == 'whisper':
             result += [(a, 'whisper', 'whisper:' + message['id'], {}) for a in message['recipient_account_ids']
@@ -146,7 +167,7 @@ async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, aft
     if not game.room_id:
         return 0
     actor = actor_key if actor_key and actor_key != 'system' else None
-    planned = case_nudges(case_doc, before, after, messages, events, actor_account=actor)
+    planned = case_nudges(case_doc, before, after, messages, events, actor_account=actor, rules_doc=rules_doc)
     summaries = group_summaries(case_doc, before, after)
     members = dict(await telegram_members(session, game.room_id, {a for a, *_ in planned})) if planned else {}
     group = await room_group_chat(session, game.room_id) if summaries else None

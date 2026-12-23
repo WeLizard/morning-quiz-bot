@@ -41,6 +41,12 @@ NIGHT_NUDGE_LINES = {
     'letter': 'тебе пришло письмо.',
     'final': 'дело закрыто. Итог и «кто был кем» — в деле.',
 }
+# Added to the 'window' line of a player who missed the last windows (application/night_case_nudges.py absence).
+NIGHT_ABSENCE_LINES = {
+    'fog': 'Прошлое окно прошло без тебя. Пропустишь и это — твой герой пропадёт из виду, пока ты не вернёшься.',
+    'hidden': 'Твой герой пропал из виду: два окна прошли без тебя. Зайди в дело — и он вернётся.',
+    'last': '⚠️ Это последнее окно, когда ещё можно вернуться. Не зайдёшь — героя насовсем заберёт ведущий.',
+}
 
 
 # Open summaries in the company's group (owner decision В11): no names of roles, no secrets, no ending text
@@ -88,7 +94,8 @@ def render_night_nudge(payload: dict, *, url: str | None = None, item_id: str | 
         return render_night_dossier(payload, 'r', url=url, item_id=item_id)
     values = {key: escape(str(payload.get(key, ''))) for key in ('window_idx', 'window_count', 'suspect')}
     rows = [[Button('Открыть дело', url=url)]] if url else []
-    return f'{_night_title(payload)}\n{line.format(**values)}', rows
+    warning = NIGHT_ABSENCE_LINES.get(payload.get('absence')) if event == 'window' else None
+    return f'{_night_title(payload)}\n{line.format(**values)}' + (f'\n\n{warning}' if warning else ''), rows
 
 
 def render_night_group(payload: dict, *, url: str | None = None):

@@ -16,6 +16,9 @@ Everything the stand writes (clock offset, jump requests, guest sessions, run re
 (.local/night-case-live/). It talks only to localhost and to the dev Postgres 127.0.0.1:55433.
 A case registers once per (case id, version): a changed case at the same meta.version needs a fresh database
 (NC_LIVE_DB=<new name>, then `stand.py db`).
+The art (web/mini_client/night/, outside git) has to be in place before the app first starts on a database: the case is
+bound to its art pack when it registers, and the app lists the files once at start. Without it every portrait, room and
+object stays an icon, and only a fresh database brings them back.
 """
 from __future__ import annotations
 

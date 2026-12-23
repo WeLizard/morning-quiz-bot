@@ -3,8 +3,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from application.night_case_nudges import after_quiet_hours, case_nudges, dossier_card
-from handlers.mafia_handlers import NIGHT_NUDGE_LINES, render_night_dossier, render_night_nudge
+from application.night_case_nudges import absence, after_quiet_hours, case_nudges, dossier_card
+from handlers.mafia_handlers import NIGHT_ABSENCE_LINES, NIGHT_NUDGE_LINES, render_night_dossier, render_night_nudge
 
 HERO = {'gender': 'm', 'title_forms': {}, 'bio': ''}
 CASE = {'meta': {'title': 'Тайна усадьбы'}, 'characters': [
@@ -113,6 +113,34 @@ def test_a_new_window_is_one_nudge_per_playing_seat_and_a_frozen_table_is_silent
     assert case_nudges(CASE, state(), state(window_seq=2, phase='frozen', opened=None), [], []) == []
     final_hearing = case_nudges(CASE, state(window_seq=13), state(window_seq=14, phase='final_hearing'), [], [])
     assert final_hearing[0][3]['final_hearing'] is True
+
+
+ABSENCE_RULES = {**RULES, 'afk_fog_windows': 2, 'afk_depart_windows': 4}
+
+
+@pytest.mark.parametrize('status, missed, final_hearing, risk', [
+    ('active', 0, False, None), ('active', 1, False, 'fog'), ('fog', 2, False, 'hidden'), ('fog', 3, False, 'last'),
+    ('fog', 9, False, 'last'),          # the table was idle, nobody left: still the last chance
+    ('fog', 3, True, None),             # after the final hearing nobody is taken away
+    ('ghost', 3, False, None), ('departed', 4, False, None),
+])
+def test_the_next_miss_is_named_by_what_it_costs(status, missed, final_hearing, risk):
+    assert absence({'status': status, 'missed_windows': missed}, ABSENCE_RULES, final_hearing=final_hearing) == risk
+
+
+def test_a_new_window_warns_only_the_player_who_missed_the_last_one():
+    after = state(window_seq=5)
+    after['players'][1]['missed_windows'], after['players'][2]['missed_windows'] = 1, 3
+    result = case_nudges(CASE, state(window_seq=4), after, [], [], rules_doc=ABSENCE_RULES)
+    assert {a: extra.get('absence') for a, _, _, extra in result} == {'a0': None, 'a1': 'fog', 'a2': 'last'}
+    payload = {'case_title': 'Тайна усадьбы', 'event': 'window', 'window_idx': 5, 'window_count': 14}
+    plain = render_night_nudge(payload)[0]
+    for risk, line in NIGHT_ABSENCE_LINES.items():
+        assert render_night_nudge({**payload, 'absence': risk})[0] == f'{plain}\n\n{line}'
+    # Only a window carries the warning, and the group summary never says who was away.
+    assert render_night_nudge({**payload, 'event': 'letter', 'absence': 'last'})[0].count('\n') == 1
+    from application.night_case_nudges import group_summaries
+    assert 'absence' not in repr(group_summaries(CASE, state(window_seq=4), after))
 
 
 def test_a_hearing_names_the_public_suspect_to_the_eligible_voters_except_the_accuser():

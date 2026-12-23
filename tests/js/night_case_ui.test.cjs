@@ -400,6 +400,7 @@ test('an overlapping normal view uses one cheap identity probe and rejects its l
     fixture.handle.close();
 });
 
+const all = (node, predicate) => [...(predicate(node) ? [node] : []), ...node.children.filter(x => x instanceof Node).flatMap(x => all(x, predicate))];
 const button = (host, label) => find(host, node => node.tagName === 'button' && node.textContent === label);
 const choice = (kind, label, params = {}, cost = 0) => ({kind: 'choice', label, quote: {kind, params, selection_id: `sel-${kind}-${label}`, cost}});
 
@@ -485,6 +486,39 @@ test('screen 8: a confirmed talk opens the conversation with the answer and the 
     assert.match(fixture.host.textContent, /Кто рядом/);
     assert.doesNotMatch(fixture.host.textContent, /Письмо было не мне\. Я положил/);
     fixture.handle.close();
+});
+
+test('«Поговорить» has one tile per person; a person with several questions opens on them without spending anything', async () => {
+    const ask = (npc, title, label, id) => ({...choice('talk', label, {dialogue_id: npc, option_id: id}, 1), npc_character_id: npc, npc_title: title});
+    const state = view();
+    state.public.looks = {butler: {title: 'Дворецкий', public: 'Появляется бесшумно.'}, maid: {title: 'Горничная'}};
+    state.menu = [ask('butler', 'Дворецкий', 'Расспросить про ночь', 'night'), ask('maid', 'Горничная', 'Спросить о ключах', 'keys'), ask('butler', 'Дворецкий', 'Спросить о письме', 'letter')];
+    const fixture = controller(state);
+    await settle();
+    const talk = find(fixture.host, node => /nc-card/.test(node.className) && /^\S*Поговорить/.test(node.textContent));
+    const tiles = all(talk, node => node.className === 'ncase-act').map(node => node.textContent.trim());
+    assert.deepEqual(tiles, ['Дворецкий 2 вопроса', 'Горничная Спросить о ключах']);
+    const sent = fixture.calls.filter(row => row.method === 'POST' && !row.url.endsWith('/presence')).length;
+    await find(talk, node => node.className === 'ncase-act').click(); await settle();
+    const page = fixture.host.textContent;
+    assert.match(page, /Появляется бесшумно/);
+    assert.match(page, /Расспросить.*Расспросить про ночь.*Спросить о письме/);
+    assert.doesNotMatch(page, /Ответ ещё в пути|Спросить о ключах|Кто рядом/, 'no question is asked yet, so there is no answer to wait for');
+    const dock = find(fixture.host, node => node.className === 'nc-dock');
+    assert.match(dock.textContent, /^\s*осталось \d действи/);
+    assert.equal(fixture.calls.filter(row => row.method === 'POST' && !row.url.endsWith('/presence')).length, sent);
+    await button(dock, 'К месту').click(); await settle();
+    assert.match(fixture.host.textContent, /Кто рядом/);
+    fixture.handle.close();
+});
+
+test('the missed-windows rule is told in the feed, in the rules and in the lobby card', async () => {
+    const {source} = require('./night_case_harness.cjs');
+    const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../domain/night_case_state.py'), 'utf8');
+    // The words name the numbers of the rules: change both together.
+    assert.match(rules, /"afk_fog_windows": 2, "afk_depart_windows": 4/);
+    assert.match(source, /ABSENCE_RULE = '[^']*два окна подряд[^']*четыре/);
+    assert.equal(source.match(/ABSENCE_RULE/g).length, 4, 'the constant and its three places');
 });
 
 test('presence: opening the case reports it once per window, the place has no «Я здесь», the table shows who was when', async () => {

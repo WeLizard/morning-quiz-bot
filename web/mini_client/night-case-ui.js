@@ -416,7 +416,7 @@ function open(options) {
             if (result?.receipt?.accepted !== false && receipts[sent.kind]) info = receipts[sent.kind];
             // The answer is the talk's own action_result among the events this command caused.
             if (sent.talk && result?.receipt?.accepted === true)
-                conversation = {...sent.talk, events: arr(result.caused_event_ids), cost: Number(sent.cost) || 0, key: windowKey()};
+                openTalk({...sent.talk, events: arr(result.caused_event_ids), cost: Number(sent.cost) || 0});
         } finally {
             // The dialog leaves at once; the fresh view arrives after.
             proposal = null; sending = ''; render();
@@ -986,11 +986,13 @@ function open(options) {
         try { return new Intl.DateTimeFormat('en', {timeZone: zone, timeZoneName: 'shortOffset'}).formatToParts(new Date()).find(part => part.type === 'timeZoneName')?.value || ''; }
         catch { return ''; }
     }
+    // What missed windows cost (domain/night_case_state.py RULE_DEFAULTS: afk_fog_windows 2, afk_depart_windows 4).
+    const ABSENCE_RULE = 'Заглядывай в дело хотя бы раз в сутки. Пропустишь два окна подряд — твой герой пропадёт из виду, пока ты не вернёшься. Пропустишь четыре — героя насовсем заберёт ведущий.';
     function windowsCard(data) {
         const slots = arr(data.windows?.slots), count = Number(data.windows?.count) || 14, zone = text(data.timezone) || 'UTC', offset = zoneOffset(zone);
         const when = slots.length === 2 ? `Утро в ${slots[0]}, вечер в ${slots[1]}` : slots.length ? `Окна открываются в ${slots.join(', ')}` : 'Окна открываются утром и вечером';
         return kit.panel({icon: 'calendar', title: 'Окна дела'}, el('p', 'nc-lead', `${when} по поясу ${zone}${offset && offset !== 'GMT' ? ` (${offset})` : ''}.`),
-            p(`Пояс задал хозяин стола, когда собирал его. Неделя — ${plural(count, 'окно', 'окна', 'окон')}.`));
+            p(`Пояс задал хозяин стола, когда собирал его. Неделя — ${plural(count, 'окно', 'окна', 'окон')}.`), p(ABSENCE_RULE));
     }
     // Lobby talk (mockup 4, «Обсуждение»): the hero's portrait and title, the player as a plate; own lines on the right.
     // Everyone in the company reads it; only players at the table write. The draft outlives the poll re-render.
@@ -1314,6 +1316,28 @@ function open(options) {
     // names the butler, yet without it three tiles of one hero look the same); the confirmation names both.
     const talkTile = row => actTile(row, row.npc_title || row.label, {face: row.npc_character_id, sub: row.npc_title ? row.label : '',
         full: row.npc_title && !mentions(row.label, row.npc_title) ? `${row.label} · ${row.npc_title}` : row.label});
+    // A talk opens at its top (the speaker, then the answer); «К месту» returns to where the place was left.
+    let placeScroll = 0;
+    const scrollPage = top => root.requestAnimationFrame?.(() => root.scrollTo?.(0, top));
+    function openTalk(value) {
+        if (!conversation) placeScroll = Number(root.scrollY) || 0;
+        conversation = {...value, key: windowKey()};
+        scrollPage(0);
+    }
+    // «Поговорить» (mockup 7): one tile per person. A hall of seven people offers twenty questions, so a person with
+    // several opens on the talk screen, where the questions are; a single question stays a tile that asks it.
+    function talkTiles(talks) {
+        const people = new Map();
+        for (const row of talks) { const key = row.npc_character_id || row.quote.selection_id; people.set(key, [...(people.get(key) || []), row]); }
+        return [...people.values()].map(rows => {
+            if (rows.length === 1) return talkTile(rows[0]);
+            const npc = rows[0].npc_character_id, tile = el('button', 'ncase-act'); tile.type = 'button';
+            put(tile, face(npc, 'face'), put(el('span'), el('span', 'nm', rows[0].npc_title || heroTitle(npc)), el('span', 'sub', plural(rows.length, 'вопрос', 'вопроса', 'вопросов'))));
+            if (outbox.busy) tile.disabled = true;
+            tile.addEventListener('click', () => { openTalk({npc, question: '', events: [], cost: 0}); render(); });
+            return tile;
+        });
+    }
     // A neighbouring place as a picture at this time of day.
     function placeTile(row) {
         const target = arr(view.public.locations).find(item => item.id === row.quote.params?.location);
@@ -1350,7 +1374,8 @@ function open(options) {
                 line ? el('p', 'nc-muted', line) : null)));
         const said_ = answer ? bodyText(answer.body) || text(answer.body) : '';
         const found = arr(answer?.observation_ids).map(id => known.get(id)).filter(Boolean);
-        const chat = card('talk', 'Разговор', '', put(el('div', 'nc-chat'),
+        // Opened from «Поговорить» there is no question yet: only the speaker and what can be asked.
+        const chat = !conversation.question ? null : card('talk', 'Разговор', '', put(el('div', 'nc-chat'),
             put(el('div', 'nc-msg mine'), put(el('div', 'bub'), p(conversation.question))),
             put(el('div', 'nc-msg'), face(npc, 'ncase-face xs'), put(el('div', 'bub ncase-npc-say'), el('span', 'who', heroTitle(npc)),
                 p(said_ || 'Ответ ещё в пути: он появится здесь и в «Досье».'))),
@@ -1360,12 +1385,12 @@ function open(options) {
         const ask = card('talk', 'Расспросить', costLine(more), more.length
             ? put(el('div', `ncase-acts${more.length === 1 ? ' one' : ''}`), ...more.map(row => actTile(row, row.label, {face: npc, full: `${row.label} · ${heroTitle(npc)}`})))
             : p(`${heroTitle(npc)} сейчас больше ничего не добавит.`));
-        return [speaker, put(el('div', 'nc-col'), chat), put(el('div', 'nc-col'), ask)];
+        return [speaker, chat ? put(el('div', 'nc-col'), chat) : null, put(el('div', chat ? 'nc-col' : 'nc-col nc-span'), ask)];
     }
     function talkDock() {
         const left = Number(view.self.ap) || 0, cost = conversation.cost;
         return kit.dock({hint: `${cost ? `Разговор стоил ${plural(cost, 'действие', 'действия', 'действий')} · ` : ''}осталось ${plural(left, 'действие', 'действия', 'действий')}`,
-            buttons: [button('К месту', () => { conversation = null; render(); }, 'primary')]});
+            buttons: [button('К месту', () => { conversation = null; render(); scrollPage(placeScroll); }, 'primary')]});
     }
     // Screen 7 «Место» (mockups, MQB-012 stage 2): the place by time of day with the action points, the window's event,
     // the people nearby by portrait, where to go as place tiles and what to do as action tiles.
@@ -1401,7 +1426,7 @@ function open(options) {
         return [scene, shared, found, letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
             archiveEntry(acts.filter(row => row.quote.kind === 'archive_request')),
-            talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talks.map(talkTile))) : null,
+            talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talkTiles(talks))) : null,
             acts.length || talks.length ? null : card('lens', 'Действия', '', p('Здесь пока нет доступных действий. Можно перейти в другое место или дождаться следующего окна.')),
             go,
             ...(free ? freeIntent(free, acts.concat(talks)) : [])];
@@ -1939,7 +1964,7 @@ function open(options) {
         case 'testimony_asked': return `Вопрос от ${as(payload.asker_character, 'gen')} — ${as(payload.ghost_character, 'dat')}: «${text(payload.text)}»`;
         case 'testimony_answered': { const q = questions().find(row => row.question_event_id === payload.question_event_id); return `${q ? player(q.ghost_character) : 'Выбывший'} отвечает: ${payload.answer === 'yes' ? 'да' : 'нет'}.`; }
         case 'final': return 'Дело закрыто.';
-        case 'afk_notice': return `Ты ${said('пропустил', 'пропустила')} окон подряд: ${payload.missed_windows}.`;
+        case 'afk_notice': return `Окно ${payload.window_idx} прошло без тебя. ${ABSENCE_RULE}`;
         case 'window_digest': return 'Итог окна готов.';
         case 'story_return_closed': return payload.decision === 'accepted' ? 'Письмо передано.' : 'Письмо не передано.';
         default: return 'Событие дела.';
@@ -2158,6 +2183,7 @@ function open(options) {
     }
     function rules() {
         return [panel('Как идёт дело', p('Четырнадцать окон на семь дней. Окна открывает сервер; заходи в удобное время. На перемещения и действия тратятся очки действий.'),
+            p(ABSENCE_RULE),
             p('Личные находки известны только тебе. Публикуй доказательства на доску, сравнивай документы и проверяй показания. Архивные запросы приходят в следующее окно.'),
             p('Обвинение обсуждается на слушании. Найти хозяина — ещё не значит доказать, кто его вывел и скрывал. Личная цель указана в твоём досье и засчитывается сервером.'),
             p(`Кого стол отстранил по ошибке, тот остаётся в игре: раз в окно выкладывает воспоминание на доску, передаёт его одному игроку лично или отвечает «да» или «нет» на вопрос. Вопрос выбывшему стоит 1 ОД; его ответ — слова, а не доказательство.`))];

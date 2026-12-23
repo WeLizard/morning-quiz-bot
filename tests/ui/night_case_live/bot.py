@@ -239,6 +239,11 @@ class Game(Table):
         if target is not None:
             target.click()
             lead.page.wait_for_timeout(600)
+            # A person with several questions opens on them: ask the first one.
+            if talk.count() and lead.page.get_by_role('button', name='К месту').count():
+                self.shot(lead, '08a_questions')
+                lead.page.locator('button.ncase-act').first.click()
+                lead.page.wait_for_timeout(600)
             lead.page.locator('.nc-dock').get_by_role('button').last.click()
             lead.page.wait_for_timeout(1500)
             self.shot(lead, '08_after_move')

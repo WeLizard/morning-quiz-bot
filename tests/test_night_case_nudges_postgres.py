@@ -73,8 +73,11 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(r.user_id for r in windows), sorted(self.telegram.values()))
         self.assertEqual({r.payload['window_idx'] for r in windows}, {2})
         self.assertTrue(all(r.available_at == self.now for r in windows), 'a 09:00/19:00 window is not quiet time')
+        # Nobody opened the first window: each is told, about their own seat only, what the next miss costs.
+        self.assertEqual({r.payload.get('absence') for r in windows}, {'fog'})
+        own = {'start': {'dossier'}, 'window': {'absence'}}
         for row in await self.nudges(game):
-            self.assertLessEqual(set(row.payload), PUBLIC_PAYLOAD | ({'dossier'} if row.payload['event'] == 'start' else set()))
+            self.assertLessEqual(set(row.payload), PUBLIC_PAYLOAD | own.get(row.payload['event'], set()))
             self.assertEqual(row.chat_id, row.user_id)
         # A replayed tick is the same transition: nothing new is queued.
         async with self.db.transaction() as session:

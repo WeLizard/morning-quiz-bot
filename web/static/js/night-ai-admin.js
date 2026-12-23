@@ -30,7 +30,7 @@
         unsupported_preset: 'Этого провайдера проверить нельзя.', invalid_response: 'Провайдер прислал ошибку вместо ответа.',
     };
     const NO_RIGHTS = {yandex: 'Ключ принят, но прав на модель нет: сервисному аккаунту нужна роль ai.languageModels.user.'};
-    const HINT = {folder_id: 'Идентификатор каталога Yandex Cloud, в котором создан ключ. Виден в консоли рядом с названием каталога.'};
+    const HINT = {folder_id: 'В AI Studio наведи на название каталога вверху экрана и нажми значок рядом: ID скопируется. Ключ должен быть из этого же каталога.'};
     // A Yandex model address begins with the customer's folder; the ready list has a placeholder there.
     const FOLDER = /^gpt:\/\/([^/]+)\//;
     const listed = (model) => (model || '').replace(FOLDER, 'gpt://{folder_id}/');

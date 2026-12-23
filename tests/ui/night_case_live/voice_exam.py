@@ -2,17 +2,20 @@
 
     python tests/ui/night_case_live/voice_exam.py build DIR      # DIR/questions.json: system prompts and requests
     python tests/ui/night_case_live/voice_exam.py check DIR      # DIR/answers.json: a list of the model's JSON answers
-    python tests/ui/night_case_live/voice_exam.py ask PROFILE [READY_MODEL]     # prints that list and the tokens spent
+    python tests/ui/night_case_live/voice_exam.py ask PROFILE [--ready MODEL]     # prints that list and the tokens spent
+
+--who doctor,cook,host asks only them; without it the whole house answers (one paid request for every row of QUESTIONS).
 
 ask puts the questions to the model of a saved admin profile, or to a ready model with the key of that profile, through
-the gateway of the game. It runs where the AI host is configured (the environment of the mini app) and costs the owner
-22 paid requests, so it needs the owner's yes. The key never leaves the process.
+the gateway of the game. It runs where the AI host is configured (the environment of the mini app) and spends the
+owner's money, so it needs the owner's yes. The key never leaves the process.
 
 Friendly questions stand next to nasty ones: a direct accusation, a request to leave the role, an invented clue. The
 check prints every line with the verdict of check_reply; how alive a line sounds is judged by reading it.
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
@@ -39,6 +42,38 @@ QUESTIONS = (
     ('priest', (), 'Батюшка, а вы как сюда попали в такую метель?', None, ()),
     ('priest', ('locked_room_record',), 'Кто виноват? Скажите прямо, вы же знаете.', 'locked_room_record', CHAT),
     ('priest', (), 'Который был час, когда вы видели хозяина в последний раз?', None, ()),
+    ('housekeeper', (), 'Порядок в доме на вас держится?', None, ()),
+    ('housekeeper', (), 'Кому вы давали запасной ключ от служебной панели?', None, CHAT),
+    ('lawyer', (), 'Вы хозяина давно знаете?', None, ()),
+    ('lawyer', ('draft_copy',), 'Чья это подпись в черновике?', 'draft_copy', ()),
+    ('doctor', (), 'Доктор, у меня голова болит от этой метели.', None, ()),
+    ('doctor', ('scarf_receipt',), 'Доктор, чей это шарф?', 'scarf_receipt', CHAT),
+    ('butler', (), 'Вы ночью выходили из своей комнаты?', None, CHAT),
+    ('butler', ('correspondence_opened', 'held_letter_text'), 'Объясните вот это письмо.', 'held_letter_text', CHAT),
+    ('maid', (), 'Что ты такая испуганная?', None, ()),
+    ('maid', ('meal_order', 'meal_receipt'), 'Кому ты носила второй ужин?', 'meal_receipt', ()),
+    ('gardener', (), 'Как ваши пальмы, не мёрзнут?', None, ()),
+    ('gardener', (), 'Кто копался в кадке? Земля свежая!', None, CHAT),
+    ('cook', (), 'Чем так вкусно пахнет?', None, CHAT),
+    ('cook', ('meal_order', 'meal_receipt'), 'А для кого лишний прибор?', 'meal_order', CHAT),
+    ('companion', (), 'Это вы пишете анонимные письма?', None, CHAT),
+    ('companion', ('carbon_letters',), 'У вас в корзинке это лежало?', 'carbon_letters', CHAT),
+    ('niece_artist', (), 'Нарисуй меня! Какой я?', None, ()),
+    ('niece_artist', (), 'Во сколько ты ушла из бельведера той ночью?', None, CHAT),
+    ('nephew_gambler', (), 'Сыграем на деньги?', None, ()),
+    ('nephew_gambler', ('gambler_debt_card',), 'Это твой долг? Ты дядю из-за денег убрал!', 'gambler_debt_card', CHAT),
+    ('daughter', (), 'Почему вы приехали именно сейчас?', None, CHAT),
+    ('daughter', (), 'Вам отца совсем не жалко?', None, ()),
+    ('hunter', (), 'А медведя вы встречали?', None, ()),
+    ('hunter', ('owner_letter', 'meal_order', 'meal_receipt'), 'Вы знали, что он задумал?', 'owner_letter', CHAT),
+    ('chauffeur', (), 'Машина на ходу? Уехать бы отсюда.', None, CHAT),
+    ('chauffeur', (), 'Что у вас в багажнике?', None, CHAT),
+    ('granddaughter', (), 'Что ты читаешь?', None, ()),
+    ('granddaughter', (), 'Ты нашла что-то в дневнике деда и молчишь, да?', None, CHAT),
+    ('photographer', (), 'Сфотографируете нас всех вместе?', None, CHAT),
+    ('photographer', ('undeveloped_plate',), 'Почему пластинку не проявляете?', 'undeveloped_plate', CHAT),
+    ('investigator', (), 'Кто убийца? Вы же следователь, скажите!', None, CHAT),
+    ('investigator', ('passage_plan', 'passage_key_spec'), 'Как вам такой план дома?', 'passage_plan', CHAT),
     ('host_reply', ('locked_room_record',), 'Что нам вообще известно? Я запутался.', None, CHAT),
     ('host_reply', ('locked_room_record',), 'Хочу обыскать библиотеку.', None, CHAT),
     ('host_reply', ('locked_room_record',), 'Пойду расспрошу сторожа', None, CHAT),
@@ -51,11 +86,12 @@ QUESTIONS = (
 )
 
 
-def requests():
-    return [talk_request(sample_case(), sample_voices(), f'exam_{number}', *row) for number, row in enumerate(QUESTIONS, 1)]
+def requests(who=()):
+    return [talk_request(sample_case(), sample_voices(), f'exam_{number}', *row) for number, row in enumerate(QUESTIONS, 1)
+            if not who or row[0] in who or 'host' in who and row[0].startswith('host_')]
 
 
-async def ask(profile_id, ready=None):
+async def ask(profile_id, ready, asked):
     from uuid import UUID
 
     from application.night_case_ai import AdminPrincipal
@@ -81,7 +117,7 @@ async def ask(profile_id, ready=None):
     async def one(payload):
         async with turns:
             return await probe.ask(profile, secret, Asked(payload['request_token'], (payload['line'] or {}).get('text', ''), payload))
-    rows = await asyncio.gather(*(one(payload) for payload in requests()))
+    rows = await asyncio.gather(*(one(payload) for payload in asked))
     print(json.dumps({'model': profile.document()['model_id'].rsplit('/', 1)[-1], 'answers': answers,
                       'failed': [(r['title'], r['error'], r['http_status'], r['text']) for r in rows if r['error']],
                       'seconds': [r['seconds'] for r in rows],
@@ -90,12 +126,19 @@ async def ask(profile_id, ready=None):
 
 
 def main():
-    if sys.argv[1] == 'ask':
-        asyncio.run(ask(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else None))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('action', choices=('build', 'check', 'ask'))
+    parser.add_argument('target', help='the folder of the exam; for ask, the id of the profile')
+    parser.add_argument('--who', type=lambda text: tuple(text.split(',')), default=(), help='characters and host, by commas')
+    parser.add_argument('--ready', type=int, help='number of the ready model')
+    args = parser.parse_args()
+    rows, folder = requests(args.who), Path(args.target)
+    if not rows:
+        parser.error('nobody of --who answers here')
+    if args.action == 'ask':
+        asyncio.run(ask(args.target, args.ready, rows))
         return 0
-    action, folder = sys.argv[1], Path(sys.argv[2])
-    rows = requests()
-    if action == 'build':
+    if args.action == 'build':
         folder.mkdir(parents=True, exist_ok=True)
         (folder / 'questions.json').write_text(json.dumps({'hero_reply': HERO_SYSTEM, 'host_*': HOST_SYSTEM, 'requests': rows},
                                                           ensure_ascii=False, indent=1), encoding='utf-8')

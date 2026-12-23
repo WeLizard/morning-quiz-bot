@@ -172,7 +172,7 @@ function open(options) {
     // Choices of the removed-player forms outlive the poll re-render, like the chat draft.
     let askGhost = null, askText = '', freeText = '', freeNote = '', asking = false; const whisperTo = new Map(), hearingPick = new Map(), citePick = new Map(); let accuseOpen = false;
     // Live talk (an AI host at the table): the server's page of the common room, who the player speaks to and the own draft.
-    const HOST_VOICE = 'host', EVERYONE = 'all';
+    const HOST_VOICE = 'host', EVERYONE = 'all', TALK_INLINE = 4;   // more heroes than this are chosen in a sheet, not in a strip
     let talk = null, talkAsked = '', talkTo = EVERYONE, talkDraft = '', talkShown = null, talkNote = '', unsent = null, speaking = false, talkTimer = null, room_ = null, landed = null;
     const dealt = new Set();      // answers whose deed is done
     const actNotes = new Map();   // what came of a deed the host was asked for, by the line of its answer
@@ -1978,8 +1978,10 @@ function open(options) {
         // Who else is at the table and when they last had the case open (owner decision 2026-11-27).
         const seated = arr(view.public.players).filter(row => row.status !== 'departed' && row.account_id !== view.self.account_id)
             .map(row => ({character_id: row.character_id, name: row.name, controller: 'player'}));
-        if (hosted()) seated.push(...arr(talk.voices).map(char => ({character_id: char, controller: 'npc'})));
-        return [week, seated.length ? card('people', 'За столом', String(seated.length), put(el('ul', 'ncase-people'), ...seated.map(person))) : null,
+        const heroes = hosted() ? arr(talk.voices) : [], crowd = heroes.length > TALK_INLINE;
+        if (!crowd) seated.push(...heroes.map(char => ({character_id: char, controller: 'npc'})));
+        return [week, seated.length || crowd ? card('people', 'За столом', String(seated.length + (crowd ? heroes.length : 0)), seated.length ? put(el('ul', 'ncase-people'), ...seated.map(person)) : null,
+            crowd ? kit.row(button(`Герои, которых ведёт игра · ${heroes.length}`, () => openSheet('talk:who'))) : null) : null,
             kit.panel({cls: 'nc-span'}, intro ? el('p', 'nc-muted', intro) : null, list)];
     }
     function feedList() {
@@ -2134,12 +2136,30 @@ function open(options) {
             if (target === EVERYONE || target === HOST_VOICE) talkShown = null;
             if (left) render(); else paintTop();
         };
+        const heroes = arr(talk.voices), crowd = heroes.length > TALK_INLINE;
+        const pickHero = crowd ? chip(`Герои · ${heroes.length}`, false, () => openSheet('talk:who'), icon('talk')) : null;
+        if (pickHero) { pickHero.removeAttribute('aria-pressed'); pickHero.setAttribute('aria-haspopup', 'dialog'); }
         put(row, chip('Всем', !aside && talkTo === EVERYONE, speakTo(EVERYONE), icon('people')), chip('Ведущий', !aside && talkTo === HOST_VOICE, speakTo(HOST_VOICE), icon('story')),
-            ...arr(talk.voices).map(char => chip(heroTitle(char), !aside && talkTo === char, speakTo(char), face(char, 'ncase-face to'))),
+            pickHero, ...(crowd ? lately(heroes) : heroes).map(char => chip(heroTitle(char), !aside && talkTo === char, speakTo(char), face(char, 'ncase-face to'))),
             secret ? chip('Приватно', aside, () => { channel = 'whisper'; recipients = []; render(); }, icon('lock')) : null);
         Q.edgeFade?.(row);
         if (room_) room_.targets = row;
         return row;
+    }
+    // In a full house the strip keeps the hero chosen now and those this player spoke to last; the rest are in the sheet.
+    function lately(heroes) {
+        const met = arr(talk.lines).filter(line => line.mine && heroes.includes(line.to)).map(line => line.to).reverse();
+        const last = [...new Set(met)].slice(0, 3);
+        return !heroes.includes(talkTo) || last.includes(talkTo) ? last : [talkTo, ...last].slice(0, 3);
+    }
+    function whoSheet() {
+        const heroes = [...arr(talk.voices)].sort((a, b) => heroTitle(a).localeCompare(heroTitle(b), 'ru'));
+        return sheet('С кем поговорить', put(el('div', 'ncase-acts'), ...heroes.map(char => {
+            const tile = put(el('button', 'ncase-act'), face(char, 'face'), put(el('span'), el('span', 'nm', heroTitle(char)), text(lookOf(char)?.name) ? el('span', 'sub', text(lookOf(char).name)) : null));
+            tile.type = 'button'; tile.setAttribute('aria-pressed', talkTo === char ? 'true' : 'false');
+            tile.addEventListener('click', () => { channel = 'square'; talkTo = char; talkNote = ''; closeSheet(); });
+            return tile;
+        })));
     }
     // The strip is drawn anew with every reading: it stays where the player left it, with the chosen one in sight.
     function paintTop() {
@@ -2556,7 +2576,7 @@ function open(options) {
             // «Гостиная» opens on the newest lines, like a messenger; older ones are above.
             root.requestAnimationFrame?.(() => root.scrollTo?.(0, root.document?.documentElement?.scrollHeight || 0));
         }
-        const showing = sheetKey === 'talk:show' && tab === 'feed' ? showSheet() : [];
+        const showing = tab !== 'feed' || !hosted() ? [] : sheetKey === 'talk:show' ? showSheet() : sheetKey === 'talk:who' ? whoSheet() : [];
         frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar(), ...showing].filter(Boolean),
             over ? caseTitle || 'Дело закрыто' : arr(pub.locations).find(item => item.id === own.location)?.name || 'Усадьба',
             over ? `Дело закрыто · окно ${clock.window_idx || '—'} из 14` : `Окно ${clock.window_idx || '—'} из 14 · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,

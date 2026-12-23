@@ -7,7 +7,7 @@ Needs the stand app and worker with NC_LIVE_NARRATOR=1 and a provider: narrator_
 stand's admin screen (admin.py). Checks on the way: the party opens in the common room, the second phone hears the first
 without a reload, a hero answers in place, a clue from the board can be shown, the host's answer leads to the game's own
 action that is spent only after «Подтвердить». Shots and issues.json go to .local/night-case-live/runs/<run>/talk/.
---more says one line in the party of an earlier run, prints the answer and takes the shots more_*.
+--more says one line in the party of an earlier run, prints the answer and takes the shots more_* (more_house: the sheet of heroes).
 """
 from __future__ import annotations
 
@@ -49,11 +49,25 @@ class Room:
             raise
 
     def to(self, name):
-        self.page.locator('.ncase-to-chip', has_text=name).click()
+        """Chooses whom to speak to: a face of the strip, or of the sheet «Герои» when the house is full."""
+        chip = self.page.locator('.ncase-to-chip', has_text=name)
+        if chip.count():
+            chip.click()
+        else:
+            self.page.locator('.ncase-to-chip', has_text='Герои').click()
+            self.page.locator('.nc-sheet .ncase-act', has_text=name).click()
         self.page.wait_for_timeout(200)
         hidden = self.page.evaluate('''() => {const chip = document.querySelector('.ncase-to-chip[aria-pressed="true"]'), row = chip.parentNode,
             a = chip.getBoundingClientRect(), b = row.getBoundingClientRect(); return Math.max(b.left - a.left, a.right - b.right)}''')
         assert hidden <= 1, f'the chosen «{name}» is {hidden:.0f}px behind the edge'
+
+    def shoot_house(self, shots, name):
+        """The sheet «С кем поговорить»: every hero the game runs, at every size; then it is closed again."""
+        self.page.locator('.ncase-to-chip', has_text='Герои').click()
+        self.page.locator('.nc-sheet .ncase-act').first.wait_for()
+        issues = snap(self.page, shots, name, full=False)
+        self.pl.click('Закрыть')
+        return issues
 
     def say(self, words, wait=True):
         before = set(self.lines())
@@ -138,6 +152,7 @@ def play(game):
     shot(first, 't1_room')
     first.say('Вечер добрый. Кто последним видел хозяина?', wait=False)
     second.until(lambda: 'Кто последним видел хозяина?' in ' '.join(second.lines().values()), 'the line of the other phone', timeout=10)
+    issues.update(first.shoot_house(shots, 't2_house'))
     first.to('Сторож')
     first.say('Что ты видел той ночью у причала?', wait=False)
     first.page.screenshot(path=str(shots / 't2_thinks_390.png'))
@@ -170,7 +185,7 @@ def play(game):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--run', required=True)
-    parser.add_argument('--heroes', default='gardener,maid,investigator', help='the watchman, the governess and the priest stay with the game')
+    parser.add_argument('--heroes', default='gardener,maid,investigator', help='everybody else stays with the game and answers')
     parser.add_argument('--more', help='one more line in the party of this run')
     parser.add_argument('--to', default='Всем')
     parser.add_argument('--player', default='p01')
@@ -190,6 +205,7 @@ def main():
             room = Room(game, Player(browser, args.player, game.run, '', ''))
             room.pl.me()
             room.enter()
+            print('house', room.shoot_house(stand.HOME / 'runs' / args.run / 'talk', 'more_house'))
             room.to(args.to)
             print('\n'.join(room.say(args.more)))
             print('issues', snap(room.page, stand.HOME / 'runs' / args.run / 'talk', 'more'))

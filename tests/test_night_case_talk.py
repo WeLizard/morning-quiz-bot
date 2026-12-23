@@ -8,12 +8,16 @@ from config.night_case_voices import voices_of
 from domain.night_case_v2_format import compile_v2, load_v2
 from domain.night_case_talk import (VoicesError, addressee_of, check_reply, check_voices, confesses, free_answers,
     hero_request, host_request, on_board, open_secrets, talk_note, trim_request)
-from domain.night_case_text import chosen_looks
+from domain.night_case_text import Renderer, chosen_looks
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = json.loads((ROOT / 'content/night_city/manor_lake.case.json').read_text(encoding='utf-8'))
 VOICES = json.loads((ROOT / 'content/night_city/manor_lake.voices.json').read_text(encoding='utf-8'))
-HEROES = {hero['character']: hero for hero in VOICES['heroes']}
+def heroes_of(voices):
+    return {hero['character']: hero for hero in voices['heroes']}
+
+
+HEROES = heroes_of(VOICES)
 VARIANTS = [row['id'] for row in RAW['variants']]
 
 
@@ -35,7 +39,8 @@ def answer(payload, text, used=(), **extra):
 class VoicesFile(unittest.TestCase):
     def test_file_fits_the_case(self):
         case = compile_v2(load_v2((ROOT / 'content/night_city/manor_lake.case.json').read_bytes()))
-        self.assertEqual({hero['character'] for hero in voices_of(case)['heroes']}, {'watchman', 'governess', 'priest'})
+        self.assertEqual({hero['character'] for hero in voices_of(case)['heroes']},
+                         {row['id'] for row in RAW['characters']} - {'owner'}, 'everybody in the house speaks, except the one who is missing')
         self.assertEqual(len(voices_of(case)['host']['openers']), 14)
 
     def test_unknown_names_are_refused(self):
@@ -55,11 +60,23 @@ class VoicesFile(unittest.TestCase):
         with self.assertRaisesRegex(VoicesError, 'variant_b'):
             check_voices(broken, RAW)
 
-    def test_a_player_hero_has_no_voice(self):
+    def test_a_secret_opened_only_by_a_clue_of_another_solution_is_refused(self):
         broken = copy.deepcopy(VOICES)
-        broken['heroes'][0]['character'] = 'lawyer'
-        with self.assertRaises(VoicesError):
+        row = next(row for row in heroes_of(broken)['lawyer']['hides'][1]['opens'] if row['on'] == ['a2'])
+        row['on'] = ['b1']
+        with self.assertRaisesRegex(VoicesError, 'b1 is never found there'):
             check_voices(broken, RAW)
+        broken = copy.deepcopy(VOICES)
+        heroes_of(broken)['governess']['hides'][1]['opens'] = [{'variants': 'all', 'on': ['e3'], 'text': 'Лист переписала ты.'}]
+        with self.assertRaisesRegex(VoicesError, 'silent under variant_a'):
+            check_voices(broken, RAW)
+
+    def test_a_hero_without_a_plain_name_or_with_a_template_in_the_silence_is_refused(self):
+        for key, value in (('called', []), ('called', ['старый друг']), ('silence', ['Врач {g:doctor|молчал|молчала}.'])):
+            broken = copy.deepcopy(VOICES)
+            heroes_of(broken)['doctor'][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(VoicesError):
+                check_voices(broken, RAW)
 
 
 class Secrets(unittest.TestCase):
@@ -73,16 +90,17 @@ class Secrets(unittest.TestCase):
     def test_closed_words_never_reach_the_request(self):
         for cid, hero in HEROES.items():
             for variant in VARIANTS:
-                body = json.dumps(request(cid, variant=variant), ensure_ascii=False)
-                for secret in hero['hides']:
-                    self.assertIn(secret['cover'], json.loads(body)['you_keep'][[s['id'] for s in hero['hides']].index(secret['id'])])
+                payload, said = request(cid, variant=variant), Renderer(RAW, party(variant)).text
+                body = json.dumps(payload, ensure_ascii=False)
+                for secret, kept in zip(hero['hides'], payload['you_keep'], strict=True):
+                    self.assertEqual(kept, said(f"{secret['topic']}. {secret['cover']}"))
                     for row in secret['opens']:
-                        self.assertNotIn(row['text'], body)
+                        self.assertNotIn(said(row['text']), body)
                 for fact in RAW['variants']:
                     self.assertNotIn(fact['method']['text'], body)
                 for character in RAW['characters']:
                     for own in character.get('secrets') or []:
-                        self.assertNotIn(own['body']['text'], body)
+                        self.assertNotIn(said(own['body']['text']), body)
 
     def test_clue_on_the_board_opens_only_its_secret(self):
         kept, told = open_secrets(HEROES['governess'], 'variant_e', ('heraldic_envelope',))
@@ -135,22 +153,35 @@ class Secrets(unittest.TestCase):
 class Addressing(unittest.TestCase):
     LOOKS = chosen_looks(RAW, None)
 
-    def who(self, text):
-        return addressee_of(text, self.LOOKS, list(HEROES))
+    def who(self, text, playing=('lawyer', 'daughter')):
+        return addressee_of(text, self.LOOKS, VOICES['heroes'], [cid for cid in HEROES if cid not in playing])
 
     def test_address(self):
         for text, wanted in (('Сторож, что видел?', 'watchman'), ('Скажите, пастор, вы слышали шаги?', 'priest'),
                              ('Что за письмо, гувернантка?', 'governess'), ('Аделаида Францевна, доброй ночи', 'governess'),
                              ('ведущий, что в библиотеке?', 'host'), ('Уважаемый сторож, присядьте', 'watchman'),
-                             ('Сторож что ты видел ночью', 'watchman'), ('Послушайте, отец Эмиль!', 'priest')):
+                             ('Сторож что ты видел ночью', 'watchman'), ('Послушайте, отец Эмиль!', 'priest'),
+                             ('Доктор, хозяин был здоров?', 'doctor'), ('Простите, но почему, врач?', 'doctor'),
+                             ('Племянник, сколько ты должен?', 'nephew_gambler'), ('Художница, чей это портрет?', 'niece_artist'),
+                             ('Эй, шофёр!', 'chauffeur'), ('Старина Жорж, сыграем?', None), ('Жорж, сыграем?', 'nephew_gambler')):
             with self.subTest(text):
                 self.assertEqual(self.who(text), wanted)
 
     def test_talk_about_a_hero_is_not_an_address(self):
-        for text in ('Я не верю сторожу', 'По-моему, пастор что-то знает', 'Адвокат, где вы были?', 'Кто запер дверь?',
-                     'Мне кажется, гувернантка врёт', ''):
+        for text in ('Я не верю сторожу', 'По-моему, пастор что-то знает', 'Кто запер дверь?', 'Мне кажется, гувернантка врёт',
+                     'Друг мой, садитесь', 'Хозяин, где вы?', ''):
             with self.subTest(text):
                 self.assertIsNone(self.who(text))
+
+    def test_a_hero_somebody_plays_answers_for_himself(self):
+        self.assertIsNone(self.who('Адвокат, где вы были?'))
+        self.assertEqual(self.who('Адвокат, где вы были?', playing=('doctor',)), 'lawyer')
+
+    def test_a_name_of_several_people_calls_nobody(self):
+        """The family name of the house belongs to the daughter, the niece and the granddaughter at once."""
+        self.assertIsNone(self.who('Ордынцева, это правда?'))
+        self.assertIsNone(self.who('Ордынцева, это правда?', playing=('daughter', 'niece_artist')), 'a player bears it too')
+        self.assertEqual(self.who('Ксения Ордынцева, это правда?'), 'granddaughter')
 
 
 class Answers(unittest.TestCase):
@@ -207,6 +238,16 @@ class Answers(unittest.TestCase):
                      '(крутит фонарь) Хорошо, слушай.'):
             with self.subTest(text):
                 self.assertIsNotNone(check_reply(payload, answer(payload, text)))
+
+    def test_a_known_name_passes_in_any_case_and_a_new_one_does_not(self):
+        payload = request('housekeeper')
+        for text in ('Я служу у Ордынцевых давно.', 'Не сметь трогать Веру!', 'Мы с Верой пили чай.',
+                     'А вот про Павла я помолчу.', 'Чай я подавала Павлу Андреевичу.'):
+            with self.subTest(text):
+                self.assertIsNotNone(check_reply(payload, answer(payload, text)))
+        for text in ('Не сметь трогать Веронику!', 'Мы с Верещагиным пили чай.', 'Спросите у Марины.', 'Это сын Павлика.'):
+            with self.subTest(text):
+                self.assertIsNone(check_reply(payload, answer(payload, text)))
 
     def test_the_players_word_about_a_machine_may_be_repeated_but_not_owned(self):
         payload = request()

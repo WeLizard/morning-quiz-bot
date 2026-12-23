@@ -21,6 +21,8 @@ BOARD_LINES = 14
 LINE_LIMIT = 320         # one line or one board note inside a request
 MAX_LINE = 500           # what a player may write at once
 _WORD = re.compile(r'[^\W\d_]+(?:-[^\W\d_]+)*')
+_FLEETING = re.compile('(?<=[бвгджзклмнпрстфхцчшщ])[еёо](?=[бвгджзклмнпрстфхцчшщ]$)')   # Павел, Павла
+_ENDING = re.compile('[аеиоуыэюяйьмхгв]{0,3}')   # letters of the case endings
 _HOST_WORDS = ('ведущий', 'ведущая', 'рассказчик')
 _POLITE = frozenset('уважаемый уважаемая дорогой дорогая милый милая господин госпожа отец святой а и ну эй послушай послушайте'.split())
 
@@ -41,8 +43,9 @@ def _texts(value, what, limit=1200):
 def check_voices(doc: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any]:
     """Refuse a file that names a hero, a clue or a question the case does not have, or leaks a solution."""
     _need(type(doc) is dict and doc.get('schema') == SCHEMA and doc.get('case_id') == case_doc['meta']['id'], 'schema')
-    observations = {row['id'] for row in case_doc['observations']}
     variants = [row['id'] for row in case_doc['variants']]
+    # clue -> the solutions it can be found under
+    found = {row['id']: set(variants if row.get('exists_in', 'all') == 'all' else row['exists_in']) for row in case_doc['observations']}
     characters = {row['id']: row for row in case_doc['characters']}
     host = doc['host']
     _texts(host['manner'], 'host manner')
@@ -54,8 +57,9 @@ def check_voices(doc: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any
     for hero in doc['heroes']:
         cid = hero['character']
         character = characters.get(cid)
-        _need(character is not None and cid not in seen and not character['can_be_player'], 'hero ' + str(cid))
+        _need(character is not None and cid not in seen, 'hero ' + str(cid))
         seen.add(cid)
+        _need(hero['called'] and all(type(word) is str and _WORD.fullmatch(word) for word in hero['called']), cid + ' called')
         for key in ('manner', 'wants'):
             _texts(hero[key], cid + ' ' + key)
         looks = {look['id'] for look in character.get('looks') or [{'id': 'base'}]}
@@ -76,15 +80,19 @@ def check_voices(doc: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any
             _need(secret['opens'], cid + ' opens')
             for row in secret['opens']:
                 _need(row['variants'] == 'all' or set(row['variants']) <= set(variants) and row['variants'], cid + ' variants')
-                _need(row['on'] and set(row['on']) <= observations, cid + ' clue')
+                _need(row['on'] and set(row['on']) <= set(found), cid + ' clue')
+                for clue in row['on']:
+                    _need(row['variants'] == 'all' or found[clue] & set(row['variants']), f"{cid} {secret['id']}: {clue} is never found there")
                 _texts(row['text'], cid + ' words')
-            # Every secret has words under every solution: a topic that never opens would give the solution away.
+            # Every secret has words, and a clue to force them out, under every solution: a topic that never opens
+            # would give the solution away.
             for variant in variants:
-                _need(any(row['variants'] == 'all' or variant in row['variants'] for row in secret['opens']),
+                _need(any(_applies(row['variants'], variant) and any(variant in found[clue] for clue in row['on']) for row in secret['opens']),
                       f"{cid} {secret['id']} is silent under {variant}")
         _need(hero['silence'], cid + ' silence')
         for text in hero['silence']:
             _texts(text, cid + ' silence', 300)
+            _need('{' not in text, cid + ' silence is shown as it is written')
     return doc
 
 
@@ -98,21 +106,35 @@ def _stem(word: str) -> str:
     return word if len(word) <= 4 else word[:max(4, len(word) - 2)]
 
 
-def names_of(look: dict[str, Any]) -> tuple[str, ...]:
-    """What one may call a hero: the title, its noun, the first name, the family name."""
-    words = [w for w in _WORD.findall(look['title']) if len(w) > 3]
-    words += [w for w in _WORD.findall(look.get('name') or '') if len(w) > 3]
-    return tuple(dict.fromkeys(_fold(w) for w in words))
+def _case_of(word: str, known: str) -> bool:
+    """The same name in another case: «Веру» and «Вера», «Ордынцевых» and «Ордынцев», «Павла» and «Павел»; not «Марина»
+    and «Мария», not «Виктор» and «Вика»."""
+    def alike(word, known):
+        same = next((i for i, (a, b) in enumerate(zip(word, known)) if a != b), min(len(word), len(known)))
+        return same >= max(3, min(len(word), len(known)) - 1) and all(_ENDING.fullmatch(rest) for rest in (word[same:], known[same:]))
+    word, known = _fold(word), _fold(known)
+    return alike(word, known) or alike(_FLEETING.sub('', word), _FLEETING.sub('', known))
 
 
-def addressee_of(text: str, looks: dict[str, dict[str, Any]], voices) -> str | None:
+def names_of(look: dict[str, Any], called=()) -> tuple[str, ...]:
+    """What one may call a hero: the words of the voices file («врач», «доктор»), the first name, the family name."""
+    return tuple(dict.fromkeys(_fold(w) for w in (*called, *_WORD.findall(look.get('name') or '')) if len(w) > 2))
+
+
+def addressee_of(text: str, looks: dict[str, dict[str, Any]], heroes, voices) -> str | None:
     """Who a line is spoken to when the player did not choose: «Сторож, …», «Скажите, пастор, …».
 
-    A name counts only as an address: at the very start, or cut off by commas. «Я не верю сторожу» is talk about him."""
+    A name counts only as an address: at the very start, or cut off by commas. «Я не верю сторожу» is talk about him.
+    ``looks`` is the whole house, ``heroes`` its voices, ``voices`` those who can answer in this party. A word that fits
+    several people of the house («Ордынцева») calls nobody."""
+    words_of = {hero['character']: hero['called'] for hero in heroes}
+    owners: dict[str, set[str]] = {}
+    for cid, look in looks.items():
+        for word in names_of(look, words_of.get(cid, ())):
+            owners.setdefault(word, set()).add(cid)
+    called = {word: cid for word, (cid, *others) in owners.items() if not others and cid in voices}
+    called.update({word: HOST for word in _HOST_WORDS})
     folded = _fold(text)
-    called = {word: HOST for word in _HOST_WORDS}
-    for cid in voices:
-        called.update({word: cid for word in names_of(looks[cid])})
     opening = _WORD.findall(folded)[:1]
     if opening and opening[0] in called:
         return called[opening[0]]
@@ -203,7 +225,7 @@ def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None) -> 
              free_answers(case_doc, hero, doc['sealed']['variant_id'])]
     # 'x': the hero admits holding the master, so the confession guard of check_reply lets the words through.
     knows += [('x' if row['confesses'] else 'k', f"Раньше ты это скрывал{'а' if look['gender'] == 'f' else ''}, теперь признаёшь "
-               f"({row['topic']}): {renderer.text(row['words'])}") for row in told]
+               f"({renderer.text(row['topic'])}): {renderer.text(row['words'])}") for row in told]
     age = f", {look['age']} лет" if look.get('age') else ''
     return {
         'request_token': token, 'kind': 'hero_reply',
@@ -216,7 +238,7 @@ def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None) -> 
         'story': _story(case_doc, renderer),
         'household': household(renderer),
         'you_know': [{'id': f'{mark}{i:02d}', 'text': text} for i, (mark, text) in enumerate(knows, 1)],
-        'you_keep': [f"{row['topic']}. {row['cover']}" for row in kept],
+        'you_keep': [renderer.text(f"{row['topic']}. {row['cover']}") for row in kept],
         'board': board_notes(case_doc, doc, renderer),
         'shown': shown, 'talk': talk, 'line': line,
     }
@@ -317,9 +339,11 @@ def check_reply(payload: dict[str, Any], answer: Any) -> tuple[str, tuple[str, .
     asked = list(_said_in({k: v for k, v in payload.items() if k not in {'request_token', 'kind'}}))
     if foreign_letters(text, asked) or _numbers([text]) - _numbers(asked) or invented_hours(text, asked):
         return None
-    lexicon = {_stem(word) for said in asked for word in _WORD.findall(said)} | _COMMON
+    heard = {word for said in asked for word in _WORD.findall(said)}
+    lexicon, names = {_stem(word) for word in heard} | _COMMON, [word for word in heard if word[0].isupper()]
     for match in _WORD.finditer(text):
         word = match.group(0)
-        if word[0].isupper() and not _SENTENCE.search(text[:match.start()]) and _stem(word) not in lexicon:
+        if word[0].isupper() and not _SENTENCE.search(text[:match.start()]) and _stem(word) not in lexicon and not any(
+                _case_of(word, name) for name in names):
             return None
     return text, tuple(dict.fromkeys(answer['used'])), bool(host and answer['wants_action'] and payload['line'] is not None)

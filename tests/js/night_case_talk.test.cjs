@@ -113,6 +113,37 @@ test('a call by name in a line to everyone goes without an addressee: the server
     game.handle.close();
 });
 
+test('a full house is chosen in a sheet; the strip keeps the chosen hero and the last ones asked', async () => {
+    const names = {watchman: 'Сторож', priest: 'Пастор', butler: 'Дворецкий', cook: 'Повар', doctor: 'Врач', lawyer: 'Адвокат'};
+    const data = state();
+    for (const [id, title] of Object.entries(names)) data.public.looks[id] = {title, name: id === 'butler' ? 'Леонтий Гуляев' : undefined};
+    const game = table({data}); game.room.voices = Object.keys(names); await settle();
+    const strip = () => find(game.host, node => /(^| )ncase-to /.test(`${node.className} `)).children.map(node => node.textContent.trim());
+    const pickHero = async title => {
+        await chip(game.host, 'Герои · 6').click(); await settle();
+        const tile = find(find(game.host, node => node.attrs?.role === 'dialog'), node => node.className === 'ncase-act' && node.textContent.includes(title));
+        await tile.click(); await settle();
+    };
+    assert.deepEqual(strip(), ['Всем', 'Ведущий', 'Герои · 6']);
+    assert.equal(chip(game.host, 'Герои · 6').attrs['aria-haspopup'], 'dialog');
+    assert.match(game.host.textContent, /За столом\s*7[\s\S]*Герои, которых ведёт игра · 6/);
+    await chip(game.host, 'Герои · 6').click(); await settle();
+    assert.match(find(game.host, node => node.attrs?.role === 'dialog').textContent, /С кем поговорить[\s\S]*Адвокат[\s\S]*Врач[\s\S]*Дворецкий\s*Леонтий Гуляев[\s\S]*Сторож/);
+    await button(game.host, 'Закрыть').click(); await settle();
+    assert.equal(find(game.host, node => node.attrs?.role === 'dialog'), undefined);
+    for (const [title, id] of [['Дворецкий', 'butler'], ['Повар', 'cook'], ['Врач', 'doctor'], ['Адвокат', 'lawyer']]) {
+        await pickHero(title);
+        assert.equal(chip(game.host, title).attrs['aria-pressed'], 'true', 'the chosen one is in sight');
+        await type(game.host, `Скажи, ${title}`); await button(game.host, 'Сказать').click(); await settle();
+        assert.equal(game.room.posts.at(-1).to, id);
+        game.answer({text: 'Извольте.'}); await game.tick();
+    }
+    assert.deepEqual(strip(), ['Всем', 'Ведущий', 'Герои · 6', 'Адвокат', 'Врач', 'Повар']);
+    await pickHero('Дворецкий');
+    assert.deepEqual(strip(), ['Всем', 'Ведущий', 'Герои · 6', 'Дворецкий', 'Адвокат', 'Врач']);
+    game.handle.close();
+});
+
 test('lines read while the player types leave the box and its draft alone', async () => {
     const game = table(); await settle();
     await type(game.host, 'Недописанная мы');

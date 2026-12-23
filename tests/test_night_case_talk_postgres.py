@@ -23,7 +23,7 @@ KEPT, TOLD = 'Крутит пуговицу и молчит.', 'Ключ от б
 def voices_for(hero):
     return {
         'host': {'manner': 'Просто.', 'silence': ['Ведущий промолчал.'], 'openers': ['Открыто первое окно.', 'Поезд гудит вдали.']},
-        'heroes': [{'character': hero, 'manner': 'Коротко.', 'wants': 'Покоя.', 'life': {'base': 'Живёт при станции.'}, 'ties': [],
+        'heroes': [{'character': hero, 'called': ['станционный'], 'manner': 'Коротко.', 'wants': 'Покоя.', 'life': {'base': 'Живёт при станции.'}, 'ties': [],
                     'talks': ['ask'], 'silence': ['Герой промолчал.'],
                     'hides': [{'id': 'key', 'topic': 'где был ключ', 'cover': KEPT,
                                'opens': [{'variants': 'all', 'on': ['proof_common'], 'text': TOLD}]}]}]}

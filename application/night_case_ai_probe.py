@@ -102,7 +102,8 @@ def talk_request(case_doc, voices, token, who, board, words, shown, talk):
     doc = {'sealed': {'variant_id': case_doc['variants'][0]['id'], 'looks': {}}, 'npcs': [],
            'players': [{'character_id': cid, 'name': 'Гость', 'status': 'active', 'account_id': cid} for cid in ('lawyer', 'maid')],
            'public': {'observations': [], 'chronicle': [], 'board': [{'observation_id': oid} for oid in board]}}
-    line = words and {'who': 'Адвокат', 'sex': 'мужчина', 'text': words}
+    asks = ('Горничная', 'женщина') if who == 'lawyer' else ('Адвокат', 'мужчина')   # nobody asks oneself
+    line = words and {'who': asks[0], 'sex': asks[1], 'text': words}
     note = shown and board_notes(case_doc, doc, Renderer(case_doc, doc), [shown])[0]
     hero = next((row for row in voices['heroes'] if row['character'] == who), None)
     if hero is not None:

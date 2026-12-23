@@ -243,7 +243,7 @@ class NightCaseTalk:
             raise NightCaseError('window_closed')
         heroes = [hero['character'] for hero in _voices_here(voices, case, doc)]
         if to is None:
-            to = addressee_of(text, chosen_looks(case.document(), doc), heroes) or EVERYONE
+            to = addressee_of(text, chosen_looks(case.document(), doc), voices['heroes'], heroes) or EVERYONE
         elif to not in {EVERYONE, HOST, *heroes}:
             raise NightCaseError('invalid_command', 422)
         if shown is not None and shown not in on_board(doc):

@@ -6,7 +6,8 @@
 Steps:
 1. Reads build_info.json on the sandbox. The deploy starts only from a clean stamp (``dirty: false``) whose commit
    is an ancestor of HEAD, so the diff ``stamp..HEAD`` is exactly what the sandbox lacks.
-2. Takes the runtime files of that diff (the set scripts/stamp_build.py compares) plus ``--also`` paths.
+2. Takes the runtime files of that diff (the set scripts/stamp_build.py compares) plus ``--also`` paths, and the runtime
+   files whose server copy is an older commit's: a file that joined the set later was never in a diff.
 3. Saves the current server copies of those files into ``backups/deploy-<from>-<to>-<UTC>.tar.gz`` with the list of
    files the deploy adds (``*.added``), keeping the three newest deploy archives. Rollback is printed at the end.
 4. Unpacks ``git archive HEAD`` of the files there and removes files deleted in git.
@@ -83,6 +84,19 @@ def plan(base: str, also: list[str]) -> tuple[list[str], list[str]]:
     return sorted(copy), sorted(delete)
 
 
+def in_history(path: str, value: str) -> bool:
+    """True when ``value`` is the digest of ``path`` in some commit of HEAD's history."""
+    return any(stamp_build.digest(stamp_build.run('git', 'show', f'{rev}:{path}', check=False)) == value
+               for rev in git('rev-list', 'HEAD', '--', path).split())
+
+
+def behind(remote: dict[str, str], head: dict[str, str], taken: set[str], known=in_history) -> tuple[list[str], list[str]]:
+    """(runtime files the server lacks or has in an older version, files edited on the server by hand), beyond ``taken``."""
+    late = sorted(f for f, value in head.items() if f not in taken and remote.get(f) != value)
+    edited = [f for f in late if f in remote and not known(f, remote[f])]
+    return [f for f in late if f not in edited], edited
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description='Deploy the committed HEAD to the sandbox.')
     parser.add_argument('--remote', default=DEFAULT_REMOTE, help=f'host:/app/dir (default {DEFAULT_REMOTE})')
@@ -104,13 +118,18 @@ def main(argv: list[str] | None = None) -> int:
     if not contained(base):
         raise SystemExit(f'the sandbox commit {base} is not an ancestor of HEAD {head}, and some of its commits are not in HEAD')
     copy, delete = plan(base, args.also)
+    late, edited = behind(stamp_build.remote_hashes(host, app_dir), stamp_build.head_hashes(stamp_build.head_files()),
+                          set(copy) | set(delete))
+    if edited:
+        raise SystemExit('edited on the sandbox by hand, no commit has these versions: ' + ', '.join(edited))
+    copy = sorted(copy + late)
     migrations = [f for f in copy + delete if f.startswith('alembic/versions/')]
     bot = [f for f in copy + delete if f.startswith(BOT_PATHS)]
     restart = any(f.endswith('.py') for f in copy + delete)
     print(f'{args.remote}: {base} -> {head}; copy {len(copy)}, delete {len(delete)}, '
           f'restart: {", ".join(SERVICES) if restart else "no (static only)"}')
     for f in copy:
-        print('  +', f)
+        print('  +', f, '(the server copy is behind)' if f in late else '')
     for f in delete:
         print('  -', f)
     if bot:

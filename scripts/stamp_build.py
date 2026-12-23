@@ -31,12 +31,15 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 FILE_NAME = 'build_info.json'
 # Code the deployed services load; data, tests, docs and dev scripts are not compared.
-RUNTIME_DIRS = ('alembic', 'application', 'config', 'domain', 'handlers', 'minigames',
+RUNTIME_DIRS = ('alembic', 'application', 'config', 'domain', 'handlers', 'infrastructure', 'minigames',
                 'modules', 'qw_farm', 'storage', 'web')
 RUNTIME_ROOT_FILES = ('alembic.ini', 'requirements.txt')  # plus top-level *.py
 # Read by the services outside those folders: the «Ночной город» case (config/night_case.py builds the allowed cases
 # from it) and its schema (domain/night_case_v2_format.py). Missing them broke two case releases.
-RUNTIME_EXTRA = ('content/night_city/', 'docs/tasks/night_city/case.v2.schema.json')
+# Of scripts/ only what runs on the server: the game worker is a service of its own, the other two register a case there.
+# tests/test_deploy_rehearsal.py walks the imports of the services and fails when one leaves this set.
+RUNTIME_EXTRA = ('content/night_city/', 'docs/tasks/night_city/case.v2.schema.json', 'scripts/run_game_worker.py',
+                 'scripts/register_night_case.py', 'scripts/validate_night_case_v2.py')
 
 REMOTE_HASH = (
     'set -e; cd "$1"; shift; '

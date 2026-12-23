@@ -549,7 +549,8 @@ class NightAIControlService:
         else:
             if credential is not None and credential.preset != settings['preset']:
                 raise NightAIControlError('invalid_config', 422)
-            snapshot = self._build(settings, revision.credential_id)
+            # The fields that go with the key (the Yandex folder) stay those of the profile.
+            snapshot = self._build({**settings, 'project_fields': revision.config['project_fields']}, revision.credential_id)
         if credential is None:
             return snapshot, None
         try:

@@ -174,7 +174,8 @@ class ReadyModel:
         return settings
 
     def document(self):
-        return {'label': self.label, 'settings': self.settings}
+        """``asks`` are the fields only the owner of the key knows, such as the Yandex folder."""
+        return {'label': self.label, 'settings': self.settings, 'asks': list(PRESETS[self.preset].required_fields)}
 
 
 @dataclass(frozen=True, repr=False)

@@ -47,25 +47,34 @@ class ReadyModelTests(unittest.TestCase):
         loaded = manifest()
         self.assertGreaterEqual(len(loaded.ready_models), 3)
         for row in (m.document() for m in loaded.ready_models):
-            profile = build_profile(registry=loaded.registry, credential_id=uuid4(), **row['settings']).document()
-            self.assertEqual(profile['routing'], {'provider': row['settings']['routing']['provider'], 'allow_fallback': False})
-            self.assertEqual(profile['capabilities']['json_output'], 'json_schema')
+            fields = {name: 'b1gfolder' for name in row['asks']}
+            profile = build_profile(registry=loaded.registry, credential_id=uuid4(), project_fields=fields, **row['settings']).document()
+            self.assertEqual(profile['endpoint']['policy_id'], 'cloud:' + profile['preset'])
+            self.assertEqual(profile['capabilities']['json_output'], row['settings']['json_output'])
+            self.assertNotIn('{', profile['model_id'])
             self.assertTrue(row['label'])
+
+    def test_the_table_is_offered_only_providers_that_answer_this_server(self):
+        # OpenRouter refuses servers in Russia with any key; the manual list of the server still names it.
+        registry = manifest().registry
+        self.assertTrue(registry.cloud_open('yandex') and registry.cloud_open('deepseek'))
+        self.assertFalse(registry.cloud_open('openrouter'))
 
     def test_models_belong_to_version_two_only(self):
         doc = json.loads(MANIFEST.read_text(encoding='utf-8'))
         for change in ({'manifest_version': 1}, {'manifest_version': 3}, {'models': None}):
             with self.assertRaises(ValueError):
                 load_manifest(json.dumps({**doc, **change}).encode(), expected_environment_id='mqb-rehearsal')
-        unrouted = json.loads(json.dumps(doc)); unrouted['models'][0]['provider'] = None
+        routed = json.loads(json.dumps(doc)); routed['models'][0]['provider'] = 'company/fp8'
         with self.assertRaises(ValueError):
-            load_manifest(json.dumps(unrouted).encode(), expected_environment_id='mqb-rehearsal')
+            load_manifest(json.dumps(routed).encode(), expected_environment_id='mqb-rehearsal')
 
 
 class ProbeTests(unittest.TestCase):
     def run_probe(self, reply):
         loaded = manifest()
-        profile = build_profile(registry=loaded.registry, credential_id=uuid4(), **loaded.ready_models[0].settings)
+        profile = build_profile(registry=loaded.registry, credential_id=uuid4(), project_fields={'folder_id': 'b1gfolder'},
+                                **loaded.ready_models[0].settings)
         gateway = Gateway(reply)
         result = asyncio.run(NarratorProbe(loaded.registry, gateway, clock=lambda: NOW).run(profile, b'sk-trial-key'))
         return result, gateway
@@ -83,9 +92,10 @@ class ProbeTests(unittest.TestCase):
         result, gateway = self.run_probe(told)
         self.assertEqual([r['error'] for r in result['samples']], [None, None, None])
         self.assertTrue(all(r['text'] and r['original'] and r['usage'] for r in result['samples']))
-        self.assertEqual(result['provider'], 'coreweave/bf16')
+        self.assertEqual(result['model_id'], 'gpt://b1gfolder/deepseek-v4.1-flash')
         self.assertNotIn('sk-trial-key', json.dumps(result))
-        self.assertTrue(all(b['provider'] == {'only': ['coreweave/bf16'], 'allow_fallbacks': False} for b in gateway.bodies))
+        self.assertTrue(all(b['reasoning_effort'] == 'none' and 'provider' not in b for b in gateway.bodies))
+        self.assertTrue(all(h[b'openai-project'] == b'b1gfolder' for h in gateway.headers))
         self.assertTrue(all(h[b'authorization'] == b'Bearer sk-trial-key' for h in gateway.headers))
 
     def test_a_rejected_answer_is_shown_with_its_reason(self):

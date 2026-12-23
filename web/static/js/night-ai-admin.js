@@ -21,13 +21,19 @@
     const FIELD = {organization_id: 'Organization ID', project_id: 'Project ID', workspace_id: 'Workspace ID', folder_id: 'Folder ID', scope: 'Scope'};
     // Why a trial answer would not be shown in a party; the key is the server code or the HTTP status of the provider.
     const TRIAL = {
-        402: 'На счёте провайдера нет денег.', 401: 'Ключ не подошёл.', 403: 'Ключ не подошёл.',
+        402: 'На счёте провайдера нет денег.', 401: 'Ключ не подошёл.',
+        403: 'Провайдер закрыл доступ: ключу не хватает прав, или серверам из нашей страны он отказывает с любым ключом.',
         400: 'Провайдер не принял запрос к этой модели.', 404: 'Модель или поставщик сейчас недоступны.', 429: 'Провайдер просит подождать.',
         timeout: 'Не ответила за 12 секунд.', invented: 'Есть имя или число, которых нет в деле.',
         contract: 'Ответ не по форме.', not_json: 'Ответ не по форме.', markup: 'В тексте разметка или ссылка.',
         characters: 'В тексте недопустимые символы.', disabled: 'Выход в облако запрещён на этом сервере.',
-        unsupported_preset: 'Этого провайдера проверить нельзя.',
+        unsupported_preset: 'Этого провайдера проверить нельзя.', invalid_response: 'Провайдер прислал ошибку вместо ответа.',
     };
+    const NO_RIGHTS = {yandex: 'Ключ принят, но прав на модель нет: сервисному аккаунту нужна роль ai.languageModels.user.'};
+    const HINT = {folder_id: 'Идентификатор каталога Yandex Cloud, в котором создан ключ. Виден в консоли рядом с названием каталога.'};
+    // A Yandex model address begins with the customer's folder; the ready list has a placeholder there.
+    const FOLDER = /^gpt:\/\/([^/]+)\//;
+    const listed = (model) => (model || '').replace(FOLDER, 'gpt://{folder_id}/');
     const state = {catalog: null, profiles: [], editing: null};
 
     const el = (tag, text, className) => {
@@ -124,14 +130,16 @@
         const auth = el('select', undefined, 'form-select');
         // A ready model fills everything but the key; the rest of the form is for a model nobody has described yet.
         const ready = catalog.ready_models || [];
-        const same = (row) => editing && row.settings.preset === editing.preset && row.settings.model_id === editing.model_id;
+        const same = (row) => editing && row.settings.preset === editing.preset && row.settings.model_id === listed(editing.model_id);
         const choice = select([...ready.map((row, index) => [String(index), row.label]), ['', 'Настроить вручную']],
-            editing ? String(ready.findIndex(same)).replace('-1', '') : ready.length ? '0' : '');
+            editing?.available ? String(ready.findIndex(same)).replace('-1', '') : ready.length ? '0' : '');
         const picked = () => choice.value === '' ? null : ready[Number(choice.value)];
         const shortName = (row) => row.label.split(' — ')[0];
+        const asked = el('div', undefined, 'night-ai-extra');
+        const askedInputs = {};
         const manual = el('div', undefined, 'night-ai-extra');
         const route = input();
-        route.placeholder = 'например, coreweave/bf16';
+        route.placeholder = 'название компании';
         const routeField = field('Поставщик модели', route, 'Какая компания выполняет запрос. Без него OpenRouter выбирал бы её сам.');
         const model = input(editing ? editing.model_id : '');
         model.setAttribute('list', 'nightAiModels');
@@ -172,13 +180,19 @@
         const pick = () => {
             const row = picked();
             manual.hidden = Boolean(row);
+            for (const key of Object.keys(askedInputs)) delete askedInputs[key];
+            asked.replaceChildren(...(row?.asks || []).map((name) => {
+                askedInputs[name] = input(name === 'folder_id' ? FOLDER.exec(editing?.model_id || '')?.[1] || '' : '');
+                askedInputs[name].spellcheck = false;
+                return field(FIELD[name] || name, askedInputs[name], HINT[name] || 'обязательно');
+            }));
             if (row && (!label.value.trim() || label.value === named)) label.value = named = shortName(row);
         };
         choice.addEventListener('change', pick);
         pick();
         manual.append(field('Провайдер', preset), field('Подключение', policy), localNote,
             field('Адаптер', adapter), field('Авторизация', auth), field('Модель', model), models, routeField, extra);
-        form.append(...(ready.length ? [field('Модель', choice)] : []), field('Название', label), manual,
+        form.append(...(ready.length ? [field('Модель', choice)] : []), field('Название', label), asked, manual,
             field('Ключ API', secret, editing ? (editing.credential_configured ? 'Ключ сохранён (••••). Оставь пустым, чтобы не менять.' : 'Ключа нет.') : 'Сохраняется зашифрованным, обратно не показывается.'));
         const save = el('button', editing ? 'Сохранить ревизию' : 'Создать профиль', 'btn btn-primary');
         save.type = 'submit';
@@ -187,6 +201,12 @@
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
             let settings = picked()?.settings;
+            if (settings && Object.keys(askedInputs).length) {
+                const project = Object.fromEntries(Object.entries(askedInputs).map(([name, node]) => [name, node.value.trim()]));
+                const empty = Object.keys(project).find((name) => !project[name]);
+                if (empty) { say(`Заполни поле «${FIELD[empty] || empty}».`, true); askedInputs[empty].focus(); return; }
+                settings = {...settings, project_fields: project};
+            }
             if (!settings) {
                 settings = {preset: preset.value, model_id: model.value.trim(), adapter: adapter.value, auth_mode: auth.value};
                 if (policy.value) settings.endpoint_policy = JSON.parse(policy.value);
@@ -217,7 +237,7 @@
             : el('p', 'Оператор не разрешил ни одного провайдера (манифест пуст).', 'night-ai-note'));
     }
 
-    const MODE = (item) => !item.enabled ? 'выключен' : item.is_default ? 'ведущий: получают все новые партии' : 'включён, выдаётся по запросу';
+    const MODE = (item) => !item.available ? 'модели больше нет в списке: нажми «Изменить» и выбери другую' : !item.enabled ? 'выключен' : item.is_default ? 'ведущий: получают все новые партии' : 'включён, выдаётся по запросу';
     async function lead(item, on) {
         if (on && !item.enabled) await api(`/profiles/${item.profile_id}/enabled`, {enabled: true, client_request_id: requestId()});
         await api('/profiles/default', {profile_id: on ? item.profile_id : null, client_request_id: requestId()});
@@ -227,15 +247,15 @@
     function profilesTable() {
         const named = (item) => {
             const box = el('div');
-            box.append(el('strong', item.label), el('div', `${item.preset} · ${item.model_id}`, 'form-hint'));
+            box.append(el('strong', item.label), el('div', item.available ? `${item.preset} · ${item.model_id}` : '—', 'form-hint'));
             return box;
         };
         return table(['Модель', 'Ключ', 'Состояние', ''], state.profiles.map((item) => cells([
             named(item), item.masked_key || 'нет', MODE(item),
             actions(
-                button('Проверить', 'btn-secondary', () => trial(item)),
-                item.is_default ? button('Только по запросам', 'btn-secondary', () => lead(item, false))
-                    : button('Сделать ведущим', 'btn-primary', () => lead(item, true)),
+                ...(item.available ? [button('Проверить', 'btn-secondary', () => trial(item))] : []),
+                ...(item.is_default ? [button('Только по запросам', 'btn-secondary', () => lead(item, false))]
+                    : item.available ? [button('Сделать ведущим', 'btn-primary', () => lead(item, true))] : []),
                 button(item.enabled ? 'Выключить' : 'Включить', 'btn-secondary', async () => {
                     await api(`/profiles/${item.profile_id}/enabled`, {enabled: !item.enabled, client_request_id: requestId()});
                     await load();
@@ -250,11 +270,11 @@
     }
 
     // Trial: three moments of the case told by the model, each next to the authored text.
-    function trialResult(name, result) {
+    function trialResult(name, result, preset) {
         const block = el('section', undefined, 'night-ai-trial');
         block.append(el('h4', name));
         for (const row of result.samples) {
-            const failed = row.error && (TRIAL[row.http_status] || TRIAL[row.error] || 'Провайдер не ответил.');
+            const failed = row.error && ((row.http_status === 403 && NO_RIGHTS[preset]) || TRIAL[row.http_status] || TRIAL[row.error] || 'Провайдер не ответил.');
             const spent = [row.seconds !== null ? `${String(row.seconds).replace('.', ',')} с` : '',
                 row.usage ? `${row.usage.input_tokens} + ${row.usage.output_tokens} токенов` : ''].filter(Boolean).join(' · ');
             const told = el('div'), written = el('div');
@@ -275,14 +295,14 @@
         box.replaceChildren(card);
         card.scrollIntoView({block: 'nearest'});
         const ask = (number) => api(`/profiles/${item.profile_id}/probe`, {ready_model: number});
-        try { wait.replaceWith(trialResult(item.model_id, await ask(null))); } catch (error) { wait.replaceWith(el('p', error.message, 'night-ai-error')); return; }
+        try { wait.replaceWith(trialResult(item.model_id, await ask(null), item.preset)); } catch (error) { wait.replaceWith(el('p', error.message, 'night-ai-error')); return; }
         const others = (state.catalog.ready_models || []).map((row, number) => ({...row, number}))
-            .filter((row) => row.settings.preset === item.preset && row.settings.model_id !== item.model_id);
+            .filter((row) => row.settings.preset === item.preset && row.settings.model_id !== listed(item.model_id));
         if (!others.length) return;
         const compare = button('Сравнить с другими моделями', 'btn-secondary', async () => {
             for (const row of others) {
                 compare.before(wait);
-                const block = await ask(row.number).then((result) => trialResult(row.label, result), (error) => el('p', `${row.label}: ${error.message}`, 'night-ai-error'));
+                const block = await ask(row.number).then((result) => trialResult(row.label, result, item.preset), (error) => el('p', `${row.label}: ${error.message}`, 'night-ai-error'));
                 wait.replaceWith(block);
             }
             compare.remove();
@@ -291,7 +311,7 @@
     }
 
     function requestsTable(items) {
-        const usable = state.profiles.filter((item) => item.enabled);
+        const usable = state.profiles.filter((item) => item.enabled && item.available);
         return table(['Когда', 'Комната', 'Кто просит', 'Статус', 'Решение'], items.map((item) => {
             let decision = el('span', item.reason || '—');
             if (item.status === 'pending') {

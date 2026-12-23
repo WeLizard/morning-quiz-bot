@@ -595,7 +595,7 @@ function open(options) {
         const box = el('div', 'ncase-key-fields');
         const fill = () => {
             const row = items.find(item => item.id === preset.input.value) || {};
-            form.model = arr(row.models).length ? choose('Модель', arr(row.models).map(name => ({id: name, label: name}))) : null;
+            form.model = arr(row.models).length ? choose('Модель', arr(row.models).map(name => ({id: name, label: name.replace('gpt://{folder_id}/', '')}))) : null;
             form.manual = row.manual_model_id ? field(form.model ? 'Или другая модель (ID у провайдера)' : 'Модель (ID у провайдера)') : null;
             form.extra = {};
             for (const name of [...arr(row.required_fields), ...arr(row.optional_fields)]) form.extra[name] = field(narratorFields[name] || name);

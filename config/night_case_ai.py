@@ -55,6 +55,8 @@ _FIELDS = frozenset({'preset', 'preset_version', 'adapter', 'model_id', 'endpoin
                      'credential_id', 'config_hash'})
 _LABEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}\Z')
 _ROUTE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_./-]{0,127}\Z')
+# A Yandex model address begins with the customer's own folder, so the operator's list names it with this placeholder.
+_YANDEX_FOLDER = 'gpt://{folder_id}/'
 _OPENROUTER_DYNAMIC_IDS = frozenset({
     'openrouter/auto', 'openrouter/free', 'openrouter/auto-code', 'openrouter/auto-beta',
 })
@@ -159,6 +161,11 @@ class ProfileRegistry:
     def policy_allows(self, policy_key: tuple[str, int], preset: str) -> bool:
         return self.policy_presets is None or preset in self.policy_presets[policy_key]
 
+    def cloud_open(self, preset: str) -> bool:
+        """A provider without an operator policy cannot be called, whatever the manual list says."""
+        key = 'cloud:' + preset, 1
+        return key in self.policies and self.policy_allows(key, preset)
+
     def model_contract(self, preset: str, model_id: str) -> ModelCapabilities | None:
         """Explicit operator capabilities win; manual admission grants only prompt text."""
         if preset not in PRESETS:
@@ -167,6 +174,8 @@ class ProfileRegistry:
         if preset == 'openrouter' and model_id in _OPENROUTER_DYNAMIC_IDS:
             return None
         explicit = self.models.get((preset, model_id))
+        if explicit is None and preset == 'yandex':
+            explicit = self.models.get((preset, re.sub(r'\Agpt://[^/]+/', _YANDEX_FOLDER, model_id)))
         if explicit is not None:
             return explicit
         return ModelCapabilities() if preset in self.manual_presets else None
@@ -286,6 +295,8 @@ def build_profile(*, registry: ProfileRegistry, preset: str, model_id: str, cred
         selected_auth = auth_mode or ('none' if credential_id is None and metadata.base_url is None else metadata.auth_modes[0])
         if credential_id is not None and type(credential_id) is not UUID:
             _invalid()
+        if preset == 'yandex' and model_id.startswith(_YANDEX_FOLDER):
+            model_id = 'gpt://' + project_fields['folder_id'] + '/' + model_id[len(_YANDEX_FOLDER):]
         policy = registry.policies[endpoint_policy or ('cloud:' + preset, 1)]
         if not registry.policy_allows((policy.policy_id, policy.policy_version), preset):
             _invalid()

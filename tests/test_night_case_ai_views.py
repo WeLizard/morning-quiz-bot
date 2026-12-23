@@ -194,6 +194,12 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('SECRET_CIPHERTEXT_CANARY',json.dumps([owner,other,profiles,detail,bindings]))
                 with self.assertRaises(NightAIControlError): await views.get_admin_profile_revision(AdminPrincipal('other'),profile,1)
                 with self.assertRaises(NightAIControlError): await views.list_admin_profiles(admin,limit=True)
+                self.assertTrue(profiles['items'][0]['available'])
+                # A model that has left the operator's list stays on the screen, so another can be chosen for it.
+                views.ai.registry=ProfileRegistry.cloud({('openai','other-model'):ModelCapabilities()})
+                row=(await views.list_admin_profiles(admin,limit=1))['items'][0]
+                self.assertEqual((row['profile_id'],row['label'],row['available'],row['model_id'],row['masked_key']),
+                                 (str(profile),'Admin profile',False,None,None))
                 self.assertFalse(s.dirty)
         finally:
             event.remove(self.engine.sync_engine,'before_cursor_execute',capture)

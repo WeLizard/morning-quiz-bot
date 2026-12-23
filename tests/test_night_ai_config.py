@@ -76,6 +76,19 @@ def test_each_cloud_family_has_explicit_metadata_and_safe_byok_catalog():
         assert not any(k in public for k in ('endpoint', 'credentials', 'models', 'base_url'))
 
 
+def test_a_listed_yandex_model_takes_the_folder_of_the_key():
+    listed = 'gpt://{folder_id}/chosen'
+    reg = registry('yandex', listed, json_output='json_schema')
+    build = lambda model, folder: build_profile(registry=reg, preset='yandex', model_id=model, credential_id=uuid4(),
+        project_fields={'folder_id': folder}, json_output='json_schema').document()
+    assert build(listed, 'b1gfolder')['model_id'] == 'gpt://b1gfolder/chosen'
+    assert ProfileRevision.decode(build(listed, 'b1gfolder'), reg).document()['capabilities']['json_output'] == 'json_schema'
+    for model, folder in (('gpt://b1gfolder/other', 'b1gfolder'), ('gpt://b1gfolder/chosen', 'another'), ('gpt://a/b/chosen', 'a/b')):
+        with pytest.raises(ValueError, match='^night_ai_profile_invalid$'): build(model, folder)
+    with pytest.raises(ValueError, match='^night_ai_profile_invalid$'):
+        build_profile(registry=reg, preset='yandex', model_id=listed, credential_id=uuid4())
+
+
 @pytest.mark.parametrize('preset,fields,routing,model', [
     ('yandex', {}, None, 'model'), ('yandex', {'folder_id': 'folder'}, None, 'gpt://other/model'),
     ('anthropic', {}, None, 'model'), ('gigachat', {'scope': 'made_up'}, None, 'model'),

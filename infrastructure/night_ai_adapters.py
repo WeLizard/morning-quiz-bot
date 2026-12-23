@@ -216,11 +216,13 @@ def build_inference(profile: ProfileRevision, registry: ProfileRegistry, *, syst
                 body['response_format']=({'type':'json_schema','json_schema':{k:v for k,v in format.items() if k!='type'}}
                                          if json_output=='json_schema' else format)
             else:body['text']={'format':format}
+        # Cheap hybrid models think by default at high effort: with 800 output tokens and 12 seconds
+        # the thinking eats the whole answer. A model that cannot answer without it returns an error.
         if name=='openrouter':
             body['provider']={'only':[doc['routing']['provider']],'allow_fallbacks':False}
-            # Cheap hybrid models think by default at high effort: with 800 output tokens and 12 seconds
-            # the thinking eats the whole answer. A model that cannot answer without it returns 400.
             body['reasoning']={'enabled':False}
+        elif name=='deepseek':body['thinking']={'type':'disabled'}
+        elif name=='yandex':body['reasoning_effort']='none'
         encoded=canonical(body,limit=65536)
         return WireRequest(family,name,endpoint['policy_id'],endpoint['policy_version'],endpoint['base_url'],suffix,
             doc['config_hash'],fields['scope'] if name=='gigachat' else None,

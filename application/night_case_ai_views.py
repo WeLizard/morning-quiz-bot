@@ -66,7 +66,7 @@ class NightCaseAIViews:
         await self.ai._account(account_id)
         registry = self.ai.registry
         enabled = {preset for preset, _ in registry.models} | set(registry.manual_presets)
-        items = [row for row in registry.byok_catalog() if row['id'] in enabled]
+        items = [row for row in registry.byok_catalog() if row['id'] in enabled and registry.cloud_open(row['id'])]
         for row in items:
             row['models'] = sorted(model for preset, model in registry.models if preset == row['id'])
             row['manual_model_id'] = row['id'] in registry.manual_presets
@@ -171,7 +171,8 @@ class NightCaseAIViews:
                     and ((binding.mode == 'admin' and profile.scope == 'admin' and profile.game_id is None)
                          or (binding.mode == 'byok' and profile.scope == 'game' and profile.game_id == game_id)))
                 if active:
-                    model_label = config['model_id']
+                    # The folder in a Yandex address belongs to the owner of the key; the table sees the model alone.
+                    model_label = config['model_id'].rsplit('/', 1)[-1] if config['preset'] == 'yandex' else config['model_id']
             if not active:
                 reason = 'binding_unavailable'
         status = 'ai' if active else 'fallback' if binding is not None else 'pending' if pending else 'authored'
@@ -218,12 +219,16 @@ class NightCaseAIViews:
         for row in rows[:limit]:
             revision = await self._validated_revision(row.id, row.current_revision, byok=False)
             if revision is None:
-                raise NightAIControlError('config_unavailable', 503)
+                # Its model or provider has left the operator's list: the row stays, so the admin can choose another.
+                items.append({'profile_id': str(row.id), 'label': row.label, 'current_revision': row.current_revision,
+                    'enabled': row.enabled, 'is_default': row.is_default, 'created_at': _iso(row.created_at),
+                    'available': False, 'preset': None, 'model_id': None, 'credential_configured': False, 'masked_key': None})
+                continue
             _, rev, config = revision
             credential = await self._credential_meta(rev.credential_id)
             items.append({'profile_id': str(row.id), 'label': row.label, 'current_revision': row.current_revision,
                 'enabled': row.enabled, 'is_default': row.is_default, 'created_at': _iso(row.created_at),
-                'preset': config['preset'], 'model_id': config['model_id'],
+                'available': True, 'preset': config['preset'], 'model_id': config['model_id'],
                 'credential_configured': credential is not None and credential.status == 'usable',
                 'masked_key': '••••' if credential is not None and credential.status == 'usable' else None})
         return {'items': items, 'has_more': len(rows) > limit}

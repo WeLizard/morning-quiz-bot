@@ -304,6 +304,30 @@ class NightAIControlPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await session.get(NightAIBinding, old_id)).status, 'active')
             self.assertEqual((await session.get(NightAIGameControl, game)).epoch, 1)
 
+    async def test_a_trial_with_another_model_keeps_the_key_and_its_folder(self):
+        listed = lambda name: 'gpt://{folder_id}/' + name
+        self.ai_registry = ProfileRegistry.cloud({('yandex', listed(name)): ModelCapabilities() for name in ('first', 'second')})
+        self.settings = {'preset': 'yandex', 'model_id': listed('first'), 'project_fields': {'folder_id': 'b1gfolder'}}
+        profile_id, _ = await self.profile()
+        for settings, name in ((None, 'first'), ({'preset': 'yandex', 'model_id': listed('second')}, 'second')):
+            opened, secret = await self.call('open_profile', operator=self.admin, profile_id=profile_id, settings=settings)
+            document = opened.document()
+            self.assertEqual((document['model_id'], document['project_fields']), ('gpt://b1gfolder/' + name, {'folder_id': 'b1gfolder'}))
+            self.assertEqual(secret, b'synthetic-provider-secret')
+        with self.assertRaises(NightAIControlError):   # a key of one company is never sent to another
+            await self.call('open_profile', operator=self.admin, profile_id=profile_id, settings={'preset': 'deepseek', 'model_id': 'any'})
+
+    async def test_a_profile_whose_provider_is_gone_moves_to_another_with_a_new_key(self):
+        profile_id, revision = await self.profile()
+        self.ai_registry = ProfileRegistry.cloud({('deepseek', 'chosen'): ModelCapabilities()})
+        with self.assertRaises(NightAIControlError) as caught:
+            await self.call('open_profile', operator=self.admin, profile_id=profile_id)
+        self.assertEqual(caught.exception.code, 'config_unavailable')
+        await self.call('save_profile_revision', operator=self.admin, profile_id=profile_id, expected_revision=revision,
+            label='Moved', settings={'preset': 'deepseek', 'model_id': 'chosen'}, secret=b'synthetic-new-key', client_request_id=uuid4().hex)
+        opened, secret = await self.call('open_profile', operator=self.admin, profile_id=profile_id)
+        self.assertEqual((opened.document()['model_id'], secret), ('chosen', b'synthetic-new-key'))
+
     async def test_key_receipt_replay_after_expiry_cleanup_and_block_denies_replay(self):
         game, _ = await self.start('authored')
         kwargs = dict(account_id=self.owner, game_id=game, expected_epoch=1,

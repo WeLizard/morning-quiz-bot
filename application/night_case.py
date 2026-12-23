@@ -948,38 +948,51 @@ class NightCaseApplicationService:
         await self.session.flush()
         return state
 
-    async def _availability(self,locked,case,rules,state,now,actor_key):
-        if self.availability_hook is None: return state
+    async def pending_outages(self,locked,case,rules,state,now,actor_key):
+        """Finished outages this game has not answered yet, oldest first, as (command id, params).
+
+        A refusal is an answer too: a sleeping game has no running window to extend, and its receipt is final.
+        """
+        if self.availability_hook is None: return []
         decision=await self.availability_hook(TransitionContext(locked,case,rules,now,actor_key))
-        if not isinstance(decision,AvailabilityDecision): raise NightCaseError('runtime_delayed',503)
-        if decision.delayed: raise NightCaseError('runtime_delayed',503)
+        if not isinstance(decision,AvailabilityDecision) or decision.delayed: raise NightCaseError('runtime_delayed',503)
+        taken={r['outage_id']:r['payload_hash'] for r in state.document()['clock']['resume_receipts']}
+        pending=[]
         for outage in decision.completed_outages:
             if not outage.unavailable_from < outage.resumed_at <= now:
                 raise NightCaseError('runtime_delayed',503)
-            doc=state.document(); raw={'command_id':'resume-'+hashlib.sha256(outage.outage_id.encode()).hexdigest()[:56],
-                'kind':'system.resume','window_seq':doc['clock']['window_seq'],'timer_seq':doc['clock']['timer_seq'],
-                'params':{'outage_id':outage.outage_id,'unavailable_from':_stamp(outage.unavailable_from),'resumed_at':_stamp(outage.resumed_at)}}
-            prior=next((r for r in doc['clock']['resume_receipts'] if r['outage_id']==outage.outage_id),None)
-            if prior:
-                if prior['payload_hash']!=json_hash(raw['params']):
-                    raise NightCaseError('game_quarantined',503)
+            command_id='resume-'+hashlib.sha256(outage.outage_id.encode()).hexdigest()[:56]
+            params={'outage_id':outage.outage_id,'unavailable_from':_stamp(outage.unavailable_from),'resumed_at':_stamp(outage.resumed_at)}
+            if outage.outage_id in taken:
+                if taken[outage.outage_id]!=json_hash(params): raise NightCaseError('game_quarantined',503)
                 continue
             # A prior refusal is also an immutable receipt; a changed timer must
             # not reuse this outage's stable ID for a different command.
-            existing=await self.session.get(GameCommand,command_key(locked.game.id,'system',raw['command_id']))
-            if existing is not None:
-                if existing.payload['command']['params'] != raw['params']:
-                    raise NightCaseError('game_quarantined',503)
-                continue
+            existing=await self.session.get(GameCommand,command_key(locked.game.id,'system',command_id))
+            if existing is None: pending.append((command_id,params))
+            elif existing.payload['command']['params']!=params: raise NightCaseError('game_quarantined',503)
+        return pending
+
+    async def _availability(self,locked,case,rules,state,now,actor_key):
+        for command_id,params in await self.pending_outages(locked,case,rules,state,now,actor_key):
+            clock=state.document()['clock']
+            raw={'command_id':command_id,'kind':'system.resume','window_seq':clock['window_seq'],'timer_seq':clock['timer_seq'],'params':params}
             # The logical resume happened at the immutable outage end. Its SQL
             # audit is written now; the following player/tick still uses now.
-            transition=step(case,rules,state,SystemActor(),raw,now_utc=outage.resumed_at)
-            state=await self._persist(locked,case,rules,transition,now,'system',raw['command_id'])
+            transition=step(case,rules,state,SystemActor(),raw,now_utc=_parse(params['resumed_at']))
+            state=await self._persist(locked,case,rules,transition,now,'system',command_id)
             result={'receipt':transition.receipt,'caused_event_ids':[],'caused_message_ids':[]}
             await self.repo.put_command_receipt(game_id=locked.game.id,actor_key='system',actor_account_id=None,
-                client_command_id=raw['command_id'],kind='system.resume',payload=raw,result=result,
+                client_command_id=command_id,kind='system.resume',payload=raw,result=result,
                 status='applied' if transition.receipt['accepted'] else 'rejected',now=now)
         return state
+
+    async def catch_up(self,*,game_id):
+        """Trusted worker entry: a running game takes in finished outages without waiting for somebody's move."""
+        locked=await self.repo.lock_game(game_id)
+        if locked is None or locked.sealed.lifecycle!='running': return
+        case,rules,state=await self._runtime(locked)
+        await self._availability(locked,case,rules,state,self.clock(),'system')
 
     @_atomic
     async def execute(self,*,account_id,game_id,command):

@@ -450,6 +450,7 @@ Principal = verified Account UUID от существующего room_principal
 | get_talk / post_talk | Живой разговор партии с ИИ (`NIGHT_TALK_ENABLED`). GET `/talk?seen=<rev>` или `?before=<id>`; POST `{command_id,text,to,shown}`. Результат `{enabled,changed,rev,voices,can_write,older,lines}`; строка: `{id,voice,character_id,to,reply_to,window_idx,at,mine,state,text,shown,act}`. Не команда игры: AP и квоту реплик не трогает. |
 | get_rendering | game_id,job_id; проверенный ACL → first-write-wins RenderingDTO. |
 | advance_due / resume_outage | Только SystemActor из worker, не HTTP player route. |
+| catch_up | Только worker, `game_id`. После перезапуска служб идущая партия сразу принимает законченный простой (`system.resume`), не дожидаясь чьего-то хода: запросы к модели ждут этой записи. Уснувшая партия отказывает, и отказ тоже считается ответом. |
 
 Точные lifecycle params: create_lobby `{case_id,case_version,timezone}`; join_lobby `{}`;
 leave_lobby `{}`; set_ready `{name,name_forms,ready:bool}`; start_game `{}`. Общий вход

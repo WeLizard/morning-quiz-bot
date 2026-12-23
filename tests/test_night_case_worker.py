@@ -120,10 +120,11 @@ class RuntimeAsyncTests(unittest.IsolatedAsyncioTestCase):
                 if claim == 'bad': raise NightCaseError('game_quarantined', 503)
                 return True
             async def record_failure(self, claim, now, code): calls.append('failure-' + code)
+            async def catch_up(self): calls.append('catch-up')
         worker = Worker(None, settings(), service_factory=lambda session: None, probe=probe)
         worker.monitor = Monitor()
         self.assertEqual(await worker.run_once(now=NOW), 1)
-        self.assertEqual(calls, ['heartbeat-commit', 'probe', 'health-commit', 'claim-commit', 'game-bad', 'failure-snapshot_invalid', 'game-good'])
+        self.assertEqual(calls, ['heartbeat-commit', 'probe', 'health-commit', 'claim-commit', 'game-bad', 'failure-snapshot_invalid', 'game-good', 'catch-up'])
 
     async def test_retry_backoff_quarantine_and_old_generation_cannot_overwrite_new(self):
         row = NS(id='night:game:phase', game_id='game', revision=2, due_at=NOW, claimed_by='owner', status='claimed', attempts=0, claimed_at=NOW, quarantined_at=None)
@@ -318,6 +319,65 @@ class NightWorkerPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.now += timedelta(seconds=5)
         self.assertEqual(await self.worker.run_once(now=self.now), 0)
         self.assertEqual((await self.kernel(game))['clock'], after['clock'])
+
+    async def outage(self, seconds=30):
+        """A finished restart: both sides are back, and the row is as immutable as the real one."""
+        from storage.models import NightRuntimeOutage
+        from uuid import uuid4
+        began = self.now
+        self.now += timedelta(seconds=seconds)
+        async with self.db.transaction() as session:
+            session.add(NightRuntimeOutage(outage_id='restart-' + uuid4().hex, started_at=began, ended_at=self.now, detected_by='worker'))
+        self.now += timedelta(seconds=1)
+        await self.healthy()
+
+    async def ai_guard(self, game):
+        """The check every request to a model passes; it refuses while an outage is not in the clock."""
+        from application.night_case_orchestrator import NightCaseOrchestrator
+        async with self.db.transaction() as session:
+            await NightCaseOrchestrator(self.db, self.factory, None)._active(self.factory(session), self.owner, game)
+
+    async def test_restart_is_taken_in_without_a_players_move(self):
+        game, _, _, _ = await self.running()
+        await self.healthy()
+        self.now += timedelta(minutes=5)
+        await self.outage()
+        before, due = await self.kernel(game), await self.deadline(game)
+        with self.assertRaisesRegex(NightCaseError, 'runtime_delayed'): await self.ai_guard(game)
+        self.assertEqual(await self.worker.run_once(now=self.now), 0)
+        await self.ai_guard(game)
+        after = await self.kernel(game)
+        self.assertEqual(len(after['clock']['resume_receipts']), 1)
+        self.assertEqual((after['clock']['window_idx'], after['players']), (before['clock']['window_idx'], before['players']))
+        self.assertEqual((await self.deadline(game)).due_at, due.due_at)
+        # Nothing new happened: the next passes leave the games alone.
+        with patch.object(self.worker, 'service_factory', side_effect=AssertionError('asked again')):
+            self.assertEqual(await self.worker.run_once(now=self.now), 0)
+        await self.outage()
+        await self.worker.run_once(now=self.now)
+        self.assertEqual(len((await self.kernel(game))['clock']['resume_receipts']), 2)
+
+    async def test_restart_of_a_sleeping_game_does_not_silence_it_after_waking(self):
+        from sqlalchemy import select
+        from storage.models import GameCommand
+        game, _, _, _ = await self.running()
+        for _ in range(8):
+            if (await self.kernel(game))['clock']['phase'] == 'frozen': break
+            self.now = (await self.deadline(game)).due_at
+            await self.healthy()
+            self.assertEqual(await self.worker.run_once(now=self.now), 1)
+        self.assertEqual((await self.kernel(game))['clock']['phase'], 'frozen')
+        self.now += timedelta(minutes=5)
+        await self.outage()
+        await self.worker.run_once(now=self.now)
+        async with self.db.transaction() as session:
+            receipts = list((await session.scalars(select(GameCommand.status).where(GameCommand.game_id == game, GameCommand.kind == 'system.resume'))).all())
+        self.assertEqual(receipts, ['rejected'])
+        command = await self.player_command(game, self.owner, 'seen')
+        async with self.db.transaction() as session:
+            self.assertTrue((await self.factory(session).execute(account_id=self.owner, game_id=game, command=command))['receipt']['accepted'])
+        self.assertNotEqual((await self.kernel(game))['clock']['phase'], 'frozen')
+        await self.ai_guard(game)
 
     async def test_delayed_sequential_outages_clamp_start_and_keep_actual_audit_time(self):
         from sqlalchemy import select

@@ -10,7 +10,7 @@ from alembic.operations import Operations
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 
-from application.night_case import NightCaseError
+from application.night_case import AvailabilityDecision, CompletedOutage, NightCaseError
 from application.night_case_ai_dispatch import RENDER_TEMPLATE_HASH
 from application.night_case_ai_narration import NightAINarrationWorker
 from application.night_case_director import NightCaseDirectorHook
@@ -148,6 +148,33 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(DBAPIError, 'night_history_immutable'):
                 async with self.base.db.transaction() as s:
                     await s.execute(update(NightTalkLine).where(NightTalkLine.voice == 'hero').values(**change))
+
+    async def test_the_host_speaks_after_a_restart_before_anybody_moves(self):
+        from datetime import timedelta
+        ended = self.base.now + timedelta(seconds=40)
+        outage = CompletedOutage('restart-' + uuid4().hex, self.base.now + timedelta(seconds=10), ended)
+        plain = self.base.service
+
+        async def availability(context): return AvailabilityDecision(False, (outage,))
+
+        def service(session):
+            app = plain(session)
+            app.availability_hook = availability
+            return app
+        self.base.service = service
+        self.base.dispatcher.app_factory = self.base.dispatcher.orchestration.factory = service
+        self.base.now = ended + timedelta(seconds=5)
+        await self.say('Ты ещё тут?', to=self.hero)
+        with self.assertLogs('application.night_case_ai_narration', 'WARNING'):
+            await self.worker.run_once()
+        self.assertEqual((await self.read())['lines'][-1]['state'], 'waits')
+        self.assertEqual(self.base.backend.payloads, [])
+        async with self.base.db.transaction() as s:
+            await service(s).catch_up(game_id=self.game)
+        self.base.now += timedelta(seconds=5)
+        self.assertEqual((await self.worker.run_once()).get('completed'), 1)
+        line = (await self.read())['lines'][-1]
+        self.assertEqual((line['state'], line['text']), ('said', self.answer['text']))
 
     async def test_late_answer_leaves_the_authored_words(self):
         from datetime import timedelta

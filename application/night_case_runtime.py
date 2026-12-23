@@ -22,7 +22,7 @@ from application.night_case import AvailabilityDecision, CompletedOutage, NightC
 from config.night_case import NightCaseSettings
 from infrastructure.night_case_readiness import readiness_probe, readiness_token
 from storage.admin_actions import operation_fence
-from storage.models import Game, GameDeadline, NightRuntimeHealth, NightRuntimeOutage
+from storage.models import Game, GameDeadline, NightGameSealed, NightRuntimeHealth, NightRuntimeOutage
 from storage.night_cases import NightCaseRepository, json_hash
 from domain.night_case_engine import _due
 
@@ -223,6 +223,7 @@ class NightCaseDeadlineWorker:
         self.owner = owner or 'night-worker-' + uuid4().hex
         self.monitor = NightRuntimeHealthMonitor(database, settings, clock=clock)
         self.service_factory = service_factory or (NightCaseServiceFactory(settings, clock=clock) if settings.enabled else None)
+        self._settled_outage = None  # the newest outage every running game has answered
 
     async def claim_due(self, now):
         async with self.database.transaction() as session:
@@ -259,6 +260,36 @@ class NightCaseDeadlineWorker:
             await session.refresh(row)
             if same_generation(row, claim): row.status, row.claimed_by, row.claimed_at = 'pending', None, None
             return bool(result['receipt']['accepted'])
+
+    async def catch_up(self):
+        """After a restart every running game takes in the outage at once.
+
+        Left to the next move, it would keep the AI host silent until somebody moves:
+        requests to a model wait for a settled clock.
+        """
+        async with self.database.transaction() as session:
+            latest = await session.scalar(select(NightRuntimeOutage.outage_id).where(NightRuntimeOutage.ended_at.is_not(None))
+                .order_by(NightRuntimeOutage.ended_at.desc(), NightRuntimeOutage.outage_id).limit(1))
+            if latest is None or latest == self._settled_outage: return
+            games = list((await session.scalars(select(NightGameSealed.game_id).where(NightGameSealed.lifecycle == 'running')
+                .order_by(NightGameSealed.game_id))).all())
+        settled = True
+        for game_id in games:
+            try:
+                async with self.database.transaction() as session:
+                    await operation_fence(session)
+                    await self.service_factory(session).catch_up(game_id=game_id)
+            except asyncio.CancelledError: raise
+            except (OperationalError, InterfaceError, OSError, TimeoutError):
+                settled = False
+                logger.warning('Night catch-up deferred: database_unavailable')
+            except NightCaseError as exc:
+                # The next outage may have begun meanwhile; a broken game is the deadline pass's to quarantine.
+                if exc.code == 'runtime_delayed': settled = False
+                else: logger.warning('Night catch-up skipped game %s: %s', game_id, exc.code)
+            except Exception as exc:
+                logger.warning('Night catch-up skipped game %s: %s', game_id, type(exc).__name__)
+        if settled: self._settled_outage = latest
 
     async def record_failure(self, claim, now, code):
         async with self.database.transaction() as session:
@@ -311,4 +342,5 @@ class NightCaseDeadlineWorker:
             except Exception:
                 try: await self.record_failure(claim, now, 'transition_failed')
                 except Exception: logger.warning('Night deadline failure not persisted: database_unavailable')
+        await self.catch_up()
         return settled

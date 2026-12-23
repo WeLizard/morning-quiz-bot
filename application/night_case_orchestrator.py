@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import null
 
-from application.night_case import NightCaseError, AvailabilityDecision, TransitionContext, parse_start_request, _stamp, _parse
+from application.night_case import NightCaseError, parse_start_request, _stamp, _parse
 from application.night_case_ai import BindingCaps, byok_audience_allowed, AI_PARTICIPATING_STATUSES
 from config.night_case_ai import ProfileRevision
 from domain.night_case_projection import available_actions
@@ -245,17 +245,10 @@ class NightCaseOrchestrator:
             raise NightCaseError('game_not_running')
         now = app.clock()
         # Intent preparation must never perform even a system.resume transition.
-        # Unapplied outages wait for the ordinary A/W transition path.
-        if app.availability_hook is not None:
-            decision = await app.availability_hook(TransitionContext(locked,case,rules,now,str(account.id)))
-            if not isinstance(decision,AvailabilityDecision) or decision.delayed:
-                raise NightCaseError('runtime_delayed',503)
-            for outage in decision.completed_outages:
-                if not outage.unavailable_from < outage.resumed_at <= now: raise NightCaseError('runtime_delayed',503)
-                prior=next((r for r in state.clock['resume_receipts'] if r['outage_id']==outage.outage_id),None)
-                payload={'outage_id':outage.outage_id,'unavailable_from':_stamp(outage.unavailable_from),'resumed_at':_stamp(outage.resumed_at)}
-                if prior is None: raise NightCaseError('runtime_delayed',503)
-                if prior['payload_hash']!=json_hash(payload): raise NightCaseError('game_quarantined',503)
+        # Unapplied outages wait for the ordinary A/W transition path: the next move,
+        # the next deadline or the worker's catch-up right after a restart.
+        if await app.pending_outages(locked,case,rules,state,now,str(account.id)):
+            raise NightCaseError('runtime_delayed',503)
         return account, locked, case, rules, state, now
 
     @staticmethod

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from uuid import uuid4
 
 
@@ -13,6 +14,20 @@ class GuestApi:
 
     def req(self, method, path, body=None, viewer=True):
         raise NotImplementedError
+
+    def start_session(self):
+        """A new guest. The sign-in bucket is tight on purpose (429 with Retry-After); runs one after another wait it out."""
+        for attempt in range(15):
+            try:
+                me = self.req('POST', '/api/guest/start', {}, viewer=False)
+                break
+            except RuntimeError as error:
+                if ' 429 ' not in str(error) or attempt == 14:
+                    raise
+                print(f'  {self.key} guest start: too many requests, waiting 60 s', flush=True)
+                time.sleep(60)
+        self.account = me.get('account_id') or me.get('id') or (me.get('account') or {}).get('id')
+        return me
 
     def me(self):
         me = self.req('GET', '/api/guest/me', viewer=False)

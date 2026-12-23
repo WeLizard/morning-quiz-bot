@@ -29,33 +29,6 @@ def launch(p):
     return p.chromium.launch(executable_path=CHROMIUM) if Path(CHROMIUM).exists() else p.chromium.launch()
 
 
-def passes():
-    try:
-        return int(stand.PASSES_FILE.read_text())
-    except (FileNotFoundError, ValueError):
-        return 0
-
-
-def settle(n=2, timeout=90):
-    """Wait for n worker passes: everything due by the stand clock has been applied."""
-    start, end = passes(), time.time() + timeout
-    while passes() < start + n:
-        if time.time() > end:
-            raise TimeoutError('the stand worker runs no passes (tests/ui/night_case_live/worker.py)')
-        time.sleep(0.3)
-
-
-def jump(to):
-    """Move the stand clock forward to an ISO time (served by worker.py) and let the worker apply the deadlines."""
-    stand.JUMP_FILE.write_text(json.dumps({'to': to}), encoding='utf-8')
-    end = time.time() + 90
-    while stand.JUMP_FILE.exists():
-        if time.time() > end:
-            raise TimeoutError('jump not served: is worker.py running?')
-        time.sleep(0.3)
-    settle(2)
-
-
 class Player(GuestApi):
     """One guest with its own browser context; the API calls carry the guest CSRF header the client sends."""
 
@@ -88,17 +61,7 @@ class Player(GuestApi):
         return value
 
     def guest(self):
-        # The sign-in bucket is tight on purpose (429 with Retry-After); runs one after another wait it out.
-        for attempt in range(15):
-            try:
-                me = self.req('POST', '/api/guest/start', {}, viewer=False)
-                break
-            except RuntimeError as error:
-                if ' 429 ' not in str(error) or attempt == 14:
-                    raise
-                print(f'  {self.key} guest start: too many requests, waiting 60 s', flush=True)
-                time.sleep(60)
-        self.account = me.get('account_id') or me.get('id') or (me.get('account') or {}).get('id')
+        me = self.start_session()
         # The session stays on disk: after the run the same guest can open its game again (bot.py look).
         (self.home / 'guests').mkdir(parents=True, exist_ok=True)
         self.ctx.storage_state(path=str(self.home / 'guests' / f'{self.key}.json'))

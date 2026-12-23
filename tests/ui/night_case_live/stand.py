@@ -7,6 +7,11 @@
             --host 127.0.0.1 --port 4287 --no-proxy-headers          (.claude/launch.json: night-case-live)
     worker: .venv-local/Scripts/python tests/ui/night_case_live/worker.py
     bot:    python tests/ui/night_case_live/bot.py play --players 4  (global Python with Playwright)
+    week:   .venv-local/Scripts/python tests/ui/night_case_live/week.py fast --players 6   (no browser, minutes)
+    admin:  see admin.py (the panel over the stand database, port 4297)
+
+With NC_LIVE_NARRATOR=1 for the app and the worker (and narrator_stub.py running) the stand has an AI host: the whole
+real path, but the provider is the stub, so nothing leaves the machine and nothing is paid.
 
 Why a stand of its own: the Docker dev stack keeps the night case off, and a window may close early only 30 minutes
 after it opened. Here every stand process reads one clock offset, so the bot moves time forward and the worker closes
@@ -22,6 +27,7 @@ object stays an icon, and only a fresh database brings them back.
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -43,6 +49,9 @@ ENV = {
     'MQB_NIGHT_CASE_READINESS_URL': f'http://127.0.0.1:{PORT}/healthz',
     'TEMP': 'F:/Temp', 'TMP': 'F:/Temp', 'GAME_WORKER_INTERVAL_SECONDS': '2', 'LOG_LEVEL': 'INFO',
 }
+NARRATOR = os.environ.get('NC_LIVE_NARRATOR') == '1'
+NARRATOR_PORT = PORT + 1000
+ADMIN_TOKEN = 'local-live-stand-admin-token-not-a-real-key'
 OFFSET_FILE = HOME / 'clock_offset.txt'
 JUMP_FILE = HOME / 'jump_request.json'
 PASSES_FILE = HOME / 'pass_count.txt'
@@ -52,8 +61,40 @@ HOME.mkdir(parents=True, exist_ok=True)
 def setup():
     """Environment of the app and the worker: the stand database, the case on, the repo importable."""
     os.environ.update(ENV)
+    if NARRATOR:
+        os.environ.update(narrator_env())
     sys.path.insert(0, str(REPO))
     os.chdir(REPO)
+
+
+def narrator_env():
+    """The AI host over the local stub. The keys are fixed: they protect nothing outside this stand."""
+    path = HOME / 'narrator_manifest.json'
+    # The server's own manifest, so the admin screen shows the real models; only the stub can be reached from here.
+    manifest = json.loads((REPO / 'config' / 'night_ai_manifest.json').read_text(encoding='utf-8'))
+    manifest['environment_id'] = 'live-stand'
+    manifest['policies'].append({
+        'policy_id': 'local:stub', 'policy_version': 1, 'base_url': f'http://127.0.0.1:{NARRATOR_PORT}/v1',
+        'network_class': 'trusted_local', 'allowed_cidrs': ['127.0.0.1/32'], 'ca_ref': None, 'label': 'Стенд',
+        'presets': ['generic_openai'], 'inventory_route': 'none', 'local_model_allowlist': []})
+    path.write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
+    keys = json.dumps({'stand': 'c3RhbmQtb25seS1rZXktbm90LWEtc2VjcmV0LTAwMDA='})
+    return {'NIGHT_NARRATOR_ENABLED': 'true', 'NIGHT_NARRATOR_EXTERNAL_ALLOWED': 'false', 'NIGHT_AI_NARRATION_WORKER': 'true',
+            'NIGHT_AI_ENVIRONMENT_ID': 'live-stand', 'NIGHT_AI_DEPLOYMENT_ID': 'live-stand', 'NIGHT_AI_MANIFEST_PATH': str(path),
+            'NIGHT_AI_MANUAL_PRESETS': 'generic_openai', 'NIGHT_AI_MASTER_KEYS': keys, 'NIGHT_AI_MASTER_ACTIVE_KEY_ID': 'stand',
+            'NIGHT_AI_RECEIPT_HMAC_KEY': keys, 'NIGHT_AI_RECEIPT_HMAC_ACTIVE_KEY_ID': 'stand'}
+
+
+def narrator_wiring():
+    """The production wiring on the stand clock; None while the stand has no AI host."""
+    if not NARRATOR:
+        return None
+    from dataclasses import replace
+    from web.night_case_ai_wiring import load_night_ai_wiring
+    wiring = load_night_ai_wiring(os.environ)
+    if wiring is None or not wiring.narration_ready:
+        raise SystemExit('the stand narrator configuration is not accepted')
+    return replace(wiring, clock=vnow)
 
 
 _cache = [None, 0.0]
@@ -81,6 +122,44 @@ def write_offset(value):
     tmp = OFFSET_FILE.with_suffix('.tmp')
     tmp.write_text(repr(float(value)), encoding='utf-8')
     os.replace(tmp, OFFSET_FILE)
+
+
+def passes():
+    try:
+        return int(PASSES_FILE.read_text())
+    except (FileNotFoundError, ValueError):
+        return 0
+
+
+def settle(n=2, timeout=90):
+    """Wait for n worker passes: everything due by the stand clock has been applied."""
+    start, end = passes(), time.time() + timeout
+    while passes() < start + n:
+        if time.time() > end:
+            raise TimeoutError('the stand worker runs no passes (tests/ui/night_case_live/worker.py)')
+        time.sleep(0.3)
+
+
+def jump(to):
+    """Move the stand clock forward to an ISO time (served by worker.py) and let the worker apply the deadlines."""
+    JUMP_FILE.write_text(json.dumps({'to': to}), encoding='utf-8')
+    end = time.time() + 90
+    while JUMP_FILE.exists():
+        if time.time() > end:
+            raise TimeoutError('jump not served: is worker.py running?')
+        time.sleep(0.3)
+    settle(2)
+
+
+async def stamp_health(db):
+    """Both processes were alive until this moment: neither a jump nor a stopped stand is an outage of the game.
+
+    An outage cannot be deleted (its history is immutable), so one a jump left open is closed as an instant.
+    """
+    from sqlalchemy import text
+    async with db.transaction() as session:
+        await session.execute(text('update night_runtime_health set api_seen_at = :n, worker_seen_at = :n, active_outage_id = null'), {'n': vnow()})
+        await session.execute(text("update night_runtime_outages set ended_at = started_at + interval '1 millisecond' where ended_at is null"))
 
 
 def psql(sql, database=None):

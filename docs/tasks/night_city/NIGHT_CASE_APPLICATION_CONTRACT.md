@@ -611,6 +611,13 @@ First-write-wins: валидный worker может заранее INSERT night
 Authored fallback сохраняется и при выключенном provider. Для private rendering право
 проверяется при каждом чтении независимо от существования row.
 
+С 2026-12-23 рассказ приходит вместе с событием. Строка history (streams `public`, `self`)
+получает `narration: [{kind, state, text?}]`: `state=ready` и `text` — у committed rendering с
+`source=ai`, `state=pending` — пока задание с binding живо. Авторский fallback в `narration` не
+попадает: точный текст клиент берёт из самого события. Чтение истории ничего не материализует,
+поэтому игрок, открывший экран раньше модели, не закрепляет fallback навсегда. Отдельной кнопки
+«Прочитать описание» больше нет.
+
 Intent parsing использует отдельный own request без NarrativeJob.kind подмены; допускает
 только выбор уже выданных legal selection IDs и уточнение. Тот же transport/budget/ACL,
 без main-case mutation. Provider off оставляет кнопки; текст не расходует AP до confirm.

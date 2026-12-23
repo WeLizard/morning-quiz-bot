@@ -39,7 +39,8 @@ from playwright.sync_api import sync_playwright
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import stand  # noqa: E402
-from driver import Player, jump, launch, snap  # noqa: E402
+from driver import Player, launch, snap  # noqa: E402
+from stand import jump  # noqa: E402
 from table import NAMES, Table  # noqa: E402
 
 

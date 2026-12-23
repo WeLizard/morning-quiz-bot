@@ -18,23 +18,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stand  # noqa: E402
 
 stand.setup()
-from sqlalchemy import text  # noqa: E402
-
 from application.game_deadlines import GameDeadlineProcessor  # noqa: E402
-from application.night_case_runtime import NightCaseDeadlineWorker  # noqa: E402
+from application.night_case_ai_narration import NightAINarrationWorker  # noqa: E402
+from application.night_case_runtime import NightCaseDeadlineWorker, NightCaseServiceFactory  # noqa: E402
 from config.night_case import NightCaseSettings  # noqa: E402
 from storage.database import Database, DatabaseSettings  # noqa: E402
 
 log = logging.getLogger('night_case_live.worker')
-
-
-async def stamp_health(db, now):
-    async with db.transaction() as session:
-        row = (await session.execute(text('select active_outage_id from night_runtime_health'))).first()
-        await session.execute(text('update night_runtime_health set api_seen_at = :n, worker_seen_at = :n, active_outage_id = null'), {'n': now})
-        if row and row[0]:
-            await session.execute(text('delete from night_runtime_outages where outage_id = :o and ended_at is null'), {'o': row[0]})
-            log.warning('dropped outage %s opened during a jump', row[0])
 
 
 async def serve_jump(db):
@@ -48,7 +38,7 @@ async def serve_jump(db):
     else:
         wanted = current + float(request['by'])
     stand.write_offset(max(current, wanted))
-    await stamp_health(db, stand.vnow())
+    await stand.stamp_health(db)
     stand.JUMP_FILE.unlink()
     log.info('jumped to %s', stand.vnow().isoformat())
 
@@ -57,7 +47,10 @@ async def main():
     logging.basicConfig(level='INFO', format='%(asctime)s %(levelname)s %(name)s %(message)s')
     settings = NightCaseSettings.from_env()
     db = Database(DatabaseSettings.from_env())
-    processor = GameDeadlineProcessor(db, night_case_worker=NightCaseDeadlineWorker(db, settings, clock=stand.vnow))
+    wiring = stand.narrator_wiring()
+    factory = NightCaseServiceFactory(settings, clock=stand.vnow, director_template_hash=wiring.director_template_hash if wiring else None)
+    processor = GameDeadlineProcessor(db, night_case_worker=NightCaseDeadlineWorker(db, settings, service_factory=factory, clock=stand.vnow))
+    narration = NightAINarrationWorker(db, wiring.dispatcher(db, factory), clock=stand.vnow) if wiring else None
     count = 0
     try:
         while True:
@@ -66,6 +59,11 @@ async def main():
                 result = await processor.run_once()
                 if any(result.values()):
                     log.info('applied %s at %s', result, stand.vnow().isoformat())
+                if narration is not None:
+                    # Here and not in a task of its own: a jump waits for a pass, so no scene is left behind unwritten.
+                    written = await narration.run_once()
+                    if written:
+                        log.info('narrated %s at %s', written, stand.vnow().isoformat())
             except Exception:
                 log.exception('pass failed')
             count += 1

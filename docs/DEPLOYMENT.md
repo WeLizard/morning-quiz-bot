@@ -261,10 +261,38 @@ Mini app и воркер читают одно и то же окружение (
 | `MQB_NIGHT_CASE_DELIVERY_ENABLED` | бот | `0` — бот не отправляет напоминания и сводки, они ждут в очереди |
 | `MQB_ROOM_CODE_SECRET` | mini app, бот | ключ коротких кодов приглашения; у бота должен быть тот же, иначе `/delo` отвечает «Код не подходит» |
 | `GAME_WORKER_INTERVAL_SECONDS` | воркер | пауза между проходами, 0,25–30 с |
-| `NIGHT_NARRATOR_*`, `NIGHT_AI_*` | mini app, воркер | ведущий-ИИ, по умолчанию выключен: [NIGHT_CASE_AI_ACCESS](tasks/night_city/NIGHT_CASE_AI_ACCESS.md) §4 |
+| `NIGHT_NARRATOR_*`, `NIGHT_AI_*` | mini app, воркер, админка | ведущий-ИИ, по умолчанию выключен: «Ведущий-ИИ» ниже |
 
 Обычный `curl /healthz` отвечает 400 «Недопустимый адрес сервиса». Это не сбой: проверка готовности подписана
 секретом курсоров, её делает только воркер.
+
+### Ведущий-ИИ
+
+Переменные нужны трём службам — `mqb-mini-app`, `mqb-game-worker` и `mqb-rehearsal-admin` — и должны совпадать. Поэтому они лежат в
+одном файле `/etc/mqb/night-ai.env` (`0640 root:lizard`), а каждая служба читает его через drop-in
+`/etc/systemd/system/<служба>.service.d/night-ai.conf`:
+
+```ini
+[Service]
+EnvironmentFile=-/etc/mqb/night-ai.env
+```
+
+| Переменная | Что |
+|---|---|
+| `NIGHT_NARRATOR_ENABLED`, `NIGHT_NARRATOR_EXTERNAL_ALLOWED` | `true`: ведущий включён, серверу можно обращаться в облако |
+| `NIGHT_AI_NARRATION_WORKER` | `true`: партии ставят задания, воркер их выполняет |
+| `NIGHT_AI_MANIFEST_PATH` | полный путь к `config/night_ai_manifest.json`: разрешённые модели и компании |
+| `NIGHT_AI_ENVIRONMENT_ID` | `mqb-rehearsal`, как в манифесте |
+| `NIGHT_AI_DEPLOYMENT_ID` | одно и то же слово во всех трёх службах |
+| `NIGHT_AI_MASTER_KEYS`, `NIGHT_AI_MASTER_ACTIVE_KEY_ID` | JSON `{"id": "base64 от 32 байт"}` и id действующего: ими шифруются ключи провайдеров в базе |
+| `NIGHT_AI_RECEIPT_HMAC_KEY`, `NIGHT_AI_RECEIPT_HMAC_ACTIVE_KEY_ID` | то же для подписи квитанций |
+| `NIGHT_AI_MANUAL_PRESETS` | `openrouter`: можно добавить модель вне списка манифеста |
+
+Файл с ключами не удаляй и не создавай заново: без прежнего `NIGHT_AI_MASTER_KEYS` сохранённые в базе ключи провайдеров не
+расшифровать. Выключить ведущего — `NIGHT_NARRATOR_ENABLED=false` и перезапуск трёх служб: партии продолжатся на авторском тексте.
+
+Сам ключ OpenRouter в файлы не пишется. Владелец вводит его в админке, раздел «Ведущий «Ночного города»»
+(на песочнице — `https://quiz.mr-lizard.ru:8443/#night-ai`, только из домашней сети).
 
 ### Выкладка в песочницу
 
@@ -298,6 +326,7 @@ Mini app и воркер читают одно и то же окружение (
    совпадает ни с одним разрешённым хешем.
 4. Выложи код и арт (шаги 1–2 выше).
 5. Зарегистрируй версию: `scripts/register_night_case.py`; как запускать с окружением сервиса — в его docstring.
+   Когда владелец принял тексты, той же командой с `--admission registered` версия получает этот допуск. Обратно он не снимается.
 6. Перезапусти `mqb-mini-app` и `mqb-game-worker`.
 
 **Проверка после выкладки:** службы `active`; в журналах нет ошибок; в приложении открывается «Ночной город».

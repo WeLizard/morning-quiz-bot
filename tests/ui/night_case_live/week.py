@@ -1,10 +1,14 @@
-"""A real week of a Night Case on a live site: guests play by the real clock, nobody moves time.
+"""A whole week of a Night Case played by robot guests: in minutes on the stand, or by the real clock on a live site.
 
+    python week.py fast [--players 6]      # the stand (stand.py: app and worker running); every window at once
     python week.py start --site https://quiz.mr-lizard.ru --home <dir> [--players 4]
     python week.py tick --home <dir>       # cron, every ten minutes: whoever's hour has come makes a turn
     python week.py status --home <dir>     # where the week stands and what went wrong
 
-bot.py plays the same case on a stand in half an hour, jumping the clock. What it cannot show is the week itself: windows that open
+``fast`` is the check before a rollout: everyone plays a window as soon as it opens and the stand clock jumps to its end. One player
+is away for six windows in a row and comes back: a seat is never lost to absence. It ends with code 1 when anything went wrong.
+
+``start``/``tick`` live through what a jumping clock (bot.py, ``fast``) cannot show, the week itself: windows that open
 at 09:00 and 19:00 for real, nights, rollouts in the middle of a game, a player who is away for a day, a hearing that hangs over a
 night. This table lives through them. Everyone plays each window once, at an hour of its own; the last player never closes a window
 early, so the week lasts its fourteen windows. Needs only httpx and guest_api.py, table.py beside it.
@@ -18,8 +22,10 @@ import argparse
 import json
 import os
 import random
+import shutil
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -37,6 +43,7 @@ ZONE = ZoneInfo('Europe/Moscow')
 AWAKE = (8.25, 22.75)           # players' day, hours of ZONE
 LATE = timedelta(seconds=90)    # a window that stands this long past its end is an issue
 AWAY = {5: 'p03', 6: 'p03'}     # one player is away for a day: the fog and the way back
+AWAY_FAST = dict.fromkeys(range(4, 10), 'p03')  # three days away: longer than the old rule kept a seat
 OPPOSED, BACKED = 4, 10         # windows of the two accusations: the table votes the first down and backs the second
 
 
@@ -63,8 +70,8 @@ class HttpGuest(GuestApi):
 
 
 class Week(Table):
-    def __init__(self, home, doc):
-        self.home, self.doc = home, doc
+    def __init__(self, home, doc, stand=None):
+        self.home, self.doc, self.stand = home, doc, stand     # stand: its clock is ours to move (fast)
         self.moves = []
         players = [HttpGuest(doc['site'], **row) for row in doc['players']]
         super().__init__(json.loads(CASE.read_text(encoding='utf-8')), players, seed=int(time.time()))
@@ -74,7 +81,7 @@ class Week(Table):
         self.game, self.room = doc.get('game'), doc.get('room')
 
     def now(self):
-        return datetime.now(timezone.utc)
+        return self.stand.vnow() if self.stand else datetime.now(timezone.utc)
 
     # ---------- records ----------
     def row(self, name, **value):
@@ -99,7 +106,7 @@ class Week(Table):
     # ---------- the start ----------
     def start(self):
         for pl in self.players:
-            pl.account = pl.req('POST', '/api/guest/start', {}, viewer=False)['account_id']
+            pl.start_session()
         lead = self.lead
         cases = lead.req('GET', '/api/night-case/bootstrap?identity=guest')['cases']
         item = max((c for c in cases if c['id'] == self.case['meta']['id']), key=lambda c: c['version'])
@@ -113,7 +120,13 @@ class Week(Table):
             pl.lobby(self.game, 'join')
         for pl in self.players[1:] + [lead]:
             pl.lobby(self.game, 'ready', {'name': pl.name, 'address_form': pl.form, 'ready': True})
-        lead.lobby(self.game, 'start')
+        params = {}
+        if self.doc.get('ai'):
+            host = lead.req('GET', f'/api/night-case/games/{self.game}/ai?identity=guest')
+            if not host.get('host_ready'):
+                raise SystemExit('this site has no AI host: is NC_LIVE_NARRATOR=1 set for the app and the worker?')
+            params = {'ai': {'mode': 'admin', 'expected_epoch': host['epoch'], 'staged_credential_id': None}}
+        lead.lobby(self.game, 'start', params)
         for pl in self.players:
             pl.hero = pl.view(self.game)['self']['character_id']
         self.doc['version'] = item['version']
@@ -122,8 +135,10 @@ class Week(Table):
     # ---------- one tick ----------
     def hour(self, pl, clock):
         """When this player plays the window: a moment of its own inside the awake part, the same at every tick. None — away."""
-        if AWAY.get(clock['window_idx']) == pl.key:
+        if (AWAY_FAST if self.stand else AWAY).get(clock['window_idx']) == pl.key:
             return None
+        if self.stand:
+            return utc(clock['opened_at'])
         opened, closes = utc(clock['opened_at']), utc(clock['closes_at'])
         spans, at = [], opened + timedelta(minutes=3)
         while at < closes - timedelta(minutes=15):
@@ -183,7 +198,7 @@ class Week(Table):
             return self.finish(public)
         self.watch(public, now)
         clock = public['clock']
-        if clock['phase'] == 'frozen' or not AWAKE[0] <= local.hour + local.minute / 60 < 23:
+        if clock['phase'] == 'frozen' or not self.stand and not AWAKE[0] <= local.hour + local.minute / 60 < 23:
             return
         played = self.doc['window']['played']
         for pl in self.players:
@@ -213,6 +228,42 @@ class Week(Table):
             except (RuntimeError, httpx.HTTPError) as error:    # the next tick tries again, as a player would
                 self.issue('ход не прошёл', player=pl.key, window=clock['window_idx'], error=str(error)[:300])
 
+    def fast(self):
+        """The whole week at once: a tick per window, then the stand clock jumps past the end of that window."""
+        began = time.time()
+        self.start()
+        self.watch(self.view(self.lead)['public'], self.now())
+        for _ in range(40):
+            self.tick()
+            self.save()
+            if self.doc.get('finished'):
+                break
+            self.hear()
+            clock = self.view(self.lead)['public']['clock']
+            print(f"окно {clock['window_idx']} {clock['phase']} · {time.time() - began:.0f} с", flush=True)
+            if not clock.get('closes_at'):
+                break
+            self.stand.jump((utc(clock['closes_at']) + timedelta(seconds=5)).isoformat())
+        if not self.doc.get('finished'):
+            self.issue('неделя не дошла до развязки')
+        if self.doc.get('ai') and not any(key.endswith('ready') for key in self.doc.get('heard', {})):
+            self.issue('ведущий-ИИ не рассказал ничего')
+        self.save()
+        print(f'неделя сыграна за {(time.time() - began) / 60:.1f} мин')
+
+    def hear(self):
+        """With the AI host: what every player reads of it by now, by kind of event and state."""
+        if not self.doc.get('ai'):
+            return
+        self.stand.settle(2)    # the worker has gone through what this window ordered
+        heard = Counter()
+        for pl in self.players:
+            for stream in ('public', 'self') if pl is self.lead else ('self',):
+                for item in pl.history(self.game, stream):
+                    heard.update(f"{part['kind']} {part['state']}" for part in item.get('narration', []))
+        self.doc['heard'] = dict(sorted(heard.items()))
+        print('  ведущий', self.doc['heard'], flush=True)
+
     def finish(self, public):
         out = self.home / 'players'
         out.mkdir(exist_ok=True)
@@ -240,11 +291,27 @@ def status(home):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('command', choices=('start', 'tick', 'status'))
-    parser.add_argument('--home', type=Path, required=True)
+    parser.add_argument('command', choices=('fast', 'start', 'tick', 'status'))
+    parser.add_argument('--home', type=Path, help='required, except for fast: .local/night-case-live/fast')
     parser.add_argument('--site')
     parser.add_argument('--players', type=int, default=4)
+    parser.add_argument('--ai', action='store_true', help='fast only: start the game with the AI host (stand.py, NC_LIVE_NARRATOR=1)')
     args = parser.parse_args(argv)
+    guests = [dict(key=f'p{i + 1:02d}', name=name, form=form) for i, (name, form) in enumerate(NAMES[:args.players])]
+    if args.command == 'fast':
+        import stand
+        home = args.home or stand.HOME / 'fast'
+        if (home / 'week.json').exists():
+            if args.home:
+                raise SystemExit(f'{home} already holds a week: give another --home')
+            shutil.rmtree(home)     # the default folder keeps the last fast week only
+        home.mkdir(parents=True, exist_ok=True)
+        week = Week(home, {'site': f'http://localhost:{stand.PORT}', 'done': {}, 'window': {}, 'players': guests, 'ai': args.ai}, stand)
+        week.fast()
+        status(home)
+        return int((home / 'issues.jsonl').exists())
+    if args.home is None:
+        parser.error('--home is required')
     if args.command == 'status':
         return status(args.home)
     args.home.mkdir(parents=True, exist_ok=True)
@@ -253,8 +320,7 @@ def main(argv=None):
     if args.command == 'start':
         if state.exists():
             raise SystemExit(f'{state} already holds a week: give another --home')
-        week = Week(args.home, {'site': args.site.rstrip('/'), 'done': {}, 'window': {},
-                                'players': [dict(key=f'p{i + 1:02d}', name=name, form=form) for i, (name, form) in enumerate(NAMES[:args.players])]})
+        week = Week(args.home, {'site': args.site.rstrip('/'), 'done': {}, 'window': {}, 'players': guests})
         week.start()
         week.watch(week.view(week.lead)['public'], week.now())
         return week.save()
@@ -270,4 +336,5 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    main()
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.exit(main())

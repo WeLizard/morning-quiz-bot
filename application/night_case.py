@@ -31,6 +31,7 @@ from domain.night_case_state import (KernelState, PlayerActor, SystemActor, Rule
     decode_state, encode_state, engine_build_for, event_scope, parse_command, rules_snapshot)
 from domain.frozen_json import freeze, thaw
 from application import night_art
+from application.night_case_director import talk_question
 from application.night_case_nudges import enqueue_case_nudges
 from domain.night_case_v2_format import CompiledCase, compile_v2, load_v2
 from domain.night_case_narrative import (ActionContext, ActionProposal, confirm_action, propose_action)
@@ -41,6 +42,7 @@ from storage.models import (Account, AccountMerge, Game, GamePlayer, GameCommand
     NightCase, NightGameSealed, NightLobbyCommand, NightLobbyMessage, NightEvent, NightMessage,
     NightIntentProposal, NightPresence, NightRenderJob, NightRendering, NightRewardClaim,
     Room, RoomMembership)
+from storage.night_ai_models import NightAIJobBinding
 from storage.night_cases import (NightCaseRepository, NightStorageConflict, SealedGame, canonical_json, json_hash, command_key, public_envelope, MAX_KERNEL_BYTES)
 
 
@@ -157,13 +159,13 @@ class TransitionContext:
 
 
 def _director_command_summary(case: CompiledCase, raw: dict, transition: Transition) -> dict | None:
-    """Only the normalized, accepted NPC target crosses the optional story hook."""
+    """Only the accepted NPC target and the authored line of the question cross the optional story hook."""
     if raw['kind'] != 'talk' or transition.receipt is None or not transition.receipt['accepted']:
         return None
-    dialogue_id=raw['params']['dialogue_id']
-    dialogue=next((d for d in case.document()['dialogues'] if d['id']==dialogue_id),None)
+    case_doc=case.document()
+    dialogue=next((d for d in case_doc['dialogues'] if d['id']==raw['params']['dialogue_id']),None)
     if dialogue is None: raise ValueError('validated dialogue disappeared')
-    return {'kind':'talk','target_character_id':dialogue['character']}
+    return {'kind':'talk','target_character_id':dialogue['character'],'question':talk_question(case_doc,raw['params'])}
 
 
 @dataclass(frozen=True)
@@ -222,6 +224,8 @@ _VERIFIED_CASES_MAX=32
 # case (content hash + compiler), rules hash, kernel hash and viewer.
 # KernelState is immutable; projections are stored frozen and every caller gets
 # its own plain copy, so no caller can see another's mutations.
+# A case may be played while it is rehearsed and after the owner accepts it (registered); a retired one only plays on.
+PLAYABLE_ADMISSIONS=frozenset({'rehearsal','registered'})
 _STATES: dict[tuple,KernelState]={}
 _PROJECTIONS: dict[tuple,dict]={}
 
@@ -527,6 +531,8 @@ class NightCaseApplicationService:
                 validation_report=requested
             if existing.content_hash!=ref.content_hash or canonical_json(stored)!=canonical_json(validation_report):
                 raise NightCaseError('command_conflict')
+            # The owner accepted a rehearsed case: same content, a higher admission. Nothing here ever lowers it.
+            if admission=='registered' and existing.admission=='rehearsal': existing.admission=admission
             return ref
         report=copy.deepcopy(validation_report)
         await self.repo.register_case(NightCase(case_id=ref.case_id,version=ref.case_version,
@@ -594,7 +600,7 @@ class NightCaseApplicationService:
             terminal={'finished','stopped'} if row.mode=='night_case' else {'finished','stopped','interrupted'}
             if row.status not in terminal: raise NightCaseError('active_game_conflict')
         registered=await self.repo.get_case(cmd.params['case_id'],cmd.params['case_version'])
-        if registered is None or registered.admission!='rehearsal' or FrozenCaseRef(registered.case_id,registered.version,registered.content_hash) not in self.registry.allowed_cases or cmd.params['timezone'] not in self.registry.allowed_timezones:
+        if registered is None or registered.admission not in PLAYABLE_ADMISSIONS or FrozenCaseRef(registered.case_id,registered.version,registered.content_hash) not in self.registry.allowed_cases or cmd.params['timezone'] not in self.registry.allowed_timezones:
             raise NightCaseError('case_unavailable')
         case=_compile(canonical_json(registered.content))
         if registered.engine_build not in self.registry.allowed_builds or case.content_hash!=registered.content_hash:
@@ -1258,15 +1264,28 @@ class NightCaseApplicationService:
                 page=rows[:limit]
                 next_key=[page[-1].scope,page[-1].audience_seq] if len(rows)>limit and page else None
             items=[{k:copy.deepcopy(getattr(r,k)) for k in ('event_id','audience_seq','window_idx','kind','payload')}|{'at':_stamp(r.created_at)} for r in page]
-            # Job reference only (contract §9): the text is materialized by get_rendering.
-            jobs={}
+            # A committed text of the AI host comes with its event (contract §9); an uncommitted one is only a job reference.
+            jobs,narration={},{}
             if page:
-                found=await self.session.execute(select(NightRenderJob.cause_id,NightRenderJob.audience_key,NightRenderJob.job_id)
+                now=self.clock()
+                found=await self.session.execute(select(NightRenderJob,NightRendering,NightAIJobBinding.binding_id)
+                    .outerjoin(NightRendering,NightRendering.job_id==NightRenderJob.job_id)
+                    .outerjoin(NightAIJobBinding,NightAIJobBinding.job_id==NightRenderJob.job_id)
                     .where(NightRenderJob.game_id==game_id,NightRenderJob.cause_id.in_([r.event_id for r in page]),
                            NightRenderJob.audience_key.in_(scopes)).order_by(NightRenderJob.job_id))
-                for cause,audience,job in found.all(): jobs.setdefault((cause,audience),job)
+                for job,rendering,binding_id in found.all():
+                    place=(job.cause_id,job.audience_key)
+                    jobs.setdefault(place,job.job_id)
+                    if rendering is not None and rendering.source=='ai':
+                        narration.setdefault(place,[]).append({'kind':job.kind,'state':'ready','text':rendering.text})
+                    elif (rendering is None and binding_id is not None and job.expires_at>now
+                            and job.status in {'pending','retry','leased'}):
+                        narration.setdefault(place,[]).append({'kind':job.kind,'state':'pending'})
             for row,item in zip(page,items):
-                if (row.event_id,row.scope) in jobs: item['job_id']=jobs[(row.event_id,row.scope)]
+                place=(row.event_id,row.scope)
+                if place in jobs: item['job_id']=jobs[place]
+                # What happened comes before what can be done next.
+                if place in narration: item['narration']=sorted(narration[place],key=lambda part:part['kind']=='story_offer')
         return {'items':items,'next_cursor':self._cursor(account.id,game_id,cursor_scope,next_key) if next_key is not None else None}
 
     @_atomic
@@ -1339,7 +1358,7 @@ class NightCaseApplicationService:
         cases=[]
         for ref in sorted(self.registry.allowed_cases,key=lambda r:(r.case_id,r.case_version)):
             row=await self.repo.get_case(ref.case_id,ref.case_version)
-            if row is None or row.admission!='rehearsal' or row.content_hash!=ref.content_hash or row.engine_build not in self.registry.allowed_builds:
+            if row is None or row.admission not in PLAYABLE_ADMISSIONS or row.content_hash!=ref.content_hash or row.engine_build not in self.registry.allowed_builds:
                 continue
             item={'id':row.case_id,'version':row.version,'title':row.content['meta']['title'],
                 'timezones':sorted(self.registry.allowed_timezones)}

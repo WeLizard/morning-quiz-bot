@@ -5,7 +5,7 @@ gameplay command or advisory lock is performed here.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -29,12 +29,10 @@ from storage.night_cases import NightCaseRepository, canonical_json
 
 
 _HASH = re.compile(r'[0-9a-f]{64}\Z')
+# Bookkeeping of the kernel: true, but nothing to tell. What a board post or a grant brought is told by its observation.
+_SILENT_EVENTS = {'window','final','board','world_changed','observation_granted','version_marked'}
 _EVENT_LABELS = {
-    'window':'Открыто окно', 'status':'Изменился статус персонажа',
-    'hearing':'Началось или завершилось слушание', 'final':'Дело завершено',
-    'board':'Публикация на доске', 'world_changed':'Изменилось общее состояние',
-    'observation_granted':'Выдана карточка', 'archive_requested':'Запрошен архив',
-    'version_marked':'Отмечена версия', 'npc_revealed':'Появился персонаж',
+    'archive_requested':'Отправлен запрос в архив', 'npc_revealed':'Появился персонаж',
     'story_return_closed':'Решение по письму зафиксировано',
     # Removed players (MANOR_MODULES_V2 §9): a question is player text, so only its label crosses.
     'ghost_whispered':'Передано воспоминание', 'ghost_whisper_received':'Получено воспоминание',
@@ -43,6 +41,9 @@ _EVENT_LABELS = {
 _BODY_KINDS = {'action_result','archive_response','scene','story_result',
                'story_offer','story_epilogue','authored_card_delivered','ghost_sign'}
 _OFFER_KINDS = {'move','act','talk','archive_request','version_mark'}
+# A recap is a few sentences: at a big table the reader's own evening comes first, then the freshest of the board.
+DIGEST_EVENTS = 16
+DIGEST_OBSERVATIONS = 24
 
 
 def stable_job_id(game_id: str, cause_id: str, kind: str, audience_key: str, template_hash: str) -> str:
@@ -84,12 +85,13 @@ def _look_title(case_doc, doc, character_id):
     return _renderer(case_doc,doc).looks[character_id]['title']
 
 
-def director_cast(case_doc, doc, *, heroes=(), observation_ids=()):
-    """Who and what the narrated records touch, as the party sees them (rule P9).
+def director_cast(case_doc, doc, *, audience_key='public', heroes=(), observation_ids=()):
+    """What keeps the narrator inside the story, as the party sees it (rule P9).
 
-    Heroes: the speaking NPC, claim speakers and clue subjects, by the look sealed for the party
-    (name, age, bio); items and places: clue subjects. Authored content only, never a player
-    label; deterministic, so a dispatch rebuild of the frozen context matches."""
+    The premise everyone reads and the hero of the reader are in every request: the model keeps no memory between
+    them. Then heroes (the speaking NPC, claim speakers and clue subjects, by the look sealed for the party: name,
+    age, bio) and items and places (clue subjects). Authored content only, never a player label; deterministic, so
+    a dispatch rebuild of the frozen context matches."""
     renderer=_renderer(case_doc,doc)
     observations={o['id']:o for o in case_doc['observations']}
     items={i['id']:i for i in case_doc.get('items',[])}
@@ -102,13 +104,19 @@ def director_cast(case_doc, doc, *, heroes=(), observation_ids=()):
         subject=item.get('subject') or {}
         if 'character' in subject: wanted.append(subject['character'])
         elif subject: things.append(subject)
-    cast=[]
+    def described(kind,look):
+        who=', '.join(str(x) for x in (('женщина' if look['gender']=='f' else 'мужчина') if kind=='reader' else None,
+                                       look.get('name'),f"{look['age']} лет" if look.get('age') else None) if x)
+        return SafeCast(kind,look['title'],(who+': ' if who else '')+renderer.text(look['bio']['text'])[:900])
+    setting=case_doc.get('setting') or {}
+    cast=[SafeCast('case',title,renderer.text(setting[key]['text'])[:1000])
+          for key,title in (('blurb',case_doc['meta']['title'][:80]),('crime','Что случилось')) if setting.get(key)]
+    account=audience_key.removeprefix('account:') if audience_key!='public' else None
+    reader=next((p['character_id'] for p in doc.get('players',[]) if account and p.get('account_id')==account),None)
+    if reader is not None: cast.append(described('reader',renderer.looks[reader]))
     for cid in dict.fromkeys(wanted):
         look=renderer.looks.get(cid)
-        if look is None: continue
-        who=', '.join(str(x) for x in (look.get('name'),f"{look['age']} лет" if look.get('age') else None) if x)
-        bio=renderer.text(look['bio']['text'])
-        cast.append(SafeCast('hero',look['title'],(who+': ' if who else '')+bio[:900]))
+        if look is not None: cast.append(described('hero',look))
     for subject in things:
         (kind,target),=subject.items()
         row=(items if kind=='item' else places).get(target)
@@ -118,8 +126,26 @@ def director_cast(case_doc, doc, *, heroes=(), observation_ids=()):
     return tuple(dict.fromkeys(cast))
 
 
+def _tells(event):
+    """Whether a recap has something to say about this event; who dropped in or out of the chat is not the story."""
+    if event['kind']=='status': return event['payload']['status'] in {'ghost','removed'}
+    return event['kind'] not in _SILENT_EVENTS
+
+
+def _table_news(event, case_doc, doc):
+    """Hearings and departures in the words of the feed (night-case-ui.js eventText)."""
+    payload=event['payload']; looks=_renderer(case_doc,doc).looks
+    if event['kind']=='status':
+        return looks[payload['character_id']]['title']+(' теперь наблюдает за делом.' if payload['status']=='ghost' else ' покидает дело.')
+    suspect=looks[payload['suspect']]['title_forms']['acc']
+    suspect=suspect[:1].lower()+suspect[1:]
+    if payload['stage']=='opened': return f'Открыто слушание: обвиняют {suspect}.'
+    return f"Слушание закрыто{' без решения' if payload['resolution']=='cancelled' else ''}: обвиняли {suspect}."
+
+
 def _event_body(event, case_doc=None, doc=None):
     kind=event['kind']
+    if kind in {'status','hearing'} and case_doc is not None: return _table_news(event,case_doc,doc)
     if kind in _BODY_KINDS:
         body=event['payload'].get('body')
         if type(body) is not dict or type(body.get('text')) is not str:
@@ -145,8 +171,13 @@ def _observation_record(case_doc, doc, oid, account_id, parent):
         character=next((c for c in case_doc['characters'] if c['id']==item.get('speaker')),None)
         speaker=_look_title(case_doc,doc,character['id']) if character is not None else 'участник'
     text=_renderer(case_doc,doc,[account_id] if account_id else ()).text(item['body']['text'])
+    publisher=None
+    if parent['kind']=='board':
+        entry=next(b for b in doc['public']['board'] if b['id']==parent['payload']['board_id'])
+        owner=next((p['character_id'] for p in doc['players'] if p['account_id']==entry['owner_account_id']),None)
+        if owner is not None: publisher=_look_title(case_doc,doc,owner)
     return SafeRecord('observation',oid,item['kind'],text,_scope(parent),
-                      parent['window_idx'],parent['event_id'],speaker)
+                      parent['window_idx'],parent['event_id'],speaker,publisher)
 
 
 def _event_observation_link(doc, event, oid):
@@ -157,6 +188,41 @@ def _event_observation_link(doc, event, oid):
         board=next((b for b in doc['public']['board'] if b['id']==payload['board_id']),None)
         return board is not None and board['observation_id']==oid
     return False
+
+
+def talk_question(case_doc, params):
+    """The authored line the player chose in this conversation."""
+    return next((o['label'] for d in case_doc['dialogues'] if d['id']==params.get('dialogue_id')
+                 for n in d['nodes'] if n['id']==params.get('node_id')
+                 for o in n['options'] if o['id']==params.get('option_id')),None)
+
+
+def digest_source(case_doc, doc, cause, resolved, audience):
+    """What one reader's recap tells: (source, records). The reader's own finds come before the common board.
+
+    ``resolved`` are the events the digest names. Only the choice is made here, so the plan and the later dispatch
+    rebuild take the same records whatever the size of the table."""
+    account=audience.removeprefix('account:')
+    told=[e for e in resolved if _tells(e)][-DIGEST_EVENTS:]
+    found=[]
+    for oid in cause['payload']['observation_ids']:
+        parents=[e for e in resolved if _event_observation_link(doc,e,oid)]
+        if not parents: raise ValueError('director_digest_observation_unlinked')
+        own=next((e for e in parents if _scope(e)==audience),None)
+        found.append((own is None,-resolved.index(own or parents[-1]),oid,own or parents[-1]))
+    found=sorted(found,key=lambda row:row[:3])[:DIGEST_OBSERVATIONS]
+    records=[SafeRecord('event',e['event_id'],'scene' if e['kind']=='scene' else 'result',
+                        _event_body(e,case_doc,doc),_scope(e),e['window_idx']) for e in told]
+    records+=[_observation_record(case_doc,doc,oid,account,parent) for _,_,oid,parent in found]
+    source=AuthorizedSource('window_digest',cause['event_id'],audience,cause['window_idx'],cause['payload']['window_idx'],
+        tuple(e['event_id'] for e in resolved),tuple(oid for _,_,oid,_ in found),'',
+        told_event_ids=tuple(e['event_id'] for e in told))
+    return source,tuple(records)
+
+
+def offer_source(digest):
+    """The offer that follows a recap: same cause and window, its own catalog of actions."""
+    return replace(digest,kind='story_offer')
 
 
 @dataclass(frozen=True)
@@ -199,7 +265,7 @@ def plan_sources(context, transition, stored_events) -> tuple[DirectorPlan,...]:
             summary=context.command_summary
             receipt=next((r for r in reversed(doc['receipts']) if r['actor_key']==audience
                 and r['accepted'] and r['result_ref']=={'kind':'event','event_id':event['event_id']}),None)
-            if (type(summary) is not dict or set(summary)!={'kind','target_character_id'}
+            if (type(summary) is not dict or set(summary)!={'kind','target_character_id','question'}
                     or summary['kind']!='talk' or transition.receipt is None or not transition.receipt['accepted']
                     or receipt is None
                     or audience!='account:'+context.actor_key):
@@ -209,48 +275,42 @@ def plan_sources(context, transition, stored_events) -> tuple[DirectorPlan,...]:
             character=next((c for c in case_doc['characters'] if c['id']==target),None)
             if npc is None or character is None or any(p['character_id']==target for p in doc['players']): continue
             source=AuthorizedSource('npc_reply',event['event_id'],audience,event['window_idx'],None,
-                (event['event_id'],),tuple(event['payload']['observation_ids']),_event_body(event,case_doc,doc),_look_title(case_doc,doc,target))
+                (event['event_id'],),tuple(event['payload']['observation_ids']),_event_body(event,case_doc,doc),_look_title(case_doc,doc,target),
+                question=summary['question'])
             account=context.actor_key
             records=tuple(_observation_record(case_doc,doc,oid,account,event) for oid in source.observation_ids)
             fallback=source.body if len(source.body)<=4000 else 'Ответ персонажа сохранён в точных событиях.'
-            candidates=[(source,records,(),fallback,director_cast(case_doc,doc,heroes=(target,),observation_ids=source.observation_ids))]
+            candidates=[(source,records,(),fallback,director_cast(case_doc,doc,audience_key=audience,heroes=(target,),observation_ids=source.observation_ids))]
         elif kind=='scene':
             if audience!='public': raise ValueError('director_scene_audience_corrupt')
             source=AuthorizedSource('scene_narration',event['event_id'],'public',event['window_idx'],None,
                                     (),(),_event_body(event,case_doc,doc))
             fallback=source.body if len(source.body)<=4000 else 'Авторская сцена сохранена в точных событиях.'
-            candidates=[(source,(),(),fallback,())]
+            candidates=[(source,(),(),fallback,director_cast(case_doc,doc))]
         else:
             if not audience.startswith('account:'): raise ValueError('director_digest_audience_corrupt')
             summarized=event['payload']['window_idx']
-            refs=tuple(event['payload']['event_ids']); obs=tuple(event['payload']['observation_ids'])
             resolved=[]
-            for eid in refs:
+            for eid in event['payload']['event_ids']:
                 old=state_events.get(eid)
                 if old is None: raise ValueError('director_digest_missing_event')
                 _check_row(game_id,old,stored_events.get(eid))
                 if old['window_idx']!=summarized or _scope(old) not in {'public',audience}:
                     raise ValueError('director_digest_foreign_event')
                 resolved.append(old)
-            records=[SafeRecord('event',old['event_id'],'scene' if old['kind']=='scene' else 'result',
-                                _event_body(old,case_doc,doc),_scope(old),old['window_idx']) for old in resolved]
+            source,records=digest_source(case_doc,doc,event,resolved,audience)
+            # A quiet window has nothing to retell: the model would have to make something up.
+            candidates=[(source,records,(),'Окно завершено.',director_cast(case_doc,doc,audience_key=audience,
+                observation_ids=source.observation_ids))] if records else []
             account=audience.removeprefix('account:')
-            for oid in obs:
-                parent=next((old for old in resolved if _event_observation_link(doc,old,oid)),None)
-                if parent is None: raise ValueError('director_digest_observation_unlinked')
-                records.append(_observation_record(case_doc,doc,oid,account,parent))
-            source=AuthorizedSource('window_digest',event['event_id'],audience,event['window_idx'],
-                                    summarized,refs,obs,'')
-            candidates=[(source,tuple(records),(),'Окно завершено.',director_cast(case_doc,doc,observation_ids=obs))]
             player=next((p for p in doc['players'] if p['account_id']==account),None)
             if player is not None and player['status'] in {'active','fog'}:
                 options=[e for e in available_actions(context.case,context.rules,transition.state,
                     PlayerActor(account),now_utc=context.now) if isinstance(e,MenuChoice) and e.quote.kind in _OFFER_KINDS]
                 options=tuple(SafeOffer(e) for e in sorted(options,key=lambda e:(e.quote.kind,e.label,e.entry_id))[:3])
                 if options:
-                    offer=AuthorizedSource('story_offer',event['event_id'],audience,event['window_idx'],
-                                           summarized,refs,obs,'')
-                    candidates.append((offer,(),options,'Доступные действия показаны в меню.',()))
+                    candidates.append((offer_source(source),(),options,'Доступные действия показаны в меню.',
+                                       director_cast(case_doc,doc,audience_key=audience)))
         for source,records,offers,fallback,cast in candidates:
             try:
                 frozen=build_frozen_context(source,records,offers,case_hash=context.case.content_hash,

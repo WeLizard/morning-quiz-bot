@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, Mapping
 
-from config.night_case_ai import PRESETS, ProfileRegistry
+from config.night_case_ai import PRESETS, ROUTED_PRESETS, ProfileRegistry
 from config.night_case_ai_runtime import NightAIRuntimeSettings, RuntimeManifest, load_manifest_file
 from storage.night_ai import ReceiptFingerprinter, SecretVault
 
@@ -92,6 +92,11 @@ class NightAIWiring:
         return NightAIGateway(policies, enabled=self.settings.enabled,
                               external_allowed=self.settings.external_allowed, **kwargs)
 
+    def probe(self, *, gateway=None):
+        """The operator's trial of a model; the same registry, gateway and flags as in a party."""
+        from application.night_case_ai_probe import NarratorProbe
+        return NarratorProbe(self.registry, gateway or self.gateway(), clock=self.clock)
+
     def dispatcher(self, database, app_factory, *, gateway=None):
         """Durable dispatcher for the worker; ``app_factory`` builds NightCaseApplicationService."""
         from application.night_case_ai_dispatch import DispatchFlags, NightCaseAIDispatcher
@@ -113,8 +118,10 @@ class NightAIWiring:
                          'required_fields': list(PRESETS[name].required_fields),
                          'optional_fields': list(PRESETS[name].optional_fields),
                          'local': PRESETS[name].base_url is None,
-                         'manual_model_id': name in self.registry.manual_presets}
+                         'manual_model_id': name in self.registry.manual_presets,
+                         'routing_required': name in ROUTED_PRESETS}
                         for name in presets],
+            'ready_models': [model.document() for model in self.manifest.ready_models] if self.manifest is not None else [],
             'known_models': sorted([preset, model] for preset, model in self.registry.models),
             'external_allowed': self.settings.external_allowed,
             'vault_ready': self.vault_ready,

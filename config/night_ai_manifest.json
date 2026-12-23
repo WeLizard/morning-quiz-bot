@@ -1,0 +1,45 @@
+{
+  "manifest_version": 2,
+  "environment_id": "mqb-rehearsal",
+  "ca_bundles": {},
+  "policies": [
+    {
+      "policy_id": "cloud:openrouter",
+      "policy_version": 1,
+      "label": "OpenRouter",
+      "base_url": "https://openrouter.ai/api/v1",
+      "network_class": "cloud",
+      "allowed_cidrs": [],
+      "ca_ref": null,
+      "presets": ["openrouter"],
+      "inventory_route": "none",
+      "local_model_allowlist": []
+    }
+  ],
+  "models": [
+    {
+      "preset": "openrouter",
+      "model_id": "qwen/qwen4-35b-a3b",
+      "label": "Qwen4 35B — самая дешёвая: $0,06 и $0,36 за миллион токенов",
+      "provider": "coreweave/bf16",
+      "json_output": "json_schema",
+      "supports_temperature": true
+    },
+    {
+      "preset": "openrouter",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "label": "DeepSeek V4.1 Flash — $0,07 и $0,32 за миллион токенов",
+      "provider": "doubleword/fp8",
+      "json_output": "json_schema",
+      "supports_temperature": true
+    },
+    {
+      "preset": "openrouter",
+      "model_id": "anthropic/claude-haiku-5.5",
+      "label": "Claude Haiku 5.5 — $0,10 и $0,50 за миллион токенов",
+      "provider": "anthropic",
+      "json_output": "json_schema",
+      "supports_temperature": false
+    }
+  ]
+}

@@ -265,8 +265,9 @@ class _PinnedStream:
         return min(maximum,left,provided if provided is not None else maximum)
 
     async def read(self,max_bytes,timeout=None):
-        data=await self._stream.read(min(max_bytes,65536),timeout=self._timeout(timeout,5))
-        self._timeout(None,5)  # A ready callback at the deadline cannot publish late bytes.
+        # A non-streaming answer sends nothing until the model has finished: only the whole budget bounds a read.
+        data=await self._stream.read(min(max_bytes,65536),timeout=self._timeout(timeout,12))
+        self._timeout(None,12)  # A ready callback at the deadline cannot publish late bytes.
         self._read+=len(data)
         if self._read>256*1024+100*1024+65536:raise _Denied('oversize')
         return data
@@ -385,7 +386,7 @@ class NightAIGateway:
         async with httpcore.AsyncConnectionPool(ssl_context=policy.ssl_context,proxy=None,max_connections=1,max_keepalive_connections=0,
                 http1=True,http2=False,retries=0,uds=None,network_backend=backend) as pool:
             async with pool.stream('POST',wire.base_url+wire.path_suffix,headers=headers,content=wire.body,
-                    extensions={'timeout':{'connect':3.,'read':5.,'write':3.,'pool':1.}}) as response:
+                    extensions={'timeout':{'connect':3.,'read':12.,'write':3.,'pool':1.}}) as response:
                 raw_headers=response.headers
                 if len(raw_headers)>128 or sum(len(k)+len(v)+4 for k,v in raw_headers)>32768:raise _Denied('oversize')
                 header_map={}

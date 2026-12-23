@@ -61,14 +61,17 @@ class AdminPrincipal:
 
 @dataclass(frozen=True)
 class BindingCaps:
-    requests_per_day: int = 60
-    reserved_tokens_per_day: int = 120000
-    total_requests: int = 420
-    total_reserved_tokens: int = 840000
+    """What one party may spend. Reserved units are the request bytes plus the answer limit, about four times the real
+    tokens. The table of twelve needs near 50 stories a window; a whole week at the maximum costs well under a dollar
+    on the models of the manifest."""
+    requests_per_day: int = 200
+    reserved_tokens_per_day: int = 2_400_000
+    total_requests: int = 1200
+    total_reserved_tokens: int = 14_000_000
     max_output_tokens: int = 800
 
     def __post_init__(self):
-        maxima = (60, 120000, 420, 840000, 800)
+        maxima = (200, 2_400_000, 1200, 14_000_000, 800)
         if any(type(v) is not int or not 1 <= v <= maximum for v, maximum in zip(asdict(self).values(), maxima)):
             raise NightAIControlError('invalid_config', 422)
 
@@ -344,9 +347,31 @@ class NightAIControlService:
             requester_account_id=account_id, status='pending', created_at=now, expires_at=now + timedelta(hours=24))
         self.session.add(request)
         await self.session.flush()
-        await self._notify(control.game_id, request.id, 'night_ai_approval_requested', now)
-        return {'epoch': control.epoch, 'request_id': str(request.id), 'request_status': 'pending',
+        if not await self._grant_default(control, request, now):
+            await self._notify(control.game_id, request.id, 'night_ai_approval_requested', now)
+        return {'epoch': control.epoch, 'request_id': str(request.id), 'request_status': request.status,
                 'expires_at': request.expires_at.isoformat()}
+
+    async def _grant_default(self, control, request, now):
+        """The operator's default profile is a standing yes: the request is granted at once.
+
+        Without a usable default profile the request stays pending for a manual decision;
+        a broken profile never stops the start of a game."""
+        found = await self.repo.default_profile()
+        if found is None:
+            return False
+        profile, revision = await self.repo.profile_revision(found.id, found.current_revision)
+        if profile is None or revision is None or not profile.is_default:
+            return False
+        try:
+            binding = await self._grant(control, profile, revision, mode='admin',
+                granted_by=profile.created_by_subject, caps=BindingCaps(), now=now)
+        except NightAIControlError:
+            return False
+        request.status, request.binding_id = 'approved', binding.id
+        request.decided_by_subject, request.decided_at = profile.created_by_subject, now
+        await self.session.flush()
+        return True
 
     async def _new_credential(self, *, scope, owner, game_id, preset, secret, status, expires_at, now):
         credential_id = uuid4()
@@ -502,6 +527,38 @@ class NightAIControlService:
         self.session.add(revision)
         return await self._finish(operation, {'profile_id': str(profile.id), 'revision': revision.revision,
             'config_hash': revision.config_hash, 'credential_configured': credential_id is not None}, now)
+
+    @_fenced
+    async def open_profile(self, *, operator, profile_id, settings=None):
+        """The current revision of an admin profile and its key, for a trial request of the operator.
+
+        With ``settings`` the same key is tried with another model of the same provider; nothing is saved."""
+        principal = await self._admin(operator)
+        profile = await self.repo.row(NightAIProfile, NightAIProfile.id == _uuid(profile_id))
+        if profile is None or profile.scope != 'admin' or profile.created_by_subject != principal:
+            raise NightAIControlError('not_found', 404)
+        _, revision = await self.repo.profile_revision(profile.id, profile.current_revision)
+        credential = await self.repo.credential(revision.credential_id) if revision.credential_id else None
+        if revision.credential_id and (credential is None or credential.status != 'usable'):
+            raise NightAIControlError('credential_unavailable')
+        if settings is None:
+            try:
+                snapshot = ProfileRevision.decode(revision.config, self.registry)
+            except ValueError:
+                raise NightAIControlError('config_unavailable', 503) from None
+        else:
+            if credential is not None and credential.preset != settings['preset']:
+                raise NightAIControlError('invalid_config', 422)
+            snapshot = self._build(settings, revision.credential_id)
+        if credential is None:
+            return snapshot, None
+        try:
+            return snapshot, self.vault.decrypt(
+                SealedSecret(credential.key_id, credential.nonce, credential.ciphertext, credential.aad_version),
+                CredentialContext(self.environment_id, UUID(str(credential.id)), credential.scope,
+                                  credential.owner_subject, credential.game_id, credential.preset))
+        except VaultUnavailable:
+            raise NightAIControlError('credential_unavailable') from None
 
     @_fenced
     async def set_profile_enabled(self, *, operator, profile_id, enabled, client_request_id):

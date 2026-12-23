@@ -178,6 +178,9 @@ class NightCaseAIViews:
         result = {'status': status, 'model_label': model_label}
         if not is_starter:
             return result
+        # True: "AI host" starts at once on the operator's default profile. False: it is a request.
+        standing = await self.session.scalar(select(NightAIProfile.id).where(NightAIProfile.is_default.is_(True),
+            NightAIProfile.enabled.is_(True), NightAIProfile.scope == 'admin').limit(1))
         staged = (await self.session.execute(select(
             NightAICredential.id, NightAICredential.expires_at).where(
                 NightAICredential.scope == 'game', NightAICredential.game_id == game_id,
@@ -194,6 +197,7 @@ class NightCaseAIViews:
             'credential_configured': staged is not None or (binding is not None and binding.mode == 'byok' and active),
             # Own staged reference only; the start command must name it explicitly.
             'staged_credential_id': str(staged.id) if lobby and staged is not None else None,
+            'host_ready': self.runtime_enabled and standing is not None,
             'can_configure': can_configure, 'reason': reason or (request.reason if request else None)})
         return result
 

@@ -48,6 +48,8 @@ _PRESETS = {
 }
 PRESETS = MappingProxyType(_PRESETS)
 CLOUD_PRESETS = tuple(k for k, v in PRESETS.items() if v.base_url is not None)
+# Gateways to many hosts: a profile names the exact one, so a request never goes to an unknown company.
+ROUTED_PRESETS = frozenset({'openrouter', 'huggingface'})
 _FIELDS = frozenset({'preset', 'preset_version', 'adapter', 'model_id', 'endpoint', 'auth_mode',
                      'project_fields', 'api_version', 'capabilities', 'generation', 'routing',
                      'credential_id', 'config_hash'})
@@ -181,7 +183,7 @@ class ProfileRegistry:
         return [{'id': name, 'preset_version': 1,
                  'required_fields': list(PRESETS[name].required_fields),
                  'optional_fields': list(PRESETS[name].optional_fields),
-                 'routing_required': name in {'openrouter', 'huggingface'}} for name in CLOUD_PRESETS]
+                 'routing_required': name in ROUTED_PRESETS} for name in CLOUD_PRESETS]
 
 
 @dataclass(frozen=True)
@@ -235,7 +237,7 @@ class ProfileRevision:
             if name == 'yandex' and not model.startswith('gpt://' + fields['folder_id'] + '/'):
                 _invalid()
             routing = document['routing']
-            if name in {'openrouter', 'huggingface'}:
+            if name in ROUTED_PRESETS:
                 _closed(routing, {'provider', 'allow_fallback'})
                 if (type(routing['provider']) is not str or not _ROUTE.fullmatch(routing['provider'])
                         or routing['provider'].lower() == 'auto' or routing['allow_fallback'] is not False):

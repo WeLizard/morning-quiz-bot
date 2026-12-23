@@ -116,6 +116,11 @@ class NightAIControlRepository:
                                   NightAIProfileRevision.revision == revision)
         return profile, snapshot
 
+    async def default_profile(self):
+        """The one enabled admin profile the operator marked as the standing choice, if any."""
+        return await self.row(NightAIProfile, NightAIProfile.is_default.is_(True),
+                              NightAIProfile.enabled.is_(True), NightAIProfile.scope == 'admin')
+
     async def active_profile_bindings(self, profile_id):
         return list((await self.session.scalars(select(NightAIBinding).where(
             NightAIBinding.profile_id == profile_id, NightAIBinding.status == 'active',

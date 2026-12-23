@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 from domain.night_case_engine import _initialize, step
+from domain.night_case_projection import MenuChoice, available_actions
 from domain.night_case_state import rules_snapshot, event_scope, PlayerActor, SystemActor
 from domain.night_case_v2_format import compile_v2, load_v2
 from application.night_case_director import NightCaseDirectorHook, plan_sources, stable_job_id
@@ -87,13 +88,21 @@ class DirectorApplicationTests(unittest.TestCase):
         current=tick(current,5)
         self.assertEqual(current.state.players[0]['status'],'ghost')
         self.assertEqual(next(e['payload']['disposition'] for e in current.events if e['kind']=='archive_response'),'cancelled')
+        def planned(t):
+            ctx=SimpleNamespace(case=case,rules=rules,now=datetime.fromisoformat(t.state.clock['opened_at'].replace('Z','+00:00')),
+                actor_key='system',command_summary=None,locked=SimpleNamespace(game=SimpleNamespace(id='testgame')))
+            plans=plan_sources(ctx,t,stored_state(t,created_at=ctx.now))
+            self.assertFalse(any(p.source.audience_key=='account:'+IDS[0] for p in plans))
+            return plans
+        told=[p for p in planned(current) if p.source.kind=='window_digest']
+        self.assertEqual(len(told),3)
+        for plan in told:  # the hearing and the departure are the news of that window
+            facts=' '.join(plan.context.narrative_job(job_id='j').view.facts)
+            self.assertIn('Слушание закрыто: обвиняли ',facts);self.assertIn(' теперь наблюдает за делом.',facts)
         for actor in IDS[1:]: current=play(current,actor,'seen')
         current=tick(current,6)
-        ctx=SimpleNamespace(case=case,rules=rules,now=datetime.fromisoformat(current.state.clock['opened_at'].replace('Z','+00:00')),
-            actor_key='system',command_summary=None,locked=SimpleNamespace(game=SimpleNamespace(id='testgame')))
-        plans=plan_sources(ctx,current,stored_state(current,created_at=ctx.now))
-        self.assertTrue(any(p.source.kind=='window_digest' for p in plans))
-        self.assertFalse(any(p.source.audience_key=='account:'+IDS[0] for p in plans))
+        # Nothing happened since: no recap to invent, the offer of the open window is still made.
+        self.assertEqual({p.source.kind for p in planned(current)},{'story_offer'})
 
     def test_open_second_window_uses_previous_digest_and_current_offer(self):
         ctx,initial,_=initialized()
@@ -109,6 +118,34 @@ class DirectorApplicationTests(unittest.TestCase):
         self.assertTrue(all((p.source.summarized_window,p.source.action_window)==(1,2) for p in selected))
         self.assertTrue(all(p.context.narrative_job(job_id='j').view.window_idx==2 for p in selected))
 
+    def test_crowded_window_never_blocks_the_next_one(self):
+        """A big table posts more than the narrator can take in; the window must open all the same."""
+        ctx,initial,_=initialized()
+        current=initial
+        board={'n':0}
+        def play(actor,kind,params):
+            clock=current.state.clock;board['n']+=1
+            player=next(p for p in current.state.players if p['account_id']==actor)
+            return step(ctx.case,ctx.rules,current.state,PlayerActor(actor),{'command_id':f'board{board["n"]:05d}','kind':kind,
+                'window_idx':clock['window_idx'],'window_seq':clock['window_seq'],'actor_seq':player['actor_seq'],'params':params},now_utc=NOW)
+        for actor in IDS:
+            for n in range(20): current=play(actor,'claim',{'text':f'Версия {n}'})
+        for actor in IDS:
+            act=next((e.quote for e in available_actions(ctx.case,ctx.rules,current.state,PlayerActor(actor),now_utc=NOW)
+                      if isinstance(e,MenuChoice) and e.quote.kind=='act'),None)
+            if act is not None: current=play(actor,'act',json.loads(act.params))
+        known=current.state.document()['knowledge']
+        self.assertTrue(known)
+        for row in known: current=play(row['account_id'],'pin',{'observation_id':row['observation_id']})
+        due=current.due
+        now=datetime.fromisoformat(due['at'].replace('Z','+00:00'))
+        ticked=step(ctx.case,ctx.rules,current.state,SystemActor(),{'command_id':'system0001','kind':'system.tick',
+            'window_seq':current.state.clock['window_seq'],'timer_seq':current.state.clock['timer_seq'],
+            'params':{'expected_due_at':due['at']}},now_utc=now)
+        ctx.now=now;ctx.actor_key='system'
+        plans=plan_sources(ctx,ticked,stored_state(ticked,created_at=now))
+        self.assertEqual({p.source.kind for p in plans},{'window_digest','story_offer'})
+
     def test_real_talk_receipt_selects_only_npc_current_body(self):
         ctx,initial,_=initialized()
         moved=step(ctx.case,ctx.rules,initial.state,PlayerActor(IDS[0]),
@@ -123,6 +160,9 @@ class DirectorApplicationTests(unittest.TestCase):
         role=next(c['title'] for c in ctx.case.document()['characters'] if c['id']=='person_11')
         facts=npc[0].context.narrative_job(job_id='j').view.facts
         self.assertTrue(any(role in f for f in facts))
+        self.assertTrue(any(f.startswith('[вопрос слушателя] ') for f in facts))
+        self.assertTrue(any(f.startswith('[слушатель; ') for f in facts))
+        self.assertTrue(any(f.startswith('[дело; ') for f in facts))
         self.assertNotIn('Player 0',str(facts))
 
     def test_command_seam_forwards_only_validated_accepted_talk_target(self):
@@ -130,7 +170,11 @@ class DirectorApplicationTests(unittest.TestCase):
         dialogue=ctx.case.document()['dialogues'][0]
         raw={'kind':'talk','params':{'dialogue_id':dialogue['id'],'text':'RAW_PRIVATE_CANARY'}}
         summary=_director_command_summary(ctx.case,raw,SimpleNamespace(receipt={'accepted':True}))
-        self.assertEqual(summary,{'kind':'talk','target_character_id':dialogue['character']})
+        self.assertEqual(summary,{'kind':'talk','target_character_id':dialogue['character'],'question':None})
+        option=dialogue['nodes'][0]['options'][0]
+        asked=_director_command_summary(ctx.case,{'kind':'talk','params':{'dialogue_id':dialogue['id'],
+            'node_id':dialogue['nodes'][0]['id'],'option_id':option['id']}},SimpleNamespace(receipt={'accepted':True}))
+        self.assertEqual(asked['question'],option['label'])
         self.assertNotIn('RAW_PRIVATE_CANARY',str(summary))
         self.assertIsNone(_director_command_summary(ctx.case,raw,SimpleNamespace(receipt={'accepted':False})))
         self.assertIsNone(_director_command_summary(ctx.case,{'kind':'act','params':raw['params']},

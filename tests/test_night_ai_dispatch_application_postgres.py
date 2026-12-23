@@ -25,7 +25,7 @@ from config.night_case_ai import EndpointPolicy,ModelCapabilities,ProfileRegistr
 from domain.night_case_format import canonical_content_hash
 from infrastructure.night_ai_gateway import NightAIGateway,OperatorPolicy
 from storage.database import Database,DatabaseSettings
-from storage.models import Account,Base,Game,GamePlayer,GuestSession,NightGameSealed,NightIntentProposal,NightRenderJob,NightRendering,Room,RoomMembership
+from storage.models import Account,Base,Game,GamePlayer,GuestSession,NightGameSealed,NightIntentProposal,NightNarratorLimit,NightRenderJob,NightRendering,Room,RoomMembership
 from storage.night_ai import KeyRing,SecretVault,ReceiptFingerprinter
 from storage.night_ai_dispatch import DispatchSource
 from storage.night_cases import json_hash
@@ -169,14 +169,15 @@ class DispatchApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         for block in d['exact_blocks']:
                             if block['kind']=='result':block['speaker_title']='FORGED_PRIVATE_SPEAKER'
-                    d['narrative']['facts']=list(_facts_for(row.kind,d['action_window'],d['summarized_window'],d['exact_blocks'],d['offers'],
-                                                            d.get('cast',[])))
-                    raw=copy.deepcopy(d);raw.pop('context_hash');raw['narrative'].pop('knowledge_revision')
-                    d['context_hash']=d['narrative']['knowledge_revision']=json_hash(raw)
+                    asked='[вопрос слушателя] '
                     source=AuthorizedSource(row.kind,row.cause_id,row.audience_key,d['action_window'],None,(row.cause_id,),
                         tuple(r['source_id'] for r in d['reference_map'] if r['kind']=='observation'),
                         next(b['body'] for b in d['exact_blocks'] if b['reference']=='r01'),
-                        next(b['speaker_title'] for b in d['exact_blocks'] if b['reference']=='r01'))
+                        next(b['speaker_title'] for b in d['exact_blocks'] if b['reference']=='r01'),
+                        question=next((f[len(asked):] for f in d['narrative']['facts'] if f.startswith(asked)),None))
+                    d['narrative']['facts']=list(_facts_for(source,d['exact_blocks'],d['offers'],d.get('cast',[])))
+                    raw=copy.deepcopy(d);raw.pop('context_hash');raw['narrative'].pop('knowledge_revision')
+                    d['context_hash']=d['narrative']['knowledge_revision']=json_hash(raw)
                     FrozenContext.from_document(d,input_hash=json_hash(d),source=source)
                     row.frozen_view,row.input_hash=d,json_hash(d)
                 return await original(row)
@@ -375,6 +376,7 @@ class DispatchApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_global_minute_limit_is_shared_by_independent_actor_sources(self):
         game,_=await self.start()
+        await self.spend_minute(20)
         for actor in [self.owner]*4+[self.accounts[1]]*4+[self.accounts[2]]*2:
             work=await self.prepare(game,actor)
             result=await self.dispatcher.dispatch(DispatchSource('intent',work.id),actor=AccountPrincipal(actor),worker_id='intent:test')
@@ -384,6 +386,27 @@ class DispatchApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.result['kind'],'clarification');self.assertEqual(len(self.backend.calls),10)
         async with self.db.transaction() as s:
             self.assertEqual(await s.scalar(select(text('count(*)')).select_from(NightAIDispatchAttempt)),10)
+
+    async def spend_minute(self,requests):
+        # Other parties of the server have already used this much of the common 30 requests of the minute.
+        async with self.db.transaction() as s:
+            s.add(NightNarratorLimit(scope='nai:global:minute',period_start=self.now.replace(second=0,microsecond=0),reserved_requests=requests,reserved_tokens=0))
+
+    async def test_a_full_minute_defers_the_story_and_never_replaces_it(self):
+        game,_=await self.start();self.narrate=True;await self.next_window(game)
+        await self.spend_minute(30)
+        async with self.db.transaction() as s:
+            job=await s.scalar(select(NightRenderJob).where(NightRenderJob.game_id==game,NightRenderJob.kind=='window_digest',
+                NightRenderJob.audience_key=='account:'+str(self.owner)))
+        source,actor=DispatchSource('render',job.job_id),WorkerPrincipal('render:test')
+        result=await self.dispatcher.dispatch(source,actor=actor,worker_id='render:test')
+        self.assertEqual(result.status,'deferred');self.assertEqual(self.backend.calls,[])
+        self.assertEqual(result.retry_after,self.now.replace(second=0,microsecond=0)+timedelta(minutes=1))
+        async with self.db.transaction() as s:
+            self.assertIsNone(await s.get(NightRendering,job.job_id))
+        self.now=result.retry_after
+        result=await self.dispatcher.dispatch(source,actor=actor,worker_id='render:test')
+        self.assertEqual(result.result['rendering']['source'],'ai')
 
     async def test_intent_and_render_workers_share_one_union_slot_and_debit(self):
         game,binding=await self.start();self.narrate=True;await self.next_window(game)

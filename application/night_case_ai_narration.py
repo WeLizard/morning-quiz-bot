@@ -14,7 +14,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import exists, select
+from sqlalchemy import case, exists, select
 
 from application.night_case_ai_dispatch import WorkerPrincipal
 from storage.models import NightRenderJob, NightRendering
@@ -23,6 +23,8 @@ from storage.night_ai_models import NightAIJobBinding
 
 logger = logging.getLogger(__name__)
 OPEN_STATUSES = ('pending', 'retry')
+# One request at a time per party: a hero's answer must not queue behind the recaps of the whole table.
+URGENCY = {'npc_reply': 0, 'scene_narration': 1, 'window_digest': 2, 'story_offer': 3}
 
 
 def _utc_now():
@@ -38,20 +40,20 @@ class NightAINarrationWorker:
         self.actor = WorkerPrincipal(self.owner)
 
     async def due_jobs(self, now):
-        """Open AI-assigned jobs without a committed rendering, soonest expiry first."""
+        """Open AI-assigned jobs without a committed rendering: what a player is waiting for first, then by expiry."""
         async with self.database.transaction() as session:
             rows = await session.scalars(select(NightRenderJob.job_id)
                 .join(NightAIJobBinding, NightAIJobBinding.job_id == NightRenderJob.job_id)
                 .where(NightAIJobBinding.binding_id.is_not(None), NightRenderJob.status.in_(OPEN_STATUSES),
                        NightRenderJob.expires_at > now,
                        ~exists().where(NightRendering.job_id == NightRenderJob.job_id))
-                .order_by(NightRenderJob.expires_at, NightRenderJob.job_id).limit(self.batch_size))
+                .order_by(case(URGENCY, value=NightRenderJob.kind, else_=len(URGENCY)),
+                          NightRenderJob.expires_at, NightRenderJob.job_id).limit(self.batch_size))
             return list(rows.all())
 
     async def run_once(self, *, now=None):
         """One pass; returns counts by dispatch status. Never raises for one bad job."""
-        now = now or self.clock()
-        counts = {}
+        counts, tried = {}, set()
         try:
             expired = await self.dispatcher.expire_due(actor=self.actor)
             if expired['expired']:
@@ -60,7 +62,12 @@ class NightAINarrationWorker:
             raise
         except Exception:
             logger.warning('Night narration lease cleanup failed; will retry')
-        for job_id in await self.due_jobs(now):
+        while len(tried) < self.batch_size:
+            # Asked again before every request: an answer takes seconds, and a more urgent job may have come.
+            job_id = next((j for j in await self.due_jobs(now or self.clock()) if j not in tried), None)
+            if job_id is None:
+                break
+            tried.add(job_id)
             try:
                 result = await self.dispatcher.dispatch(DispatchSource('render', job_id), actor=self.actor, worker_id=self.owner)
                 status = result.status

@@ -21,7 +21,7 @@ from .night_case_projection import MenuChoice
 
 
 SCHEMA = 'night-director-view/1'
-SCHEMA_CAST = 'night-director-view/2'   # /1 plus the cast of heroes, items and places (rule P9)
+SCHEMA_CAST = 'night-director-view/2'   # /1 plus the cast: the case, the reader, heroes, items and places (rule P9)
 _REF = re.compile(r'r[0-9]{2}\Z')
 _OFFER = re.compile(r'c[0-9]{2}\Z')
 _HEX = re.compile(r'[0-9a-f]{64}\Z')
@@ -85,8 +85,11 @@ class AuthorizedSource:
     observation_ids: tuple[str, ...]
     body: str
     speaker_title: str | None = None
+    told_event_ids: tuple[str, ...] | None = None  # digest: the events worth telling; None means all of them
+    question: str | None = None                    # NPC reply: the authored line the player chose
 
     def __post_init__(self):
+        if self.told_event_ids is None: object.__setattr__(self, 'told_event_ids', self.event_ids)
         if self.kind not in {'window_digest', 'npc_reply', 'scene_narration', 'story_offer'}:
             raise ValueError('unknown director source')
         _text(self.cause_id, limit=128)
@@ -102,13 +105,17 @@ class AuthorizedSource:
             raise ValueError('scene must be public')
         if self.kind == 'npc_reply' and self.audience_key == 'public':
             raise ValueError('NPC reply must be private')
-        for values in (self.event_ids, self.observation_ids):
+        for values in (self.event_ids, self.observation_ids, self.told_event_ids):
             if type(values) is not tuple or len(values) > MAX_ITEMS or len(set(values)) != len(values):
                 raise ValueError('invalid source references')
             for item in values: _text(item, limit=128)
         _text(self.body, nonempty=self.kind in {'npc_reply', 'scene_narration'}, limit=32000)
         if self.kind=='npc_reply': _role_title(self.speaker_title)
         elif self.speaker_title is not None: raise ValueError('unexpected source speaker')
+        if not set(self.told_event_ids) <= set(self.event_ids): raise ValueError('told event outside source')
+        if self.question is not None:
+            if self.kind != 'npc_reply': raise ValueError('unexpected source question')
+            _text(self.question, limit=256)
         if self.kind in {'window_digest', 'story_offer'} and self.body:
             raise ValueError('digest body is referenced, not copied')
 
@@ -123,6 +130,7 @@ class SafeRecord:
     window_idx: int
     parent_event_id: str | None = None
     speaker_title: str | None = None
+    publisher_title: str | None = None  # the hero who put this observation on the common board
 
     def __post_init__(self):
         if self.kind not in {'event', 'observation'} or self.classification not in {'proof', 'claim', 'result', 'scene'}:
@@ -137,19 +145,23 @@ class SafeRecord:
             raise ValueError('event cannot have parent event')
         if self.classification=='claim': _role_title(self.speaker_title)
         elif self.speaker_title is not None: raise ValueError('speaker only for claim')
+        if self.publisher_title is not None:
+            if self.kind != 'observation' or self.audience_key != 'public': raise ValueError('publisher only for the board')
+            _role_title(self.publisher_title)
 
 
 @dataclass(frozen=True)
 class SafeCast:
-    """Authored description of a hero look, an item or a place the records touch (rule P9).
+    """Authored description the narrator needs to stay in the story (rule P9): the case itself, the hero of the
+    reader, and the hero looks, items and places the records touch.
 
-    Only case content: a look's name, age and bio, an item's or place's body. Never a player label."""
-    kind: str  # hero | item | place
+    Only case content: the public premise, a look's name, age and bio, an item's or place's body. Never a player label."""
+    kind: str  # case | reader | hero | item | place
     title: str
     body: str
 
     def __post_init__(self):
-        if self.kind not in {'hero', 'item', 'place'}:
+        if self.kind not in _CAST_LABEL:
             raise ValueError('invalid cast kind')
         _role_title(self.title)
         _text(self.body, limit=1000)
@@ -175,29 +187,33 @@ def audience_permitted(mode: str, starter_account_id: str, audience_key: str) ->
     return mode == 'byok' and (audience_key == 'public' or audience_key == 'account:' + starter_account_id)
 
 
-def _chunks(alias, classification, body, speaker_title=None):
-    role = f'; роль: {speaker_title}' if speaker_title is not None else ''
-    prefix = f'[{alias}; {classification}{role}] '
-    length = MAX_FACT_TEXT - len(prefix) - 16
+_CAST_LABEL = {'case': 'дело', 'reader': 'слушатель', 'hero': 'герой', 'item': 'предмет', 'place': 'место'}
+_FACT_LABEL = {'proof': 'факт', 'claim': 'слова', 'result': 'событие', 'scene': 'сцена'}
+
+
+def _chunks(block):
+    label = f"{block['reference']}; {_FACT_LABEL[block['kind']]}"
+    if block['speaker_title'] is not None: label += f"; роль: {block['speaker_title']}"
+    if block['found_by'] == 'self': label += '; находка слушателя'
+    elif block['found_by'] is not None: label += f"; на общей доске, от героя: {block['found_by']}"
+    body = block['body']
+    length = MAX_FACT_TEXT - len(label) - 24
     if length < 1: raise ContextUnavailable('prefix exceeds codec')
     parts = [body[i:i + length] for i in range(0, len(body), length)]
-    return [f'[{alias}; {classification}{role}; part {i}/{len(parts)}] {part}' if len(parts) > 1 else prefix + part
-            for i, part in enumerate(parts, 1)]
+    if len(parts) == 1: return [f'[{label}] {body}']
+    return [f'[{label}; часть {i}/{len(parts)}] {part}' for i, part in enumerate(parts, 1)]
 
 
-_CAST_LABEL = {'hero': 'герой', 'item': 'предмет', 'place': 'место'}
-
-
-def _facts_for(kind, action_window, summarized_window, blocks, offers, cast=()):
+def _facts_for(source, blocks, offers, cast=()):
     facts=[]
-    if kind=='story_offer': facts.append(f'[предложение; окно {action_window}]')
-    elif summarized_window is not None: facts.append(f'[digest; окно {summarized_window}]')
-    for block in blocks:
-        facts.extend(_chunks(block['reference'],block['kind'],block['body'],block['speaker_title']))
-    for offer in offers:
-        facts.append(f"[{offer['alias']}; предложение; {offer['cost']} AP] {offer['label']}")
-    for row in cast:
-        facts.append(f"[{_CAST_LABEL[row['kind']]}; {row['title']}] {row['body']}")
+    if source.kind=='story_offer': facts.append(f'[предложение; окно {source.action_window}]')
+    elif source.summarized_window is not None: facts.append(f'[итог; окно {source.summarized_window}]')
+    # The premise and the reader come first: they set the tone and the form of address.
+    facts.extend(f"[{_CAST_LABEL[row['kind']]}; {row['title']}] {row['body']}" for row in cast if row['kind'] in {'case','reader'})
+    if source.question is not None: facts.append(f'[вопрос слушателя] {source.question}')
+    for block in blocks: facts.extend(_chunks(block))
+    facts.extend(f"[{offer['alias']}; можно сделать] {offer['label']}" for offer in offers)
+    facts.extend(f"[{_CAST_LABEL[row['kind']]}; {row['title']}] {row['body']}" for row in cast if row['kind'] not in {'case','reader'})
     return facts
 
 
@@ -206,7 +222,7 @@ def _check_source_record(source, record):
         raise ValueError('foreign record audience')
     if source.kind in {'window_digest', 'story_offer'}:
         if record.kind == 'event':
-            if record.source_id not in source.event_ids or record.window_idx != source.summarized_window:
+            if record.source_id not in source.told_event_ids or record.window_idx != source.summarized_window:
                 raise ValueError('event outside digest')
         elif (record.source_id not in source.observation_ids or record.parent_event_id not in source.event_ids
               or record.window_idx > source.summarized_window):
@@ -288,7 +304,7 @@ class FrozenContext:
             raise ValueError('alias mismatch')
         blocks=document['exact_blocks']
         if (type(blocks) is not list or len(blocks)!=len(refs)
-                or any(type(b) is not dict or set(b)!={'reference','kind','body','speaker_title'} or b['kind'] not in {'proof','claim','result','scene'} for b in blocks)
+                or any(type(b) is not dict or set(b)!={'reference','kind','body','speaker_title','found_by'} or b['kind'] not in {'proof','claim','result','scene'} for b in blocks)
                 or [b['reference'] for b in blocks]!=[r['alias'] for r in refs]):
             raise ValueError('invalid exact blocks')
         for ref,block in zip(refs,blocks):
@@ -297,6 +313,9 @@ class FrozenContext:
             elif block['speaker_title'] is not None and not (source.kind=='npc_reply' and ref['source_id']==source.cause_id):
                 raise ValueError('unexpected exact speaker')
             elif block['speaker_title'] is not None: _role_title(block['speaker_title'])
+            if block['found_by'] is not None:
+                _role_title(block['found_by'])
+                if ref['kind']!='observation': raise ValueError('only an observation is found')
             if ref['kind']=='observation' and block['kind'] not in {'proof','claim'}:
                 raise ValueError('observation classification mismatch')
             if ref['kind']=='event' and block['kind'] not in {'result','scene'}:
@@ -317,7 +336,7 @@ class FrozenContext:
                 or document['references'] != [source.cause_id] or source.audience_key!=view.audience_key):
             raise ValueError('frozen source window mismatch')
         expected_refs=({('event',source.cause_id)} if source.body else set())
-        if source.kind=='window_digest': expected_refs|={('event',eid) for eid in source.event_ids}
+        if source.kind=='window_digest': expected_refs|={('event',eid) for eid in source.told_event_ids}
         if source.kind!='story_offer': expected_refs|={('observation',oid) for oid in source.observation_ids}
         if {(r['kind'],r['source_id']) for r in refs}!=expected_refs or len(refs)!=len(expected_refs):
             raise ValueError('frozen source records incomplete')
@@ -326,7 +345,7 @@ class FrozenContext:
             if (block is None or block['body']!=source.body or block['kind']!=('scene' if source.kind=='scene_narration' else 'result')
                     or block['speaker_title']!=source.speaker_title):
                 raise ValueError('frozen exact source changed')
-        if tuple(_facts_for(source.kind,source.action_window,source.summarized_window,blocks,offers,cast))!=view.facts:
+        if tuple(_facts_for(source,blocks,offers,cast))!=view.facts:
             raise ValueError('frozen facts differ from exact records')
         if len(_canonical({'request_token':'0'*64,'kind':'window_digest','facts':list(view.facts),
                            'references':list(view.references),'catalog_ids':list(view.catalog_ids)}))>32768:
@@ -384,19 +403,20 @@ def build_frozen_context(source: AuthorizedSource, records, offers, *, case_hash
     present_events={r.source_id for r in records if isinstance(r,SafeRecord) and r.kind=='event'}
     present_observations={r.source_id for r in records if isinstance(r,SafeRecord) and r.kind=='observation'}
     if (source.kind!='story_offer' and present_observations!=set(source.observation_ids) or
-            source.kind=='window_digest' and present_events!=set(source.event_ids) or
+            source.kind=='window_digest' and present_events!=set(source.told_event_ids) or
             source.kind not in {'window_digest','story_offer'} and present_events):
         raise ValueError('critical source records incomplete')
     references=[]; blocks=[]
     if source.body:
         references.append({'alias':'r01','kind':'event','source_id':source.cause_id,'body_hash':hashlib.sha256(source.body.encode('utf-8')).hexdigest()})
-        blocks.append({'reference':'r01','kind':'scene' if source.kind=='scene_narration' else 'result','body':source.body,'speaker_title':source.speaker_title})
+        blocks.append({'reference':'r01','kind':'scene' if source.kind=='scene_narration' else 'result','body':source.body,'speaker_title':source.speaker_title,'found_by':None})
     for record in records:
         if not isinstance(record,SafeRecord): raise ValueError('safe record required')
         _check_source_record(source,record)
         alias=f'r{len(references)+1:02d}'
         references.append({'alias':alias,'kind':record.kind,'source_id':record.source_id,'body_hash':hashlib.sha256(record.body.encode('utf-8')).hexdigest()})
-        blocks.append({'reference':alias,'kind':record.classification,'body':record.body,'speaker_title':record.speaker_title})
+        blocks.append({'reference':alias,'kind':record.classification,'body':record.body,'speaker_title':record.speaker_title,
+                       'found_by':None if record.kind=='event' else record.publisher_title or ('self' if record.audience_key!='public' else None)})
     offer_rows=[]
     for offer in offers:
         if not isinstance(offer,SafeOffer): raise ValueError('safe offer required')
@@ -407,12 +427,12 @@ def build_frozen_context(source: AuthorizedSource, records, offers, *, case_hash
     if type(cast) not in {tuple,list} or any(not isinstance(c,SafeCast) for c in cast):
         raise ValueError('safe cast required')
     cast_rows=[{'kind':c.kind,'title':c.title,'body':c.body} for c in dict.fromkeys(cast)]
-    facts=_facts_for(source.kind,source.action_window,source.summarized_window,blocks,offer_rows)
+    facts=_facts_for(source,blocks,offer_rows)
     if len(facts)>MAX_ITEMS or any(len(f)>MAX_FACT_TEXT for f in facts) or sum(map(len,facts))>MAX_CONTEXT_TEXT:
         raise ContextUnavailable('critical narrative context exceeds codec')
     # The cast is optional colour: whatever does not fit the codec is left out, the records never are.
     while cast_rows:
-        full=_facts_for(source.kind,source.action_window,source.summarized_window,blocks,offer_rows,cast_rows)
+        full=_facts_for(source,blocks,offer_rows,cast_rows)
         if len(full)<=MAX_ITEMS and all(len(f)<=MAX_FACT_TEXT for f in full) and sum(map(len,full))<=MAX_CONTEXT_TEXT:
             facts=full; break
         cast_rows.pop()
@@ -435,6 +455,42 @@ def build_frozen_context(source: AuthorizedSource, records, offers, *, case_hash
     return result
 
 
+_SERVICE = re.compile(r'(?<![0-9A-Za-zА-Яа-яЁё])[rc][0-9]{2}(?![0-9])|request_token|\bfacts\b')
+_FOREIGN = re.compile(r'[\u0590-\u08ff\u0e00-\u0fff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]')  # a slip into another script
+_CYRILLIC = re.compile(r'[А-Яа-яЁё]')
+_NUMBER = re.compile(r'[0-9]+')
+_CAPITALISED = re.compile(r'(?<![А-Яа-яЁёA-Za-z-])[А-ЯЁA-Z][а-яёa-z]+')
+_OPENS_SENTENCE = frozenset('.!?…:—–«„"“(\n')
+
+
+def refusal(text, facts) -> str | None:
+    """Why this prose may not be shown, or None when it may."""
+    try: _text(text)
+    except ValueError: return 'characters'
+    if '<' in text or '>' in text or re.search(r'(?:https?://|www\.|\[[^\]]+\]\([^)]+\))',text,re.I): return 'markup'
+    return 'invented' if strays_from(text,facts) else None
+
+
+def strays_from(text, facts) -> bool:
+    """A cheap guard of rule «the story is already written»: a name or a number the facts do not have, another
+    language or the codec's own marks. Prose can still be wrong; this catches what is certainly invented.
+
+    Names are compared by their stem because Russian inflects them; the first word of a sentence is not a name."""
+    if not _CYRILLIC.search(text) or _FOREIGN.search(text) or _SERVICE.search(text): return True
+    known=' '.join(facts).lower().replace('ё','е')
+    if not set(_NUMBER.findall(text)) <= set(_NUMBER.findall(known)): return True
+    for match in _CAPITALISED.finditer(text):
+        before=text[:match.start()].rstrip(' \u00a0')
+        if not before or before[-1] in _OPENS_SENTENCE: continue
+        word=match.group().lower().replace('ё','е')
+        if word in _POLITE: continue
+        if word[:max(3,len(word)-3)] not in known: return True
+    return False
+
+
+_POLITE = frozenset({'вы','вас','вам','вами','ваш','ваша','ваше','ваши','вашего','вашей','вашему','ваших','господи','боже','бог','богу'})
+
+
 def validate_director_result(context: FrozenContext, result, *, job_id, now, current_window,
                              cause_id=None, kind=None, expires_at=None, fallback=None):
     d=context.document()
@@ -443,10 +499,6 @@ def validate_director_result(context: FrozenContext, result, *, job_id, now, cur
     if type(current_window) is not int or current_window!=d['action_window']: return fallback
     decision=validate_narrative_result(job,result,now=now)
     if decision.source!='candidate': return fallback
-    try:
-        text=_text(decision.text)
-        if ('<' in text or '>' in text or re.search(r'(?:https?://|www\.|\[[^\]]+\]\([^)]+\))',text,re.I)):
-            return fallback
-        if len(decision.catalog_ids)>(1 if job.kind=='story_offer' else 0): return fallback
-    except ValueError: return fallback
+    if len(decision.catalog_ids)>(1 if job.kind=='story_offer' else 0) or refusal(decision.text,job.view.facts):
+        return fallback
     return decision

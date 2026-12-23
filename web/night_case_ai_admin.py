@@ -1,6 +1,7 @@
 """Night AI admin router (mounted by web.postgres_admin) with existing session and CSRF authority."""
 from __future__ import annotations
 
+import asyncio
 import hmac
 import inspect
 from uuid import UUID
@@ -28,7 +29,7 @@ def _pagination(request):
 
 
 def make_night_case_ai_admin_router(*, service_factory=None, views_factory=None,
-                                    deployment_id: str, enabled=False, catalog=None) -> APIRouter:
+                                    deployment_id: str, enabled=False, catalog=None, probe=None) -> APIRouter:
     """Admin §7 read/write routes. Mount only behind existing AdminAuthMiddleware.
 
     Uses ``request.app.state.admin_database.transaction()`` and verifies the
@@ -37,6 +38,7 @@ def make_night_case_ai_admin_router(*, service_factory=None, views_factory=None,
     """
     principal=AdminPrincipal(deployment_id)
     router=APIRouter()
+    trial=asyncio.Lock()
 
     def authenticated(request, *, write, require_enabled=True):
         if require_enabled and not enabled: raise HTTPException(404,'Unavailable')
@@ -150,6 +152,31 @@ def make_night_case_ai_admin_router(*, service_factory=None, views_factory=None,
         return await run(request,write=True,operation=lambda service,operator:
             service.set_profile_enabled(operator=operator,profile_id=ident,enabled=value['enabled'],
                 client_request_id=request_id))
+
+    @router.post('/api/admin/night-case/ai/profiles/{profile_id}/probe')
+    async def probe_profile(request: Request,profile_id: str):
+        """Three sample stories by this profile, or by a ready model with the key of this profile. Costs three requests."""
+        authenticated(request,write=True)
+        try:
+            ident=_uuid(profile_id);value=await body(request,{'ready_model'})
+            settings=None
+            if value['ready_model'] is not None:
+                ready=catalog()['ready_models'] if catalog is not None else []
+                number=_integer(value['ready_model'])
+                if number>=len(ready): _invalid()
+                settings=ready[number]['settings']
+        except NightAIControlError as exc: return _error(exc)
+        if probe is None: raise HTTPException(503,'Unavailable')
+        if trial.locked(): return _error(NightAIControlError('rate_limited',429))
+        async with trial:
+            opened={}
+            async def load(service,operator):
+                opened['profile'],opened['secret']=await service.open_profile(operator=operator,profile_id=ident,settings=settings)
+                return {}
+            answer=await run(request,write=True,operation=load)
+            if 'profile' not in opened: return answer
+            # The key was read in a short transaction; the provider is asked after it is closed.
+            return _reply(await probe.run(opened['profile'],opened['secret']))
 
     @router.post('/api/admin/night-case/ai/profiles/default')
     async def default_profile(request: Request):

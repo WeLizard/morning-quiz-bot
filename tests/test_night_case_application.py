@@ -347,6 +347,32 @@ class NightApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(new['view']['game_id'],game)
             self.assertFalse((await session.get(Game,game)).is_current)
 
+    async def test_an_accepted_case_is_offered_and_started_like_a_rehearsed_one(self):
+        from application.night_case import NightCaseError
+        from storage.models import NightCase
+        async def register(admission):
+            async with self.db.transaction() as session:
+                await self.service(session).register_case(operator=self.operator,content=self.doc,
+                    validation_report={'scope':'synthetic_fixture','publication':'not_checked'},admission=admission)
+                return (await session.get(NightCase,(self.ref.case_id,self.ref.case_version))).admission
+        self.assertEqual(await register('registered'),'registered')
+        self.assertEqual(await register('rehearsal'),'registered')  # a routine re-registration never lowers it
+        async with self.db.transaction() as session:
+            offered=(await self.service(session).list_cases(account_id=self.owner))['cases']
+        self.assertEqual([(c['id'],c['version']) for c in offered],[(self.ref.case_id,self.ref.case_version)])
+        _,_,_,started=await self.running()
+        self.assertEqual(started['view']['status'],'running')
+        async with self.db.transaction() as session:
+            (await session.get(NightCase,(self.ref.case_id,self.ref.case_version))).admission='retired'
+        async with self.db.transaction() as session:
+            self.assertEqual((await self.service(session).list_cases(account_id=self.owner))['cases'],[])
+        self.room=uuid4().hex
+        async with self.db.transaction() as session:
+            session.add(Room(id=self.room,kind='standalone',owner_account_id=self.owner)); await session.flush()
+            session.add(RoomMembership(room_id=self.room,account_id=self.owner,role='owner'))
+        with self.assertRaises(NightCaseError) as refused: await self.lobby()
+        self.assertEqual(refused.exception.code,'case_unavailable')
+
     async def test_account_uuid_moderation_audit_and_admin_without_account(self):
         from application.night_case import OperatorPrincipal
         from storage.admin_actions import AdminActions,AdminConflict

@@ -48,6 +48,12 @@ def strict_json(raw: bytes, *, limit=256*1024):
         raise AdapterError() from None
 
 
+def answer_json(text: str):
+    """The model's JSON answer; a model asked only by the prompt may wrap it in a code fence."""
+    fenced=re.fullmatch(r'\s*```(?:json)?\s*\n(.*?)\n?\s*```\s*',text,re.S)
+    return strict_json((fenced.group(1) if fenced else text).encode('utf8'),limit=16000)
+
+
 def _text(value, *, allow_empty=False):
     if (type(value) is not str or not allow_empty and not value or '\x00' in value
             or len(value)>4000 or len(value.encode('utf8'))>16000): raise AdapterError()
@@ -210,7 +216,11 @@ def build_inference(profile: ProfileRevision, registry: ProfileRegistry, *, syst
                 body['response_format']=({'type':'json_schema','json_schema':{k:v for k,v in format.items() if k!='type'}}
                                          if json_output=='json_schema' else format)
             else:body['text']={'format':format}
-        if name=='openrouter':body['provider']={'only':[doc['routing']['provider']],'allow_fallbacks':False}
+        if name=='openrouter':
+            body['provider']={'only':[doc['routing']['provider']],'allow_fallbacks':False}
+            # Cheap hybrid models think by default at high effort: with 800 output tokens and 12 seconds
+            # the thinking eats the whole answer. A model that cannot answer without it returns 400.
+            body['reasoning']={'enabled':False}
         encoded=canonical(body,limit=65536)
         return WireRequest(family,name,endpoint['policy_id'],endpoint['policy_version'],endpoint['base_url'],suffix,
             doc['config_hash'],fields['scope'] if name=='gigachat' else None,

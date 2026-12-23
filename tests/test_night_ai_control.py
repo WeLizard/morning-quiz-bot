@@ -25,7 +25,7 @@ def test_typed_admin_subject_is_stable_and_not_an_account_fallback():
 def test_caps_are_closed_and_only_reduce_platform_limits():
     doc = BindingCaps().document()
     assert BindingCaps.decode({**doc, 'requests_per_day': 1}).requests_per_day == 1
-    for changes in ({'requests_per_day': 61}, {'total_requests': 421}, {'total_reserved_tokens': 840001},
+    for changes in ({'requests_per_day': 201}, {'total_requests': 1201}, {'total_reserved_tokens': 14_000_001},
                     {'max_output_tokens': True}, {'arbitrary': {}}, {'schema': 'future'}):
         with pytest.raises(NightAIControlError):
             BindingCaps.decode({**doc, **changes})

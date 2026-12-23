@@ -19,6 +19,15 @@
     const REQUEST = {pending: 'ждёт решения', approved: 'одобрен', denied: 'отказ', expired: 'истёк', cancelled: 'отменён', superseded: 'заменён'};
     const BINDING = {active: 'активна', revoked: 'отозвана', expired: 'истекла', closed: 'закрыта', superseded: 'заменена'};
     const FIELD = {organization_id: 'Organization ID', project_id: 'Project ID', workspace_id: 'Workspace ID', folder_id: 'Folder ID', scope: 'Scope'};
+    // Why a trial answer would not be shown in a party; the key is the server code or the HTTP status of the provider.
+    const TRIAL = {
+        402: 'На счёте провайдера нет денег.', 401: 'Ключ не подошёл.', 403: 'Ключ не подошёл.',
+        400: 'Провайдер не принял запрос к этой модели.', 404: 'Модель или поставщик сейчас недоступны.', 429: 'Провайдер просит подождать.',
+        timeout: 'Не ответила за 12 секунд.', invented: 'Есть имя или число, которых нет в деле.',
+        contract: 'Ответ не по форме.', not_json: 'Ответ не по форме.', markup: 'В тексте разметка или ссылка.',
+        characters: 'В тексте недопустимые символы.', disabled: 'Выход в облако запрещён на этом сервере.',
+        unsupported_preset: 'Этого провайдера проверить нельзя.',
+    };
     const state = {catalog: null, profiles: [], editing: null};
 
     const el = (tag, text, className) => {
@@ -59,6 +68,8 @@
         const node = el('table', undefined, 'data-table');
         const head = el('tr');
         headers.forEach((name) => head.append(el('th', name)));
+        // On a phone a row turns into a card, and each value keeps its column's name.
+        rows.forEach((row) => [...row.children].forEach((cell, index) => { if (headers[index]) cell.dataset.label = headers[index]; }));
         node.append(head, ...rows);
         wrap.append(node);
         return wrap;
@@ -111,6 +122,17 @@
         const policy = el('select', undefined, 'form-select');
         const adapter = el('select', undefined, 'form-select');
         const auth = el('select', undefined, 'form-select');
+        // A ready model fills everything but the key; the rest of the form is for a model nobody has described yet.
+        const ready = catalog.ready_models || [];
+        const same = (row) => editing && row.settings.preset === editing.preset && row.settings.model_id === editing.model_id;
+        const choice = select([...ready.map((row, index) => [String(index), row.label]), ['', 'Настроить вручную']],
+            editing ? String(ready.findIndex(same)).replace('-1', '') : ready.length ? '0' : '');
+        const picked = () => choice.value === '' ? null : ready[Number(choice.value)];
+        const shortName = (row) => row.label.split(' — ')[0];
+        const manual = el('div', undefined, 'night-ai-extra');
+        const route = input();
+        route.placeholder = 'например, coreweave/bf16';
+        const routeField = field('Поставщик модели', route, 'Какая компания выполняет запрос. Без него OpenRouter выбирал бы её сам.');
         const model = input(editing ? editing.model_id : '');
         model.setAttribute('list', 'nightAiModels');
         model.autocomplete = 'off';
@@ -141,12 +163,22 @@
                 extra.append(field(FIELD[name] || name, extraInputs[name], row.required_fields.includes(name) ? 'обязательно' : 'необязательно'));
             }
             localNote.hidden = !row.local;
+            routeField.hidden = !row.routing_required;
             model.placeholder = row.manual_model_id ? 'ID модели у провайдера' : 'выбери из разрешённых';
         };
         preset.addEventListener('change', sync);
         sync();
-        form.append(field('Название', label), field('Провайдер', preset), field('Подключение', policy), localNote,
-            field('Адаптер', adapter), field('Авторизация', auth), field('Модель', model), models, extra,
+        let named = editing ? label.value : '';
+        const pick = () => {
+            const row = picked();
+            manual.hidden = Boolean(row);
+            if (row && (!label.value.trim() || label.value === named)) label.value = named = shortName(row);
+        };
+        choice.addEventListener('change', pick);
+        pick();
+        manual.append(field('Провайдер', preset), field('Подключение', policy), localNote,
+            field('Адаптер', adapter), field('Авторизация', auth), field('Модель', model), models, routeField, extra);
+        form.append(...(ready.length ? [field('Модель', choice)] : []), field('Название', label), manual,
             field('Ключ API', secret, editing ? (editing.credential_configured ? 'Ключ сохранён (••••). Оставь пустым, чтобы не менять.' : 'Ключа нет.') : 'Сохраняется зашифрованным, обратно не показывается.'));
         const save = el('button', editing ? 'Сохранить ревизию' : 'Создать профиль', 'btn btn-primary');
         save.type = 'submit';
@@ -154,11 +186,18 @@
         form.append(actions(save, ...(editing ? [cancel] : [])));
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
-            const settings = {preset: preset.value, model_id: model.value.trim(), adapter: adapter.value, auth_mode: auth.value};
-            if (policy.value) settings.endpoint_policy = JSON.parse(policy.value);
-            const project = {};
-            for (const [name, node] of Object.entries(extraInputs)) if (node.value.trim()) project[name] = node.value.trim();
-            if (Object.keys(project).length) settings.project_fields = project;
+            let settings = picked()?.settings;
+            if (!settings) {
+                settings = {preset: preset.value, model_id: model.value.trim(), adapter: adapter.value, auth_mode: auth.value};
+                if (policy.value) settings.endpoint_policy = JSON.parse(policy.value);
+                const project = {};
+                for (const [name, node] of Object.entries(extraInputs)) if (node.value.trim()) project[name] = node.value.trim();
+                if (Object.keys(project).length) settings.project_fields = project;
+                if (!routeField.hidden) {
+                    if (!route.value.trim()) { say('Укажи поставщика модели.', true); return; }
+                    settings.routing = {provider: route.value.trim(), allow_fallback: false};
+                }
+            }
             if (!label.value.trim() || !settings.model_id) { say('Нужны название и модель.', true); return; }
             const body = {expected_revision: editing ? editing.current_revision : 0, label: label.value.trim(), settings, client_request_id: requestId()};
             if (secret.value) body.secret = secret.value;
@@ -167,7 +206,7 @@
                 await api(editing ? `/profiles/${editing.profile_id}/revisions` : '/profiles', body);
                 secret.value = '';
                 state.editing = null;
-                say('Профиль сохранён. Новый профиль выключен — включи его, чтобы одобрять запросы.');
+                say('Профиль сохранён. Нажми «Проверить», а потом «Сделать ведущим».');
                 await load();
             } catch (error) { say(error.message, true); } finally { save.disabled = false; secret.value = ''; }
         });
@@ -178,17 +217,27 @@
             : el('p', 'Оператор не разрешил ни одного провайдера (манифест пуст).', 'night-ai-note'));
     }
 
+    const MODE = (item) => !item.enabled ? 'выключен' : item.is_default ? 'ведущий: получают все новые партии' : 'включён, выдаётся по запросу';
+    async function lead(item, on) {
+        if (on && !item.enabled) await api(`/profiles/${item.profile_id}/enabled`, {enabled: true, client_request_id: requestId()});
+        await api('/profiles/default', {profile_id: on ? item.profile_id : null, client_request_id: requestId()});
+        say(on ? 'Готово: в новых партиях с выбором «С ИИ» рассказывает эта модель.' : 'Новые партии получают ведущего только после твоего решения по запросу.');
+        await load();
+    }
     function profilesTable() {
-        return table(['Название', 'Провайдер', 'Модель', 'Ключ', 'Ревизия', 'Состояние', ''], state.profiles.map((item) => cells([
-            item.label, item.preset, item.model_id, item.masked_key || 'нет', String(item.current_revision),
-            `${item.enabled ? 'включён' : 'выключен'}${item.is_default ? ' · по умолчанию' : ''}`,
+        const named = (item) => {
+            const box = el('div');
+            box.append(el('strong', item.label), el('div', `${item.preset} · ${item.model_id}`, 'form-hint'));
+            return box;
+        };
+        return table(['Модель', 'Ключ', 'Состояние', ''], state.profiles.map((item) => cells([
+            named(item), item.masked_key || 'нет', MODE(item),
             actions(
+                button('Проверить', 'btn-secondary', () => trial(item)),
+                item.is_default ? button('Только по запросам', 'btn-secondary', () => lead(item, false))
+                    : button('Сделать ведущим', 'btn-primary', () => lead(item, true)),
                 button(item.enabled ? 'Выключить' : 'Включить', 'btn-secondary', async () => {
                     await api(`/profiles/${item.profile_id}/enabled`, {enabled: !item.enabled, client_request_id: requestId()});
-                    await load();
-                }),
-                button(item.is_default ? 'Снять умолчание' : 'По умолчанию', 'btn-secondary', async () => {
-                    await api('/profiles/default', {profile_id: item.is_default ? null : item.profile_id, client_request_id: requestId()});
                     await load();
                 }),
                 button('Изменить', 'btn-secondary', async () => {
@@ -198,6 +247,47 @@
                     box.scrollIntoView({block: 'nearest'});
                 })),
         ])));
+    }
+
+    // Trial: three moments of the case told by the model, each next to the authored text.
+    function trialResult(name, result) {
+        const block = el('section', undefined, 'night-ai-trial');
+        block.append(el('h4', name));
+        for (const row of result.samples) {
+            const failed = row.error && (TRIAL[row.http_status] || TRIAL[row.error] || 'Провайдер не ответил.');
+            const spent = [row.seconds !== null ? `${String(row.seconds).replace('.', ',')} с` : '',
+                row.usage ? `${row.usage.input_tokens} + ${row.usage.output_tokens} токенов` : ''].filter(Boolean).join(' · ');
+            const told = el('div'), written = el('div');
+            told.append(el('span', 'Модель', 'form-label'), el('p', row.text || '—'));
+            written.append(el('span', 'В деле написано', 'form-label'), el('p', row.original));
+            const pair = el('div', undefined, 'night-ai-pair');
+            pair.append(told, written);
+            block.append(el('h5', row.title), el('p', failed ? `${failed} В партии игрок увидел бы авторский текст.` : `Подходит${spent ? ' · ' + spent : ''}`,
+                failed ? 'night-ai-error' : 'night-ai-note'), pair);
+        }
+        return block;
+    }
+    async function trial(item) {
+        const box = document.getElementById('nightAiTrial');
+        const wait = el('p', 'Спрашиваю модель, до 12 секунд…', 'night-ai-note');
+        const card = el('div', undefined, 'card night-ai-form night-ai-wide');
+        card.append(el('h3', `Проверка «${item.label}»`), wait);
+        box.replaceChildren(card);
+        card.scrollIntoView({block: 'nearest'});
+        const ask = (number) => api(`/profiles/${item.profile_id}/probe`, {ready_model: number});
+        try { wait.replaceWith(trialResult(item.model_id, await ask(null))); } catch (error) { wait.replaceWith(el('p', error.message, 'night-ai-error')); return; }
+        const others = (state.catalog.ready_models || []).map((row, number) => ({...row, number}))
+            .filter((row) => row.settings.preset === item.preset && row.settings.model_id !== item.model_id);
+        if (!others.length) return;
+        const compare = button('Сравнить с другими моделями', 'btn-secondary', async () => {
+            for (const row of others) {
+                compare.before(wait);
+                const block = await ask(row.number).then((result) => trialResult(row.label, result), (error) => el('p', `${row.label}: ${error.message}`, 'night-ai-error'));
+                wait.replaceWith(block);
+            }
+            compare.remove();
+        });
+        card.append(compare);
     }
 
     function requestsTable(items) {
@@ -258,11 +348,12 @@
                 state.catalog.vault_ready ? 'Ключи шифруются.' : 'Ключи шифрования не настроены — профили с ключом сохранить нельзя.',
                 state.catalog.narration_ready ? '' : 'Генерация сцен ещё не подключена на этом сервере: одобренные партии пока идут на авторском тексте.',
             ].filter(Boolean).join(' '), 'night-ai-note');
-            const formBox = el('div');
+            const formBox = el('div'), trialBox = el('div');
             formBox.id = 'nightAiForm';
+            trialBox.id = 'nightAiTrial';
             const pending = requests.items.filter((item) => item.status === 'pending').length;
             root.replaceChildren(status,
-                el('h2', 'Профили'), profilesTable(), formBox,
+                el('h2', 'Профили'), profilesTable(), trialBox, formBox,
                 el('h2', `Запросы${pending ? ` · ${pending} ждут` : ''}`), requestsTable(requests.items),
                 el('h2', 'Привязки к партиям'), bindingsTable(bindings.items));
             renderForm(formBox);
@@ -272,7 +363,8 @@
     window.loadNightAi = load;
     document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('nightAiRefresh')?.addEventListener('click', () => { say(''); load(); });
-        document.querySelector('[data-section="night-ai"]')?.addEventListener('click', load);
-        if (location.hash === '#night-ai') load();
+        const nav = document.querySelector('[data-section="night-ai"]');
+        nav?.addEventListener('click', load);
+        if (location.hash === '#night-ai') setTimeout(() => nav?.click());  // after the panel has wired its own menu
     });
 })();

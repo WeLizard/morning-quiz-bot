@@ -25,14 +25,14 @@ from application.night_case import NightCaseError, _parse, command_key
 from application.night_case_ai import BindingCaps, byok_audience_allowed, AI_PARTICIPATING_STATUSES
 from application.night_case_orchestrator import CLARIFICATION, NightCaseOrchestrator, _decode
 from application.night_case_director import (stable_job_id, _check_row, _event_body, _look_title,
-    _event_observation_link, _observation_record, director_cast)
+    _observation_record, digest_source, director_cast, offer_source, talk_question)
 from config.night_case_ai import ProfileRevision
-from domain.night_case_director import AuthorizedSource, SafeRecord, SafeOffer, FrozenContext, build_frozen_context, validate_director_result
+from domain.night_case_director import AuthorizedSource, SafeOffer, FrozenContext, build_frozen_context, validate_director_result
 from domain.night_case_narrative import LegalAction
 from domain.night_case_projection import MenuChoice, available_actions
 from domain.night_case_state import PlayerActor, event_scope
 from infrastructure.night_ai_adapters import (AdapterError, BoundedResponse, build_inference,
-    build_oauth, strict_json)
+    answer_json, build_oauth)
 from infrastructure.night_ai_gateway import (CachedTokenRef, DispatchAuthorization, NetworkBudget,
     NightAIGateway, OAuthTicket, SendTicket, TicketFactory, TransportFailure)
 from storage.admin_actions import operation_fence
@@ -45,7 +45,27 @@ from storage.night_cases import canonical_json, json_hash
 
 
 INTENT_SYSTEM='Выбери одно доступное действие из choices. Верни только JSON с request_token, kind="intent_selection", selection_id. Не придумывай действия, правила, факты или новые поля.'
-RENDER_SYSTEM='Ты художественный редактор. Используй только данные facts и разрешённые references/catalog_ids. Proof — установленный факт; claim — слова указанной роли, а не истина. Не добавляй события, команды, правила, людей, ссылки или HTML. Верни только JSON: request_token, kind, text, references, catalog_ids.'
+RENDER_SYSTEM='''Ты — ведущий детективной игры. Ты пересказываешь игроку то, что уже случилось, живым литературным русским языком.
+
+Что тебе дано. В facts лежат строки с пометкой в квадратных скобках:
+[дело; …] — завязка: место, время, тон. Держись этой эпохи и этого тона.
+[слушатель; …] — герой, за которого играет тот, кому ты рассказываешь. Обращайся к нему на «ты» и в его роде: мужчине «ты нашёл», женщине «ты нашла».
+[r01; событие], [r01; сцена] — что произошло. [r01; факт] — установлено точно. [r01; слова; роль: …] — так говорит этот герой, и это может быть неправдой: передавай как его слова.
+«находка слушателя» — нашёл сам слушатель. «на общей доске, от героя: …» — нашёл и показал всем этот герой, не слушатель.
+[герой; …], [предмет; …], [место; …] — описания. Внешность, манеру речи и обстановку бери только оттуда.
+[c01; можно сделать] — дело, которым слушатель может заняться дальше.
+
+Главное правило: история уже написана, ты её только рассказываешь. Не добавляй улик, событий, людей, имён, времени, чисел, мотивов и погоды, которых нет в facts. Не подсказывай, кто виноват, и не делай выводов за слушателя. Не меняй смысл: имя, время, число и «не» остаются такими же.
+
+Что писать, зависит от kind:
+scene_narration — сцена для всех сразу. 2–4 предложения, ни к кому не обращайся.
+npc_reply — ответ героя из [r01] на вопрос слушателя. Прямая речь его голосом, начни с тире; можно один короткий жест из его описания. Сохрани всё, что он сказал. 2–5 предложений.
+window_digest — итог прошедших часов для слушателя. Сначала что нашёл он сам, потом самое важное из того, что показали другие. Всё подряд не перечисляй. 3–6 предложений.
+story_offer — чем слушатель может заняться дальше. Назови все дела с пометкой c.. одной-двумя фразами и ничего не обещай.
+
+Как писать: просто и ясно, без канцелярита, без списков, заголовков, разметки, ссылок и угловых скобок. Не пиши служебные слова: facts, номера r01 и c01, «окно», «слушатель», «пометка», «общая доска» можно назвать просто «доска».
+
+Верни только JSON с полями: request_token и kind — перепиши из запроса; text — твой рассказ; references — номера r.., на которые ты опираешься; catalog_ids — пустой список.'''
 RENDER_TEMPLATE_HASH=hashlib.sha256(RENDER_SYSTEM.encode()).hexdigest()
 EPOCH=datetime(1970,1,1,tzinfo=timezone.utc)
 PENDING={'kind':'clarification','code':'intent_pending'}
@@ -285,12 +305,13 @@ class NightCaseAIDispatcher:
 
     @staticmethod
     def _output_schema(source,payload):
-        properties={'request_token':{'type':'string','const':payload['request_token']},'kind':{'type':'string','const':payload['kind']}}
+        # Only what every provider's structured output accepts: no const, lengths or empty enums. The limits
+        # (text length, item counts, references) are checked on the answer by validate_narrative_result.
+        def listed(values):return {'type':'array','items':{'type':'string',**({'enum':list(values)} if values else {})}}
+        properties={'request_token':{'type':'string','enum':[payload['request_token']]},'kind':{'type':'string','enum':[payload['kind']]}}
         if source.kind=='intent':properties['selection_id']={'type':'string','enum':[x['selection_id'] for x in payload['choices']]}
         else:
-            properties.update(text={'type':'string','minLength':1,'maxLength':4000},
-                references={'type':'array','items':{'type':'string','enum':payload['references']},'maxItems':64},
-                catalog_ids={'type':'array','items':{'type':'string','enum':payload['catalog_ids']},'maxItems':1 if payload['kind']=='story_offer' else 0})
+            properties.update(text={'type':'string'},references=listed(payload['references']),catalog_ids=listed(payload['catalog_ids']))
         return {'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}
 
     async def _render_context(self,s,locked,case,rules,state,job):
@@ -331,26 +352,21 @@ class NightCaseAIDispatcher:
             if any(p['character_id']==target for p in doc['players']):raise _Unavailable('source_closed')
             character=next(c for c in case_doc['characters'] if c['id']==target)
             source=AuthorizedSource(job.kind,job.cause_id,job.audience_key,window,None,(job.cause_id,),
-                tuple(cause['payload']['observation_ids']),_event_body(cause,case_doc,doc),_look_title(case_doc,doc,character['id']))
+                tuple(cause['payload']['observation_ids']),_event_body(cause,case_doc,doc),_look_title(case_doc,doc,character['id']),
+                question=talk_question(case_doc,raw['params']))
             records=[_observation_record(case_doc,doc,oid,str(account),cause) for oid in source.observation_ids]
         else:
             if job.kind not in {'window_digest','story_offer'} or cause['kind']!='window_digest' or not job.audience_key.startswith('account:'):
                 raise _Unavailable('source_closed')
-            refs=tuple(cause['payload']['event_ids']);observations=tuple(cause['payload']['observation_ids']);summarized=cause['payload']['window_idx']
             resolved=[]
-            for eid in refs:
+            for eid in cause['payload']['event_ids']:
                 event=events.get(eid)
-                if event is None or event['window_idx']!=summarized or event_scope(event['audience']) not in {'public',job.audience_key}:
+                if event is None or event['window_idx']!=cause['payload']['window_idx'] or event_scope(event['audience']) not in {'public',job.audience_key}:
                     raise _Unavailable('acl_denied')
                 _check_row(job.game_id,event,await s.get(NightEvent,(job.game_id,eid),populate_existing=True));resolved.append(event)
-            source=AuthorizedSource(job.kind,job.cause_id,job.audience_key,window,summarized,refs,observations,'')
-            if job.kind=='window_digest':
-                records=[SafeRecord('event',e['event_id'],'scene' if e['kind']=='scene' else 'result',_event_body(e,case_doc,doc),event_scope(e['audience']),e['window_idx']) for e in resolved]
-                for oid in observations:
-                    parent=next((e for e in resolved if _event_observation_link(doc,e,oid)),None)
-                    if parent is None:raise _Unavailable('source_closed')
-                    records.append(_observation_record(case_doc,doc,oid,job.audience_key[8:],parent))
-            else:
+            source,records=digest_source(case_doc,doc,cause,resolved,job.audience_key)
+            if job.kind=='story_offer':
+                source,records=offer_source(source),[]
                 for saved in job.frozen_view.get('offers',[]):
                     # Persisted menu whitelist is historical, not a new command.
                     # Current quote eligibility belongs to later UI/confirm;
@@ -360,7 +376,8 @@ class NightCaseAIDispatcher:
                     offers.append(SafeOffer(MenuChoice('choice',quote.selection_id,saved['label'],quote)))
         heroes=(character['id'],) if job.kind=='npc_reply' else ()
         # Not named ``cast``: that would shadow sqlalchemy.cast used earlier in this method.
-        scene_cast=director_cast(case_doc,doc,heroes=heroes,observation_ids=source.observation_ids) if job.kind in {'npc_reply','window_digest'} else ()
+        scene_cast=director_cast(case_doc,doc,audience_key=job.audience_key,heroes=heroes,
+            observation_ids=source.observation_ids if job.kind in {'npc_reply','window_digest'} else ())
         expected=build_frozen_context(source,records,offers,case_hash=case.content_hash,
             ruleset_version='core/'+str(case_doc['ruleset_ref']['version']),fallback=job.fallback,created_at=row.created_at,closes_at=close,cast=scene_cast)
         if expected.input_hash!=job.input_hash or canonical_json(expected.document())!=canonical_json(job.frozen_view):raise _Unavailable('source_closed')
@@ -374,7 +391,7 @@ class NightCaseAIDispatcher:
     def _quotas(self,ctx,now):
         total=len(ctx.body)+min(ctx.caps.max_output_tokens,ctx.config.document()['generation']['max_output_tokens'],800)
         return tuple(QuotaDebit(scope,period,1,total,requests,tokens) for scope,period,requests,tokens in (
-            ('nai:global:minute',now.replace(second=0,microsecond=0),10,2**63-1),
+            ('nai:global:minute',now.replace(second=0,microsecond=0),30,2**63-1),
             ('nai:actor:'+str(ctx.actor_id)+':minute',now.replace(second=0,microsecond=0),4,2**63-1),
             ('game:'+ctx.row.game_id+':day',now.replace(hour=0,minute=0,second=0,microsecond=0),ctx.caps.requests_per_day,ctx.caps.reserved_tokens_per_day),
             ('game:'+ctx.row.game_id+':total',EPOCH,ctx.caps.total_requests,ctx.caps.total_reserved_tokens)))
@@ -416,8 +433,12 @@ class NightCaseAIDispatcher:
                 limits={key:await self._limit(s,*key) for key in sorted(periods)}
                 breaker=limits[(self._circuit(ctx),EPOCH)]
                 if breaker.circuit_open_until is not None and breaker.circuit_open_until>now:raise _Unavailable('circuit_open')
-                if any(limits[(q.scope,q.period_start)].reserved_requests+1>q.max_requests
-                        or limits[(q.scope,q.period_start)].reserved_tokens+q.tokens>q.max_tokens for q in quotas):raise _Unavailable('quota_exhausted')
+                full={q.scope for q in quotas if limits[(q.scope,q.period_start)].reserved_requests+1>q.max_requests
+                        or limits[(q.scope,q.period_start)].reserved_tokens+q.tokens>q.max_tokens}
+                if full and source.kind=='render' and all(scope.endswith(':minute') for scope in full):
+                    # A window opens for the whole table at once: the story waits for the next minute, it is not lost.
+                    return DispatchResult(copy.deepcopy(PENDING),status='deferred',retry_after=now.replace(second=0,microsecond=0)+timedelta(minutes=1))
+                if full:raise _Unavailable('quota_exhausted')
                 permit,nonce=uuid4(),uuid4();output=min(ctx.caps.max_output_tokens,ctx.config.document()['generation']['max_output_tokens'],800)
                 spec=ReserveSpec(id=permit,source=source,game_id=ctx.row.game_id,binding_id=UUID(str(ctx.binding.id)),epoch=ctx.binding.epoch,
                     attempt_no=len(attempts)+1,config_hash=ctx.binding.config_hash,caps_hash=json_hash(ctx.caps.document()),payload_hash=ctx.payload_hash,
@@ -570,7 +591,7 @@ class NightCaseAIDispatcher:
                     if retry is not None:return DispatchResult(copy.deepcopy(PENDING),'deferred',retry)
                     return await self._fallback(s,permit.source)
                 if attempt.status!='sending' or attempt.sent_at is None:raise _Unavailable('stale')
-                try:parsed=strict_json(outcome.text.encode('utf8'),limit=16000)
+                try:parsed=answer_json(outcome.text)
                 except (AdapterError,UnicodeError):parsed=None
                 if ctx.source.kind=='intent':
                     result=await self.orchestration._finalize_prepared_in(s,ctx.app,ctx.ai,ctx.actor_id,ctx.locked,ctx.row,parsed)

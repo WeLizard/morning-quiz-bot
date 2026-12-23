@@ -44,10 +44,17 @@ class NightAIControlPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.settings = {'preset': 'openai', 'model_id': 'synthetic-model'}
         async with self.db.transaction() as session:
             version = await session.scalar(text('SELECT version_num FROM alembic_version'))
+        await self._no_default_profile()
         # The newest migration, not a pinned one: a pin made these tests fail for a month unnoticed.
         self.assertEqual(version, ScriptDirectory(str(Path(__file__).resolve().parents[1] / 'alembic')).get_current_head())
 
+    async def _no_default_profile(self):
+        # The default profile is one for the whole database, and it answers every request at once.
+        async with self.db.transaction() as session:
+            await session.execute(update(NightAIProfile).where(NightAIProfile.is_default).values(is_default=False))
+
     async def asyncTearDown(self):
+        await self._no_default_profile()
         async with self.db.transaction() as session:
             await session.execute(update(GameDeadline).where(GameDeadline.game_id.in_(
                 select(NightGameSealed.game_id).where(NightGameSealed.case_id == self.ref.case_id))).values(status='cancelled', claimed_by=None, claimed_at=None))
@@ -436,6 +443,32 @@ class NightAIControlPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await session.get(NightGameSealed, game)).lifecycle, 'lobby')
         _, result = await self.start('authored', game=game, start_command=command)
         self.assertEqual(result['status'], 'authored')
+
+    async def test_default_profile_is_a_standing_yes_for_a_new_game(self):
+        profile = await self.profile()
+        await self.call('set_default_profile', operator=self.admin, profile_id=profile[0], client_request_id=uuid4().hex)
+        game, started = await self.start()
+        self.assertEqual(started['request_status'], 'approved')
+        async with self.db.transaction() as session:
+            control = await session.get(NightAIGameControl, game)
+            request = await session.get(NightAIRequest, UUID(started['request_id']))
+            binding = await session.get(NightAIBinding, control.current_binding_id)
+            self.assertEqual((request.binding_id, request.decided_by_subject), (binding.id, self.admin.subject))
+            self.assertEqual((binding.mode, binding.profile_id, binding.status, binding.epoch), ('admin', profile[0], 'active', control.epoch))
+            self.assertEqual(await session.scalar(select(func.count()).select_from(NotificationOutbox).where(
+                NotificationOutbox.game_id == game, NotificationOutbox.kind == 'night_ai_approval_requested')), 0)
+
+    async def test_unusable_default_profile_leaves_the_request_pending_and_the_game_started(self):
+        profile = await self.profile()
+        await self.call('set_default_profile', operator=self.admin, profile_id=profile[0], client_request_id=uuid4().hex)
+        async with self.db.transaction() as session:
+            revision = await session.scalar(select(NightAIProfileRevision).where(NightAIProfileRevision.profile_id == profile[0]))
+            (await session.get(NightAICredential, revision.credential_id)).status = 'revoked'
+        game, started = await self.start()
+        self.assertEqual(started['request_status'], 'pending')
+        async with self.db.transaction() as session:
+            self.assertIsNone((await session.get(NightAIGameControl, game)).current_binding_id)
+            self.assertEqual((await session.get(NightGameSealed, game)).lifecycle, 'running')
 
     async def test_default_profile_does_not_rebind_and_old_replay_has_no_new_effect(self):
         first = await self.profile()

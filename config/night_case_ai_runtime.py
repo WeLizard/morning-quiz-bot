@@ -15,12 +15,14 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
 
-from config.night_case_ai import CLOUD_PRESETS, PRESETS, EndpointPolicy, ModelCapabilities, ProfileRegistry
+from config.night_case_ai import (CLOUD_PRESETS, PRESETS, ROUTED_PRESETS, EndpointPolicy, ModelCapabilities,
+                                  ProfileRegistry)
 from infrastructure.night_ai_gateway import GIGA_OAUTH_ORIGIN, OperatorPolicy
 from storage.night_ai import KeyRing, canonical
 
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z')
 _HASH = re.compile(r'[a-f0-9]{64}\Z')
+_PROVIDER = re.compile(r'[A-Za-z0-9][A-Za-z0-9_./-]{0,127}\Z')
 _POLICY_FIELDS = frozenset({'policy_id', 'policy_version', 'base_url', 'network_class',
     'allowed_cidrs', 'ca_ref', 'label', 'presets', 'inventory_route', 'local_model_allowlist'})
 _ROUTES = {'none', 'openai_models', 'anthropic_models', 'gemini_models', 'gigachat_models',
@@ -136,6 +138,45 @@ class RuntimePolicyRule:
     policy_hash: str
 
 
+@dataclass(frozen=True)
+class ReadyModel:
+    """A model the operator has already described: the admin picks it by name instead of typing its fields."""
+    preset: str
+    model_id: str
+    label: str
+    provider: str | None
+    capabilities: ModelCapabilities
+
+    def __post_init__(self):
+        if (type(self.preset) is not str or self.preset not in PRESETS or type(self.model_id) is not str
+                or not self.model_id or self.model_id != self.model_id.strip() or len(self.model_id.encode('utf-8')) > 256
+                or type(self.label) is not str or not self.label or len(self.label.encode('utf-8')) > 160
+                or any(ord(c) < 32 for c in self.label)
+                or (self.provider is not None) != (self.preset in ROUTED_PRESETS)
+                or self.provider is not None and (type(self.provider) is not str or not _PROVIDER.fullmatch(self.provider))):
+            _invalid()
+
+    @classmethod
+    def decode(cls, row):
+        if type(row) is not dict or set(row) != {'preset', 'model_id', 'label', 'provider', 'json_output', 'supports_temperature'}:
+            _invalid()
+        return cls(row['preset'], row['model_id'], row['label'], row['provider'],
+                   ModelCapabilities(json_output=row['json_output'], supports_temperature=row['supports_temperature']))
+
+    @property
+    def settings(self):
+        """The profile settings of this model, exactly as the admin screen saves them."""
+        settings = {'preset': self.preset, 'model_id': self.model_id, 'json_output': self.capabilities.json_output}
+        if self.provider is not None:
+            settings['routing'] = {'provider': self.provider, 'allow_fallback': False}
+        if self.capabilities.supports_temperature:
+            settings['temperature'] = 0.6   # lively enough to tell a story, low enough to keep to the facts
+        return settings
+
+    def document(self):
+        return {'label': self.label, 'settings': self.settings}
+
+
 @dataclass(frozen=True, repr=False)
 class RuntimeManifest:
     environment_id: str
@@ -144,6 +185,7 @@ class RuntimeManifest:
     operator_policies: Mapping[tuple[str, int], OperatorPolicy]
     policy_hashes: Mapping[tuple[str, int], str]
     policy_rules: Mapping[tuple[str, int], RuntimePolicyRule]
+    ready_models: tuple[ReadyModel, ...]
     _catalog: tuple[tuple[str, int, str, tuple[str, ...], str, bool], ...]
 
     def admin_catalog(self):
@@ -182,9 +224,12 @@ def load_manifest(raw: bytes, *, expected_environment_id: str,
         source = json.loads(raw.decode('utf-8'), object_pairs_hook=_pairs,
                             parse_constant=lambda _: _invalid())
         _bounded(source)
-        if type(source) is not dict or set(source) != {'manifest_version', 'environment_id', 'policies', 'ca_bundles'}:
+        # Version 2 is version 1 plus the list of ready models.
+        if (type(source) is not dict or type(source.get('manifest_version')) is not int
+                or set(source) - {'models'} != {'manifest_version', 'environment_id', 'policies', 'ca_bundles'}
+                or ('models' in source) != (source['manifest_version'] == 2)):
             _invalid()
-        if (type(source['manifest_version']) is not int or source['manifest_version'] != 1
+        if (source['manifest_version'] not in {1, 2}
                 or type(source['environment_id']) is not str
                 or not _ID.fullmatch(source['environment_id'])
                 or source['environment_id'] != expected_environment_id):
@@ -261,11 +306,23 @@ def load_manifest(raw: bytes, *, expected_environment_id: str,
                 policies[key] = endpoint
                 catalog.append((endpoint.policy_id, endpoint.policy_version, row['label'], tuple(presets),
                                 endpoint.network_class, route != 'none'))
-        registry = ProfileRegistry(policies, models or {}, manual_presets,
+        rows = source.get('models', [])
+        if type(rows) is not list or len(rows) > 64:
+            _invalid()
+        ready = tuple(ReadyModel.decode(row) for row in rows)
+        if len({(m.preset, m.model_id, m.provider) for m in ready}) != len(ready):
+            _invalid()
+        known = dict(models or {})
+        for model in ready:
+            if not any(model.preset in rule.presets for rule in rules.values()):
+                _invalid()
+            if known.setdefault((model.preset, model.model_id), model.capabilities) != model.capabilities:
+                _invalid()
+        registry = ProfileRegistry(policies, known, manual_presets,
             {key: rules[key].presets for key in policies})
         return RuntimeManifest(source['environment_id'], hashlib.sha256(canonical(source)).hexdigest(),
             registry, MappingProxyType(operators), MappingProxyType(hashes),
-            MappingProxyType(rules), tuple(catalog))
+            MappingProxyType(rules), ready, tuple(catalog))
     except (ValueError, TypeError, KeyError, AttributeError, UnicodeError, OverflowError,
             OSError, ssl.SSLError):
         _invalid()

@@ -758,7 +758,7 @@ function open(options) {
             const done = chosen ? {mafia: `Твой выбор этой ночью — ${chosen}`, detective: `Этой ночью ты проверяешь: ${chosen}`, doctor: `Этой ночью ты защищаешь: ${chosen}`}[role.role] : 'Твой ход принят';
             const tally = Number.isFinite(lobby.night_acted) && Number.isFinite(lobby.night_needed)
                 ? kit.panel({icon: 'hourglass', title: 'Ночные роли', count: `сделали ход ${lobby.night_acted} из ${lobby.night_needed}`},
-                    kit.track({total: lobby.night_needed, taken: lobby.night_needed, ready: lobby.night_acted}), kit.note('Кто именно ещё думает — тайна.')) : null;
+                    kit.track({total: lobby.night_needed, ready: lobby.night_acted}), kit.note('Кто именно ещё думает — тайна.')) : null;
             main = [kit.scene({slot: 'night', time: 'night', eyebrow: `Ночь ${lobby.round}`, title: 'Твой ход сделан',
                     text: timer ? `Утро наступит, когда все ночные роли сделают ход, или через ${clockText(timer.remaining())}.` : 'Утро наступит, когда все ночные роли сделают ход.', steps, bar: timer?.bar}),
                 put(el('div', 'nc-col'), badge(lobby, role, line), kit.alert({icon: 'check', title: done, text: role.role === 'detective' ? 'Ответ придёт утром — только тебе.' : 'Выбор не меняется до утра.'}), tally)];

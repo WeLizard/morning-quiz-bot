@@ -327,9 +327,14 @@
 .ncase-hearing-note strong{display:block;font:700 var(--qw-fs-small)/1.3 var(--qw-font)}
 .ncase-hearing-note .nc-muted{display:block}
 .ncase-hearing-note .qw-btn{grid-column:1/-1;justify-self:start}
-/* Screen 9: a publication without a picture keeps the slot with its sign; a feed line with «Прочитать описание» */
+/* The AI host: its own words set apart by a rule at the side, the exact text of the case one tap below */
+.ncase-host{margin-top:4px;padding-left:10px;border-left:2px solid var(--nc-edge)}
+.ncase-host .nc-muted,.ncase-host-wait{display:block;font-size:var(--qw-fs-small)}
+.ncase-host p+p{margin-top:8px}
+.ncase-exact{margin-top:4px}
+.ncase-exact summary{display:flex;align-items:center;min-height:44px;font-size:var(--qw-fs-small);color:var(--nc-accent-text);cursor:pointer}
+/* Screen 9: a publication without a picture keeps the slot with its sign */
 .ncase-pub-sign{display:grid;place-items:center;width:52px;height:52px;border-radius:8px;background:var(--nc-surface-2)}
-.ncase-feed-note{display:flex;flex-direction:column;align-items:center;gap:6px}
 .ncase-compose .ncase-channels,.ncase-compose .ncase-recipients{margin-bottom:var(--qw-s-2)}
 .ncase-compose .ncase-recipients{display:flex;flex-wrap:wrap;gap:4px 12px}
 

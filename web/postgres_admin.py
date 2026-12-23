@@ -117,7 +117,7 @@ def make_night_ai_admin_router(env=None, wiring=None):
         return wiring.views(session, NightCaseApplicationService(session, wiring.clock, None))
 
     return make_night_case_ai_admin_router(service_factory=control, views_factory=views,
-        deployment_id=wiring.deployment_id, enabled=True, catalog=wiring.admin_catalog)
+        deployment_id=wiring.deployment_id, enabled=True, catalog=wiring.admin_catalog, probe=wiring.probe())
 
 
 def default_settings():

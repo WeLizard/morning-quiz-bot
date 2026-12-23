@@ -422,6 +422,12 @@ function open(options) {
             proposal = null; sending = ''; render();
         }
         await refresh();
+        if (sent.talk) hearHost();
+    }
+    // The host answers in a few seconds: ask for it sooner than the usual poll, and only while the talk is open.
+    function hearHost(left = 5) {
+        if (!left || !live() || !talking() || !hostWaits(hostedTalk())) return;
+        root.setTimeout?.(async () => { if (live() && talking() && !proposal) await refresh(); hearHost(left - 1); }, 2500);
     }
     function confirmForfeit() {
         proposal = {forfeit: true, label: 'Покинуть дело?'}; render();
@@ -508,6 +514,12 @@ function open(options) {
                 if (aiOn()) {
                     await loadAI();
                     if (!live() || generation !== epoch) return;
+                    // The host tells the window's scene, the window before it and the answer in a talk: all come with their events.
+                    if (ai?.status === 'ai' && tab === 'place') {
+                        await loadHistory('public');
+                        await loadHistory('self');
+                        if (!live() || generation !== epoch) return;
+                    }
                 }
             }
             render();
@@ -580,11 +592,12 @@ function open(options) {
         if (!aiOn() || !ai) return null;
         return p(`Ведущий: ${ai.status === 'ai' ? `ИИ${ai.model_label ? ' · ' + ai.model_label : ''}` : narratorStatus[ai.status] || narratorStatus.authored}.`);
     }
-    const lobbyMode = () => aiMode || (ai?.mode === 'byok' ? 'byok' : 'admin');
+    // host_ready: the server has a standing AI host, so "with AI" works at once; otherwise it is only a request.
+    const lobbyMode = () => aiMode || (ai?.mode === 'byok' ? 'byok' : ai?.host_ready ? 'admin' : 'authored');
     function narratorLobby() {
         if (!aiOn() || !ai?.can_configure) return null;
         const mode = lobbyMode();
-        const options = [['admin', 'У админа'], ['byok', 'Свой ключ'], ['authored', 'Авторский']];
+        const options = [['authored', 'Без ИИ'], ['admin', 'С ИИ'], ['byok', 'Свой ключ']];
         const group = put(el('div', 'qw-btn-group ncase-narrator-pick'), ...options.map(([key, label]) => {
             // Plain segments: the core .qw-btn-group styles them, the noir .qw-btn frame would not glue.
             const control = el('button', null, label); control.type = 'button';
@@ -593,8 +606,9 @@ function open(options) {
         }));
         group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Кто ведёт партию');
         const until = ai.expires_at ? ' до ' + (root.QW?.prefs?.formatDate?.(ai.expires_at, 'ru-RU', {hour: '2-digit', minute: '2-digit'}) || new Date(ai.expires_at).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})) : '';
-        const body = mode === 'admin' ? [p('Партия сразу начнётся на авторском тексте, а администратор получит запрос. Если одобрит — новые сцены будет писать ИИ.')]
-            : mode === 'authored' ? [p('Сцены и ответы ведёт авторский текст дела. ИИ не подключается.')]
+        const body = mode === 'admin' ? [p(ai.host_ready ? 'Сцены и ответы жителей пересказывает ИИ. Сюжет, улики и правила те же: ИИ получает только то, что уже случилось в деле, и ничего не решает. Если он не ответит, покажем авторский текст.'
+                : 'ИИ-ведущий пока не подключён. Партия начнётся на авторском тексте, а администратор увидит запрос и сможет включить ИИ по ходу дела.')]
+            : mode === 'authored' ? [p('Дело идёт по авторскому тексту от начала до конца. ИИ не участвует.')]
             : ai.staged_credential_id && !aiKeyForm ? [p(`Ключ сохранён для этой партии${until}. Если не начать дело до этого времени, ключ придётся ввести снова.`),
                 kit.row(button('Заменить ключ', () => { aiKeyForm = true; render(); }))]
             : keyForm();
@@ -616,7 +630,8 @@ function open(options) {
         if (!ai) return [panel('Ведущий партии', p('Статус ведущего пока не загружен.'), kit.row(button('Обновить', async () => { await loadAI(true); render(); })))];
         const pending = ai.status === 'pending';
         const actions = ai.can_configure ? [
-            ...(!pending && ai.mode !== 'admin' ? [button('Запросить ИИ у администратора', () => aiCommand('ai/request', 'Запрос администратору отправлен'))] : []),
+            ...(!pending && ai.mode !== 'admin' ? [ai.host_ready ? button('Включить ИИ-ведущего', () => aiCommand('ai/request', 'ИИ-ведущий включён'))
+                : button('Запросить ИИ у администратора', () => aiCommand('ai/request', 'Запрос администратору отправлен'))] : []),
             button(ai.mode === 'byok' ? 'Заменить свой ключ' : 'Подключить свой ключ', () => { aiKeyForm = true; render(); }),
         ] : [];
         // Leaving AI is set apart from the main actions (UI_RULES §9: danger zone).
@@ -1035,7 +1050,7 @@ function open(options) {
         lobbyFields = {name: name.input, address: address.input};
         const scene = kit.scene({slot: 'lobby', size: 'short', eyebrow: `Сбор открыт · за столом ${seats.length}`, title: `Готовы ${ready} из ${seats.length}`,
             text: `Выбери персонажа или садись на любое свободное место. Начать можно с ${FROM[lo] || lo} игроков: невзятых персонажей поведёт игра.`,
-            bar: kit.track({total: seats.length, taken: seats.length, ready, label: `Готовы ${ready} из ${seats.length}`})});
+            bar: kit.track({total: seats.length, ready, label: `Готовы ${ready} из ${seats.length}`})});
         const table = kit.panel({icon: 'people', title: 'Места за столом', count: `свободно ${free}`, cls: 'nc-span'},
             put(el('div', 'ncase-heroes'), ...arr(data.heroes).map(hero => heroCard(hero, data))), anySeat(data), npcRow(data));
         const place = mine ? kit.panel({icon: 'seal', title: 'Как тебя звать'}, p(mine.ready ? 'Готовность подтверждена. Чтобы сменить имя или место, сними её.' : 'Имя и обращение видят все за столом. Потом подтверди готовность внизу.'), name.node, address.node) : null;
@@ -1363,6 +1378,7 @@ function open(options) {
     }
     // Screen 8 «Разговор» (mockup 8): the speaker, the question and the answer, what went to the finds, the next questions.
     const talking = () => Boolean(conversation && conversation.key === windowKey() && tab === 'place' && view?.self?.status === 'active');
+    const hostedTalk = () => pages.self.items.find(item => conversation?.events.includes(item.event_id));
     function talkScreen() {
         const own = view.self, npc = conversation.npc, location = arr(view.public.locations).find(item => item.id === own.location);
         const answer = arr(own.results).find(item => conversation.events.includes(item.event_id));
@@ -1378,7 +1394,7 @@ function open(options) {
         const chat = !conversation.question ? null : card('talk', 'Разговор', '', put(el('div', 'nc-chat'),
             put(el('div', 'nc-msg mine'), put(el('div', 'bub'), p(conversation.question))),
             put(el('div', 'nc-msg'), face(npc, 'ncase-face xs'), put(el('div', 'bub ncase-npc-say'), el('span', 'who', heroTitle(npc)),
-                p(said_ || 'Ответ ещё в пути: он появится здесь и в «Досье».'))),
+                ...told(hostedTalk(), said_ || 'Ответ ещё в пути: он появится здесь и в «Досье».'))),
             ...found.map(item => put(el('span', 'nc-sys'), icon(item.kind === 'claim' ? 'story' : 'lens'),
                 `В твои находки: «${item.title}» — ${item.kind === 'claim' ? 'утверждение' : 'доказательство'}`))));
         const more = choiceList().filter(row => row.quote.kind === 'talk' && row.npc_character_id === npc);
@@ -1411,19 +1427,19 @@ function open(options) {
         const window_ = view.public.clock?.window_idx;
         const current = arr(view.public.scenes).filter(entry => entry.window_idx === window_).at(-1);
         const shared = current ? put(el('section', 'nc-card'), put(el('div', 'ncase-event'), sceneArt(current.art, 'Сцена окна'),
-            put(el('div'), el('span', 'nc-eyebrow', 'Сейчас в усадьбе'), p(bodyText(current.body))))) : null;
-        if (ghost) return removedScreen(shared);
+            put(el('div'), el('span', 'nc-eyebrow', 'Сейчас в усадьбе'), ...told(pages.public.items.find(item => item.event_id === current.event_id), bodyText(current.body))))) : null;
+        if (ghost) return removedScreen(shared, recap());
         // Finding 7: a player who left the case reads the place and the window's event, nothing to do or go to.
         if (departed) return [scene, shared];
         const found = foundHere(own, location);
         // Finding 4: a finished window closes the place; «Ещё действовать» in the window bar reopens it.
         const people = card('people', 'Кто рядом', nearby.length ? String(nearby.length) : '',
             nearby.length ? put(el('ul', 'ncase-people'), ...nearby.map(person)) : p(said('Сейчас ты здесь один.', 'Сейчас ты здесь одна.')));
-        if (own.finished_window && !actingAgain()) return [scene, shared, found, people];
+        if (own.finished_window && !actingAgain()) return [scene, shared, recap(), found, people];
         const free = boot?.capabilities?.free_intent === true ? field('Что ты хочешь сделать?', freeText, true) : null;
         free?.input.addEventListener('input', () => { freeText = free.input.value; });
         const go = moves.length ? card('door', 'Куда пойти', costLine(moves), put(el('div', 'ncase-map'), ...moves.map(placeTile))) : null;
-        return [scene, shared, found, letterCard(), people,
+        return [scene, shared, recap(), found, letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
             archiveEntry(acts.filter(row => row.quote.kind === 'archive_request')),
             talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talkTiles(talks))) : null,
@@ -1817,20 +1833,26 @@ function open(options) {
         return put(el('div', `nc-msg${own ? ' mine' : ''}`), own ? null : portraitFrame(char, face(char, 'ncase-face xs')), put(el('div', 'bub'), who, p(row.text)));
     }
     const sysLine = (sign, value) => put(el('span', 'nc-sys'), icon(sign), value);
-    // History carries only a job reference (contract §9): the text is fetched, and fixed, when the player asks for it.
-    // A text the narrator wrote is signed as the narrator's, never passed off as the authored case.
-    const describeButton = item => {
-        const job = text(item.job_id || item.payload?.job_id);
-        return job ? kit.row(button('Прочитать описание', async () => {
-            const value = await mutate(api(`renderings/${encodeURIComponent(job)}`), {});
-            const body = text(value?.text);
-            notice = body && value?.source === 'ai' ? `Рассказ ведущего: ${body}` : body;
-            render();
-        })) : null;
-    };
+    // What the AI host made of an event (contract §9). It is signed as the host's and never passed off as the authored
+    // case: the exact words stay one tap away, because clues and testimony are judged by them.
+    const hostReady = item => arr(item?.narration).filter(part => part.state === 'ready' && text(part.text));
+    const hostWaits = item => !hostReady(item).length && arr(item?.narration).some(part => part.state === 'pending');
+    function told(item, exact, {exactInside = true} = {}) {
+        const ready = hostReady(item);
+        if (!ready.length) return [exact ? p(exact) : null, hostWaits(item) ? el('span', 'nc-muted ncase-host-wait', 'Ведущий рассказывает…') : null];
+        const lines = ready.flatMap(part => text(part.text).split(/\n+/).filter(Boolean)).map(line => p(line));
+        const source = exact && exactInside ? put(el('details', 'ncase-exact'), el('summary', null, 'Точный текст дела'), p(exact)) : null;
+        return [put(el('div', 'ncase-host'), el('span', 'nc-muted', 'Рассказывает ведущий-ИИ'), ...lines), source];
+    }
+    // The window that has closed is told to each player apart, and it is the first thing to read after coming back: it
+    // stands on «Место», not only among the records of «Досье».
+    const digestTitle = item => `Итог окна ${Number(item.payload?.window_idx) || item.window_idx - 1}`;
+    function recap() {
+        const item = pages.self.items.find(row => row.kind === 'window_digest' && row.window_idx === view.public.clock?.window_idx);
+        return item && (hostReady(item).length || hostWaits(item)) ? card('calendar', digestTitle(item), 'видишь только ты', ...told(item, '')) : null;
+    }
     function feedEvent(item) {
         const payload = item.payload || {}, pub = view.public;
-        const describe = describeButton(item);
         if (item.kind === 'window') {
             const words = payload.phase === 'final_hearing' ? 'Началось итоговое слушание' : payload.phase === 'frozen' ? 'Стол остановился: все пропустили окна'
                 : `Открылось окно ${payload.window_idx || item.window_idx} · ${TIME_WORDS[timeOf(payload.opened_at)].toLowerCase()}`;
@@ -1838,7 +1860,7 @@ function open(options) {
         }
         if (item.kind === 'scene') {
             const art = sceneArt(sceneOf(item.event_id)?.art, 'Событие окна');
-            return put(el('article', 'ncase-report'), art, put(el('div'), el('span', 'nc-eyebrow', `Событие · окно ${item.window_idx}`), p(eventText(item)), describe));
+            return put(el('article', 'ncase-report'), art, put(el('div'), el('span', 'nc-eyebrow', `Событие · окно ${item.window_idx}`), ...told(item, eventText(item))));
         }
         if (item.kind === 'board') {
             const entry = arr(pub.board).find(row => row.id === payload.board_id);
@@ -1858,8 +1880,7 @@ function open(options) {
                     el('span', 'nc-muted', `Идёт слушание · решение в окне ${payload.resolve_window || item.window_idx + 1}`)),
                 button('К слушанию', () => showTab('hearing')));
         }
-        const line = sysLine(EVENT_SIGN[item.kind] || 'calendar', eventText(item));
-        return describe ? put(el('div', 'ncase-feed-note'), line, describe) : line;
+        return sysLine(EVENT_SIGN[item.kind] || 'calendar', eventText(item));
     }
     // Publications one after another by the same player in one window are one line with their items, not a card each
     // (owner decision 2026-12-10: the feed is read like a messenger and must not grow by a screen per window).
@@ -1980,8 +2001,9 @@ function open(options) {
             const payload = item.payload || {};
             const art = assets.get(found.get(payload.observation_id || arr(payload.observation_ids)[0])?.art?.asset_id);
             const pic = art ? Object.assign(el('img', 'obj'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'sign'), icon(EVENT_SIGN[item.kind] || 'calendar'));
-            return put(el('li'), pic, put(el('div'), el('span', 'when', `Окно ${item.window_idx}`), p(eventText(item)),
-                describeButton(item)));
+            return put(el('li'), pic, put(el('div'), el('span', 'when', item.kind === 'window_digest' ? digestTitle(item) : `Окно ${item.window_idx}`),
+                // «Итог окна готов.» says nothing beside the host's own account of that window.
+                ...told(item, eventText(item), {exactInside: item.kind !== 'window_digest'})));
         };
         const items = pages.self.items.slice().reverse();
         return card('calendar', 'Твои события', items.length ? plural(items.length, 'запись', 'записи', 'записей') : '',
@@ -2046,7 +2068,7 @@ function open(options) {
             : kit.dock({hint: 'Новое дело начнёт хозяин компании: сбор появится здесь же', buttons: [button('К компаниям', () => entry())]});
     }
     // Screen 15 «Отстранён» (mockup 15): the own portrait muted over the place, what is left, the action of the window, the removed players' chat.
-    function removedScreen(shared) {
+    function removedScreen(shared, hostTale) {
         const own = view.self, char = own.character_id;
         const closed = arr(view.public.removals).filter(row => row.suspect === char).at(-1);
         const hero = pictureHero({img: placeUrl(own.location, 'night') || placeUrl(own.location), pos: '50% 40%', cls: 'ncase-out', node: face(char, 'ncase-out-face'),
@@ -2061,7 +2083,7 @@ function open(options) {
         const chat = card('talk', removedWord(), '', put(el('div', 'ncase-free ncase-empty'), stateObj('chair'),
             el('p', 'nc-muted', `Сюда пишут те, кого стол отстранил; за столом этого не видят.`)),
             kit.row(button('К переписке', async () => { channel = 'ghost'; showTab('feed'); await loadTab('feed'); render(); })));
-        return [hero, shared, put(el('div', 'nc-col'), left, chat), act].filter(Boolean);
+        return [hero, shared, hostTale, put(el('div', 'nc-col'), left, chat), act].filter(Boolean);
     }
     // Screen 16 «Стол на паузе» (mockup 16): nobody came for many windows; the first «Я здесь» opens the next one.
     function frozenScreen() {

@@ -701,13 +701,27 @@ const AI_BOOT = {enabled: true, cases: [], viewer_account_id: VIEWER, capabiliti
 const byText = (host, text) => find(host, node => node.tagName === 'button' && node.textContent.trim() === text);
 const byLabel = (host, label) => find(host, node => ['input', 'select'].includes(node.tagName) && node.attrs['aria-label'] === label);
 
-test('the host picks the narrator in the lobby: admin request is the default start option', async () => {
-    const status = {status: 'authored', model_label: null, mode: 'authored', epoch: 2, can_configure: true, staged_credential_id: null};
+test('without a standing AI host the lobby starts authored and calls "with AI" a request', async () => {
+    const status = {status: 'authored', model_label: null, mode: 'authored', epoch: 2, host_ready: false, can_configure: true, staged_credential_id: null};
+    const fixture = controller(lobbyView(), url => url.endsWith('/ai') ? status : url.endsWith('/start') ? {receipt: {accepted: true}} : undefined, {bootstrap: AI_BOOT});
+    await settle();
+    assert.equal(byText(fixture.host, 'Без ИИ').attrs['aria-pressed'], 'true');
+    byText(fixture.host, 'С ИИ').click(); await settle();
+    assert.match(fixture.host.textContent, /ИИ-ведущий пока не подключён/);
+    byText(fixture.host, 'Без ИИ').click(); await settle();
+    byText(fixture.host, 'Начать дело').click(); await settle();
+    const start = fixture.calls.find(call => call.url.endsWith('/start'));
+    assert.deepEqual(plain(start.body.params), {ai: {mode: 'authored', expected_epoch: 2, staged_credential_id: null}});
+    fixture.handle.close();
+});
+
+test('the host picks the narrator in the lobby: a standing AI host is the default start option', async () => {
+    const status = {status: 'authored', model_label: null, mode: 'authored', epoch: 2, host_ready: true, can_configure: true, staged_credential_id: null};
     const fixture = controller(lobbyView(), url => url.endsWith('/ai') ? status : url.endsWith('/start') ? {receipt: {accepted: true}} : undefined, {bootstrap: AI_BOOT});
     await settle();
     const group = find(fixture.host, node => node.attrs?.['aria-label'] === 'Кто ведёт партию');
     assert.ok(group, 'narrator choice is shown to the host');
-    assert.equal(byText(fixture.host, 'У админа').attrs['aria-pressed'], 'true');
+    assert.equal(byText(fixture.host, 'С ИИ').attrs['aria-pressed'], 'true');
     byText(fixture.host, 'Начать дело').click(); await settle();
     const start = fixture.calls.find(call => call.url.endsWith('/start'));
     assert.deepEqual(plain(start.body.params), {ai: {mode: 'admin', expected_epoch: 2, staged_credential_id: null}});
@@ -1441,17 +1455,53 @@ test('the giver of a letter reads that the answer is pending, not the question w
     fixture.handle.close();
 });
 
-test('history keeps only a job reference; the narrator text is fetched on request and signed as the narrator', async () => {
-    const state = feedState();
-    const events = [{event_id: 'evt_scene', kind: 'scene', window_idx: 2, at: '2026-11-16T07:30:00Z', payload: {body: {text: 'Метель у лодочного.'}}, job_id: 'job-1'}];
-    const fixture = controller(state, url => url.includes('stream=public') ? {items: events, next_cursor: null}
-        : url.includes('/renderings/job-1') ? {job_id: 'job-1', text: 'Снег глушит шаги у сарая.', source: 'ai'} : undefined);
-    await settle();
-    await button(fixture.host, 'Гостиная').click(); await settle();
-    assert.equal(fixture.calls.filter(call => call.url.includes('/renderings/')).length, 0, 'nothing is materialized before the click');
-    await button(fixture.host, 'Прочитать описание').click(); await settle();
-    assert.equal(fixture.calls.filter(call => call.url.includes('/renderings/job-1')).length, 1);
-    assert.match(fixture.host.textContent, /Рассказ ведущего: Снег глушит шаги у сарая\./);
+test('the AI host tells an event in its place, signed as the host, with the exact text of the case beside it', async () => {
+    const scene = narration => [{event_id: 'evt_scene', kind: 'scene', window_idx: 2, at: '2026-11-16T07:30:00Z', payload: {body: {text: 'Метель у лодочного.'}}, job_id: 'job-1', ...narration}];
+    let events = scene({narration: [{kind: 'scene_narration', state: 'ready', text: 'Снег глушит шаги у сарая.'}]});
+    const open = async () => {
+        const fixture = controller(feedState(), url => url.includes('stream=public') ? {items: events, next_cursor: null} : undefined);
+        await settle(); await button(fixture.host, 'Гостиная').click(); await settle();
+        return fixture;
+    };
+    let fixture = await open();
+    assert.match(fixture.host.textContent, /Рассказывает ведущий-ИИ.*Снег глушит шаги у сарая\..*Точный текст дела.*Метель у лодочного\./s);
+    assert.equal(fixture.calls.filter(call => call.url.includes('/renderings/')).length, 0, 'reading never fixes the authored text over the host');
+    fixture.handle.close();
+    events = scene({narration: [{kind: 'scene_narration', state: 'pending'}]});
+    fixture = await open();
+    assert.match(fixture.host.textContent, /Метель у лодочного\..*Ведущий рассказывает…/s);
+    fixture.handle.close();
+    events = scene({});
+    fixture = await open();
+    assert.match(fixture.host.textContent, /Метель у лодочного\./);
+    assert.doesNotMatch(fixture.host.textContent, /[Вв]едущий рассказывает|ведущий-ИИ|Точный текст/, 'a game without the AI host reads as before');
+    fixture.handle.close();
+});
+
+test('the AI host\'s account of the window that has closed stands on «Место», only for the window now open and only when there is one', async () => {
+    const digest = (window_idx, narration) => ({event_id: 'evt_digest_' + window_idx, kind: 'window_digest', window_idx, at: '2026-11-16T08:00:00Z',
+        payload: {window_idx: window_idx - 1, event_ids: []}, ...(narration ? {narration} : {})});
+    const ready = text => [{kind: 'window_digest', state: 'ready', text}, {kind: 'story_offer', state: 'ready', text: 'Можно заглянуть в библиотеку.'}];
+    const open = async (items, status = 'ai') => {
+        const fixture = controller(feedState(), url => url.endsWith('/ai') ? {status, model_label: 'Ведущий'} : url.includes('stream=self') ? {items, next_cursor: null} : undefined, {bootstrap: AI_BOOT});
+        await settle();
+        const text = fixture.host.textContent;
+        return {fixture, text};
+    };
+    let {fixture, text} = await open([digest(4, ready('Старый рассказ.')), digest(5, ready('Ты нашёл шарф врача.'))]);
+    assert.match(text, /Итог окна 4.*видишь только ты.*Рассказывает ведущий-ИИ.*Ты нашёл шарф врача\..*Можно заглянуть в библиотеку\./s);
+    assert.doesNotMatch(text, /Старый рассказ/);
+    await button(fixture.host, 'Досье').click(); await settle();
+    assert.match(fixture.host.textContent, /Итог окна 4.*Ты нашёл шарф врача.*Итог окна 3.*Старый рассказ/s, '«Досье» keeps every window, named by the window it tells');
+    fixture.handle.close();
+    ({fixture, text} = await open([digest(5, [{kind: 'window_digest', state: 'pending'}])]));
+    assert.match(text, /Итог окна 4.*Ведущий рассказывает…/s);
+    fixture.handle.close();
+    ({fixture, text} = await open([digest(5)]));
+    assert.doesNotMatch(text, /Итог окна/, 'authored text instead of the host leaves no empty card');
+    fixture.handle.close();
+    ({fixture, text} = await open([digest(5)], 'authored'));
+    assert.equal(fixture.calls.some(call => call.url.includes('stream=self')), false, 'a game without the host reads nothing extra on «Место»');
     fixture.handle.close();
 });
 

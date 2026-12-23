@@ -67,6 +67,8 @@ class ModelStream(FakeStream):
             if payload['kind']=='intent_selection':
                 selected=next((x for x in payload['choices'] if x['kind']=='seen'),payload['choices'][0])
                 result={'request_token':payload['request_token'],'kind':'intent_selection','selection_id':selected['selection_id']}
+            elif 'talk' in payload:
+                result={'request_token':payload['request_token'],'kind':payload['kind'],**self.backend.talk(payload)}
             else:result={'request_token':payload['request_token'],'kind':payload['kind'],'text':'Художественная связка.',
                 'references':payload['references'],'catalog_ids':payload['catalog_ids'][:1] if payload['kind']=='story_offer' else []}
             response=json.dumps({'choices':[{'message':{'content':json.dumps(result,ensure_ascii=False)},'finish_reason':'stop'}],

@@ -10,8 +10,8 @@
     week:   .venv-local/Scripts/python tests/ui/night_case_live/week.py fast --players 6   (no browser, minutes)
     admin:  see admin.py (the panel over the stand database, port 4297)
 
-With NC_LIVE_NARRATOR=1 for the app and the worker (and narrator_stub.py running) the stand has an AI host: the whole
-real path, but the provider is the stub, so nothing leaves the machine and nothing is paid.
+With NC_LIVE_NARRATOR=1 for the app and the worker (and narrator_stub.py running) the stand has an AI host and live talk
+in «Гостиная»: the whole real path, but the provider is the stub, so nothing leaves the machine and nothing is paid.
 
 Why a stand of its own: the Docker dev stack keeps the night case off, and a window may close early only 30 minutes
 after it opened. Here every stand process reads one clock offset, so the bot moves time forward and the worker closes
@@ -79,7 +79,7 @@ def narrator_env():
         'presets': ['generic_openai'], 'inventory_route': 'none', 'local_model_allowlist': []})
     path.write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
     keys = json.dumps({'stand': 'c3RhbmQtb25seS1rZXktbm90LWEtc2VjcmV0LTAwMDA='})
-    return {'NIGHT_NARRATOR_ENABLED': 'true', 'NIGHT_NARRATOR_EXTERNAL_ALLOWED': 'false', 'NIGHT_AI_NARRATION_WORKER': 'true',
+    return {'NIGHT_NARRATOR_ENABLED': 'true', 'NIGHT_NARRATOR_EXTERNAL_ALLOWED': 'false', 'NIGHT_AI_NARRATION_WORKER': 'true', 'NIGHT_TALK_ENABLED': 'true',
             'NIGHT_AI_ENVIRONMENT_ID': 'live-stand', 'NIGHT_AI_DEPLOYMENT_ID': 'live-stand', 'NIGHT_AI_MANIFEST_PATH': str(path),
             'NIGHT_AI_MANUAL_PRESETS': 'generic_openai', 'NIGHT_AI_MASTER_KEYS': keys, 'NIGHT_AI_MASTER_ACTIVE_KEY_ID': 'stand',
             'NIGHT_AI_RECEIPT_HMAC_KEY': keys, 'NIGHT_AI_RECEIPT_HMAC_ACTIVE_KEY_ID': 'stand'}

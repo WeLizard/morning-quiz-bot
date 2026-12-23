@@ -1435,7 +1435,8 @@ class NightCaseApplicationService:
         audiences={'public',*('account:'+str(a) for a in aliases)}
         job=(await self.session.execute(select(NightRenderJob).where(NightRenderJob.job_id==job_id,
             NightRenderJob.game_id==game_id,NightRenderJob.audience_key.in_(audiences)))).scalar_one_or_none()
-        if job is None: raise NightCaseError('unavailable',404)
+        # A reply of the live talk is read with its line (night_case_talk); a reader must not end the wait for it.
+        if job is None or job.kind=='talk_reply': raise NightCaseError('unavailable',404)
         job_aliases=frozenset(aid for aid in aliases if job.audience_key in {'public','account:'+str(aid)})
         # Causes are immutable authorized events/messages, never a room-owner privilege.
         event=await self.session.get(NightEvent,(game_id,job.cause_id))

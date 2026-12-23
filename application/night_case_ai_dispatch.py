@@ -26,17 +26,19 @@ from application.night_case_ai import BindingCaps, byok_audience_allowed, AI_PAR
 from application.night_case_orchestrator import CLARIFICATION, NightCaseOrchestrator, _decode
 from application.night_case_director import (stable_job_id, _check_row, _event_body, _look_title,
     _observation_record, digest_source, director_cast, offer_source, talk_question)
+from application.night_case_talk import TALK_KIND, TALK_TEMPLATE_HASH, keep_request, request_of, talk_system
 from config.night_case_ai import ProfileRevision
 from domain.night_case_director import AuthorizedSource, SafeOffer, FrozenContext, build_frozen_context, validate_director_result
 from domain.night_case_narrative import LegalAction
 from domain.night_case_projection import MenuChoice, available_actions
 from domain.night_case_state import PlayerActor, event_scope
+from domain.night_case_talk import check_reply
 from infrastructure.night_ai_adapters import (AdapterError, BoundedResponse, build_inference,
     answer_json, build_oauth)
 from infrastructure.night_ai_gateway import (CachedTokenRef, DispatchAuthorization, NetworkBudget,
     NightAIGateway, OAuthTicket, SendTicket, TicketFactory, TransportFailure)
 from storage.admin_actions import operation_fence
-from storage.models import Account, GameCommand, GamePlayer, NightEvent, NightNarratorLimit, NightRenderJob, NightRendering
+from storage.models import Account, GameCommand, GamePlayer, NightEvent, NightNarratorLimit, NightRenderJob, NightRendering, NightTalkLine
 from storage.night_ai import CredentialContext, SealedSecret, VaultUnavailable
 from storage.night_ai_control import NightAIControlRepository
 from storage.night_ai_dispatch import ACTIVE, TRANSIENT_ERRORS, DispatchConflict, DispatchSource, NightAIDispatchRepository, QuotaDebit, ReserveSpec
@@ -76,6 +78,7 @@ story_offer — чем слушатель может заняться дальш
 RENDER_TEMPLATE_HASH=hashlib.sha256(RENDER_SYSTEM.encode()).hexdigest()
 EPOCH=datetime(1970,1,1,tzinfo=timezone.utc)
 PENDING={'kind':'clarification','code':'intent_pending'}
+TALK_PER_MINUTE=10  # answers one player may ask for; the stories keep their own 4
 WORDS_FIRST=timedelta(seconds=20)  # longer than one request to a model lasts, so the words outlive the one before them
 
 
@@ -184,14 +187,22 @@ class NightCaseAIDispatcher:
         if type(actor) is not WorkerPrincipal or actor.worker_id!=worker_id or source.kind!='render':
             raise NightCaseError('unavailable',404)
         if row.audience_key=='public':
-            control=await s.get(NightAIGameControl,row.game_id,populate_existing=True)
-            account_id=control.starter_account_id if control is not None else None
+            # A reply is asked for by the player who spoke; whatever the host says by itself stands on the starter.
+            account_id=await self._speaker(s,row) if row.kind==TALK_KIND else None
+            if account_id is None:
+                control=await s.get(NightAIGameControl,row.game_id,populate_existing=True)
+                account_id=control.starter_account_id if control is not None else None
         else:
             try:account_id=UUID(row.audience_key.removeprefix('account:')) if row.audience_key.startswith('account:') else None
             except ValueError:account_id=None
         if account_id is None:raise _Unavailable('acl_denied')
         account=await app._principal(account_id)
         return account.id,frozenset({account.id})
+
+    @staticmethod
+    async def _speaker(s,row):
+        reply=select(NightTalkLine.reply_to).where(NightTalkLine.game_id==row.game_id,NightTalkLine.id==row.cause_id).scalar_subquery()
+        return await s.scalar(select(NightTalkLine.sender_account_id).where(NightTalkLine.game_id==row.game_id,NightTalkLine.id==reply))
 
     async def _existing(self,s,app,source,row,aliases):
         if source.kind=='intent':
@@ -297,10 +308,17 @@ class NightCaseAIDispatcher:
                 system=INTENT_SYSTEM;context=None
             else:
                 if assignment is None or (assignment.game_id,assignment.binding_id,assignment.epoch)!=(row.game_id,binding.id,binding.epoch):raise _Unavailable('stale')
-                context=await self._render_context(s,locked,case,rules,state,row)
-                payload=context.narrative_job(job_id=row.job_id,cause_id=row.cause_id,kind=row.kind,
-                    expires_at=row.expires_at,fallback=row.fallback).provider_payload
-                system=RENDER_SYSTEM
+                if row.kind==TALK_KIND:
+                    if row.template_version!=TALK_TEMPLATE_HASH:raise _Unavailable('stale')
+                    # Built when the word is given, then kept with the reply (see reserve): the same bytes to the end.
+                    try:payload=await request_of(s,case=case,doc=state.document(),job=row)
+                    except ValueError:raise _Unavailable('source_closed') from None
+                    system=talk_system(payload);context=None
+                else:
+                    context=await self._render_context(s,locked,case,rules,state,row)
+                    payload=context.narrative_job(job_id=row.job_id,cause_id=row.cause_id,kind=row.kind,
+                        expires_at=row.expires_at,fallback=row.fallback).provider_payload
+                    system=RENDER_SYSTEM
             output=min(800,caps.max_output_tokens,doc['generation']['max_output_tokens'])
             wire=build_inference(config,ai.registry,system=system,user=canonical_json(payload,max_bytes=32768).decode(),
                 secret=None if doc['auth_mode']=='none' or doc['preset']=='gigachat' else b'reservation-placeholder',
@@ -318,6 +336,9 @@ class NightCaseAIDispatcher:
         def listed(values):return {'type':'array','items':{'type':'string',**({'enum':list(values)} if values else {})}}
         properties={'request_token':{'type':'string','enum':[payload['request_token']]},'kind':{'type':'string','enum':[payload['kind']]}}
         if source.kind=='intent':properties['selection_id']={'type':'string','enum':[*(x['selection_id'] for x in payload['choices']),NO_CHOICE]}
+        elif 'talk' in payload:
+            properties.update(text={'type':'string'},used=listed([x['id'] for x in payload.get('you_know',())]))
+            if payload['kind']!='hero_reply':properties['wants_action']={'type':'boolean'}
         else:
             properties.update(text={'type':'string'},references=listed(payload['references']),catalog_ids=listed(payload['catalog_ids']))
         return {'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}
@@ -400,9 +421,12 @@ class NightCaseAIDispatcher:
         total=len(ctx.body)+min(ctx.caps.max_output_tokens,ctx.config.document()['generation']['max_output_tokens'],800)
         return tuple(QuotaDebit(scope,period,1,total,requests,tokens) for scope,period,requests,tokens in (
             ('nai:global:minute',now.replace(second=0,microsecond=0),30,2**63-1),
-            ('nai:actor:'+str(ctx.actor_id)+':minute',now.replace(second=0,microsecond=0),4,2**63-1),
+            ('nai:actor:'+str(ctx.actor_id)+':minute',now.replace(second=0,microsecond=0),TALK_PER_MINUTE if self._talks(ctx) else 4,2**63-1),
             ('game:'+ctx.row.game_id+':day',now.replace(hour=0,minute=0,second=0,microsecond=0),ctx.caps.requests_per_day,ctx.caps.reserved_tokens_per_day),
             ('game:'+ctx.row.game_id+':total',EPOCH,ctx.caps.total_requests,ctx.caps.total_reserved_tokens)))
+
+    @staticmethod
+    def _talks(ctx):return ctx.source.kind=='render' and ctx.row.kind==TALK_KIND
 
     @staticmethod
     def _circuit(ctx):return 'nai:circuit:'+str(ctx.profile.id)+':'+str(ctx.revision.revision)
@@ -463,6 +487,7 @@ class NightCaseAIDispatcher:
                     reserved_input_units=len(ctx.body),reserved_output_tokens=output,quota_debits=quotas)
                 budget=NetworkBudget.create(permit,nonce,now,spec.network_deadline,now_utc=now,monotonic_now=self.monotonic())
                 await repo.reserve(spec)
+                if self._talks(ctx):await keep_request(s,ctx.row,ctx.payload)
                 return ReservedPermit(permit,nonce,source,worker_id,ctx.config.document()['preset'],budget)
             except _Unavailable as error:return await self._fallback(s,source,expired=error.code=='expired')
 
@@ -611,6 +636,12 @@ class NightCaseAIDispatcher:
                 except (AdapterError,UnicodeError):parsed=None
                 if ctx.source.kind=='intent':
                     result=await self.orchestration._finalize_prepared_in(s,ctx.app,ctx.ai,ctx.actor_id,ctx.locked,ctx.row,parsed)
+                elif self._talks(ctx):
+                    said=check_reply(ctx.payload,parsed)
+                    text,used,acts=said if said is not None else (ctx.row.fallback,(),False)
+                    result=self._render_result(await ctx.app.repo.commit_rendering(NightRendering(job_id=ctx.row.job_id,text=text,
+                        source='authored' if said is None else 'ai',content_hash=hashlib.sha256(text.encode()).hexdigest(),
+                        references=list(used),catalog_ids=['act'] if acts else [],created_at=now)))
                 else:
                     decision=validate_director_result(ctx.context,parsed,job_id=ctx.row.job_id,now=now,
                         current_window=ctx.state.clock['window_idx'],cause_id=ctx.row.cause_id,kind=ctx.row.kind,

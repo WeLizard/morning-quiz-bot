@@ -1,0 +1,304 @@
+"""Live talk on a real database: the line, the reply job, the (fake) provider and what the table reads back."""
+import json
+import os
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import DBAPIError
+
+from application.night_case import NightCaseError
+from application.night_case_ai_dispatch import RENDER_TEMPLATE_HASH
+from application.night_case_ai_narration import NightAINarrationWorker
+from application.night_case_director import NightCaseDirectorHook
+from application.night_case_talk import ASKED_ONLY, BURST_WINDOW, HOST_RESTS, REMARK_AFTER, TALK_KIND, NightCaseTalk, TransitionHooks
+from storage.models import NightGameSealed, NightNarratorLimit, NightRenderJob, NightTalkLine
+from storage.night_ai_models import NightAIBinding, NightAIGameControl
+from tests import test_night_ai_dispatch_application_postgres as harness
+
+KEPT, TOLD = 'Крутит пуговицу и молчит.', 'Ключ от будки лежал у тебя в кармане.'
+def voices_for(hero):
+    return {
+        'host': {'manner': 'Просто.', 'silence': ['Ведущий промолчал.'], 'openers': ['Открыто первое окно.', 'Поезд гудит вдали.']},
+        'heroes': [{'character': hero, 'manner': 'Коротко.', 'wants': 'Покоя.', 'life': {'base': 'Живёт при станции.'}, 'ties': [],
+                    'talks': ['ask'], 'silence': ['Герой промолчал.'],
+                    'hides': [{'id': 'key', 'topic': 'где был ключ', 'cover': KEPT,
+                               'opens': [{'variants': 'all', 'on': ['proof_common'], 'text': TOLD}]}]}]}
+
+
+class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from tests.night_case_test_database import night_case_test_url
+        if os.getenv('TEST_DATABASE_URL') != night_case_test_url():
+            raise RuntimeError('talk PG requires TEST_DATABASE_URL to match the guarded Night Case URL')
+        base = self.base = harness.DispatchApplicationPostgresTests('test_scene_dispatch_comes_from_legal_published_proofs')
+        voices = patch('application.night_case_talk.voices_of', lambda case: voices_for(self.hero))
+        self.hero = 'nobody_yet'   # who is free is known only once the seats are dealt
+        voices.start()
+        self.addCleanup(voices.stop)
+        await base.asyncSetUp()
+
+        def guard(sync):
+            with Operations.context(MigrationContext.configure(sync)):
+                harness.migration('0057').install_guard()
+        async with base.db.engine.begin() as connection:
+            await connection.run_sync(guard)
+        self.addAsyncCleanup(base.cleanup)
+        plain = base.service
+
+        def service(session):
+            app = plain(session)
+            if self.hosting:
+                app.transition_hook = TransitionHooks(session, NightCaseDirectorHook(session, template_hash=RENDER_TEMPLATE_HASH),
+                                                      NightCaseTalk(session, app))
+            return app
+        self.hosting = False
+        base.service = service
+        base.dispatcher.app_factory = base.dispatcher.orchestration.factory = service
+        self.answer = {'text': 'Не знаю, право слово.', 'used': []}
+        base.backend.talk = lambda payload: {**self.answer, **({} if payload['kind'] == 'hero_reply' else {'wants_action': payload['kind'] == 'host_reply'})}
+        self.worker = NightAINarrationWorker(base.db, base.dispatcher, clock=lambda: base.now, owner='talk:test', talk=True)
+        self.game, self.binding = await base.start()
+        async with base.db.transaction() as s:
+            state = (await s.get(NightGameSealed, self.game)).kernel
+        self.hero = next(row['character_id'] for row in state['npcs'] if row['character_id'] != 'missing_keeper')
+        self.seated = state['players'][0]['character_id']
+
+    async def say(self, text, *, to=None, shown=None, who=0, command_id=None):
+        async with self.base.db.transaction() as s:
+            return await NightCaseTalk(s, self.base.service(s)).post_talk(account_id=self.base.accounts[who], game_id=self.game,
+                command={'command_id': command_id or uuid4().hex, 'text': text, 'to': to, 'shown': shown})
+
+    async def read(self, who=0, seen=None):
+        async with self.base.db.transaction() as s:
+            return await NightCaseTalk(s, self.base.service(s)).get_talk(account_id=self.base.accounts[who], game_id=self.game, seen=seen)
+
+    async def refused(self, code, *args, **kwargs):
+        with self.assertRaises(NightCaseError) as caught:
+            await self.say(*args, **kwargs)
+        self.assertEqual(caught.exception.code, code)
+
+    def sent(self):
+        return self.base.backend.payloads[-1]
+
+    async def test_hero_answers_everyone_in_the_room(self):
+        page = await self.say('Что ты видел ночью?', to=self.hero)
+        self.assertEqual([(line['voice'], line['state']) for line in page['lines']], [('player', 'said'), ('hero', 'waits')])
+        self.assertIsNone(page['lines'][1]['text'])
+        self.assertTrue(await self.worker.someone_waits())
+        self.assertEqual((await self.worker.run_once()).get('completed'), 1)
+        self.assertFalse(await self.worker.someone_waits())
+        other = await self.read(who=1)
+        self.assertEqual((other['lines'][1]['text'], other['lines'][1]['state']), (self.answer['text'], 'said'))
+        self.assertEqual([line['mine'] for line in other['lines']], [False, False])
+        self.assertNotEqual(other['rev'], page['rev'])
+        self.assertEqual(await self.read(who=1, seen=other['rev']), {'enabled': True, 'rev': other['rev'], 'changed': False})
+        self.assertEqual(self.sent()['kind'], 'hero_reply')
+        self.assertEqual(self.sent()['line']['text'], 'Что ты видел ночью?')
+        self.assertNotIn('PRIVATE_CANARY_', json.dumps(self.sent(), ensure_ascii=False))
+        # The answer counts against the player who asked, not against the starter.
+        await self.say('А вы?', to=self.hero, who=1)
+        await self.worker.run_once()
+        async with self.base.db.transaction() as s:
+            spent = {row.scope: row.reserved_requests for row in await s.scalars(select(NightNarratorLimit).where(NightNarratorLimit.scope.like('nai:actor:%')))}
+        self.assertEqual(spent, {f'nai:actor:{self.base.accounts[i]}:minute': 1 for i in (0, 1)})
+        self.assertIn('Не знаю, право слово.', ' '.join(self.sent()['talk']), 'the hero remembers what was said')
+
+    async def test_secret_opens_when_its_clue_is_on_the_board(self):
+        await self.say('Где ключ?', to=self.hero)
+        await self.worker.run_once()
+        self.assertIn(KEPT, ' '.join(self.sent()['you_keep']))
+        self.assertNotIn(TOLD, json.dumps(self.sent(), ensure_ascii=False))
+        await self.refused('invalid_command', 'Гляди.', to=self.hero, shown='proof_common')
+        await self.base.open_route(self.game)
+        await self.say('А это что?', to=self.hero, shown='proof_common')
+        await self.worker.run_once()
+        self.assertEqual(self.sent()['you_keep'], [])
+        self.assertIn(TOLD, json.dumps(self.sent()['you_know'], ensure_ascii=False))
+        self.assertTrue(self.sent()['shown'])
+        self.assertEqual((await self.read())['lines'][2]['shown']['id'], 'proof_common')
+
+    async def test_unfit_answer_is_not_shown(self):
+        self.answer = {'text': 'Это был Аполлинарий, ровно в 23:15.', 'used': []}
+        await self.say('Кто это был?', to=self.hero)
+        await self.worker.run_once()
+        line = (await self.read())['lines'][-1]
+        self.assertEqual((line['state'], line['text']), ('silent', 'Герой промолчал.'))
+        self.answer = {'text': 'Не скажу.', 'used': []}
+        await self.say('А всё-таки?', to=self.hero)
+        await self.worker.run_once()
+        self.assertNotIn('промолчал', ' '.join(self.sent()['talk']), 'silence is not something the hero said')
+
+    async def test_retry_sends_the_same_bytes_whatever_was_said_meanwhile(self):
+        from datetime import timedelta
+        self.base.backend.inference_statuses = [503]
+        await self.say('Слышишь меня?', to=self.hero)
+        await self.worker.run_once()
+        self.assertEqual((await self.read())['lines'][-1]['state'], 'waits')
+        first = self.sent()
+        await self.say('Тише, он думает.', to='all', who=1)
+        self.base.now += timedelta(seconds=5)
+        self.assertEqual((await self.worker.run_once()).get('completed'), 1)
+        self.assertEqual(self.sent(), first)
+        self.assertEqual([line['state'] for line in (await self.read())['lines']], ['said'] * 3)
+        for change in ({'request': {'kind': 'hero_reply'}}, {'reply_to': None}):
+            with self.assertRaisesRegex(DBAPIError, 'night_history_immutable'):
+                async with self.base.db.transaction() as s:
+                    await s.execute(update(NightTalkLine).where(NightTalkLine.voice == 'hero').values(**change))
+
+    async def test_late_answer_leaves_the_authored_words(self):
+        from datetime import timedelta
+        await self.say('Ау?', to=self.hero)
+        self.base.now += timedelta(minutes=3)
+        line = (await self.read())['lines'][-1]
+        self.assertEqual((line['state'], line['text']), ('silent', 'Герой промолчал.'))
+        self.assertEqual(await self.worker.run_once(), {})
+
+    async def test_lost_response_and_changed_command(self):
+        first = await self.say('Кто здесь?', to=self.hero, command_id='same-command')
+        self.assertEqual(await self.say('Кто здесь?', to=self.hero, command_id='same-command'), first)
+        await self.refused('command_conflict', 'Кто там?', to=self.hero, command_id='same-command')
+
+    async def test_host_is_called_by_name_and_offers_the_action(self):
+        page = await self.say('Ведущий, я иду на станцию')
+        self.assertEqual((page['lines'][0]['to'], page['lines'][1]['voice']), ('host', 'host'))
+        await self.worker.run_once()
+        self.assertEqual(self.sent()['kind'], 'host_reply')
+        self.assertTrue((await self.read())['lines'][1]['act'])
+
+    async def test_players_talk_freely_and_the_host_steps_in(self):
+        for i in range(REMARK_AFTER - 1):
+            page = await self.say(f'Реплика {i}', who=i % 3)
+        self.assertTrue(all(line['voice'] == 'player' and line['to'] == 'all' for line in page['lines']))
+        page = await self.say('И ещё одна', who=1)
+        self.assertEqual(page['lines'][-1]['voice'], 'player', 'nobody asked the host: its word is seen only once it is said')
+        await self.worker.run_once()
+        self.assertEqual((await self.read())['lines'][-1]['voice'], 'host')
+        self.assertEqual((self.sent()['kind'], self.sent()['line']), ('host_remark', None))
+        self.assertFalse((await self.read())['lines'][-1]['act'])
+
+    async def test_host_makes_a_scene_of_a_clue_laid_on_the_table(self):
+        self.hosting = True
+        await self.base.next_window(self.game)
+        await self.base.open_route(self.game)
+        # The opening of the hours is no word of its own: a clue laid right after it still gets its scene.
+        self.assertEqual([line['state'] for line in (await self.read())['lines']], ['waits'])
+        self.answer = {'text': 'Все смотрят на находку, и никто не тянется первым.', 'used': []}
+        while (await self.worker.run_once()).get('completed'):
+            pass
+        clue = next(row for row in self.base.backend.payloads if row['kind'] == 'host_clue')
+        self.assertTrue(clue['news'])
+        self.assertIn(clue['news'], clue['board'])
+        self.assertNotIn('PRIVATE_CANARY_', json.dumps(clue, ensure_ascii=False))
+        page = await self.read()
+        self.assertEqual([(line['voice'], line['text'], line['act']) for line in page['lines']], [('host', self.answer['text'], False)] * 2)
+
+    async def test_a_failed_word_of_the_host_leaves_no_trace(self):
+        self.hosting = True
+        self.base.backend.status = 401
+        await self.base.open_route(self.game)
+        await self.worker.run_once()
+        self.assertEqual((await self.read())['lines'], [])
+
+    async def test_the_host_rests_between_its_own_words_and_saves_the_last_answers(self):
+        async def own():
+            async with self.base.db.transaction() as s:
+                return await s.scalar(select(func.count()).select_from(NightRenderJob).where(NightRenderJob.game_id == self.game, NightRenderJob.kind == TALK_KIND))
+        with patch('application.night_case_talk.REMARK_AFTER', 1):
+            with patch('application.night_case_talk.REPLIES_PER_DAY', ASKED_ONLY):
+                await self.say('Раз', to='all')
+                self.assertEqual(await own(), 0)
+            await self.say('Два', to='all')
+            self.assertEqual(await own(), 1)
+            await self.say('Три', to='all')
+            self.assertEqual(await own(), 1)
+            self.base.now += HOST_RESTS
+            await self.say('Четыре', to='all')
+            self.assertEqual(await own(), 2)
+
+    async def test_flood_and_strangers_are_refused(self):
+        for i in range(8):
+            await self.say(f'Раз {i}', to='all')
+        await self.refused('rate_limited', 'Девять', to='all')
+        self.base.now += BURST_WINDOW
+        await self.say('Теперь можно', to='all')
+        await self.refused('unavailable', 'Я мимо', to='all', who=4)
+        await self.refused('invalid_command', 'Кому?', to=self.seated)
+        await self.refused('invalid_command', 'а' * 501, to='all')
+        await self.refused('invalid_command', '  ', to='all')
+
+    async def test_host_opens_the_hours_even_without_a_model(self):
+        self.hosting = True
+        await self.base.next_window(self.game)
+        async with self.base.db.transaction() as s:
+            jobs = list(await s.scalars(select(NightRenderJob).where(NightRenderJob.game_id == self.game, NightRenderJob.kind == TALK_KIND)))
+        self.assertEqual([job.fallback for job in jobs], ['Поезд гудит вдали.'])
+        self.assertEqual((await self.read())['lines'][0]['state'], 'waits')
+        self.base.backend.status = 401
+        await self.worker.run_once()
+        line = (await self.read())['lines'][0]
+        self.assertEqual((line['state'], line['text'], line['voice']), ('said', 'Поезд гудит вдали.', 'host'))
+
+    async def test_talk_never_holds_the_clock_of_the_party(self):
+        self.hosting = True
+        with patch.object(NightCaseTalk, '_reply', side_effect=RuntimeError('synthetic')):
+            await self.base.next_window(self.game)
+        self.assertEqual((await self.read())['lines'], [])
+
+    async def test_a_reader_cannot_end_the_wait(self):
+        await self.say('Ты тут?', to=self.hero)
+        async with self.base.db.transaction() as s:
+            job = await s.scalar(select(NightRenderJob.job_id).where(NightRenderJob.kind == TALK_KIND))
+            with self.assertRaises(NightCaseError):
+                await self.base.service(s).get_rendering(account_id=self.base.owner, game_id=self.game, job_id=job)
+        self.assertEqual((await self.read())['lines'][-1]['state'], 'waits')
+
+    async def test_days_share_leaves_the_stories_their_requests(self):
+        with patch('application.night_case_talk.REPLIES_PER_DAY', 1):
+            await self.say('Раз', to=self.hero)
+            page = await self.say('Два', to=self.hero)
+        self.assertEqual([line['voice'] for line in page['lines']], ['player', 'hero', 'player'])
+
+    async def test_party_without_an_ai_host_has_no_talk(self):
+        async with self.base.db.transaction() as s:
+            await s.execute(update(NightAIGameControl).where(NightAIGameControl.game_id == self.game).values(current_binding_id=None))
+        self.assertEqual(await self.read(), {'enabled': False})
+        await self.refused('unavailable', 'Ау', to='all')
+
+    async def test_older_lines_are_read_page_by_page(self):
+        with patch('application.night_case_talk.SHOWN', 2):
+            for words in ('Раз', 'Два', 'Три', 'Четыре', 'Пять'):
+                page = await self.say(words, to='all')
+            said, above = [line['text'] for line in page['lines']], page
+            self.assertEqual((said, page['older']), (['Четыре', 'Пять'], True))
+            while above['older']:
+                async with self.base.db.transaction() as s:
+                    above = await NightCaseTalk(s, self.base.service(s)).get_talk(account_id=self.base.accounts[1], game_id=self.game,
+                                                                                 before=above['lines'][0]['id'])
+                said = [line['text'] for line in above['lines']] + said
+        self.assertEqual(said, ['Раз', 'Два', 'Три', 'Четыре', 'Пять'])
+        with self.assertRaises(NightCaseError):
+            async with self.base.db.transaction() as s:
+                await NightCaseTalk(s, self.base.service(s)).get_talk(account_id=self.base.accounts[0], game_id=self.game, before=uuid4().hex)
+
+    async def test_people_keep_talking_when_the_host_is_gone(self):
+        async with self.base.db.transaction() as s:
+            await s.execute(update(NightAIBinding).where(NightAIBinding.id == self.binding).values(health='auth_error'))
+        page = await self.say('Ты слышишь?', to=self.hero)
+        self.assertEqual([line['voice'] for line in page['lines']], ['player'])
+
+    async def test_who_left_no_longer_hears_the_table(self):
+        await self.say('Ну и ночь', to='all')
+        await self.base.play(self.game, self.base.accounts[1], 'forfeit')
+        with self.assertRaises(NightCaseError):
+            await self.read(who=1)
+        await self.refused('unavailable', 'Я ещё тут', to='all', who=1)
+        async with self.base.db.transaction() as s:
+            self.assertEqual(await s.scalar(select(func.count()).select_from(NightTalkLine)), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

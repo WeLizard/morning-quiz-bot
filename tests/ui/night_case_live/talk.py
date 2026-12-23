@@ -1,0 +1,201 @@
+"""Live talk in «Гостиная» through two real phones: a new party with the AI host, the heroes asked, a deed told to the host.
+
+    python tests/ui/night_case_live/talk.py --run talk-a
+    python tests/ui/night_case_live/talk.py --run talk-a --more --to Пастор "Отец, вы спали той ночью?"
+
+Needs the stand app and worker with NC_LIVE_NARRATOR=1 and a provider: narrator_stub.py, or a real model chosen on the
+stand's admin screen (admin.py). Checks on the way: the party opens in the common room, the second phone hears the first
+without a reload, a hero answers in place, a clue from the board can be shown, the host's answer leads to the game's own
+action that is spent only after «Подтвердить». Shots and issues.json go to .local/night-case-live/runs/<run>/talk/.
+--more says one line in the party of an earlier run, prints the answer and takes the shots more_*.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+from uuid import uuid4
+
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stand  # noqa: E402
+from bot import Game  # noqa: E402
+from driver import Player, launch, snap  # noqa: E402
+
+BOX = 'textarea[aria-label="Реплика за столом"]'
+CASE = stand.REPO / 'content' / 'night_city' / 'manor_lake.case.json'
+
+
+class Room:
+    """One phone in the common room."""
+
+    def __init__(self, game, player):
+        self.game, self.pl = game, player
+
+    @property
+    def page(self):
+        return self.pl.page
+
+    def enter(self):
+        self.game.open(self.pl)
+        self.game.past_role(self.pl)
+        try:
+            self.page.locator(BOX).wait_for(timeout=15000)
+        except Exception:
+            self.page.screenshot(path=str(self.game.run / f'no_room_{self.pl.key}.png'))
+            raise
+
+    def to(self, name):
+        self.page.locator('.ncase-to-chip', has_text=name).click()
+        self.page.wait_for_timeout(200)
+        hidden = self.page.evaluate('''() => {const chip = document.querySelector('.ncase-to-chip[aria-pressed="true"]'), row = chip.parentNode,
+            a = chip.getBoundingClientRect(), b = row.getBoundingClientRect(); return Math.max(b.left - a.left, a.right - b.right)}''')
+        assert hidden <= 1, f'the chosen «{name}» is {hidden:.0f}px behind the edge'
+
+    def say(self, words, wait=True):
+        before = set(self.lines())
+        self.page.locator(BOX).fill(words)
+        self.page.get_by_role('button', name='Сказать').click()
+        self.until(lambda: any(words in text for key, text in self.lines().items() if key not in before), f'the line «{words}»')
+        return self.answer(before) if wait else None
+
+    def lines(self):
+        return dict(self.page.eval_on_selector_all('.ncase-feed [data-line]', 'nodes => nodes.map(n => [n.dataset.line, n.innerText])'))
+
+    def answer(self, before=()):
+        """The answers that came after ``before``, once nobody thinks any more."""
+        self.until(lambda: not self.page.locator('.ncase-thinks').count(), 'an answer', timeout=60)
+        return [text for key, text in self.lines().items() if key not in before]
+
+    def until(self, check, what, timeout=20):
+        end = time.time() + timeout
+        while not check():
+            if time.time() > end:
+                raise RuntimeError(f'{self.pl.key}: no {what}; on screen: {list(self.lines().values())[-3:]}; {self.page.locator(".nc-dock-hint").all_inner_texts()}')
+            self.page.wait_for_timeout(200)
+
+    def at_end(self):
+        return self.page.evaluate('document.documentElement.scrollHeight - innerHeight - scrollY < 4')
+
+
+class Party(Game):
+    def begin(self):
+        """Seats and the start with the AI host; the browser comes in after that."""
+        for pl in self.players:
+            pl.guest()
+        lead = self.lead
+        item = next(c for c in lead.req('GET', '/api/night-case/bootstrap?identity=guest')['cases'] if c['id'] == self.case['meta']['id'])
+        self.room = lead.req('POST', '/api/guest/rooms', {'request_id': uuid4().hex, 'title': f'Стол {self.run.name}'}, viewer=False)['id']
+        self.game = lead.req('POST', f'/api/rooms/{self.room}/night-case/lobby?identity=guest', {
+            'command_id': uuid4().hex, 'expected_lobby_revision': 0,
+            'params': {'case_id': item['id'], 'case_version': item['version'], 'timezone': 'Europe/Berlin'}})['view']['game_id']
+        invite = lead.req('POST', f'/api/guest/rooms/{self.room}/invites', {'expires_in_seconds': 86400, 'max_uses': 12}, viewer=False)
+        for pl, hero in zip(self.players, self.args.heroes.split(',')):
+            if pl is not lead:
+                pl.req('POST', '/api/guest/rooms/join', {'short_code': invite['short_code']}, viewer=False)
+                pl.lobby(self.game, 'join')
+            pl.lobby(self.game, 'seat', {'character_id': hero, 'look_id': None})
+            pl.lobby(self.game, 'ready', {'name': pl.name, 'address_form': pl.form, 'ready': True})
+        host = lead.req('GET', f'/api/night-case/games/{self.game}/ai?identity=guest')
+        if not host.get('host_ready'):
+            raise SystemExit('the stand has no AI host: start the app and the worker with NC_LIVE_NARRATOR=1')
+        lead.lobby(self.game, 'start', {'ai': {'mode': 'admin', 'expected_epoch': host['epoch'], 'staged_credential_id': None}})
+        for pl in self.players:
+            pl.hero = pl.view(self.game)['self']['character_id']
+        self.report['game'] = self.game
+        self.save()
+        self.log(f'game {self.game} heroes ' + ', '.join(f'{p.key}={p.hero}' for p in self.players))
+
+    def find_and_pin(self, pl):
+        """The player finds a proof nobody has seen yet and lays it on the board: the host makes a scene of such a one."""
+        for _ in range(6):
+            v = self.view(pl)
+            seen = {row['observation_id'] for row in v['public']['observations']}
+            pins = [row for row in self.quotes(v, 'pin') if row['params']['observation_id'] not in seen]
+            if pins:
+                pl.command(self.game, v, 'pin', pins[0]['params'])
+                return True
+            acts = self.quotes(v, 'act') or self.quotes(v, 'move')
+            if not acts:
+                return False
+            pl.command(self.game, v, acts[0]['kind'], acts[0]['params'])
+        return False
+
+
+def play(game):
+    issues, shots = {}, game.run / 'talk'
+
+    def shot(room, name, **kw):
+        issues.update(snap(room.page, shots, name, **kw))
+    game.begin()
+    first, second = Room(game, game.players[0]), Room(game, game.players[1])
+    first.enter()
+    second.enter()
+    assert first.page.locator('nav.ncase-tabs button').first.get_attribute('aria-current') == 'page', 'the party opens in the common room'
+    shot(first, 't1_room')
+    first.say('Вечер добрый. Кто последним видел хозяина?', wait=False)
+    second.until(lambda: 'Кто последним видел хозяина?' in ' '.join(second.lines().values()), 'the line of the other phone', timeout=10)
+    first.to('Сторож')
+    first.say('Что ты видел той ночью у причала?', wait=False)
+    first.page.screenshot(path=str(shots / 't2_thinks_390.png'))
+    print('hero:', first.answer()[-1])
+    assert first.at_end(), 'the newest line is on screen'
+    shot(first, 't3_answer')
+    assert game.find_and_pin(game.players[2]), 'no proof to show'
+    first.until(lambda: first.page.locator('.ncase-host-line').count() > 1, 'the scene the host makes of the clue', timeout=30)
+    first.page.wait_for_timeout(9000)   # the board comes with the page's own poll
+    first.to('Пастор')
+    first.pl.click('Показать улику с доски')
+    first.page.screenshot(path=str(shots / 't4_sheet_390.png'))
+    first.page.locator('.nc-sheet .ncase-evi-tile').first.click()
+    print('shown:', first.say('Узнаёте эту вещь?')[-1])
+    deed = game.quotes(game.view(game.players[0]), 'act')[0]['label']
+    first.to('Ведущий')
+    print('host:', first.say(f'Хочу сделать вот что: {deed.lower()}')[-1])
+    first.page.get_by_role('button', name='Подтвердить').wait_for(timeout=30000)
+    first.page.screenshot(path=str(shots / 't5_deed_390.png'))
+    left = game.view(game.players[0])['self']['ap']
+    first.pl.click('Подтвердить')
+    first.until(lambda: first.page.locator('.ncase-own').count(), 'the own result among the lines')
+    assert game.view(game.players[0])['self']['ap'] < left, 'the deed is spent once it is confirmed'
+    shot(first, 't6_talk')
+    (shots / 'issues.json').write_text(json.dumps(issues, ensure_ascii=False, indent=1), encoding='utf-8')
+    print('issues', {name: rows for name, rows in issues.items() if rows})
+    print('run', shots)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--run', required=True)
+    parser.add_argument('--heroes', default='gardener,maid,investigator', help='the watchman, the governess and the priest stay with the game')
+    parser.add_argument('--more', help='one more line in the party of this run')
+    parser.add_argument('--to', default='Всем')
+    parser.add_argument('--player', default='p01')
+    args = parser.parse_args()
+    args.players, args.case = len(args.heroes.split(',')), str(CASE)
+    args.wrong_accusation = args.burn = args.solve = False
+    args.goals, args.seed = None, 7
+    sys.stdout.reconfigure(encoding='utf-8')
+    with sync_playwright() as p:
+        browser = launch(p)
+        try:
+            if not args.more:
+                play(Party(args, browser))
+                return
+            game = Party.__new__(Party)
+            game.run = stand.HOME / 'runs' / args.run
+            room = Room(game, Player(browser, args.player, game.run, '', ''))
+            room.pl.me()
+            room.enter()
+            room.to(args.to)
+            print('\n'.join(room.say(args.more)))
+            print('issues', snap(room.page, stand.HOME / 'runs' / args.run / 'talk', 'more'))
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    main()

@@ -47,6 +47,9 @@ class NightAIWiring:
     # (``NIGHT_AI_NARRATION_WORKER=true`` for both processes). Without it an approved
     # binding is reported as a fallback, never as a working AI, and no job is created.
     narration_ready: bool = False
+    # Live talk (``NIGHT_TALK_ENABLED=true`` for both processes): the host and the heroes of the game answer in the
+    # common room of parties with an AI host. It needs the narration worker, which writes the answers.
+    talk_enabled: bool = False
     vault: SecretVault = field(init=False)
     receipts: ReceiptFingerprinter = field(init=False)
 
@@ -129,13 +132,13 @@ class NightAIWiring:
         }
 
 
-def _narration_worker(env: Mapping[str, str]) -> bool:
-    raw = env.get('NIGHT_AI_NARRATION_WORKER', '')
+def _switch(env: Mapping[str, str], name: str) -> bool:
+    raw = env.get(name, '')
     if raw in ('', 'false', '0'):
         return False
     if raw in ('true', '1'):
         return True
-    raise ValueError('night_ai_narration_worker_invalid')
+    raise ValueError(name.lower() + '_invalid')
 
 
 def load_night_ai_wiring(env: Mapping[str, str]) -> NightAIWiring | None:
@@ -150,10 +153,12 @@ def load_night_ai_wiring(env: Mapping[str, str]) -> NightAIWiring | None:
     try:
         manifest = load_manifest_file(settings.manifest_path,
             expected_environment_id=settings.environment_id, manual_presets=_manual_presets(env))
-        narration = _narration_worker(env)
+        narration = _switch(env, 'NIGHT_AI_NARRATION_WORKER')
+        talk = _switch(env, 'NIGHT_TALK_ENABLED')
     except ValueError:
         logger.error('Night AI operator manifest is invalid or unreadable; narrator stays authored')
         return None
     if not settings.master_keys or not settings.receipt_keys:
         logger.warning('Night AI keyrings are not configured; keys cannot be saved, narrator uses keyless profiles only')
-    return NightAIWiring(settings=settings, registry=manifest.registry, manifest=manifest, narration_ready=narration)
+    return NightAIWiring(settings=settings, registry=manifest.registry, manifest=manifest, narration_ready=narration,
+                         talk_enabled=talk and narration)

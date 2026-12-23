@@ -322,6 +322,40 @@ def plan_sources(context, transition, stored_events) -> tuple[DirectorPlan,...]:
     return tuple(plans)
 
 
+async def assigned_binding(session, game_id, audience, now):
+    """(epoch, binding, why not): the AI host that may speak to this audience of the party right now."""
+    async def get(model,*conditions):
+        return await session.scalar(select(model).where(*conditions).execution_options(populate_existing=True))
+    control=await get(NightAIGameControl,NightAIGameControl.game_id==game_id)
+    if control is None: return 0,None,'authored'
+    epoch=control.epoch
+    if control.current_binding_id is None:
+        return epoch,None,'binding_unavailable' if epoch>0 else 'authored'
+    binding=await get(NightAIBinding,NightAIBinding.id==control.current_binding_id)
+    if (binding is None or binding.game_id!=game_id or binding.epoch!=epoch or binding.status!='active'
+            or binding.health!='ok' or binding.valid_until<=now):
+        return epoch,None,'binding_unavailable'
+    if not audience_permitted(binding.mode,str(control.starter_account_id),audience):
+        return epoch,None,'byok_audience_denied'
+    profile=await get(NightAIProfile,NightAIProfile.id==binding.profile_id)
+    revision=await get(NightAIProfileRevision,NightAIProfileRevision.profile_id==binding.profile_id,
+        NightAIProfileRevision.revision==binding.profile_revision)
+    if (profile is None or not profile.enabled or revision is None or revision.config_hash!=binding.config_hash
+            or profile.scope!=('admin' if binding.mode=='admin' else 'game')
+            or (binding.mode=='byok' and profile.game_id!=game_id)):
+        return epoch,None,'binding_unavailable'
+    config=revision.config
+    try:
+        expected=hashlib.sha256(canonical_json({k:v for k,v in config.items() if k!='config_hash'})).hexdigest()
+        if (config['config_hash']!=expected or expected!=binding.config_hash
+                or config['credential_id']!=(str(revision.credential_id) if revision.credential_id else None)
+                or binding.mode=='byok' and revision.credential_id is None):
+            return epoch,None,'binding_unavailable'
+    except (TypeError,KeyError,ValueError,UnicodeError):
+        return epoch,None,'binding_unavailable'
+    return epoch,binding.id,None
+
+
 class NightCaseDirectorHook:
     """No factory registration here; caller owns the enclosing Game transaction."""
     def __init__(self, session, *, template_hash: str):
@@ -338,39 +372,6 @@ class NightCaseDirectorHook:
         rows=(await self.session.scalars(select(NightEvent).where(NightEvent.game_id==context.locked.game.id,
             NightEvent.event_id.in_(ids)).execution_options(populate_existing=True))).all()
         return {row.event_id:row for row in rows}
-
-    async def _assignment(self, context, audience):
-        game_id=context.locked.game.id
-        async def get(model,*conditions):
-            return await self.session.scalar(select(model).where(*conditions).execution_options(populate_existing=True))
-        control=await get(NightAIGameControl,NightAIGameControl.game_id==game_id)
-        if control is None: return 0,None,'authored'
-        epoch=control.epoch
-        if control.current_binding_id is None:
-            return epoch,None,'binding_unavailable' if epoch>0 else 'authored'
-        binding=await get(NightAIBinding,NightAIBinding.id==control.current_binding_id)
-        if (binding is None or binding.game_id!=game_id or binding.epoch!=epoch or binding.status!='active'
-                or binding.health!='ok' or binding.valid_until<=context.now):
-            return epoch,None,'binding_unavailable'
-        if not audience_permitted(binding.mode,str(control.starter_account_id),audience):
-            return epoch,None,'byok_audience_denied'
-        profile=await get(NightAIProfile,NightAIProfile.id==binding.profile_id)
-        revision=await get(NightAIProfileRevision,NightAIProfileRevision.profile_id==binding.profile_id,
-            NightAIProfileRevision.revision==binding.profile_revision)
-        if (profile is None or not profile.enabled or revision is None or revision.config_hash!=binding.config_hash
-                or profile.scope!=('admin' if binding.mode=='admin' else 'game')
-                or (binding.mode=='byok' and profile.game_id!=game_id)):
-            return epoch,None,'binding_unavailable'
-        config=revision.config
-        try:
-            expected=hashlib.sha256(canonical_json({k:v for k,v in config.items() if k!='config_hash'})).hexdigest()
-            if (config['config_hash']!=expected or expected!=binding.config_hash
-                    or config['credential_id']!=(str(revision.credential_id) if revision.credential_id else None)
-                    or binding.mode=='byok' and revision.credential_id is None):
-                return epoch,None,'binding_unavailable'
-        except (TypeError,KeyError,ValueError,UnicodeError):
-            return epoch,None,'binding_unavailable'
-        return epoch,binding.id,None
 
     async def _count(self, game_id, audience, kind, window):
         rows=(await self.session.scalars(select(NightRenderJob).where(NightRenderJob.game_id==game_id,
@@ -406,7 +407,7 @@ class NightCaseDirectorHook:
                 account=source.audience_key.removeprefix('account:')
                 player=next((p for p in transition.state.players if p['account_id']==account),None)
                 ghost=player is None or player['status'] not in {'active','fog'}
-            epoch,binding_id,reason=await self._assignment(context,source.audience_key)
+            epoch,binding_id,reason=await assigned_binding(self.session,game_id,source.audience_key,context.now)
             if ghost: binding_id,reason=None,'authored'
             job=NightRenderJob(job_id=job_id,game_id=game_id,cause_id=source.cause_id,kind=source.kind,
                 audience_key=source.audience_key,knowledge_revision=plan.audience_seq,

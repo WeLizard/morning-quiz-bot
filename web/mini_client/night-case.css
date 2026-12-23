@@ -336,6 +336,34 @@
 /* Screen 9: a publication without a picture keeps the slot with its sign */
 .ncase-pub-sign{display:grid;place-items:center;width:52px;height:52px;border-radius:8px;background:var(--nc-surface-2)}
 .ncase-compose .ncase-channels,.ncase-compose .ncase-recipients{margin-bottom:var(--qw-s-2)}
+/* Live talk: who the player speaks to — one row that scrolls; the chosen one is filled and ticked, not just tinted */
+.ncase-to{display:flex;gap:var(--qw-btn-gap);margin-bottom:var(--qw-s-2);overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
+.ncase-to::-webkit-scrollbar{display:none}
+@media(min-width:768px){.ncase-to{flex-wrap:wrap;justify-content:center;overflow:visible}}
+:root.nc .ncase-to-chip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:var(--qw-tap);margin:0;padding:4px 14px 4px 8px;border-radius:var(--qw-r-pill);
+  border:var(--qw-outline-w) solid var(--nc-edge-soft);background:var(--nc-surface-2);color:var(--qw-game-text);font:650 var(--qw-fs-small)/1.2 var(--qw-font);white-space:nowrap;cursor:pointer}
+.ncase-to-chip .ic{--s:22px}
+.ncase-to-chip[aria-pressed="true"] .ic{color:inherit}
+.ncase-face.to{width:32px;height:32px;box-shadow:none}
+:root.nc .ncase-to-chip[aria-pressed="true"]{border-color:var(--nc-accent);background:var(--qw-game-accent-fill);color:var(--qw-game-accent-ink);font-weight:800}
+.ncase-to-chip[aria-pressed="true"] span:last-child::after{content:"\00a0\2713"}
+.ncase-showing{display:flex;align-items:center;justify-content:center;gap:var(--qw-s-2);margin:0 0 var(--qw-s-2);font-size:var(--qw-fs-small);color:var(--nc-accent-text)}
+.ncase-showing>span:not(.ic){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ncase-showing .ic{--s:20px;flex:none}
+/* a line of the talk: the question it answers, the clue it shows, the pause before an answer */
+.ncase-quote{display:block;margin:2px 0 4px;padding-left:8px;border-left:2px solid var(--nc-edge-soft);font-size:var(--qw-fs-small);line-height:1.35;color:var(--qw-game-muted)}
+.ncase-shown{display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:var(--qw-fs-small);color:var(--nc-accent-text)}
+.ncase-shown .ic{--s:18px;flex:none}
+.ncase-thinks{animation:ncase-thinks 1.4s ease-in-out infinite}
+@keyframes ncase-thinks{50%{opacity:.45}}
+.ncase-silent{font-style:italic}
+.nc-msg .bub .qw-btn-row{justify-content:flex-start;margin-top:var(--qw-s-2)}
+.ncase-host-line .ncase-face{color:var(--nc-accent-text)}
+/* the own result among the lines: a dashed plate, nobody else has it */
+.ncase-own{padding:10px 12px;border-radius:12px;border:1px dashed var(--nc-edge-soft)}
+.ncase-own p{margin-top:4px;font-size:var(--qw-fs-body);line-height:1.45}
+.ncase-own .qw-btn-row{justify-content:flex-start;margin-top:var(--qw-s-2)}
+@media(prefers-reduced-motion:reduce){.ncase-thinks{animation:none}}
 .ncase-compose .ncase-recipients{display:flex;flex-wrap:wrap;gap:4px 12px}
 
 /* ---------- 11 dossier: a note (whisper) ---------- */
@@ -424,6 +452,9 @@
 :root.nc[data-qw-contrast="1"] .ncase-evi-tile{border-width:2px;background:var(--nc-surface)}
 :root.nc[data-qw-contrast="1"] .ncase-evi-flag{background:var(--nc-page);border:1px solid var(--nc-edge)}
 :root.nc[data-qw-contrast="1"] .nc-sheet{border-top-width:2px}
+:root.nc[data-qw-contrast="1"] .ncase-to-chip{border-color:var(--qw-game-line)}
+:root.nc[data-qw-contrast="1"] .ncase-to-chip[aria-pressed="true"]{border-width:3px;border-color:var(--qw-game-text)}
+:root.nc[data-qw-contrast="1"] .ncase-own{border-width:2px;background:var(--nc-surface)}
 /* live-case additions to the mockups */
 /* «Улики» as tiles; a tile opens its record in a sheet from below (owner decision 2026-12-10: the live board grew to
    eight phone screens of full cards). Two columns on a phone, more where the column is wider. */

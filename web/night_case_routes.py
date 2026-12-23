@@ -63,7 +63,8 @@ def night_viewer_matches(expected, account_id, *, required):
 
 
 def register_night_case_routes(app, *, principal, identity_for, read_body,
-                               enabled=False, service_factory=None, orchestrator=None, ai_enabled=False):
+                               enabled=False, service_factory=None, orchestrator=None, ai_enabled=False,
+                               talk_factory=None):
     """Mount with the real room_principal context manager and an explicit service factory.
 
     The feature is off unless configured. Tests can inject a boundary fake; production
@@ -84,7 +85,7 @@ def register_night_case_routes(app, *, principal, identity_for, read_body,
         except (ValueError, UnicodeError, RecursionError):
             raise HTTPException(422, 'Некорректные параметры действия.') from None
 
-    async def invoke(request, identity, method, *, write=False, **kwargs):
+    async def invoke(request, identity, method, *, write=False, factory=None, **kwargs):
         if not enabled:
             raise HTTPException(404, 'Недоступно.')
         if service_factory is None and orchestrator is None:
@@ -121,7 +122,7 @@ def register_night_case_routes(app, *, principal, identity_for, read_body,
                 expected = request.headers.get('x-night-expected-viewer')
                 if not night_viewer_matches(expected, who.account_id, required=method != 'list_cases'):
                     raise NightCaseError('profile_changed', 409)
-                service = service_factory(session)
+                service = (factory or service_factory)(session)
                 if inspect.isawaitable(service):
                     service = await service
                 result = await getattr(service, method)(account_id=UUID(str(who.account_id)), **kwargs)
@@ -177,6 +178,20 @@ def register_night_case_routes(app, *, principal, identity_for, read_body,
     @app.post('/api/night-case/games/{game_id}/presence')
     async def presence(request: Request, game_id: str, identity: str | None = Query(None)):
         return await invoke(request, identity, 'mark_present', write=True, game_id=game_id)
+
+    # Live talk: the common room where the host and the heroes of the game answer in their own words.
+    @app.get('/api/night-case/games/{game_id}/talk')
+    async def talk(request: Request, game_id: str, seen: str | None = Query(None, max_length=32),
+                   before: str | None = Query(None, max_length=36), identity: str | None = Query(None)):
+        if enabled and talk_factory is None:
+            return JSONResponse({'enabled': False}, headers={'Cache-Control': 'private, no-store'})
+        return await invoke(request, identity, 'get_talk', factory=talk_factory, game_id=game_id, seen=seen, before=before)
+
+    @app.post('/api/night-case/games/{game_id}/talk')
+    async def say_in_talk(request: Request, game_id: str, identity: str | None = Query(None)):
+        if enabled and talk_factory is None:
+            raise HTTPException(404, 'Недоступно.')
+        return await invoke(request, identity, 'post_talk', write=True, factory=talk_factory, game_id=game_id, command=await body(request))
 
     @app.post('/api/night-case/games/{game_id}/quote')
     async def quote(request: Request, game_id: str, identity: str | None = Query(None)):

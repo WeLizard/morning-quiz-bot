@@ -233,6 +233,9 @@ class Game(Table):
         understood.click()
         lead.page.locator('nav.ncase-tabs').wait_for(timeout=10000)
         lead.page.wait_for_timeout(800)
+        # A party with a host lands in the common room.
+        lead.page.locator('nav.ncase-tabs').get_by_role('button', name='Место', exact=True).click()
+        lead.page.wait_for_timeout(600)
         self.shot(lead, '07_place')
         # One move through the interface: a talk tile if there is one (screen 8), else the first action.
         tiles = lead.page.locator('button.ncase-act')

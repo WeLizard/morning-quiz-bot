@@ -427,7 +427,8 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         # With the narration worker on, player commands also enqueue the director's render jobs.
         director = night_ai_wiring.director_template_hash if night_ai_wiring else None
         night_case_service_factory = NightCaseServiceFactory(night_case_settings, clock=utc_clock,
-                                                             director_template_hash=director)
+                                                             director_template_hash=director,
+                                                             talk=getattr(night_ai_wiring, 'talk_enabled', False))
         night_case_health = NightRuntimeHealthMonitor(database, night_case_settings, clock=utc_clock)
     night_ai = night_ai_wiring if night_ai_wiring and night_case_enabled and night_case_service_factory is not None else None
 
@@ -437,6 +438,10 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
 
     def night_ai_views_factory(session):
         return night_ai.views(session, night_case_service_factory(session))
+
+    def night_talk_factory(session):
+        from application.night_case_talk import NightCaseTalk
+        return NightCaseTalk(session, night_case_service_factory(session))
 
     if night_ai is not None and night_case_orchestrator is None:
         # The orchestrator carries the starter's AI choice into the start transaction. Free text («Своими словами»,
@@ -1174,7 +1179,8 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
     register_night_case_routes(app, principal=room_principal, identity_for=room_identity,
                                read_body=bounded_request_body, enabled=night_case_enabled,
                                service_factory=night_case_service_factory,orchestrator=night_case_orchestrator,
-                               ai_enabled=night_ai is not None)
+                               ai_enabled=night_ai is not None,
+                               talk_factory=night_talk_factory if getattr(night_ai, 'talk_enabled', False) else None)
     from web.night_case_ai_routes import register_night_case_ai_routes
     register_night_case_ai_routes(app, principal=room_principal, identity_for=room_identity,
                                   read_body=bounded_request_body, enabled=night_ai is not None,

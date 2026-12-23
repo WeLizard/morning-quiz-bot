@@ -28,13 +28,13 @@ def _night_workers(database, night_settings, logger):
     from web.night_case_ai_wiring import load_night_ai_wiring
     wiring = load_night_ai_wiring(os.environ)
     director = wiring.director_template_hash if wiring is not None else None
-    factory = NightCaseServiceFactory(night_settings, director_template_hash=director)
+    factory = NightCaseServiceFactory(night_settings, director_template_hash=director, talk=wiring is not None and wiring.talk_enabled)
     worker = NightCaseDeadlineWorker(database, night_settings, service_factory=factory)
     if director is None:
         return worker, None
     from application.night_case_ai_narration import NightAINarrationWorker
     logger.info('Night AI narration worker enabled')
-    return worker, NightAINarrationWorker(database, wiring.dispatcher(database, factory), clock=wiring.clock)
+    return worker, NightAINarrationWorker(database, wiring.dispatcher(database, factory), clock=wiring.clock, talk=wiring.talk_enabled)
 
 
 async def main() -> None:

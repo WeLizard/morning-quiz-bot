@@ -171,6 +171,11 @@ function open(options) {
     let boot = options.bootstrap, fresh = null, ownDraft = '', channel = 'square', recipients = [], invitation = null, lookPick = null, lobbyDraft = '', chatFocus = false;
     // Choices of the removed-player forms outlive the poll re-render, like the chat draft.
     let askGhost = null, askText = '', freeText = '', freeNote = '', asking = false; const whisperTo = new Map(), hearingPick = new Map(), citePick = new Map(); let accuseOpen = false;
+    // Live talk (an AI host at the table): the server's page of the common room, who the player speaks to and the own draft.
+    const HOST_VOICE = 'host', EVERYONE = 'all';
+    let talk = null, talkAsked = '', talkTo = EVERYONE, talkDraft = '', talkShown = null, talkNote = '', unsent = null, speaking = false, talkTimer = null, room_ = null, landed = null;
+    const dealt = new Set();      // answers whose deed is done
+    const actNotes = new Map();   // what came of a deed the host was asked for, by the line of its answer
     // «Улики» are tiles; a tapped tile opens its full record in a sheet from below (owner decision 2026-12-10).
     let sheetKey = null, feedToBottom = false;
     let viewer = boot?.viewer_account_id || null;
@@ -252,7 +257,7 @@ function open(options) {
         if (locked || !alive) return;
         locked = true; epoch++; controller.abort(); clearInterval(poll); timer?.stop(); timer = null;
         view = proposal = room = game = boot = invitation = viewer = null;
-        ownDraft = selectedOriginal = notice = askText = freeText = freeNote = ''; recipients = []; channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
+        ownDraft = selectedOriginal = notice = askText = freeText = freeNote = ''; recipients = []; forgetTalk(); channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
         ai = aiPresets = aiMode = null; aiAt = 0; aiKeyForm = false;
         outbox.clear(); clearHistory(); assets.clear(); assetWorld = null; worldPack = null; kit.useWorld?.(null);
         Q.nav.pop?.('night-case-room'); Q.nav.pop?.('night-case-section'); Q.nav.pop?.('night-case-pick'); popFlow(); Q.menu.register([], 'Ночной город');
@@ -278,6 +283,7 @@ function open(options) {
         if (!view && !room && !fresh) netDown(error?.network ? '' : notice);
         else render();
     }
+    let dockWatch = null;
     // dock: the bottom action panel (mockups); main then keeps room for it under the last card.
     function frame(children, title = 'Усадьба', eyebrow = 'Ночной город', dock = null, mainClass = '') {
         if (!live()) return;
@@ -304,6 +310,12 @@ function open(options) {
         if (mainClass) main.classList.add(mainClass);
         if (children.some(child => /\bnc-col\b/.test(child?.className || ''))) main.classList.add('ncase-cols');
         host.replaceChildren(...[header.node, main, dock, ...floating].filter(Boolean)); host.dataset.page = 'night';
+        // The last card stays above the dock however tall it is: the reply box grows with the text.
+        dockWatch?.disconnect(); dockWatch = null;
+        if (dock && root.ResizeObserver) {
+            dockWatch = new root.ResizeObserver(() => { if (dock.offsetHeight) main.style.setProperty('--nc-dock-h', `${Math.max(132, dock.offsetHeight)}px`); chosenInSight(); });
+            dockWatch.observe(dock);
+        }
     }
     /* Music of the case (MQB-012 stage 4): the shell themes outside a case, the world's day track in the lobby and in a
        morning window, its night track in an evening window, its finale once after the outcome. The player picks the file
@@ -355,10 +367,12 @@ function open(options) {
     function showTab(next) {
         conversation = null; closeSheet(false);
         if (next === 'feed' && tab !== 'feed') feedToBottom = true;
-        if (next !== 'place' && tab === 'place') Q.nav.push?.({id: 'night-case-section', title: next, onBack: () => { tab = 'place'; render(); return true; }});
-        else if (next === 'place' && tab !== 'place') Q.nav.pop?.('night-case-section');
+        const home = homeTab();
+        if (next !== home && tab === home) Q.nav.push?.({id: 'night-case-section', title: next, onBack: () => { tab = homeTab(); if (tab === 'feed') feedToBottom = true; render(); return true; }});
+        else if (next === home && tab !== home) Q.nav.pop?.('night-case-section');
         tab = next; render();
     }
+    const homeTab = () => hosted() ? 'feed' : 'place';
     async function mutate(path, payload) {
         if (outbox.pending || outbox.busy) return;
         notice = ''; info = ''; render();
@@ -414,6 +428,7 @@ function open(options) {
         try {
             const result = await mutate(api('confirm'), {proposal_id: sent.proposal_id});
             if (result?.receipt?.accepted !== false && receipts[sent.kind]) info = receipts[sent.kind];
+            if (sent.line && result?.receipt?.accepted !== false) dealt.add(sent.line);
             // The answer is the talk's own action_result among the events this command caused.
             if (sent.talk && result?.receipt?.accepted === true)
                 openTalk({...sent.talk, events: arr(result.caused_event_ids), cost: Number(sent.cost) || 0});
@@ -478,12 +493,13 @@ function open(options) {
         if (cursor) cursors.add(stream + cursor);
     }
     const loadTab = async key => {
-        if (key === 'feed') { await loadHistory('public'); await loadHistory('messages'); }
+        if (key === 'feed') { await loadHistory('public'); await loadHistory('messages'); if (hosted()) await loadHistory('self'); }
         if (key === 'self') { await loadHistory('self'); await loadHistory('messages'); }
     };
     async function refresh({preserveUI = false} = {}) {
         if (!live() || reading) return;
         const generation = epoch;
+        let preserveRoom = false, spoken = [];
         reading = true;
         try {
             if (game) {
@@ -492,8 +508,12 @@ function open(options) {
                 present(value);
                 // Focused drafts and pending confirmations retain their exact nodes.
                 // This read still checks both the viewer fence and current game ACL.
-                if (preserveUI) return;
+                const inRoom = preserveUI && roomOpen() && !proposal && !outbox.busy && !outbox.pending;
+                if (preserveUI && !inRoom) return;
+                const before = turnOf(view);
                 view = playerView(value);
+                // «Гостиная» is repainted around the box the player types in; a new window or a verdict redraws the page.
+                if (inRoom && before === turnOf(view)) preserveRoom = true;
                 const world = view.public?.world, pointer = artPointer(view.public?.art);
                 if (assetWorld !== pointer) {
                     assetWorld = pointer; assets = new Map();
@@ -520,11 +540,14 @@ function open(options) {
                         await loadHistory('self');
                         if (!live() || generation !== epoch) return;
                     }
+                    spoken = await loadTalk();
+                    if (!live() || generation !== epoch) return;
                 }
             }
-            render();
+            if (preserveRoom) paintRoom(); else render();
         } catch (error) { if (!preserveUI) fail(error); }
         finally { reading = false; }
+        deedIn(spoken);
     }
     async function loadAI(force = false) {
         if (!aiOn() || !game) { ai = null; return; }
@@ -674,7 +697,7 @@ function open(options) {
     }
     // A company and its case are one step below the root: BackButton / ‹ returns to the list.
     async function enterRoom(next) {
-        epoch++; room = next; view = null; proposal = null; tab = 'place'; fresh = null; popFlow();
+        epoch++; room = next; view = null; proposal = null; tab = 'place'; fresh = null; popFlow(); forgetTalk();
         selectedOriginal = ''; clearHistory();
         Q.nav.pop?.('night-case-section');
         Q.nav.push?.({id: 'night-case-room', onBack: () => { entry().catch(fail); return true; }});
@@ -1131,7 +1154,7 @@ function open(options) {
     // Section tabs as on the mockups: a sign over the label, a badge with what is new since the player last looked.
     // «Гостиная у камина» is the shared feed (talk and the case's shared events); the personal events are in «Досье».
     const TABS = [['place', 'house', 'Место'], ['feed', 'talk', 'Гостиная'], ['board', 'lens', 'Улики'], ['self', 'seal', 'Досье']];
-    const tabCount = key => key === 'feed' ? Number(view?.public?.chronicle_count) || 0 : key === 'board' ? arr(view?.public?.board).length : 0;
+    const tabCount = key => key === 'feed' ? (Number(view?.public?.chronicle_count) || 0) + arr(talk?.lines).filter(line => !line.mine && line.state !== 'waits').length : key === 'board' ? arr(view?.public?.board).length : 0;
     function badge(key) {
         if (!(key in looked)) return 0;
         const now = tabCount(key);
@@ -1140,7 +1163,8 @@ function open(options) {
     }
     function navigation() {
         const nav = el('nav', 'ncase-nav ncase-tabs'); nav.setAttribute('aria-label', 'Разделы дела');
-        return put(nav, ...TABS.map(([key, sign, label]) => {
+        const tabs = hosted() ? [TABS[1], TABS[0], ...TABS.slice(2)] : TABS;
+        return put(nav, ...tabs.map(([key, sign, label]) => {
             const control = el('button', null, label); control.type = 'button';
             control.prepend(icon(sign));
             const fresh = badge(key);
@@ -1223,7 +1247,7 @@ function open(options) {
                 p('Твоя роль — тайна дела. Переверни карту, когда никто не смотрит в твой экран.'))],
             'Твоя роль', eyebrow, kit.dock({hint: 'Нажми на карту или на кнопку', buttons: [button('Перевернуть карту', open, 'primary')]}));
         }
-        const done = () => { seenRoles.add(game); turned = false; showTab('place'); render(); };
+        const done = () => { seenRoles.add(game); turned = false; showTab(homeTab()); render(); };
         return frame(role(true), 'Твоя роль', eyebrow, kit.dock({hint: 'Досье всегда открыто во вкладке «Досье»', buttons: [button('Понятно, в усадьбу', done, 'primary')]}));
     }
     // Event and finale pictures: only assets of the verified pack, alt from the case.
@@ -1335,7 +1359,8 @@ function open(options) {
     let placeScroll = 0;
     const scrollPage = top => root.requestAnimationFrame?.(() => root.scrollTo?.(0, top));
     function openTalk(value) {
-        if (!conversation) placeScroll = Number(root.scrollY) || 0;
+        if (tab !== 'place') { showTab('place'); placeScroll = 0; }   // asked from «Гостиная»: the talk screen stands on «Место»
+        else if (!conversation) placeScroll = Number(root.scrollY) || 0;
         conversation = {...value, key: windowKey()};
         scrollPage(0);
     }
@@ -1469,15 +1494,15 @@ function open(options) {
         }
         return live() && at === windowKey() ? result : null;
     }
-    async function askHost(words) {
+    async function askHost(words, note = value => { freeNote = value; }) {
         if (asking || outbox.busy || outbox.pending) return;
-        if (!words.trim()) { freeNote = 'Сначала напиши, что хочешь сделать.'; render(); return; }
-        asking = true; freeNote = 'Ведущий читает…'; let result = null;
+        if (!words.trim()) { note('Сначала напиши, что хочешь сделать.'); render(); return; }
+        asking = true; note('Ведущий читает…'); let result = null;
         try { result = await hearWords(words.trim()); }
         finally {
             asking = false;
-            freeNote = result?.kind !== 'clarification' ? '' : result.code === 'intent_pending' ? 'Ведущий сейчас занят. Попробуй ещё раз через минуту или выбери действие кнопкой. Ничего не потрачено.'
-                : 'Ведущий не понял. Напиши точнее или выбери одну из доступных кнопок. Ничего не потрачено.';
+            note(result?.kind !== 'clarification' ? '' : result.code === 'intent_pending' ? 'Ведущий сейчас занят. Попробуй ещё раз через минуту или выбери действие кнопкой. Ничего не потрачено.'
+                : 'Ведущий не понял. Напиши точнее или выбери одну из доступных кнопок. Ничего не потрачено.');
         }
         if (result?.kind === 'proposal') {
             const row = choiceList().find(item => item.quote.selection_id === result.proposal.selection_id);
@@ -1944,34 +1969,265 @@ function open(options) {
         const clock = view.public.clock || {}, now = Number(clock.window_idx) || 1;
         const week = card('calendar', 'Неделя дела', `день ${Math.ceil(now / 2)} из 7`, track());
         week.classList.add('ncase-week');
-        // The shared events and the lines in one order: by time, then the window for an older server without times.
-        const rows = [...pages.public.items.map((item, i) => ({item, i, at: item.at, window: item.window_idx, node: feedEvent})),
-            ...pages.messages.items.map((item, i) => ({item, i: 1e6 + i, at: item.at, window: item.window_idx, node: sayLine}))];
-        // At one moment the opened window goes first: its scene and finds belong under it.
-        const opens = row => row.node === feedEvent && row.item.kind === 'window' ? 0 : 1;
-        rows.sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : (a.window || 0) - (b.window || 0)) || opens(a) - opens(b) || a.i - b.i);
-        const older = pages.public.next_cursor || pages.messages.next_cursor;
         const whisper = formList().some(row => row.command_kind === 'say' && row.channel === 'whisper');
         const intro = view.self.status === 'ghost' ? ghostChatLine()
+            : hosted() ? 'Здесь все слышат всех. Говори своими словами: ведущий и герои, которых ведёт игра, отвечают. Слова героя — ещё не улика.'
             : `${whisper ? 'Приватная беседа — только 2–3 игрокам рядом, за 1 действие. ' : ''}${removedWord()} разговаривают отдельно.`;
-        const list = put(el('div', 'nc-chat ncase-feed'), older ? kit.row(button('Раньше', async () => { await loadHistory('public', true); await loadHistory('messages', true); render(); })) : null,
-            rows.length ? feedNodes(rows) : p('Пока тихо. Первая реплика может быть твоей.'));
+        const list = put(el('div', 'nc-chat ncase-feed'), ...feedList());
+        room_ = {list, top: null, input: null};
         // Who else is at the table and when they last had the case open (owner decision 2026-11-27).
         const seated = arr(view.public.players).filter(row => row.status !== 'departed' && row.account_id !== view.self.account_id)
             .map(row => ({character_id: row.character_id, name: row.name, controller: 'player'}));
+        if (hosted()) seated.push(...arr(talk.voices).map(char => ({character_id: char, controller: 'npc'})));
         return [week, seated.length ? card('people', 'За столом', String(seated.length), put(el('ul', 'ncase-people'), ...seated.map(person))) : null,
             kit.panel({cls: 'nc-span'}, intro ? el('p', 'nc-muted', intro) : null, list)];
+    }
+    function feedList() {
+        // The shared events and the lines in one order: by time, then the window for an older server without times.
+        const rows = [...pages.public.items.map((item, i) => ({item, i, at: item.at, window: item.window_idx, node: feedEvent})),
+            ...pages.messages.items.map((item, i) => ({item, i: 1e6 + i, at: item.at, window: item.window_idx, node: sayLine})),
+            ...(hosted() ? pages.self.items.filter(item => OWN_IN_FEED.has(item.kind)).map((item, i) => ({item, i: 2e6 + i, at: item.at, window: item.window_idx, node: ownLine})) : []),
+            ...arr(hosted() ? talk.lines : []).map((item, i) => ({item, i: 3e6 + i, at: item.at, window: item.window_idx, node: talkLine}))];
+        // At one moment the opened window goes first: its scene and finds belong under it.
+        const opens = row => row.node === feedEvent && row.item.kind === 'window' ? 0 : 1;
+        rows.sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : (a.window || 0) - (b.window || 0)) || opens(a) - opens(b) || a.i - b.i);
+        const older = pages.public.next_cursor || pages.messages.next_cursor || hosted() && talk.older;
+        const earlier = async () => { await loadHistory('public', true); await loadHistory('messages', true); if (hosted()) await olderTalk(); render(); };
+        return [older ? kit.row(button('Раньше', earlier)) : null, ...(rows.length ? feedNodes(rows) : [p('Пока тихо. Первая реплика может быть твоей.')])].filter(Boolean);
+    }
+    /* Live talk (NIGHT_CASE_OWNER_DIRECTION §11): one common room where people write anything and the host and the heroes
+       run by the game answer in their own words. What is said here is never a move or a proof: the server decides both. */
+    const OWN_IN_FEED = new Set(['action_result', 'observation_granted']);
+    const hosted = () => talk?.enabled === true;
+    const roomOpen = () => Boolean(hosted() && tab === 'feed' && room_ && view?.self && !view.lobby);
+    const caseOver = value => Boolean(value?.public?.final || value?.final_summary);
+    const turnOf = value => JSON.stringify([value?.public?.clock?.window_seq, value?.public?.clock?.phase, value?.self?.status, value?.runtime_status, value?.public?.hearing?.id || null, caseOver(value)]);
+    function forgetTalk() {
+        root.clearTimeout?.(talkTimer); talkTimer = null;
+        talk = unsent = talkShown = room_ = landed = null; talkAsked = talkDraft = talkNote = ''; talkTo = EVERYONE; speaking = false; actNotes.clear(); dealt.clear();
+    }
+    const loadTalkPage = query => request(api(`talk${query}`));
+    async function loadTalk() {
+        if (!game || !view?.self || view.lobby || selectedOriginal) return [];
+        // A party without a host is asked once more only when its host changes.
+        const key = `${ai?.status}:${ai?.epoch}`;
+        let lines = [];
+        if (!talk && talkAsked === key) return lines;
+        try { lines = hearTalk(await loadTalkPage(talk ? `?seen=${encodeURIComponent(talk.rev)}` : '')); }
+        catch (error) { if (error.status === 404) talk = null; /* The game never waits for the talk. */ }
+        if (!talk) talkAsked = key;
+        // The first look at a party with a host lands in the common room: the talk is the game. A stopped table and the
+        // final hearing want a decision first, and that stands on «Место».
+        if (hosted() && landed !== game && view.public?.clock?.phase === 'investigation') {
+            landed = game;
+            if (tab === 'place' && !conversation && !caseOver(view)) { await loadTab('feed'); tab = 'feed'; feedToBottom = true; }
+        }
+        talkLater();
+        return lines;
+    }
+    // The newest page over the lines already read. A gap of a whole page starts the list over, like the history does.
+    function hearTalk(page) {
+        if (page?.enabled !== true) { talk = null; return []; }
+        if (page.changed === false) return [];
+        const was = new Map(arr(talk?.lines).map(line => [line.id, line])), ids = new Set(arr(page.lines).map(line => line.id));
+        const joined = [...ids].some(key => was.has(key)), kept = joined ? talk.lines.filter(line => !ids.has(line.id)) : [];
+        const first = !talk;
+        talk = {...page, lines: [...kept, ...arr(page.lines)], older: joined ? talk.older : page.older === true};
+        if (talkTo !== EVERYONE && talkTo !== HOST_VOICE && !arr(talk.voices).includes(talkTo)) talkTo = EVERYONE;
+        return first ? [] : talk.lines.filter(line => line.state !== 'waits' && was.get(line.id)?.state !== line.state);
+    }
+    async function olderTalk() {
+        if (!talk?.older || !talk.lines.length) return;
+        const page = await loadTalkPage(`?before=${encodeURIComponent(talk.lines[0].id)}`);
+        if (page?.enabled !== true || !hosted()) return;
+        const ids = new Set(talk.lines.map(line => line.id));
+        talk = {...talk, lines: [...arr(page.lines).filter(line => !ids.has(line.id)), ...talk.lines], older: page.older === true};
+    }
+    // While the room is on screen it is read often, and oftener while somebody thinks over an answer.
+    function talkLater() {
+        root.clearTimeout?.(talkTimer); talkTimer = null;
+        if (!live() || !roomOpen() || caseOver(view)) return;
+        talkTimer = root.setTimeout?.(async () => {
+            if (live() && roomOpen() && !document.hidden && !reading && !speaking) {
+                try { heard(hearTalk(await loadTalkPage(`?seen=${encodeURIComponent(talk.rev)}`))); }
+                catch (error) { if (!live()) return; if (error.status === 404) { talk = null; render(); return; } }
+            }
+            talkLater();
+        }, talk.lines.some(line => line.state === 'waits') ? 1500 : 3000) ?? null;
+    }
+    // New lines are painted in place; what the host took for a deed goes on to «Своими словами» at once, unless the player
+    // is already writing the next line.
+    function heard(lines) {
+        if (!hosted()) { render(); return; }
+        if (!lines.length && !talk.lines.some(line => line.state === 'waits')) return;
+        paintRoom();
+        deedIn(lines);
+    }
+    function deedIn(lines) {
+        const line = roomOpen() && !talkDraft.trim() && !proposal && lines.find(wantsDeed);
+        if (line) findDeed(line).catch(fail);
+    }
+    const lineOf = key => arr(talk?.lines).find(line => line.id === key);
+    // A deed is asked for once: an own result that came after the answer closes it, also after the page is opened anew.
+    const deedDone = line => dealt.has(line.id) || pages.self.items.some(item => OWN_IN_FEED.has(item.kind) && item.at && line.at && item.at.localeCompare(line.at) > 0);
+    const wantsDeed = line => line.voice === HOST_VOICE && line.act === true && hostListens() && lineOf(line.reply_to)?.mine === true && view?.self?.status === 'active' && !deedDone(line);
+    async function findDeed(line) {
+        await askHost(lineOf(line.reply_to).text, value => { actNotes.set(line.id, value); paintRoom(); });
+        if (proposal?.free) proposal = {...proposal, line: line.id};
+    }
+    const atEnd = () => { const page = root.document?.documentElement; return !page || (Number(root.scrollY) || 0) + (Number(root.innerHeight) || 0) >= (Number(page.scrollHeight) || 0) - 160; };
+    function paintRoom({toEnd = false} = {}) {
+        if (!roomOpen()) return;
+        const stay = !toEnd && !atEnd();
+        room_.list.replaceChildren(...feedList());
+        if (channel !== 'whisper') paintTop();
+        if (!stay) scrollPage(root.document?.documentElement?.scrollHeight || 0);
+    }
+    const voiceName = (char, form) => char === HOST_VOICE ? {dat: 'Ведущему'}[form] || 'Ведущий' : form ? heroAs(char, form) : heroTitle(char);
+    const brief = value => { const words = text(value).replace(/\s+/g, ' ').trim(); return words.length > 70 ? `${words.slice(0, 68).trimEnd()}…` : words; };
+    function talkLine(line) {
+        const host = line.voice === HOST_VOICE, char = line.character_id, seat = arr(view.public.players).find(row => row.character_id === char);
+        const who = put(el('span', 'ncase-who'), el('span', 'nm', host ? 'Ведущий' : heroTitle(char)),
+            line.mine ? el('span', 'ncase-tag me', 'ты') : line.voice !== 'player' ? el('span', 'ncase-tag game', host ? 'ИИ' : 'ведёт игра') : seat ? el('span', 'ncase-tag', seatName(seat)) : null,
+            line.voice === 'player' && line.to && line.to !== EVERYONE ? el('span', 'nc-muted', `→ ${voiceName(line.to, 'dat')}`) : null);
+        const at = talk.lines.indexOf(line), asked = lineOf(line.reply_to);
+        // An answer names its question only when other lines stand between them.
+        const quote = asked && talk.lines[at - 1] !== asked ? el('span', 'ncase-quote', `${asked.mine ? 'Тебе' : heroTitle(asked.character_id)}: «${brief(asked.text)}»`) : null;
+        const shown = line.shown ? put(el('span', 'ncase-shown'), icon('lens'), `Показывает: «${text(line.shown.title) || observationTitle(line.shown.id) || 'улика'}»`) : null;
+        const words = line.state === 'waits' ? el('p', 'nc-muted ncase-thinks', host ? 'Ведущий отвечает…' : 'Думает…')
+            : line.state === 'silent' ? el('p', 'nc-muted ncase-silent', text(line.text)) : p(text(line.text));
+        const node = put(el('div', `nc-msg${line.mine ? ' mine' : ''}${host ? ' ncase-host-line' : ''}`),
+            line.mine ? null : host ? put(el('span', 'ncase-face xs blank'), icon('story')) : portraitFrame(char, face(char, 'ncase-face xs')),
+            put(el('div', `bub${line.voice === 'player' ? '' : ' ncase-npc-say'}`), who, quote, shown, words, ...talkNext(line)));
+        node.dataset.line = line.id;
+        return node;
+    }
+    // Under the newest answer to this player: the deed the host heard in the words, or the questions of the case that count.
+    function talkNext(line) {
+        if (line.voice === 'player' || line.state === 'waits' || lineOf(line.reply_to)?.mine !== true || proposal) return [];
+        if (talk.lines.some(row => row !== line && row.voice === line.voice && row.character_id === line.character_id && row.reply_to && lineOf(row.reply_to)?.mine && talk.lines.indexOf(row) > talk.lines.indexOf(line))) return [];
+        if (wantsDeed(line)) {
+            const note = actNotes.get(line.id);
+            return [note ? status(note) : null, asking ? null : kit.row(button('Подобрать действие', () => findDeed(line)))].filter(Boolean);
+        }
+        const questions_ = line.voice === 'hero' ? choiceList().filter(row => row.quote.kind === 'talk' && row.npc_character_id === line.character_id) : [];
+        const cost = costLine(questions_);
+        return questions_.length ? [kit.row(button(`Расспросить по делу${cost ? ` · ${cost}` : ''}`, () => { openTalk({npc: line.character_id, question: '', events: [], cost: 0}); render(); }))] : [];
+    }
+    // The own result of a deed stands in the talk too, marked: nobody else at the table sees it.
+    function ownLine(item) {
+        return put(el('article', 'ncase-own'), el('span', 'nc-eyebrow', 'Видишь только ты'), ...told(item, eventText(item)),
+            item.kind === 'observation_granted' ? kit.row(button('Открыть в «Уликах»', () => showTab('board'))) : null);
+    }
+    function talkTargets() {
+        const row = el('div', 'ncase-to qw-fade-x'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Кому говоришь');
+        const secret = formList().some(form => form.command_kind === 'say' && form.channel === 'whisper'), aside = channel === 'whisper' && secret;
+        const chip = (label, on, pick, picture = null) => {
+            const node = el('button', 'ncase-to-chip'); node.type = 'button';
+            put(node, picture, el('span', null, label)); node.setAttribute('aria-pressed', on ? 'true' : 'false');
+            node.addEventListener('mousedown', event => event.preventDefault());   // the keyboard stays open
+            node.addEventListener('click', pick);
+            return node;
+        };
+        const speakTo = target => () => {
+            const left = channel === 'whisper'; channel = 'square'; talkTo = target; talkNote = '';
+            if (target === EVERYONE || target === HOST_VOICE) talkShown = null;
+            if (left) render(); else paintTop();
+        };
+        put(row, chip('Всем', !aside && talkTo === EVERYONE, speakTo(EVERYONE), icon('people')), chip('Ведущий', !aside && talkTo === HOST_VOICE, speakTo(HOST_VOICE), icon('story')),
+            ...arr(talk.voices).map(char => chip(heroTitle(char), !aside && talkTo === char, speakTo(char), face(char, 'ncase-face to'))),
+            secret ? chip('Приватно', aside, () => { channel = 'whisper'; recipients = []; render(); }, icon('lock')) : null);
+        Q.edgeFade?.(row);
+        if (room_) room_.targets = row;
+        return row;
+    }
+    // The strip is drawn anew with every reading: it stays where the player left it, with the chosen one in sight.
+    function paintTop() {
+        if (!room_?.top) return;
+        const at = room_.targets?.scrollLeft || 0;
+        room_.top.replaceChildren(...roomTop());
+        room_.targets.scrollLeft = at; chosenInSight();
+    }
+    function chosenInSight() {
+        const row = room_?.targets, chip = row && [...row.children].find(node => node.getAttribute?.('aria-pressed') === 'true');
+        if (!chip?.getBoundingClientRect) return;
+        const edge = 36, strip = row.getBoundingClientRect(), box = chip.getBoundingClientRect();   // the faded edge hides nothing chosen
+        if (box.left - edge < strip.left) row.scrollLeft += box.left - edge - strip.left;
+        else if (box.right + edge > strip.right) row.scrollLeft += box.right + edge - strip.right;
+    }
+    function roomTop() {
+        const toHero = ![EVERYONE, HOST_VOICE].includes(talkTo), proofs = toHero ? arr(view.public.board).filter(row => row.observation_id) : [];
+        const reads = toHero ? `${voiceName(talkTo)} ответит при всех` : talkTo === HOST_VOICE ? 'Ведущий ответит при всех'
+            : `Слышат все за столом${view.self.status === 'active' && Number(view.self.ap) > 0 && !view.self.finished_window ? ` · у тебя ${plural(Number(view.self.ap), 'действие', 'действия', 'действий')}` : ''}`;
+        const hint = el('p', 'nc-dock-hint', talkNote || notice || reads);
+        if (talkNote || notice) hint.setAttribute('role', 'status');
+        const shown = talkShown ? put(el('div', 'ncase-showing'), icon('lens'), el('span', null, `Показываешь: «${observationTitle(talkShown) || 'улика'}»`),
+            kit.button('Убрать', () => { talkShown = null; paintTop(); }, {kind: 'text', compact: true}))
+            : proofs.length ? put(el('div', 'ncase-showing'), kit.button('Показать улику с доски', () => openSheet('talk:show'), {kind: 'text', compact: true})) : null;
+        return [hint, talkTargets(), shown].filter(Boolean);
+    }
+    // Which published clue to lay before the hero: only the board, everyone at the table has seen it.
+    function showSheet() {
+        const rows = new Map(arr(view.public.board).filter(row => row.observation_id).map(row => [row.observation_id, boardObservation(row)]));
+        return sheet(`Что показать: ${voiceName(talkTo)}`, put(el('div', 'ncase-evi-grid'), ...[...rows].map(([key, item]) => {
+            const art = assets.get(item?.art?.asset_id), title = item?.title || 'Улика';
+            const tile = put(el('button', 'ncase-evi-tile'), put(el('span', 'pic'), art ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'sign'), icon('lens'))), el('span', 'nm', title));
+            tile.type = 'button'; tile.addEventListener('click', () => { talkShown = key; closeSheet(); });
+            return tile;
+        })));
+    }
+    function roomDock() {
+        const name = 'Реплика за столом', input = el('textarea', 'nc-field'), send = button('Сказать', () => speak(), 'primary');
+        input.value = talkDraft; input.rows = 1; input.maxLength = 500; input.placeholder = 'Напиши что угодно'; input.setAttribute('aria-label', name); input.setAttribute('enterkeyhint', 'send');
+        const grow = () => { if (!input.scrollHeight) return; input.style.height = 'auto'; input.style.height = `${Math.min(132, input.scrollHeight + 2)}px`; };
+        input.addEventListener('input', () => { talkDraft = input.value; grow(); });
+        // A keyboard sends with Enter; a phone keeps Enter for the new line and has the button.
+        input.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !root.matchMedia?.('(hover:hover) and (pointer:fine)')?.matches) return;
+            event.preventDefault(); speak().catch(fail);
+        });
+        send.addEventListener?.('mousedown', event => event.preventDefault());
+        const top = el('div', 'ncase-room-top');
+        room_ = {...room_, top, input, send, grow};
+        top.append(...roomTop());
+        root.requestAnimationFrame?.(grow);
+        return put(el('div', 'nc-dock ncase-compose'), put(el('div'), top, put(el('div', 'nc-compose'), input, send)));
+    }
+    /* A line goes past the outbox of moves: talk waits for nothing. A lost answer keeps the same command for the repeat. */
+    async function speak() {
+        const words = talkDraft.trim();
+        if (!words || speaking || !hosted()) return;
+        const said_ = {text: words, to: talkTo === EVERYONE ? null : talkTo, shown: talkShown};
+        const same = unsent && ['text', 'to', 'shown'].every(key => unsent[key] === said_[key]);
+        const body = same ? unsent : {command_id: id(), ...said_};
+        speaking = true; talkNote = ''; if (room_?.send) room_.send.disabled = true;
+        try {
+            const lines = hearTalk(await request(api('talk'), {method: 'POST', body}));
+            unsent = null; talkShown = null;
+            // What was typed while the line was on its way stays in the box.
+            talkDraft = talkDraft.trim() === words ? '' : talkDraft;
+            if (room_?.input) { room_.input.value = talkDraft; room_.grow?.(); }
+            speaking = false; paintRoom({toEnd: true}); heard(lines);
+        } catch (error) {
+            if (!live()) return;
+            unsent = error.network || error.status >= 500 ? body : null;
+            talkNote = error.network ? 'Не отправилось: нет связи. Нажми «Сказать» ещё раз — реплика не повторится.'
+                : error.code === 'rate_limited' ? 'Не так быстро: подожди немного и скажи снова.'
+                : error.code === 'window_closed' ? 'Окно закрылось. Подожди, пока откроется следующее.' : errorText(error);
+            paintTop();
+        } finally { speaking = false; if (room_?.send) room_.send.disabled = false; talkLater(); }
     }
     // The reply box of «Гостиная» (mockup 9): the hint says who reads it and how many lines are left; a private talk names
     // its 2–3 listeners right above the box.
     function composeDock() {
-        const forms = formList().filter(row => row.command_kind === 'say');
+        const forms = formList().filter(row => row.command_kind === 'say' && !(hosted() && row.channel === 'square'));
+        if (hosted() && talk.can_write && !selectedOriginal && !(channel === 'whisper' && forms.some(row => row.channel === 'whisper'))) return roomDock();
         if (!forms.length) return null;
         if (!forms.some(row => row.channel === channel)) channel = forms[0].channel;
         const form = forms.find(row => row.channel === channel), left = view.self.communication?.remaining;
         const reads = channel === 'whisper' ? 'Приватно — только тем, кого ты выбрал' : channel === 'ghost' ? `Видят только ${removedWord().toLowerCase()}` : 'Гостиную видят все за столом';
         const hint = el('p', 'nc-dock-hint', `${reads}${left == null ? '' : ` · осталось ${plural(Number(left), 'реплика', 'реплики', 'реплик')} в этом окне`}`);
-        const channels = forms.length > 1 ? put(el('div', 'qw-btn-group ncase-channels'), ...forms.map(row => {
+        const channels = hosted() && talk.can_write ? talkTargets() : forms.length > 1 ? put(el('div', 'qw-btn-group ncase-channels'), ...forms.map(row => {
             const chip = el('button', 'qw-btn', {square: 'Всем', whisper: 'Приватно', ghost: removedWord()}[row.channel] || row.label); chip.type = 'button';
             chip.setAttribute('aria-pressed', row.channel === channel ? 'true' : 'false');
             chip.addEventListener('click', () => { channel = row.channel; recipients = []; render(); });
@@ -2244,6 +2500,7 @@ function open(options) {
     }
     function render() {
         if (!live()) return;
+        const typed = room_?.input && document.activeElement === room_.input ? room_.input : null;
         menu();
         if (!view) {
             // «Новое дело» redraws its own step (a notice, «отправляем…»); a failing step leaves the flow.
@@ -2299,16 +2556,21 @@ function open(options) {
             // «Гостиная» opens on the newest lines, like a messenger; older ones are above.
             root.requestAnimationFrame?.(() => root.scrollTo?.(0, root.document?.documentElement?.scrollHeight || 0));
         }
-        frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar()].filter(Boolean),
+        const showing = sheetKey === 'talk:show' && tab === 'feed' ? showSheet() : [];
+        frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar(), ...showing].filter(Boolean),
             over ? caseTitle || 'Дело закрыто' : arr(pub.locations).find(item => item.id === own.location)?.name || 'Усадьба',
             over ? `Дело закрыто · окно ${clock.window_idx || '—'} из 14` : `Окно ${clock.window_idx || '—'} из 14 · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,
             lostDock() || confirmDock() || (over ? (tab === 'place' ? finaleDock() : null) : talking() ? talkDock() : tab === 'hearing' ? hearingDock()
                 : frozen && tab === 'place' ? frozenDock() : tab === 'feed' ? composeDock() : tab === 'place' ? letterDock() : null), tab === 'feed' ? 'ncase-chatmain' : '');
+        // The page was redrawn under a player who is writing: the caret returns to the same letter.
+        if (typed && room_?.input && room_.input !== typed) { room_.input.focus?.({preventScroll: true}); room_.input.setSelectionRange?.(typed.selectionStart, typed.selectionEnd); }
+        chosenInSight();
+        if (!talkTimer) talkLater();
     }
     function close() {
         if (!alive) return;
         alive = false; epoch++; controller.abort(); clearInterval(poll); timer?.stop();
-        view = proposal = room = game = boot = invitation = fresh = null; ownDraft = ''; recipients = [];
+        view = proposal = room = game = boot = invitation = fresh = null; ownDraft = ''; recipients = []; forgetTalk();
         outbox.clear(); cursors.clear(); for (const page of Object.values(pages)) page.items.length = 0;
         assets.clear(); assetWorld = null; worldPack = null;
         Q.nav.pop?.('night-case-room'); Q.nav.pop?.('night-case-section'); Q.nav.pop?.('night-case-pick'); popFlow(); kit.music?.stop?.(); kit.useWorld(null); document.documentElement.classList.remove('nc');

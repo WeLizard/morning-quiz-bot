@@ -3,8 +3,10 @@
     .venv-local/Scripts/python tests/ui/night_case_live/narrator_stub.py [--delay 1.5]
 
 It returns the given facts as a story, marked «[стенд]», so a text that passed through the whole AI path is easy to
-tell from the authored one. «Своими словами» it matches to an action by common words. Every request (template, facts, size) is written to HOME/narrator_requests.jsonl: that is
-the exact material a real model receives, and the measure of what a week of play costs.
+tell from the authored one. «Своими словами» it matches to an action by common words. In live talk a hero says the one
+thing it knows (or hides) that shares words with the question, so the wiring can be seen without a real model; how alive
+the talk is, only a real model shows. Every request (template, facts, size) is written to HOME/narrator_requests.jsonl:
+that is the exact material a real model receives, and the measure of what a week of play costs.
 """
 import argparse
 import json
@@ -32,9 +34,31 @@ def choose(payload):
     return {'request_token': payload['request_token'], 'kind': payload['kind'], 'selection_id': scores[0][1] if clear else 'none'}
 
 
+MOVES = {'пойду', 'пойти', 'идти', 'осмот', 'обыщу', 'обыск', 'сравн', 'расспр', 'подой', 'загля', 'прове', 'посмо'}
+
+
+def talk(payload):
+    """A line of the live talk. Square brackets are markup to the server, so the stand signs itself in round ones."""
+    said = stems((payload['line'] or {}).get('text', ''))
+    reply = {'request_token': payload['request_token'], 'kind': payload['kind'], 'used': []}
+    if payload['kind'] == 'hero_reply':
+        known = [(row['text'], row['id']) for row in payload['you_know']] + [(text, None) for text in payload['you_keep']]
+        shown = stems(payload['shown'] or '')
+        score, text, row = max(((len((said | shown) & stems(text)), text, row) for text, row in known), key=lambda x: x[0], default=(0, '', None))
+        words = re.split(r' — |\): |\. ', text, maxsplit=1)[-1] if score else payload['you']['life'].split('. ')[0]
+        return {**reply, 'text': f'(стенд) {words}'[:600], 'used': [row] if score and row else []}
+    acts = bool(said & {word[:5] for word in MOVES})
+    about = (payload['board'] or payload['happened'] or [payload['story']])[-1]
+    # The stand has no imagination: it only marks the place where a real model plays the scene.
+    text = 'Тут живой ведущий подведёт к находке.' if acts else payload['start_from'] or f"{'На столе новое' if payload['news'] else 'Вот что уже известно'}: {payload['news'] or about}"
+    return {**reply, 'text': f'(стенд) {text}'[:600], 'wants_action': acts and payload['kind'] == 'host_reply'}
+
+
 def answer(payload):
     if payload['kind'] == 'intent_selection':
         return choose(payload)
+    if 'talk' in payload:
+        return talk(payload)
     facts = [PREFIX.sub('', fact) for fact in payload.get('facts', []) if re.match(r'\[[rc][0-9]{2};', fact)]
     text = '[стенд] ' + ' '.join(fact for fact in facts if fact)
     return {'request_token': payload['request_token'], 'kind': payload['kind'], 'text': text[:3000],

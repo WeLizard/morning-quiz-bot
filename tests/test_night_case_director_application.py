@@ -5,14 +5,14 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
 from domain.night_case_engine import _initialize, step
 from domain.night_case_projection import MenuChoice, available_actions
 from domain.night_case_state import rules_snapshot, event_scope, PlayerActor, SystemActor
 from domain.night_case_v2_format import compile_v2, load_v2
-from application.night_case_director import NightCaseDirectorHook, plan_sources, stable_job_id
+from application.night_case_director import NightCaseDirectorHook, assigned_binding, plan_sources, stable_job_id
 from application.night_case import _director_command_summary
 from storage.night_ai_models import NightAIBinding, NightAIGameControl, NightAIProfile, NightAIProfileRevision
 from storage.night_cases import json_hash
@@ -221,7 +221,6 @@ class DirectorHookTests(unittest.IsolatedAsyncioTestCase):
         class Session:
             def __init__(self, rows): self.rows=rows
             async def scalar(self, query): return self.rows.get(query.column_descriptions[0]['entity'])
-        ctx,_,_=initialized()
         binding_id=UUID('00000000-0000-0000-0000-000000000099')
         profile_id=UUID('00000000-0000-0000-0000-000000000098')
         credential_id=UUID('00000000-0000-0000-0000-000000000097')
@@ -236,14 +235,14 @@ class DirectorHookTests(unittest.IsolatedAsyncioTestCase):
               NightAIProfile:SimpleNamespace(id=profile_id,enabled=True,scope='game',game_id='testgame'),
               NightAIProfileRevision:SimpleNamespace(profile_id=profile_id,revision=1,config_hash=config_hash,
                     config=config,credential_id=credential_id)}
-        hook=NightCaseDirectorHook(Session(rows),template_hash='b'*64)
-        self.assertEqual(await hook._assignment(ctx,'account:'+IDS[0]),(1,binding_id,None))
-        self.assertEqual(await hook._assignment(ctx,'public'),(1,binding_id,None))
-        self.assertEqual(await hook._assignment(ctx,'account:'+IDS[1]),(1,None,'byok_audience_denied'))
+        session=Session(rows)
+        self.assertEqual(await assigned_binding(session,'testgame','account:'+IDS[0],NOW),(1,binding_id,None))
+        self.assertEqual(await assigned_binding(session,'testgame','public',NOW),(1,binding_id,None))
+        self.assertEqual(await assigned_binding(session,'testgame','account:'+IDS[1],NOW),(1,None,'byok_audience_denied'))
         rows[NightAIProfile].enabled=False
-        self.assertEqual(await hook._assignment(ctx,'public'),(1,None,'binding_unavailable'))
+        self.assertEqual(await assigned_binding(session,'testgame','public',NOW),(1,None,'binding_unavailable'))
         rows.pop(NightAIGameControl)
-        self.assertEqual(await hook._assignment(ctx,'public'),(0,None,'authored'))
+        self.assertEqual(await assigned_binding(session,'testgame','public',NOW),(0,None,'authored'))
 
     async def test_hook_enqueues_immutable_jobs_without_calling_step_or_network(self):
         class Session:
@@ -255,7 +254,8 @@ class DirectorHookTests(unittest.IsolatedAsyncioTestCase):
         session=Session(); hook=NightCaseDirectorHook(session,template_hash='b'*64)
         hook._events=AsyncMock(return_value=stored)
         hook._count=AsyncMock(return_value=0)
-        hook._assignment=AsyncMock(return_value=(0,None,'authored'))
+        assigned=patch('application.night_case_director.assigned_binding',AsyncMock(return_value=(0,None,'authored')))
+        assigned.start();self.addCleanup(assigned.stop)
         saved=[]
         async def save(row): saved.append(row);return row
         hook.repo.enqueue_render=save

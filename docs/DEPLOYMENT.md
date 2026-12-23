@@ -281,6 +281,7 @@ EnvironmentFile=-/etc/mqb/night-ai.env
 |---|---|
 | `NIGHT_NARRATOR_ENABLED`, `NIGHT_NARRATOR_EXTERNAL_ALLOWED` | `true`: ведущий включён, серверу можно обращаться в облако |
 | `NIGHT_AI_NARRATION_WORKER` | `true`: партии ставят задания, воркер их выполняет |
+| `NIGHT_TALK_ENABLED` | `true`: живой разговор в «Гостиной» партий «С ИИ»; нужна миграция 0057 |
 | `NIGHT_AI_MANIFEST_PATH` | полный путь к `config/night_ai_manifest.json`: разрешённые модели и компании |
 | `NIGHT_AI_ENVIRONMENT_ID` | `mqb-rehearsal`, как в манифесте |
 | `NIGHT_AI_DEPLOYMENT_ID` | одно и то же слово во всех трёх службах |

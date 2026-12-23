@@ -1,0 +1,296 @@
+'use strict';
+// Live talk in «Гостиная» (NIGHT_CASE_OWNER_DIRECTION §11): people write anything, the host and the heroes of the game answer.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {find, settle, controller, VIEWER} = require('./night_case_harness.cjs');
+
+const BOOT = {enabled: true, cases: [], viewer_account_id: VIEWER, capabilities: {free_intent: true, ai_narrator: true}};
+const at = minute => `2026-11-16T09:${String(minute).padStart(2, '0')}:00Z`;
+function state() {
+    return {game_id: 'game', mode: 'night_case', server_now: at(50), runtime_status: 'running',
+        public: {clock: {window_idx: 5, window_seq: 5, phase: 'investigation', timezone: 'UTC'}, locations: [{id: 'library', name: 'Библиотека', body: {text: 'Пахнет бумагой.'}}],
+            players: [{account_id: VIEWER, character_id: 'gardener', name: 'Гость', status: 'active'}, {account_id: 'a1', character_id: 'maid', name: 'Кира', status: 'active'}],
+            npcs: [], observations: [{observation_id: 'key', kind: 'proof', title: 'Ключ от будки'}], board: [{id: 'b1', owner_account_id: 'a1', kind: 'proof', observation_id: 'key'}],
+            looks: {gardener: {title: 'Садовник'}, maid: {title: 'Горничная', gender: 'f'}, watchman: {title: 'Сторож', title_forms: {dat: 'сторожу'}}, priest: {title: 'Пастор'}}},
+        self: {account_id: VIEWER, actor_seq: 0, status: 'active', location: 'library', character_id: 'gardener', ap: 3, role: {title: 'Садовник'}, observations: [], communication: {remaining: 4}},
+        menu: [{kind: 'form', command_kind: 'say', channel: 'square', label: 'Всем'},
+            {kind: 'choice', label: 'Осмотреть полки', quote: {kind: 'act', params: {action_id: 'shelves'}, selection_id: 'sel-shelves', cost: 1}}]};
+}
+const line = (id, minute, extra) => ({id, voice: 'player', character_id: 'gardener', to: 'all', reply_to: null, window_idx: 5, at: at(minute), mine: false, state: 'said', text: '', shown: null, act: false, ...extra});
+
+// A table with a host: what the server holds, and what the page asked of it.
+function table({lines = [], data = state(), hook = null, ai = {status: 'ai', epoch: 1, own_words: true}, options = {}, enabled = true, older = false, archive = []} = {}) {
+    const room = {lines: [...lines], can_write: true, voices: ['watchman', 'priest'], older, posts: [], fail: null, reply: null, data};
+    const page = () => ({enabled: true, changed: true, rev: JSON.stringify(room.lines.map(row => [row.id, row.state])), voices: room.voices, can_write: room.can_write, lines: room.lines.map(row => ({...row})), older: room.older});
+    const fixture = controller(data, (url, init) => {
+        const own = hook?.(url, init);
+        if (own !== undefined) return own;
+        if (url.endsWith('/ai')) return ai;
+        if (!url.includes('/talk')) return undefined;
+        if (!enabled) return {enabled: false};
+        if (init.method === 'POST') {
+            if (room.fail) { const error = Object.assign(new Error(), room.fail); room.fail = null; room.posts.push(init.body); throw error; }
+            room.posts.push(init.body);
+            if (!room.lines.some(row => row.command === init.body.command_id)) {
+                const to = init.body.to || 'all', id = `p${room.lines.length}`;
+                room.lines.push({...line(id, 20 + room.lines.length, {mine: true, to, text: init.body.text, shown: init.body.shown ? {id: init.body.shown, title: 'Ключ от будки'} : null}), command: init.body.command_id});
+                if (to !== 'all') room.lines.push(line(`r${room.lines.length}`, 21 + room.lines.length, {voice: to === 'host' ? 'host' : 'hero', character_id: to === 'host' ? null : to, reply_to: id, state: 'waits', text: null}));
+            }
+            return page();
+        }
+        if (url.includes('before=')) { room.older = false; return {...page(), lines: archive, older: false}; }
+        const now = page();
+        return url.includes(`seen=${encodeURIComponent(now.rev)}`) ? {enabled: true, rev: now.rev, changed: false} : now;
+    }, {bootstrap: BOOT, ...options});
+    const answer = extra => Object.assign(room.lines.findLast(row => row.state === 'waits'), {state: 'said', ...extra});
+    const tick = async () => { for (const fn of [...fixture.intervals]) await fn(); await settle(); };
+    return {...fixture, room, answer, tick};
+}
+const button = (host, label) => find(host, node => node.tagName === 'button' && node.textContent.trim() === label);
+const chip = (host, label) => find(host, node => node.className === 'ncase-to-chip' && node.textContent.trim() === label);
+const box = host => find(host, node => node.attrs?.['aria-label'] === 'Реплика за столом');
+const bubble = (host, id) => find(host, node => node.dataset?.line === id);
+const type = async (host, words) => { const input = box(host); input.value = words; await input.events.input(); };
+
+test('a party with a host opens in the common room: first tab, who answers, a free box without a count of lines', async () => {
+    const game = table({lines: [line('o', 1, {voice: 'host', character_id: null, text: 'Утро. Кто начнёт?'})]});
+    await settle();
+    const tabs = find(game.host, node => node.attrs?.['aria-label'] === 'Разделы дела');
+    assert.deepEqual(tabs.children.map(node => node.textContent.replace(/\d+$/, '').trim()), ['Гостиная', 'Место', 'Улики', 'Досье']);
+    assert.equal(tabs.children[0].attrs['aria-current'], 'page');
+    assert.match(bubble(game.host, 'o').textContent, /Ведущий ИИ\s+Утро\. Кто начнёт\?/);
+    assert.deepEqual(['Всем', 'Ведущий', 'Сторож', 'Пастор'].map(label => chip(game.host, label).attrs['aria-pressed']), ['true', 'false', 'false', 'false']);
+    assert.ok(box(game.host));
+    assert.doesNotMatch(game.host.textContent, /осталось \d+ реплик/);
+    game.handle.close(); assert.equal(game.intervals.size, 0);
+});
+
+test('the final hearing and a stopped table keep «Место» first: a decision waits there', async () => {
+    for (const phase of ['final_hearing', 'frozen']) {
+        const data = state(); data.public.clock.phase = phase;
+        const game = table({data}); await settle();
+        assert.equal(box(game.host), undefined, phase);
+        game.handle.close();
+    }
+});
+
+test('the room says how many actions are left', async () => {
+    const game = table(); await settle();
+    assert.match(game.host.textContent, /Слышат все за столом · у тебя 3 действия/);
+    game.handle.close();
+});
+
+test('a party without a host keeps the old table, and the server is asked about the talk once', async () => {
+    const game = table({enabled: false});
+    await settle(); await game.tick(); await game.tick();
+    assert.match(game.host.textContent, /Осмотреть полки/, 'lands on «Место»');
+    assert.equal(game.calls.filter(call => call.url.includes('/talk')).length, 1);
+    await button(game.host, 'Гостиная').click(); await settle();
+    assert.match(game.host.textContent, /осталось 4 реплики/);
+    game.handle.close();
+});
+
+test('a hero is asked in the player\'s own words, thinks, answers in place; the addressee stays chosen', async () => {
+    const game = table(); await settle();
+    await chip(game.host, 'Сторож').click();
+    await type(game.host, 'Что ты видел ночью?');
+    await button(game.host, 'Сказать').click(); await settle();
+    assert.deepEqual({...game.room.posts[0], command_id: ''}, {command_id: '', text: 'Что ты видел ночью?', to: 'watchman', shown: null});
+    assert.match(bubble(game.host, 'p0').textContent, /→ сторожу/);
+    assert.match(bubble(game.host, 'r1').textContent, /Сторож ведёт игра\s+Думает…/);
+    assert.equal(box(game.host).value, '', 'the box is free for the next line');
+    game.answer({text: 'Снег видел. И фонарь у причала.'});
+    await game.tick();
+    assert.match(bubble(game.host, 'r1').textContent, /Снег видел\. И фонарь у причала\./);
+    assert.equal(chip(game.host, 'Сторож').attrs['aria-pressed'], 'true');
+    game.handle.close();
+});
+
+test('a call by name in a line to everyone goes without an addressee: the server hears whom it is for', async () => {
+    const game = table(); await settle();
+    await type(game.host, 'Сторож, ты спишь?'); await button(game.host, 'Сказать').click(); await settle();
+    assert.equal(game.room.posts[0].to, null);
+    game.handle.close();
+});
+
+test('lines read while the player types leave the box and its draft alone', async () => {
+    const game = table(); await settle();
+    await type(game.host, 'Недописанная мы');
+    const input = box(game.host);
+    game.doc.activeElement = Object.assign(input, {tagName: 'TEXTAREA'});
+    game.room.lines.push(line('k', 40, {character_id: 'maid', text: 'А я нашла ключ!'}));
+    await game.tick();
+    assert.match(game.host.textContent, /А я нашла ключ!/);
+    assert.equal(box(game.host), input, 'the very same node: the keyboard does not close');
+    assert.equal(input.value, 'Недописанная мы');
+    // A new window redraws the page, and the draft is still there.
+    game.room.data.public.clock = {...game.room.data.public.clock, window_seq: 6, window_idx: 6};
+    const focused = []; input.selectionStart = input.selectionEnd = 4;
+    Object.getPrototypeOf(input).focus = function () { focused.push(this); };
+    await game.tick();
+    assert.notEqual(box(game.host), input);
+    assert.equal(box(game.host).value, 'Недописанная мы');
+    assert.deepEqual(focused, [box(game.host)], 'and the player goes on typing');
+    delete Object.getPrototypeOf(input).focus;
+    game.handle.close();
+});
+
+test('a lost answer keeps the line and repeats the same command; a changed line is a new one', async () => {
+    const game = table(); await settle();
+    await type(game.host, 'Слышите?');
+    game.room.fail = {network: true};
+    await button(game.host, 'Сказать').click(); await settle();
+    assert.match(game.host.textContent, /Не отправилось: нет связи/);
+    assert.equal(box(game.host).value, 'Слышите?');
+    await button(game.host, 'Сказать').click(); await settle();
+    assert.equal(game.room.posts[0].command_id, game.room.posts[1].command_id);
+    assert.doesNotMatch(game.host.textContent, /Не отправилось/);
+    game.room.fail = {status: 429, code: 'rate_limited'};
+    await type(game.host, 'Ещё'); await button(game.host, 'Сказать').click(); await settle();
+    assert.match(game.host.textContent, /Не так быстро/);
+    await type(game.host, 'Ещё раз'); await button(game.host, 'Сказать').click(); await settle();
+    assert.notEqual(game.room.posts[2].command_id, game.room.posts[3].command_id);
+    game.handle.close();
+});
+
+test('only a clue from the board is shown, and only to a hero', async () => {
+    const game = table(); await settle();
+    assert.equal(button(game.host, 'Показать улику с доски'), undefined, 'everyone has seen the board already');
+    await chip(game.host, 'Пастор').click();
+    await button(game.host, 'Показать улику с доски').click(); await settle();
+    const tile = find(game.host, node => node.className === 'ncase-evi-tile' && /Ключ от будки/.test(node.textContent));
+    await tile.click(); await settle();
+    assert.match(game.host.textContent, /Показываешь: «Ключ от будки»/);
+    await type(game.host, 'Узнаёте?'); await button(game.host, 'Сказать').click(); await settle();
+    assert.equal(game.room.posts[0].shown, 'key');
+    assert.match(bubble(game.host, 'p0').textContent, /Показывает: «Ключ от будки»/);
+    assert.doesNotMatch(game.host.textContent, /Показываешь/, 'one clue goes with one line');
+    game.handle.close();
+});
+
+test('a deed told to the host becomes the game\'s own action, spent only after «Подтвердить»', async () => {
+    const intents = [];
+    const game = table({hook: (url, init) => {
+        if (url.endsWith('/intent')) { intents.push(init.body); return {kind: 'proposal', proposal: {proposal_id: 'prop', selection_id: 'sel-shelves', cost: 1}}; }
+    }});
+    await settle();
+    await chip(game.host, 'Ведущий').click();
+    await type(game.host, 'Хочу осмотреть полки'); await button(game.host, 'Сказать').click(); await settle();
+    game.answer({text: 'Полки ждут.', act: true});
+    await game.tick();
+    // Whichever reading brings the answer — the page's own or the quick one of the room — the deed goes on by itself.
+    assert.equal(intents.length, 1);
+    assert.equal(intents[0].text, 'Хочу осмотреть полки');
+    assert.match(game.host.textContent, /Предложенное действие: Осмотреть полки · 1 действие из 3/);
+    assert.equal(game.calls.some(call => call.url.endsWith('/confirm')), false);
+    await button(game.host, 'Подтвердить').click(); await settle();
+    assert.equal(game.calls.filter(call => call.url.endsWith('/confirm')).length, 1);
+    assert.ok(box(game.host), 'and the player is still in the room');
+    await game.tick();
+    assert.equal(button(game.host, 'Подобрать действие'), undefined, 'the deed is done: nothing more to find');
+    assert.equal(intents.length, 1);
+    game.handle.close();
+});
+
+test('a deed waits for a tap while the player is writing the next line', async () => {
+    const intents = [];
+    const game = table({hook: (url, init) => {
+        if (url.endsWith('/intent')) { intents.push(init.body); return {kind: 'proposal', proposal: {proposal_id: 'prop', selection_id: 'sel-shelves', cost: 1}}; }
+    }});
+    await settle();
+    await chip(game.host, 'Ведущий').click();
+    await type(game.host, 'Хочу осмотреть полки'); await button(game.host, 'Сказать').click(); await settle();
+    await type(game.host, 'И ещё скаж');
+    game.answer({text: 'Полки ждут.', act: true});
+    await game.tick();
+    assert.equal(intents.length, 0);
+    assert.equal(box(game.host).value, 'И ещё скаж');
+    await button(game.host, 'Подобрать действие').click(); await settle();
+    assert.equal(intents[0].text, 'Хочу осмотреть полки');
+    assert.match(game.host.textContent, /Предложенное действие: Осмотреть полки/);
+    game.handle.close();
+});
+
+test('a deed done before the page was opened is not asked for again', async () => {
+    const talk = [line('q', 5, {mine: true, to: 'host', text: 'Осмотрю полки'}), line('w', 5, {voice: 'host', character_id: null, reply_to: 'q', text: 'Полки ждут.', act: true})];
+    const own = [{event_id: 'r', kind: 'action_result', window_idx: 5, at: at(6), payload: {body: {text: 'За книгами пусто.'}}}];
+    const done = table({lines: talk, hook: url => url.includes('stream=self') ? {items: own, next_cursor: null} : undefined}); await settle();
+    assert.equal(button(done.host, 'Подобрать действие'), undefined);
+    done.handle.close();
+    const open = table({lines: talk}); await settle();
+    assert.ok(button(open.host, 'Подобрать действие'));
+    open.handle.close();
+});
+
+test('somebody else\'s deed is not offered to this player', async () => {
+    const game = table({lines: [line('q', 1, {character_id: 'maid', to: 'host', text: 'Иду на кухню'}), line('a', 2, {voice: 'host', character_id: null, reply_to: 'q', text: 'Иди.', act: true})]});
+    await settle();
+    assert.equal(button(game.host, 'Подобрать действие'), undefined);
+    game.handle.close();
+});
+
+test('the questions that count stand under the newest answer of a hero who is near', async () => {
+    const data = state();
+    data.menu.push({kind: 'choice', label: 'Спросить про лодку', npc_character_id: 'watchman', npc_title: 'Сторож', quote: {kind: 'talk', params: {}, selection_id: 'sel-boat', cost: 1}});
+    const mine = extra => line('', 0, {mine: true, to: 'watchman', ...extra}), said = extra => line('', 0, {voice: 'hero', character_id: 'watchman', ...extra});
+    const game = table({data, lines: [mine({id: 'q1', at: at(1), text: 'Эй'}), said({id: 'a1', at: at(2), reply_to: 'q1', text: 'Чего?'}), mine({id: 'q2', at: at(3), text: 'Лодка?'}), said({id: 'a2', at: at(4), reply_to: 'q2', text: 'Не знаю.'})]});
+    await settle();
+    assert.doesNotMatch(bubble(game.host, 'a1').textContent, /Расспросить/);
+    await find(bubble(game.host, 'a2'), node => node.tagName === 'button' && /Расспросить по делу · 1 действие/.test(node.textContent)).click(); await settle();
+    assert.match(game.host.textContent, /Спросить про лодку/);
+    assert.ok(button(game.host, 'К месту'), 'the talk of the case has its own screen');
+    game.handle.close();
+});
+
+test('an answer below other lines names its question; silence is told apart from words', async () => {
+    const game = table({lines: [line('q', 1, {mine: true, to: 'priest', text: 'Где вы были?'}), line('x', 2, {character_id: 'maid', text: 'Тише!'}),
+        line('a', 3, {voice: 'hero', character_id: 'priest', reply_to: 'q', state: 'silent', text: 'Пастор перебирает чётки.'})]});
+    await settle();
+    assert.match(bubble(game.host, 'a').textContent, /Тебе: «Где вы были\?»/);
+    assert.ok(find(bubble(game.host, 'a'), node => /ncase-silent/.test(node.className)));
+    game.handle.close();
+});
+
+test('own finds stand among the lines for this player only', async () => {
+    const own = [{event_id: 'r', kind: 'action_result', window_idx: 5, at: at(5), payload: {body: {text: 'За книгами пусто.'}}}, {event_id: 'd', kind: 'afk_notice', window_idx: 5, at: at(6), payload: {window_idx: 4}}];
+    const game = table({hook: url => url.includes('stream=self') ? {items: own, next_cursor: null} : undefined}); await settle();
+    const node = find(game.host, item => item.className === 'ncase-own');
+    assert.match(node.textContent, /Видишь только ты\s+За книгами пусто\./);
+    assert.doesNotMatch(game.host.textContent, /прошло без тебя/);
+    game.handle.close();
+});
+
+test('«Раньше» puts the older lines above, and the next reading keeps them', async () => {
+    const game = table({lines: [line('n', 9, {text: 'Новое'})], older: true, archive: [line('o', 1, {text: 'Старое'})]}); await settle();
+    await button(game.host, 'Раньше').click(); await settle();
+    assert.ok(game.calls.some(call => call.url.endsWith('/talk?before=n')));
+    game.room.lines.push(line('z', 10, {text: 'Свежее'})); await game.tick();
+    const all = game.host.textContent;
+    assert.ok(all.indexOf('Старое') > 0 && all.indexOf('Старое') < all.indexOf('Новое') && all.indexOf('Новое') < all.indexOf('Свежее'));
+    assert.equal(button(game.host, 'Раньше'), undefined);
+    game.handle.close();
+});
+
+test('«Назад» leads to the common room, and what was said meanwhile is counted on its tab', async () => {
+    const stack = [];
+    const nav = {push(entry) { if (!stack.some(item => item.id === entry.id)) stack.push(entry); }, pop(id) { const i = stack.findIndex(item => item.id === id); if (i >= 0) stack.splice(i); }};
+    const game = table({options: {nav}}); await settle();
+    await button(game.host, 'Место').click(); await settle();
+    assert.equal(stack.at(-1).id, 'night-case-section');
+    game.room.lines.push(line('k', 40, {character_id: 'maid', text: 'Идите сюда!'})); await game.tick();
+    const tab = () => find(game.host, node => node.tagName === 'button' && /^Гостиная/.test(node.textContent) );
+    assert.match(find(game.host, node => node.attrs?.['aria-label'] === 'Разделы дела').children[0].textContent, /1/);
+    assert.ok(tab());
+    stack.at(-1).onBack(); await settle();
+    assert.match(game.host.textContent, /Идите сюда!/);
+    game.handle.close();
+});
+
+test('who may not speak reads the room without a box', async () => {
+    const data = state(); data.self.status = 'ghost'; data.menu = [];
+    const game = table({data, lines: [line('k', 1, {character_id: 'maid', text: 'Бедный садовник.'})]});
+    game.room.can_write = false; await settle();
+    assert.match(game.host.textContent, /Бедный садовник\./);
+    assert.equal(box(game.host), undefined);
+    game.handle.close();
+});

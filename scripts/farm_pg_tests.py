@@ -61,7 +61,7 @@ def start(port):
 
 def deal(paths, jobs):
     """Files for every process. The AI host tests stay together: side by side they switch off each other's model."""
-    host = [p for p in paths if Path(p.split('::')[0]).name.startswith(('test_night_ai_', 'test_night_case_ai', 'test_night_case_orchestrator'))]
+    host = [p for p in paths if Path(p.split('::')[0]).name.startswith(('test_night_ai_', 'test_night_case_ai', 'test_night_case_orchestrator', 'test_night_case_talk'))]
     rest = [p for p in paths if p not in host]
     free = jobs - bool(host)
     return [part for part in ([host] + [rest[i::free] for i in range(free)] if free else [paths]) if part]

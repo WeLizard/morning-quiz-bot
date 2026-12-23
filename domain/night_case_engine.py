@@ -9,7 +9,7 @@ import random
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from .night_case_projection import _eligibility, _predicates, _module, _flag, _npc_visible
+from .night_case_projection import _eligibility, _predicates, _module, _flag, npc_visible
 from .night_case_delivery import make_message, dialogue_topic, resolve_dialogue
 from .night_case_personal import story_index, story_predicate, completed_steps, open_offers, original_state, work_progress, record_story, publication
 from .night_case_state import Clock, KernelState, PlayerActor, SystemActor, canonical_hash, event_id_for, parse_command, engine_build_for
@@ -473,7 +473,7 @@ def _personal_act(doc, c, batch, player, action):
         else:
             recipient = next((p for p in doc["players"] if p["character_id"] == original["return_to"]), None)
             npc = next((n for n in doc["npcs"] if n["character_id"] == original["return_to"] and n["origin"] == "authored"), None)
-            success = own and player["location"] == original["return_location"] and (recipient is not None and recipient["status"] in {"active", "fog"} or recipient is None and npc is not None and npc["status"] == "active" and npc["location"] == original["return_location"] and _npc_visible(c, doc, npc))
+            success = own and player["location"] == original["return_location"] and (recipient is not None and recipient["status"] in {"active", "fog"} or recipient is None and npc is not None and npc["status"] == "active" and npc["location"] == original["return_location"] and npc_visible(c, doc, npc))
             if success:
                 event = _event(doc, batch, "story_offer", {"step_id": step["id"], "from_character": player["character_id"], "original_id": original["id"], "return_location": original["return_location"], "body": original["offer_body"]}, recipient["account_id"] if recipient else account)
                 offer = {"kind": "return_offered", "step_id": step["id"], "account_id": account, "offer_event_id": event["event_id"], "recipient_account_id": recipient["account_id"] if recipient else None}
@@ -486,7 +486,7 @@ def _personal_act(doc, c, batch, player, action):
     elif kind == "issue_commitment":
         commitment = next(x for x in tasks["commitments"] if x["id"] == op["commitment"])
         npc = next(n for n in doc["npcs"] if n["character_id"] == commitment["issuer"])
-        success = npc["status"] == "active" and npc["origin"] == "authored" and npc["location"] == player["location"] and _npc_visible(c, doc, npc)
+        success = npc["status"] == "active" and npc["origin"] == "authored" and npc["location"] == player["location"] and npc_visible(c, doc, npc)
     elif kind == "deliver_card":
         target = op["recipient"]
         if target is None:

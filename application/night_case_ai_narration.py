@@ -17,6 +17,7 @@ from uuid import uuid4
 from sqlalchemy import case, exists, select
 
 from application.night_case_ai_dispatch import WorkerPrincipal
+from application.night_case_talk import TALK_KIND
 from storage.models import NightRenderJob, NightRendering
 from storage.night_ai_dispatch import DispatchSource
 from storage.night_ai_models import NightAIJobBinding
@@ -24,7 +25,8 @@ from storage.night_ai_models import NightAIJobBinding
 logger = logging.getLogger(__name__)
 OPEN_STATUSES = ('pending', 'retry')
 # One request at a time per party: a hero's answer must not queue behind the recaps of the whole table.
-URGENCY = {'npc_reply': 0, 'scene_narration': 1, 'window_digest': 2, 'story_offer': 3}
+URGENCY = {TALK_KIND: 0, 'npc_reply': 1, 'scene_narration': 2, 'window_digest': 3, 'story_offer': 4}
+TALK_POLL = 0.5   # seconds: a player who spoke to a hero looks at the screen and waits
 
 
 def _utc_now():
@@ -32,12 +34,13 @@ def _utc_now():
 
 
 class NightAINarrationWorker:
-    def __init__(self, database, dispatcher, *, clock=_utc_now, owner=None, batch_size=8):
+    def __init__(self, database, dispatcher, *, clock=_utc_now, owner=None, batch_size=8, talk=False):
         if type(batch_size) is not int or not 1 <= batch_size <= 20:
             raise ValueError('invalid_narration_batch')
         self.database, self.dispatcher, self.clock, self.batch_size = database, dispatcher, clock, batch_size
         self.owner = owner or 'night-narrator-' + uuid4().hex
         self.actor = WorkerPrincipal(self.owner)
+        self.talk = talk   # look for a waiting reply between the passes
 
     async def due_jobs(self, now):
         """Open AI-assigned jobs without a committed rendering: what a player is waiting for first, then by expiry."""
@@ -88,7 +91,26 @@ class NightAINarrationWorker:
                 raise
             except Exception as error:
                 logger.warning('Night narration pass failed (%s); will retry after the interval', type(error).__name__)
+            await self._rest(stopping, interval)
+
+    async def someone_waits(self) -> bool:
+        async with self.database.transaction() as session:
+            return await session.scalar(select(exists().where(NightRenderJob.kind == TALK_KIND, NightRenderJob.status == 'pending',
+                                                              NightRenderJob.expires_at > self.clock()))) is True
+
+    async def _rest(self, stopping, interval):
+        """Until the next pass; a word to the host or a hero wakes the narrator at once."""
+        left = interval
+        while left > 0:
+            step = min(left, TALK_POLL) if self.talk else left
             try:
-                await asyncio.wait_for(stopping.wait(), timeout=interval)
+                return await asyncio.wait_for(stopping.wait(), timeout=step)
             except TimeoutError:
-                pass
+                left -= step
+            try:
+                if self.talk and left > 0 and await self.someone_waits():
+                    return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                return   # the pass itself reports a database that is out of reach

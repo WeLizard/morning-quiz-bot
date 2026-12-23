@@ -48,9 +48,10 @@ async def main():
     settings = NightCaseSettings.from_env()
     db = Database(DatabaseSettings.from_env())
     wiring = stand.narrator_wiring()
-    factory = NightCaseServiceFactory(settings, clock=stand.vnow, director_template_hash=wiring.director_template_hash if wiring else None)
+    factory = NightCaseServiceFactory(settings, clock=stand.vnow, director_template_hash=wiring.director_template_hash if wiring else None,
+                                    talk=bool(wiring and wiring.talk_enabled))
     processor = GameDeadlineProcessor(db, night_case_worker=NightCaseDeadlineWorker(db, settings, service_factory=factory, clock=stand.vnow))
-    narration = NightAINarrationWorker(db, wiring.dispatcher(db, factory), clock=stand.vnow) if wiring else None
+    narration = NightAINarrationWorker(db, wiring.dispatcher(db, factory), clock=stand.vnow, talk=wiring.talk_enabled) if wiring else None
     count = 0
     try:
         while True:
@@ -68,7 +69,8 @@ async def main():
                 log.exception('pass failed')
             count += 1
             stand.PASSES_FILE.write_text(str(count), encoding='utf-8')
-            await asyncio.sleep(1.5)
+            waits = narration is not None and wiring.talk_enabled and await narration.someone_waits()
+            await asyncio.sleep(.3 if waits else 1.5)
     finally:
         await db.dispose()
 

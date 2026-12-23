@@ -15,7 +15,7 @@ from alembic.operations import Operations
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
-from application.night_case_director import NightCaseDirectorHook
+from application.night_case_director import NightCaseDirectorHook, assigned_binding
 from application.night_case import _director_command_summary
 from domain.night_case_engine import _initialize, step
 from domain.night_case_state import PlayerActor, SystemActor, event_scope, rules_snapshot
@@ -268,7 +268,7 @@ class DirectorPostgresTests(unittest.IsolatedAsyncioTestCase):
                 current_binding_id=binding,updated_at=NOW))
             await self.insert_events(s,self.transition)
             hook=NightCaseDirectorHook(s,template_hash='a'*64)
-            self.assertEqual(await hook._assignment(self.context(self.transition),'public'),(1,binding,None))
+            self.assertEqual(await assigned_binding(s,self.game,'public',NOW),(1,binding,None))
             await hook(self.context(self.transition),self.transition)
         async with self.sessions() as s:
             rows=list((await s.scalars(select(NightAIJobBinding).where(NightAIJobBinding.game_id==self.game))).all())

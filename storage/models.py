@@ -1151,7 +1151,10 @@ class NightRenderJob(Base):
     lease_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     retry_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     sanitized_error: Mapped[Optional[str]] = mapped_column(String(64))
-    __table_args__ = (UniqueConstraint('game_id','cause_id','kind','audience_key','knowledge_revision','template_version', name='uq_night_render_cause'),)
+    __table_args__ = (
+        UniqueConstraint('game_id','cause_id','kind','audience_key','knowledge_revision','template_version', name='uq_night_render_cause'),
+        Index('ix_night_render_jobs_open', 'kind', 'expires_at', postgresql_where=sql_text("status IN ('pending','retry')")),
+    )
 
 
 class NightRendering(Base):
@@ -1165,6 +1168,45 @@ class NightRendering(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     first_shown_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     __table_args__ = (CheckConstraint("source IN ('authored','ai') AND length(text) <= 4000", name='ck_night_rendering_source'),)
+
+
+class NightTalkLine(Base):
+    """A line of the live talk: a player's words, or a reply of the host or a hero whose text is its rendering.
+
+    Talk is not a move: it is never part of the sealed case state and proves nothing."""
+    __tablename__ = 'night_talk_lines'
+    game_id: Mapped[str] = mapped_column(String(64), ForeignKey('games.id', ondelete='RESTRICT'), primary_key=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    seq: Mapped[int] = mapped_column(BigInteger, nullable=False)   # order at the table, given under the game row lock
+    voice: Mapped[str] = mapped_column(String(8), nullable=False)
+    character_id: Mapped[Optional[str]] = mapped_column(String(96))
+    addressee: Mapped[str] = mapped_column(String(96), nullable=False)   # 'all', 'host' or a character
+    reply_to: Mapped[Optional[str]] = mapped_column(String(64))
+    window_idx: Mapped[int] = mapped_column(Integer, nullable=False)
+    sender_account_id: Mapped[Optional[UUID]] = mapped_column(Uuid, ForeignKey('accounts.id', ondelete='RESTRICT'))
+    command_id: Mapped[Optional[str]] = mapped_column(String(128))
+    text: Mapped[Optional[str]] = mapped_column(Text)
+    fingerprint: Mapped[Optional[str]] = mapped_column(String(64))
+    shown_observation: Mapped[Optional[str]] = mapped_column(String(96))
+    job_id: Mapped[Optional[str]] = mapped_column(String(96), ForeignKey('night_render_jobs.job_id', ondelete='RESTRICT'))
+    # What the model is asked for this reply: written once, when the word is given, and the same for every retry.
+    request: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB(none_as_null=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        UniqueConstraint('game_id','seq', name='uq_night_talk_seq'),
+        UniqueConstraint('game_id','sender_account_id','command_id', name='uq_night_talk_command'),
+        UniqueConstraint('job_id', name='uq_night_talk_job'),
+        CheckConstraint('seq >= 1', name='ck_night_talk_seq'),
+        CheckConstraint(
+            "(voice = 'player' AND sender_account_id IS NOT NULL AND command_id IS NOT NULL AND fingerprint IS NOT NULL "
+            "AND text IS NOT NULL AND character_id IS NOT NULL AND job_id IS NULL AND reply_to IS NULL AND request IS NULL) OR "
+            "(voice IN ('hero','host') AND sender_account_id IS NULL AND command_id IS NULL AND fingerprint IS NULL "
+            "AND text IS NULL AND shown_observation IS NULL AND job_id IS NOT NULL "
+            "AND (voice = 'hero') = (character_id IS NOT NULL))", name='ck_night_talk_voice'),
+        CheckConstraint('text IS NULL OR (length(text) BETWEEN 1 AND 500 AND octet_length(text) <= 2048)', name='ck_night_talk_text'),
+        CheckConstraint('request IS NULL OR octet_length(request::text) <= 65536', name='ck_night_talk_request'),
+        Index('ix_night_talk_lines_game_time', 'game_id', 'created_at'),
+    )
 
 
 class NightIntentProposal(Base):

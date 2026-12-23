@@ -373,6 +373,30 @@ class NightApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(NightCaseError) as refused: await self.lobby()
         self.assertEqual(refused.exception.code,'case_unavailable')
 
+    async def test_a_newer_validator_does_not_block_the_owners_acceptance(self):
+        """The same case with the same verdict is accepted though the validator now names more checks."""
+        from application.night_case import FrozenCaseRef,NightCaseError,NightCaseRegistry
+        from domain.night_case_format import canonical_content_hash
+        from storage.models import NightCase
+        doc=json.loads(json.dumps(self.doc)); doc['meta']['id']='recheck_'+uuid4().hex[:22]
+        ref=FrozenCaseRef(doc['meta']['id'],doc['meta']['version'],canonical_content_hash(doc))
+        self.registry=NightCaseRegistry(frozenset({ref}),self.registry.allowed_timezones,self.registry.cursor_secret)
+        first={'scope':'structure','scope_passed':True,'checks':{'structure':'passed'}}
+        async def register(report,admission):
+            async with self.db.transaction() as session:
+                await self.service(session).register_case(operator=self.operator,content=doc,validation_report=report,admission=admission)
+        async def stored():
+            async with self.db.transaction() as session:
+                row=await session.get(NightCase,(ref.case_id,ref.case_version))
+                return row.admission,row.validation_report
+        await register(first,'rehearsal')
+        for changed in ({'scope_passed':False},{'scope':'smoke'}):
+            with self.assertRaises(NightCaseError) as refused: await register({**first,**changed},'registered')
+            self.assertEqual(refused.exception.code,'command_conflict')
+        self.assertEqual(await stored(),('rehearsal',first))
+        await register({**first,'checks':{'structure':'passed','seats':'not_checked'}},'registered')
+        self.assertEqual(await stored(),('registered',first))  # accepted, and the first report is kept as it was
+
     async def test_account_uuid_moderation_audit_and_admin_without_account(self):
         from application.night_case import OperatorPrincipal
         from storage.admin_actions import AdminActions,AdminConflict

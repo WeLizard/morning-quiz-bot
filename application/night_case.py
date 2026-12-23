@@ -524,12 +524,11 @@ class NightCaseApplicationService:
         if admission=='rehearsal' and ref not in self.registry.allowed_cases: raise NightCaseError('case_unavailable')
         existing=await self.repo.get_case(ref.case_id,ref.case_version)
         if existing:
-            # A repeat registration without art keeps whatever pack the first one found.
-            stored=existing.validation_report
-            if requested is not validation_report and type(stored) is dict:
-                stored={k:v for k,v in stored.items() if k!='art'}
-                validation_report=requested
-            if existing.content_hash!=ref.content_hash or canonical_json(stored)!=canonical_json(validation_report):
+            # The first report stays. A repeat registration without art keeps whatever pack the first one found, and
+            # the list of checks is the validator's own: a newer validator names more of them for the same case.
+            ignored={'checks'} if requested is validation_report else {'checks','art'}
+            def verdict(report): return canonical_json({k:v for k,v in report.items() if k not in ignored})
+            if existing.content_hash!=ref.content_hash or verdict(existing.validation_report)!=verdict(requested):
                 raise NightCaseError('command_conflict')
             # The owner accepted a rehearsed case: same content, a higher admission. Nothing here ever lowers it.
             if admission=='registered' and existing.admission=='rehearsal': existing.admission=admission

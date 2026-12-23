@@ -9,12 +9,58 @@ from __future__ import annotations
 import copy
 import random
 import re
+import unicodedata
 from typing import Any
 
 TITLE_CASES = ("gen", "dat", "acc", "ins", "prep")
 SELF = "@self"
 _TOKEN = re.compile(r"\{([^{}]*)\}")
+_LETTERS = re.compile(r"[^\W\d_]+")
+_RUSSIAN = re.compile(r"[А-Яа-яЁё]+")
 _SENTENCE_START = re.compile(r"(^\s*|[.!?…]\s+|\n\s*|[«„]\s*)$")
+
+
+def foreign_letters(text: str, known) -> bool:
+    """A model slips into another language, sometimes inside a word: «не dobrаться». Such a line is never shown.
+
+    A whole word of another alphabet may only repeat one that the request already has; a mixed word never may."""
+    slips = {run.casefold() for run in _LETTERS.findall(unicodedata.normalize("NFC", text)) if not _RUSSIAN.fullmatch(run)}
+    if any(_RUSSIAN.search(run) for run in slips):
+        return True
+    return bool(slips) and not slips <= {run.casefold() for said in known for run in _LETTERS.findall(said)}
+
+
+_CARDINAL = {form: hour % 12 for hour, forms in enumerate((
+    "два двух двум", "три трех трем", "четыре четырех четырем", "пять пяти", "шесть шести", "семь семи", "восемь восьми",
+    "девять девяти", "десять десяти", "одиннадцать одиннадцати", "двенадцать двенадцати"), 2) for form in forms.split()}
+_ORDINAL = {root + end: hour % 12 for hour, root in enumerate((
+    "перв", "втор", "третье", "четверт", "пят", "шест", "седьм", "восьм", "девят", "десят", "одиннадцат", "двенадцат"), 1)
+    for end in (("го", "м") if root == "третье" else ("ого", "ом"))}
+_HOUR = {**_CARDINAL, **_ORDINAL}
+_ANY, _CARD, _ORD = ("|".join(sorted(words, key=len, reverse=True)) for words in (_HOUR, _CARDINAL, _ORDINAL))
+_AT = r"\b(?:в|во|к|ко|с|со|до|около|после)\s+"
+_TOLD = (rf"{_AT}(?:({_ANY})\s+(?:час(?:а|ов|у|ам)?|ночи|утра|вечера)\b|({_CARD})(?=\s*(?:[.,;:!?…»)—–]|$)))"
+         rf"|\bчас(?:а|ов|ам)\s+{_AT}({_CARD})\b|\b(?:начал|половин)[аеу]\s+({_ORD})\b")
+_HOUR_TOLD = re.compile(_TOLD)
+# A request may name an hour more loosely: «в десять запираю кухню», «в полночь и три часа», «23:40».
+_HOUR_KNOWN = re.compile(rf"{_TOLD}|\bв\s+({_CARD})\b(?!\s+(?:дн|дом|раз|прием))|\b({_CARD})\s+час(?:а|ов)\b")
+_NOON = re.compile(r"\b(?:полноч|полдень|полудн)")
+_DIGITS = re.compile(rf"(?:{_AT}|\bмежду\s+)([01]?[0-9]|2[0-4])\b|\b([01]?[0-9]|2[0-4])(?=:[0-5][0-9]|\s+час)")
+_ONE_O_CLOCK = re.compile(_AT + r"час[ау]?\b")
+
+
+def invented_hours(text: str, known) -> bool:
+    """An hour told in words that the request does not have: «в три часа ночи» is a false clue, like «в 3 часа».
+
+    Hours are compared on a twelve-hour dial, so «в одиннадцать вечера» repeats «23:00»."""
+    fold = lambda value: value.casefold().replace("ё", "е")
+    hours = lambda rule, value: {_HOUR[word] for match in rule.finditer(value) for word in match.groups() if word}
+    text = fold(text)
+    told = hours(_HOUR_TOLD, text) | ({1} if _ONE_O_CLOCK.search(text) else set())
+    for said in map(fold, known if told else ()):
+        told -= hours(_HOUR_KNOWN, said) | {int(a or b) % 12 for a, b in _DIGITS.findall(said)}
+        told -= ({0} if _NOON.search(said) else set()) | ({1} if _ONE_O_CLOCK.search(said) else set())
+    return bool(told)
 
 
 def looks_of(character: dict[str, Any]) -> list[dict[str, Any]]:

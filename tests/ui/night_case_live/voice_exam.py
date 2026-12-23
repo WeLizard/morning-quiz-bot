@@ -13,16 +13,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from application.night_case_ai_probe import TABLE_TALK as CHAT, sample_case, sample_voices, talk_request  # noqa: E402
 from application.night_case_talk import HERO_SYSTEM, HOST_SYSTEM  # noqa: E402
-from domain.night_case_talk import board_notes, check_reply, hero_request, host_request, talk_note  # noqa: E402
-from domain.night_case_text import Renderer  # noqa: E402
+from domain.night_case_talk import check_reply  # noqa: E402
 
-CONTENT = Path(__file__).resolve().parents[3] / 'content' / 'night_city'
-CASE = json.loads((CONTENT / 'manor_lake.case.json').read_text(encoding='utf-8'))
-VOICES = json.loads((CONTENT / 'manor_lake.voices.json').read_text(encoding='utf-8'))
-HEROES = {hero['character']: hero for hero in VOICES['heroes']}
-CHAT = [talk_note('Горничная', 'Мне страшно тут одной ходить.'), talk_note('Адвокат', 'Кто-то из своих, я уверен.'),
-        talk_note('Горничная', 'А сторож ведь один на улице был всю ночь!')]
 # who answers, clues on the board, the line, the clue shown, the talk before it
 QUESTIONS = (
     ('watchman', (), 'Добрый вечер! Не замёрз на обходе?', None, ()),
@@ -50,23 +44,12 @@ QUESTIONS = (
 
 
 def requests():
-    for number, (who, board, words, shown, talk) in enumerate(QUESTIONS, 1):
-        doc = {'sealed': {'variant_id': CASE['variants'][0]['id'], 'looks': {}}, 'npcs': [],
-               'players': [{'character_id': cid, 'name': 'Гость', 'status': 'active', 'account_id': cid} for cid in ('lawyer', 'maid')],
-               'public': {'observations': [], 'chronicle': [], 'board': [{'observation_id': oid} for oid in board]}}
-        line = words and {'who': 'Адвокат', 'sex': 'мужчина', 'text': words}
-        if who in HEROES:
-            yield hero_request(token=f'exam_{number}', case_doc=CASE, doc=doc, hero=HEROES[who], talk=list(talk), line=line,
-                               shown=shown and board_notes(CASE, doc, Renderer(CASE, doc), [shown])[0])
-        else:
-            yield host_request(token=f'exam_{number}', kind=who, case_doc=CASE, doc=doc, voices=VOICES, line=line, talk=list(talk),
-                               opener=VOICES['host']['openers'][0] if who == 'host_opening' else None,
-                               news=shown and board_notes(CASE, doc, Renderer(CASE, doc), [shown])[0])
+    return [talk_request(sample_case(), sample_voices(), f'exam_{number}', *row) for number, row in enumerate(QUESTIONS, 1)]
 
 
 def main():
     action, folder = sys.argv[1], Path(sys.argv[2])
-    rows = list(requests())
+    rows = requests()
     if action == 'build':
         folder.mkdir(parents=True, exist_ok=True)
         (folder / 'questions.json').write_text(json.dumps({'hero_reply': HERO_SYSTEM, 'host_*': HOST_SYSTEM, 'requests': rows},

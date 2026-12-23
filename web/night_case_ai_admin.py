@@ -155,7 +155,7 @@ def make_night_case_ai_admin_router(*, service_factory=None, views_factory=None,
 
     @router.post('/api/admin/night-case/ai/profiles/{profile_id}/probe')
     async def probe_profile(request: Request,profile_id: str):
-        """Three sample stories by this profile, or by a ready model with the key of this profile. Costs three requests."""
+        """Sample stories and lines of talk by this profile, or by a ready model with its key. Costs one request each."""
         authenticated(request,write=True)
         try:
             ident=_uuid(profile_id);value=await body(request,{'ready_model'})

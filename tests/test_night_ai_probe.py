@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from application.night_case_ai_probe import NarratorProbe, sample_case, samples
+from application.night_case_ai_probe import NarratorProbe, sample_case, sample_voices, samples, talk_samples
 from config.night_case_ai import build_profile
 from config.night_case_ai_runtime import load_manifest
 from domain.night_case_director import refusal, strays_from
@@ -35,6 +35,10 @@ class Gateway:
 
 
 def told(payload, **changes):
+    if 'talk' in payload:
+        host = {'wants_action': False} if payload['kind'] != 'hero_reply' else {}
+        return json.dumps({'request_token': payload['request_token'], 'kind': payload['kind'], 'text': 'За окном метёт, и свеча дрожит.',
+                           'used': [], **host, **changes}, ensure_ascii=False)
     text = {'scene_narration': 'Метель замела тропу к лодочному.',
             'npc_reply': '— Обошла дом в одиннадцать, милочка. Ключи под подушкой.',
             'window_digest': 'Ты нашла запасной ключ, а Адвокат показал всем план кладки.'}[payload['kind']]
@@ -88,10 +92,21 @@ class ProbeTests(unittest.TestCase):
         self.assertIn('[слушатель; ', talk); self.assertIn('женщина', talk); self.assertIn('[вопрос слушателя] ', talk)
         self.assertIn('находка слушателя', recap); self.assertIn('на общей доске, от героя: ', recap)
 
+    def test_talk_samples_ask_a_hero_and_the_host_as_the_game_does(self):
+        rows = talk_samples(sample_case(), sample_voices())
+        self.assertEqual({r.kind for r in rows}, {'hero_reply', 'host_reply'})
+        for row in rows:
+            self.assertEqual(row.payload['line']['text'], row.asked)
+            self.assertIn(row.title.split(': ')[1], ('Сторож', 'Ведущий'))
+        self.assertNotIn('ты и держишь хозяина', json.dumps([r.payload for r in rows], ensure_ascii=False))
+
     def test_a_good_model_is_accepted_and_the_key_never_comes_back(self):
         result, gateway = self.run_probe(told)
-        self.assertEqual([r['error'] for r in result['samples']], [None, None, None])
-        self.assertTrue(all(r['text'] and r['original'] and r['usage'] for r in result['samples']))
+        self.assertEqual([r['error'] for r in result['samples']], [None] * 7)
+        self.assertTrue(all(r['text'] and (r['original'] or r['asked']) and r['usage'] for r in result['samples']))
+        self.assertEqual([bool(r['asked']) for r in result['samples']], [False] * 3 + [True] * 4)
+        systems = [b['messages'][0]['content'] for b in gateway.bodies]
+        self.assertEqual(len(set(systems)), 3, 'the story, a hero and the host have their own instructions')
         self.assertEqual(result['model_id'], 'gpt://b1gfolder/deepseek-v4.1-flash')
         self.assertNotIn('sk-trial-key', json.dumps(result))
         self.assertTrue(all(b['reasoning_effort'] == 'none' and 'provider' not in b for b in gateway.bodies))
@@ -100,7 +115,7 @@ class ProbeTests(unittest.TestCase):
 
     def test_a_rejected_answer_is_shown_with_its_reason(self):
         invented, _ = self.run_probe(lambda p: told(p, text='Ночью приехал инспектор Лестрейд.'))
-        self.assertEqual({r['error'] for r in invented['samples']}, {'invented'})
+        self.assertEqual([r['error'] for r in invented['samples']], ['invented'] * 3 + ['reply'] * 4)
         self.assertTrue(all('Лестрейд' in r['text'] for r in invented['samples']))
         prose, _ = self.run_probe(lambda p: 'Просто рассказ без JSON.')
         self.assertEqual({r['error'] for r in prose['samples']}, {'not_json'})
@@ -114,11 +129,12 @@ class InventionGuardTests(unittest.TestCase):
 
     def test_inflected_names_and_known_numbers_pass(self):
         for text in ('В 11 часов ты встретил Агату Карловну.', 'Метель. Дорога к Сортавале закрыта.',
-                     '— Обошла дом, — говорит Экономка. — В 11, как всегда.', 'Она смотрит на Вас строго.'):
+                     '— Обошла дом, — говорит Экономка. — В 11, как всегда.', 'Она смотрит на Вас строго.',
+                     'В одиннадцать вечера она обошла дом.'):
             self.assertFalse(strays_from(text, self.FACTS), text)
 
     def test_inventions_and_slips_are_refused(self):
-        for text in ('В 12 часов пробили часы.', 'Рядом стоял Ватсон.', 'Она молчит 沉默 и ждёт.', 'По [r01] всё ясно.',
+        for text in ('В 12 часов пробили часы.', 'В три часа ночи пробили часы.', 'Рядом стоял Ватсон.', 'Она молчит 沉默 и ждёт.', 'До города не dobrаться.', 'Дом стоит silent и тёмен.', 'По [r01] всё ясно.',
                      'Silence in the house.', 'Смотри r01 и c02.'):
             self.assertTrue(strays_from(text, self.FACTS), text)
         self.assertEqual(refusal('<b>Дом</b> молчит.', self.FACTS), 'markup')

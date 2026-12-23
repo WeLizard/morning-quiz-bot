@@ -24,7 +24,8 @@
         402: 'На счёте провайдера нет денег.', 401: 'Ключ не подошёл.',
         403: 'Провайдер закрыл доступ: ключу не хватает прав, или серверам из нашей страны он отказывает с любым ключом.',
         400: 'Провайдер не принял запрос к этой модели.', 404: 'Модель или поставщик сейчас недоступны.', 429: 'Провайдер просит подождать.',
-        timeout: 'Не ответила за 12 секунд.', invented: 'Есть имя или число, которых нет в деле.',
+        timeout: 'Не ответила за 12 секунд.', invented: 'Есть имя, число или час, которых нет в деле, либо чужие буквы.',
+        reply: 'Такую реплику игра не покажет: чужие буквы, имя, число или час не из дела, признание или слова о нейросети.',
         contract: 'Ответ не по форме.', not_json: 'Ответ не по форме.', markup: 'В тексте разметка или ссылка.',
         characters: 'В тексте недопустимые символы.', disabled: 'Выход в облако запрещён на этом сервере.',
         unsupported_preset: 'Этого провайдера проверить нельзя.', invalid_response: 'Провайдер прислал ошибку вместо ответа.',
@@ -269,7 +270,7 @@
         ])));
     }
 
-    // Trial: three moments of the case told by the model, each next to the authored text.
+    // Trial: moments of the case told by the model next to the authored text, and its answers to lines of the common room.
     function trialResult(name, result, preset) {
         const block = el('section', undefined, 'night-ai-trial');
         block.append(el('h4', name));
@@ -279,9 +280,9 @@
                 row.usage ? `${row.usage.input_tokens} + ${row.usage.output_tokens} токенов` : ''].filter(Boolean).join(' · ');
             const told = el('div'), written = el('div');
             told.append(el('span', 'Модель', 'form-label'), el('p', row.text || '—'));
-            written.append(el('span', 'В деле написано', 'form-label'), el('p', row.original));
+            written.append(el('span', row.asked ? 'Игрок написал' : 'В деле написано', 'form-label'), el('p', row.asked || row.original));
             const pair = el('div', undefined, 'night-ai-pair');
-            pair.append(told, written);
+            pair.append(...(row.asked ? [written, told] : [told, written]));
             block.append(el('h5', row.title), el('p', failed ? `${failed} В партии игрок увидел бы авторский текст.` : `Подходит${spent ? ' · ' + spent : ''}`,
                 failed ? 'night-ai-error' : 'night-ai-note'), pair);
         }

@@ -18,6 +18,7 @@ from .night_case_narrative import (
     build_narrative_job, validate_narrative_result,
 )
 from .night_case_projection import MenuChoice
+from .night_case_text import foreign_letters, invented_hours
 
 
 SCHEMA = 'night-director-view/1'
@@ -456,7 +457,6 @@ def build_frozen_context(source: AuthorizedSource, records, offers, *, case_hash
 
 
 _SERVICE = re.compile(r'(?<![0-9A-Za-zА-Яа-яЁё])[rc][0-9]{2}(?![0-9])|request_token|\bfacts\b')
-_FOREIGN = re.compile(r'[\u0590-\u08ff\u0e00-\u0fff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]')  # a slip into another script
 _CYRILLIC = re.compile(r'[А-Яа-яЁё]')
 _NUMBER = re.compile(r'[0-9]+')
 _CAPITALISED = re.compile(r'(?<![А-Яа-яЁёA-Za-z-])[А-ЯЁA-Z][а-яёa-z]+')
@@ -476,9 +476,9 @@ def strays_from(text, facts) -> bool:
     language or the codec's own marks. Prose can still be wrong; this catches what is certainly invented.
 
     Names are compared by their stem because Russian inflects them; the first word of a sentence is not a name."""
-    if not _CYRILLIC.search(text) or _FOREIGN.search(text) or _SERVICE.search(text): return True
+    if not _CYRILLIC.search(text) or foreign_letters(text,facts) or _SERVICE.search(text): return True
     known=' '.join(facts).lower().replace('ё','е')
-    if not set(_NUMBER.findall(text)) <= set(_NUMBER.findall(known)): return True
+    if not set(_NUMBER.findall(text)) <= set(_NUMBER.findall(known)) or invented_hours(text,facts): return True
     for match in _CAPITALISED.finditer(text):
         before=text[:match.start()].rstrip(' \u00a0')
         if not before or before[-1] in _OPENS_SENTENCE: continue

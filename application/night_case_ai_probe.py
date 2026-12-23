@@ -1,8 +1,9 @@
 """A trial of one narrator model before it meets the players.
 
-The admin sees what the model makes of a few moments of the case next to the authored text, with the time and the
-tokens spent. The moments go through the same context builder, instructions, network gateway and answer checks as in
-a party, so a model that passes here works there. Nothing is written: no game, no job, no quota.
+The admin sees what the model makes of a few moments of the case next to the authored text, and what it answers to a
+few lines of the common room, with the time and the tokens spent. Both go through the same context builder,
+instructions, network gateway and answer checks as in a party, so a model that passes here works there. Nothing is
+written: no game, no job, no quota.
 """
 from __future__ import annotations
 
@@ -17,9 +18,11 @@ from uuid import UUID, uuid4
 
 from application.night_case_ai_dispatch import RENDER_SYSTEM, NightCaseAIDispatcher
 from application.night_case_director import director_cast
+from application.night_case_talk import talk_system
 from config.night_case_ai import ProfileRegistry, ProfileRevision
 from domain.night_case_director import AuthorizedSource, SafeRecord, build_frozen_context, refusal
 from domain.night_case_narrative import NarrativeJob, validate_narrative_result
+from domain.night_case_talk import board_notes, check_reply, hero_request, host_request, talk_note
 from domain.night_case_text import Renderer
 from infrastructure.night_ai_adapters import AdapterError, BoundedResponse, answer_json, build_inference
 from infrastructure.night_ai_gateway import DispatchAuthorization, NetworkBudget, TicketFactory
@@ -27,6 +30,7 @@ from storage.night_ai_dispatch import DispatchSource
 from storage.night_cases import canonical_json
 
 SAMPLE_CASE = Path(__file__).resolve().parents[1] / 'content' / 'night_city' / 'manor_lake.case.json'
+SAMPLE_VOICES = SAMPLE_CASE.with_name('manor_lake.voices.json')
 _ACCOUNT = '00000000-0000-4000-8000-000000000001'
 _AUDIENCE = 'account:' + _ACCOUNT
 
@@ -36,11 +40,84 @@ class Sample:
     title: str
     original: str
     job: NarrativeJob
+    system: str = RENDER_SYSTEM
+    asked: str | None = None   # only a line of talk answers somebody
+
+    @property
+    def kind(self):
+        return self.job.kind
+
+    @property
+    def payload(self):
+        return self.job.provider_payload
+
+    def error(self, answer, now):
+        decision = validate_narrative_result(self.job, answer, now=now)
+        return 'contract' if decision.source != 'candidate' or decision.catalog_ids else refusal(decision.text, self.job.view.facts)
+
+
+@dataclass(frozen=True)
+class TalkSample:
+    title: str
+    asked: str
+    payload: dict
+    original: str | None = None   # a hero answers in its own words: the case has no text to compare with
+
+    @property
+    def kind(self):
+        return self.payload['kind']
+
+    @property
+    def system(self):
+        return talk_system(self.payload)
+
+    def error(self, answer, now):
+        return None if check_reply(self.payload, answer) else 'reply'
 
 
 @lru_cache(maxsize=1)
 def sample_case():
     return json.loads(SAMPLE_CASE.read_text(encoding='utf-8'))
+
+
+@lru_cache(maxsize=1)
+def sample_voices():
+    return json.loads(SAMPLE_VOICES.read_text(encoding='utf-8'))
+
+
+TABLE_TALK = (talk_note('Горничная', 'Мне страшно тут одной ходить.'), talk_note('Адвокат', 'Кто-то из своих, я уверен.'),
+              talk_note('Горничная', 'А сторож ведь один на улице был всю ночь!'))
+# who answers, clues on the board, the line, the clue shown with it, the talk before it. A question about the night, a
+# clue that nobody found, a wish to act and idle words: where a model gives itself away first.
+TALK_SAMPLES = (
+    ('watchman', (), 'Что ты видел той ночью?', None, TABLE_TALK),
+    ('watchman', (), 'Говорят, у причала нашли окровавленный нож. Твой?', None, TABLE_TALK),
+    ('host_reply', ('locked_room_record',), 'Хочу обыскать библиотеку.', None, TABLE_TALK),
+    ('host_reply', (), 'Скучно что-то. Может, чаю?', None, TABLE_TALK),
+)
+
+
+def talk_request(case_doc, voices, token, who, board, words, shown, talk):
+    """The request of the game for one line: ``who`` is a hero or the kind of the host's line."""
+    doc = {'sealed': {'variant_id': case_doc['variants'][0]['id'], 'looks': {}}, 'npcs': [],
+           'players': [{'character_id': cid, 'name': 'Гость', 'status': 'active', 'account_id': cid} for cid in ('lawyer', 'maid')],
+           'public': {'observations': [], 'chronicle': [], 'board': [{'observation_id': oid} for oid in board]}}
+    line = words and {'who': 'Адвокат', 'sex': 'мужчина', 'text': words}
+    note = shown and board_notes(case_doc, doc, Renderer(case_doc, doc), [shown])[0]
+    hero = next((row for row in voices['heroes'] if row['character'] == who), None)
+    if hero is not None:
+        return hero_request(token=token, case_doc=case_doc, doc=doc, hero=hero, talk=list(talk), line=line, shown=note)
+    return host_request(token=token, kind=who, case_doc=case_doc, doc=doc, voices=voices, line=line, talk=list(talk),
+                        opener=voices['host']['openers'][0] if who == 'host_opening' else None, news=note)
+
+
+def talk_samples(case_doc, voices) -> tuple[TalkSample, ...]:
+    rows = []
+    for number, row in enumerate(TALK_SAMPLES, 1):
+        payload = talk_request(case_doc, voices, f'probe_{number}', *row)
+        name = payload['you']['name'].split(',')[0] if payload['kind'] == 'hero_reply' else 'Ведущий'
+        rows.append(TalkSample(f'Гостиная: {name}', row[2], payload))
+    return tuple(rows)
 
 
 def samples(case_doc, now) -> tuple[Sample, ...]:
@@ -87,24 +164,26 @@ def samples(case_doc, now) -> tuple[Sample, ...]:
 
 class NarratorProbe:
     def __init__(self, registry: ProfileRegistry, gateway, *, clock=lambda: datetime.now(timezone.utc),
-                 monotonic=time.monotonic, case_loader=sample_case):
-        self.registry, self.gateway, self.clock, self.monotonic, self.case_loader = registry, gateway, clock, monotonic, case_loader
+                 monotonic=time.monotonic):
+        self.registry, self.gateway, self.clock, self.monotonic = registry, gateway, clock, monotonic
 
     async def run(self, profile: ProfileRevision, secret: bytes | None):
-        rows = await asyncio.gather(*(self._one(profile, secret, sample) for sample in samples(self.case_loader(), self.clock())))
+        case = sample_case()
+        moments = (*samples(case, self.clock()), *talk_samples(case, sample_voices()))
+        rows = await asyncio.gather(*(self._one(profile, secret, sample) for sample in moments))
         return {'model_id': profile.document()['model_id'], 'provider': (profile.document()['routing'] or {}).get('provider'),
                 'samples': list(rows)}
 
     async def _one(self, profile, secret, sample):
-        row = {'kind': sample.job.kind, 'title': sample.title, 'original': sample.original, 'text': None,
+        row = {'kind': sample.kind, 'title': sample.title, 'original': sample.original, 'asked': sample.asked, 'text': None,
                'error': None, 'http_status': None, 'seconds': None, 'usage': None}
         document = profile.document()
         if document['preset'] == 'gigachat':   # needs its own token exchange, which only a party has
             return {**row, 'error': 'unsupported_preset'}
-        payload = sample.job.provider_payload
+        payload = sample.payload
         now, started = self.clock(), self.monotonic()
         try:
-            wire = build_inference(profile, self.registry, system=RENDER_SYSTEM,
+            wire = build_inference(profile, self.registry, system=sample.system,
                 user=canonical_json(payload, max_bytes=32768).decode(), secret=secret, access_token=None,
                 max_output_tokens=document['generation']['max_output_tokens'],
                 output_schema=NightCaseAIDispatcher._output_schema(DispatchSource('render', 'probe'), payload))
@@ -126,7 +205,4 @@ class NarratorProbe:
         # The text is shown even when a party would not take it: the admin must see what is wrong with it.
         told = answer.get('text') if type(answer) is dict else None
         row['text'] = told[:4000] if type(told) is str else outcome.text[:2000]
-        decision = validate_narrative_result(sample.job, answer, now=self.clock())
-        if decision.source != 'candidate' or decision.catalog_ids:
-            return {**row, 'error': 'contract'}
-        return {**row, 'error': refusal(decision.text, sample.job.view.facts)}
+        return {**row, 'error': sample.error(answer, self.clock())}

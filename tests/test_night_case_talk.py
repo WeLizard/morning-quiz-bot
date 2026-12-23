@@ -174,6 +174,32 @@ class Answers(unittest.TestCase):
             with self.subTest(text):
                 self.assertIsNone(check_reply(payload, answer(payload, text)))
 
+    def test_letters_of_another_language(self):
+        payload = request()
+        slips = ('Ну, до города не dobrаться.', 'Ну, ice держит.', 'Лёд 沉默, оно так.', 'Ну, лід держит.', 'Κалитка скрипит.')
+        for text in slips:
+            with self.subTest(text):
+                self.assertIsNone(check_reply(payload, answer(payload, text)))
+        payload['line'] = {'who': 'Адвокат', 'text': 'Сторож, что значит слово ice?'}
+        self.assertIsNotNone(check_reply(payload, answer(payload, 'Ну, ice держит.')), 'the player said it first')
+        self.assertIsNone(check_reply(payload, answer(payload, slips[0])))
+
+    def test_an_hour_in_words_must_be_known(self):
+        payload = request('priest')
+        for text in ('В три часа ночи я слышал шаги.', 'Часа в четыре скрипнула дверь.', 'Около пяти утра погас свет.',
+                     'А в третьем часу ночи всё стихло.', 'В час ночи хлопнула дверь.',
+                     'Шаги я слышал в три.', 'В половине пятого стало тихо.'):
+            with self.subTest(text):
+                self.assertIsNone(check_reply(payload, answer(payload, text)))
+        for text in ('Три дня метёт, конца не видно.', 'Часто я молюсь здесь.', 'В трёх словах не расскажешь.', 'Через час стемнеет.',
+                     'Две ночи не сплю.', 'Не с первого раза, а со второго дверь поддалась.', 'Ходил я туда два-три раза.'):
+            with self.subTest(text):
+                self.assertIsNotNone(check_reply(payload, answer(payload, text)))
+        payload['line'] = {'who': 'Адвокат', 'text': 'Вы слышали что-нибудь в 15:00 или около часа?'}
+        for text in ('В три часа? Не слыхал.', 'Около часа я спал.'):
+            with self.subTest(text):
+                self.assertIsNotNone(check_reply(payload, answer(payload, text)))
+
     def test_known_names_and_numbers_pass(self):
         payload = request()
         for text in ('У Агаты Карловны спросите.', 'Мне 55, лёд я знаю.', 'Господь с вами, Адвокат!', 'Я не знаю, кто его запер.',

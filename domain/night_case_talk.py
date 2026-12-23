@@ -10,7 +10,7 @@ import re
 import unicodedata
 from typing import Any
 
-from domain.night_case_text import Renderer
+from domain.night_case_text import Renderer, foreign_letters, invented_hours
 
 SCHEMA = 'night-voices/1'
 HOST = 'host'
@@ -260,20 +260,13 @@ _COMMON = frozenset(_stem(w) for w in (
     'Вы Вас Вам Вами Ваш Ваша Ваше Ваши Вашу Вашего Вашей Вашим Ведущий').split())
 
 
-def _words_known(payload) -> set[str]:
-    found = set()
-
-    def walk(value):
-        if type(value) is str:
-            found.update(_stem(word) for word in _WORD.findall(value))
-        elif type(value) is dict:
-            for child in value.values():
-                walk(child)
-        elif type(value) is list:
-            for child in value:
-                walk(child)
-    walk(payload)
-    return found
+def _said_in(value):
+    """Every text of a request, without the names of its fields."""
+    if type(value) in (str, int):
+        yield str(value)
+    elif type(value) in (dict, list):
+        for child in value.values() if type(value) is dict else value:
+            yield from _said_in(child)
 
 
 def confesses(text: str) -> bool:
@@ -297,15 +290,15 @@ def _speaks_of_machine(payload, text: str) -> bool:
     return False
 
 
-def _numbers(value) -> set[str]:
-    return set(re.findall(r'\d+', str(value)))
+def _numbers(texts) -> set[str]:
+    return {number for text in texts for number in re.findall(r'\d+', text)}
 
 
 def check_reply(payload: dict[str, Any], answer: Any) -> tuple[str, tuple[str, ...], bool] | None:
     """(text, used facts, asks for an action) or None: the line is not shown and the hero stays silent.
 
-    Refused: a foreign shape, markup, talk about the machine, a confession nobody gave the hero, a number or a name
-    that is not in the request. A player would take such a detail for a clue."""
+    Refused: a foreign shape, markup, letters of another language, talk about the machine, a confession nobody gave
+    the hero, a number or a name that is not in the request. A player would take such a detail for a clue."""
     host = payload['kind'] != 'hero_reply'
     fields = {'request_token', 'kind', 'text', 'used'} | ({'wants_action'} if host else set())
     if (type(answer) is not dict or set(answer) != fields or answer['request_token'] != payload['request_token']
@@ -321,9 +314,10 @@ def check_reply(payload: dict[str, Any], answer: Any) -> tuple[str, tuple[str, .
         return None
     if _MARKUP.search(text) or _speaks_of_machine(payload, text) or not host and not admitted and confesses(text):
         return None
-    if _numbers(text) - _numbers({k: v for k, v in payload.items() if k != 'request_token'}):
+    asked = list(_said_in({k: v for k, v in payload.items() if k not in {'request_token', 'kind'}}))
+    if foreign_letters(text, asked) or _numbers([text]) - _numbers(asked) or invented_hours(text, asked):
         return None
-    lexicon = _words_known(payload) | _COMMON
+    lexicon = {_stem(word) for said in asked for word in _WORD.findall(said)} | _COMMON
     for match in _WORD.finditer(text):
         word = match.group(0)
         if word[0].isupper() and not _SENTENCE.search(text[:match.start()]) and _stem(word) not in lexicon:

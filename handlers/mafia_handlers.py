@@ -6,12 +6,13 @@ import math
 import os
 import time
 
-from telegram import InputPollOption, InlineKeyboardButton as Button, InlineKeyboardMarkup, Poll, Update
+from telegram import InputPollOption, InlineKeyboardButton as Button, InlineKeyboardMarkup, Poll, ReplyParameters, Update
 from telegram.error import BadRequest, ChatMigrated, Forbidden, RetryAfter, TelegramError
 from telegram.ext import CallbackQueryHandler, CommandHandler
 
 from application.mafia import MafiaApplicationService
-from modules.mini_app_launch import direct_mafia_link, direct_photo_link, room_open_param, short_name_from_env, startapp_url
+from handlers.night_group_handlers import render_talk
+from modules.mini_app_launch import direct_mafia_link, direct_photo_link, room_url
 from modules.telegram_menu import acknowledge, card
 from storage.repositories import OperationalRepository
 
@@ -67,6 +68,7 @@ NIGHT_GROUP_RESULTS = {
 }
 DELO_HELP = ('Чтобы сюда приходили открытые сводки дела — новые окна, слушания и итог, — хозяин компании пишет '
              '<code>/delo КОД</code> с кодом приглашения компании (в приложении: компания → «Пригласить»). '
+             'В партии с ИИ-ведущим здесь же можно говорить с ведущим и героями: /geroi. '
              'Роли, тайны и письма в группу не попадают. Отключить: <code>/delo стоп</code>.')
 DELO_STOP = {'стоп', 'stop', 'off', 'выкл'}
 
@@ -139,14 +141,6 @@ def render_night_dossier(payload: dict, page: str, *, url: str | None, item_id: 
             for key, name in DOSSIER_PAGES.items()]
     rows = [tabs] + ([[Button('Открыть дело', url=url)]] if url else [])
     return '\n'.join(lines), rows
-
-
-def room_phase_url(bot_username, room_id):
-    """Mini App link that opens one room (``startapp=roomid_<room id>``), or None."""
-    try:
-        return startapp_url(bot_username, room_open_param(room_id), short_name_from_env())
-    except ValueError:
-        return None
 
 
 def render_room_phase(payload: dict, *, url: str | None = None):
@@ -652,7 +646,7 @@ class MafiaHandlers:
         """One private room-phase nudge of a room mafia game."""
         payload = item['payload']
         rendered = render_room_phase(
-            payload, url=room_phase_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
+            payload, url=room_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
 
         async def current(session):
             return await MafiaApplicationService(session).room_phase_is_current(
@@ -664,18 +658,26 @@ class MafiaHandlers:
         from application.night_case_nudges import nudge_is_current
         payload = item['payload']
         rendered = render_night_nudge(
-            payload, url=room_phase_url(getattr(context.bot, 'username', None), payload.get('room_id', '')),
+            payload, url=room_url(getattr(context.bot, 'username', None), payload.get('room_id', '')),
             item_id=item['id'])
         await self._send_private_nudge(context, queue, worker_id, item, rendered,
                                        lambda session: nudge_is_current(session, payload))
 
     async def _deliver_night_group(self, context, queue, worker_id, item):
-        """One open summary in the company's group; a group the bot was removed from is unlinked."""
-        from application.night_case_nudges import summary_is_current
+        """One open summary or one word of the talk in the company's group; a group the bot was removed from is unlinked."""
+        from application.night_case_nudges import TALK_EVENTS, summary_is_current
         from application.room_group import forget_group, move_group
         payload, chat_id = item['payload'], item['chat_id']
-        rendered = render_night_group(
-            payload, url=room_phase_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
+        render = render_talk if payload.get('event') in TALK_EVENTS else render_night_group
+        rendered = render(payload, url=room_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
+
+        async def remember(message):
+            # An answer to this message is a word to the one who speaks in it (application/night_group_talk.py).
+            from datetime import datetime, timezone
+            from application.night_group_talk import sent
+            async with self.database.transaction() as session:
+                await sent(session, chat_id=message.chat_id, message_id=message.message_id, game_id=item['game_id'],
+                           voice=payload.get('voice') or 'host', now=datetime.now(timezone.utc))
 
         async def unlink(_error):
             async with self.database.transaction() as session:
@@ -686,11 +688,11 @@ class MafiaHandlers:
             async with self.database.transaction() as session:
                 await move_group(session, chat_id, error.new_chat_id)
             text, rows = rendered
-            await context.bot.send_message(error.new_chat_id, text, parse_mode='HTML',
-                                           reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+            await remember(await context.bot.send_message(error.new_chat_id, text, parse_mode='HTML',
+                                                          reply_markup=InlineKeyboardMarkup(rows) if rows else None))
         await self._send_private_nudge(context, queue, worker_id, item, rendered,
                                        lambda session: summary_is_current(session, payload, chat_id),
-                                       on_forbidden=unlink, on_migrated=migrated)
+                                       on_forbidden=unlink, on_migrated=migrated, on_sent=remember, reply_to=payload.get('reply_to'))
 
     async def delo(self, update: Update, context):
         """``/delo КОД`` in a group: the company's owner links the group for open case summaries (В11)."""
@@ -732,7 +734,8 @@ class MafiaHandlers:
                                                 chat_title=group.title or '', code=' '.join(args),
                                                 now=datetime.now(timezone.utc), sender_is_admin=admin)
                         reply = (f'Готово: сюда будут приходить открытые сводки компании «{escape(room.title)}» — '
-                                 'новые окна, слушания и итог дела. Роли, тайны и письма сюда не попадают. '
+                                 'новые окна, слушания и итог дела. В партии с ИИ-ведущим здесь же можно говорить '
+                                 'с ведущим и героями: /geroi. Роли, тайны и письма сюда не попадают. '
                                  'Отключить: <code>/delo стоп</code>.')
                 except GroupLinkRefused as refused:
                     reply = escape(refused.message)
@@ -756,7 +759,7 @@ class MafiaHandlers:
             return
         text, rows = render_night_dossier(
             payload, parts[2], item_id=item.id,
-            url=room_phase_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
+            url=room_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
         await acknowledge(query)
         try:
             await query.edit_message_text(text, parse_mode='HTML', reply_markup=InlineKeyboardMarkup(rows))
@@ -766,7 +769,7 @@ class MafiaHandlers:
                 raise
 
     async def _send_private_nudge(self, context, queue, worker_id, item, rendered, is_current, *,
-                                  on_forbidden=None, on_migrated=None):
+                                  on_forbidden=None, on_migrated=None, on_sent=None, reply_to=None):
         """Send one nudge; a stale one or a chat closed to the bot is a quiet skip."""
         stale = rendered is None
         if not stale:
@@ -777,9 +780,10 @@ class MafiaHandlers:
             return
         text, rows = rendered
         try:
-            await context.bot.send_message(
+            message = await context.bot.send_message(
                 item['chat_id'], text, parse_mode='HTML',
                 reply_markup=InlineKeyboardMarkup(rows) if rows else None,
+                **({'reply_parameters': ReplyParameters(reply_to, allow_sending_without_reply=True)} if reply_to else {}),
             )
         except Forbidden as error:
             # The player never opened the bot or blocked it (or the bot left the group): nothing to retry.
@@ -801,6 +805,11 @@ class MafiaHandlers:
             await self._not_delivered(queue, worker_id, item, error)
         else:
             await queue.delivered(item['id'], worker_id, claim_version=item['claim_version'])
+            if on_sent is not None:
+                try:
+                    await on_sent(message)
+                except Exception:   # the message is in the chat already: nothing to repeat
+                    logger.exception('Sent message %s not remembered', item['id'])
 
     async def _deliver_photo_question(self, context, item):
         from application.photo import PhotoApplicationService
@@ -1008,7 +1017,7 @@ class MafiaHandlers:
         for job in job_queue.get_jobs_by_name(name):
             job.schedule_removal()
         return job_queue.run_repeating(
-            self.notification_job, interval=5, first=1, name=name,
+            self.notification_job, interval=2, first=1, name=name,   # somebody in a group waits for a hero's answer
         )
 
     def get_handlers(self):

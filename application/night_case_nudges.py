@@ -15,7 +15,7 @@ twice. The bot delivers them (handlers/mafia_handlers.py) and drops the stale on
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta, time, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -29,6 +29,7 @@ KIND = 'night_case.nudge'
 GROUP_KIND = 'night_case.group'
 EVENTS = frozenset({'start', 'window', 'hearing', 'whisper', 'letter', 'final'})
 GROUP_EVENTS = frozenset({'window', 'hearing', 'final'})
+TALK_EVENTS = frozenset({'say', 'notice'})   # the live talk in the group (application/night_group_talk.py)
 # Account-wide switch in «Профиль → Настройки игр» (domain/account_game_preferences.py); absent means on.
 PREFERENCE = 'night_case_notifications'
 _PLAYING = {'active', 'fog', 'ghost'}
@@ -210,10 +211,14 @@ async def nudge_is_current(session, payload) -> bool:
 
 
 async def summary_is_current(session, payload, chat_id) -> bool:
-    """Delivery-time check of a group summary: the group still serves this company and the fact still stands."""
-    if payload.get('event') not in GROUP_EVENTS or await room_group_chat(session, payload.get('room_id')) != chat_id:
+    """Delivery-time check of a group message: the group still serves this company and the fact still stands.
+
+    A word of the talk is worth hearing only for a while: ``until`` is written when it is queued."""
+    if await room_group_chat(session, payload.get('room_id')) != chat_id:
         return False
-    return await _fact_is_current(session, payload)
+    if payload.get('event') in TALK_EVENTS:
+        return datetime.fromisoformat(payload['until']) > datetime.now(timezone.utc)
+    return payload.get('event') in GROUP_EVENTS and await _fact_is_current(session, payload)
 
 
 async def _fact_is_current(session, payload) -> bool:

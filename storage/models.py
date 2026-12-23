@@ -1209,6 +1209,38 @@ class NightTalkLine(Base):
     )
 
 
+class NightTalkTable(Base):
+    """Who answers in the live talk of a running party, for those who cannot read the case: the Telegram adapter."""
+    __tablename__ = 'night_talk_tables'
+    game_id: Mapped[str] = mapped_column(String(64), ForeignKey('games.id', ondelete='CASCADE'), primary_key=True)
+    voices: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)   # [{id, title, called: [word]}], the host first
+    quiet: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)   # {timezone, quiet_start, quiet_end} of the party's rules
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class NightGroupMessage(Base):
+    """A Telegram group message that belongs to the talk: ours (whom a reply to it calls) or a player's word to the game.
+
+    Nothing else said in the group is ever written here. The player's text and id leave the row once the game has heard it."""
+    __tablename__ = 'night_group_messages'
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    message_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    game_id: Mapped[str] = mapped_column(String(64), ForeignKey('games.id', ondelete='CASCADE'), nullable=False)
+    status: Mapped[str] = mapped_column(String(8), nullable=False)   # ours; new — not heard yet, done — heard or refused
+    voice: Mapped[str] = mapped_column(String(96), nullable=False)   # 'host' or a character: whom it calls
+    line_id: Mapped[Optional[str]] = mapped_column(String(64))   # the player's line in the talk
+    user_id: Mapped[Optional[int]] = mapped_column(BigInteger)
+    text: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        CheckConstraint("(status = 'ours' AND line_id IS NULL AND user_id IS NULL AND text IS NULL) OR "
+                        "(status = 'new' AND line_id IS NULL AND user_id IS NOT NULL AND length(text) BETWEEN 1 AND 500 AND text IS NOT NULL) OR "
+                        "(status = 'done' AND user_id IS NULL AND text IS NULL)", name='ck_night_group_message_status'),
+        Index('ix_night_group_messages_new', 'created_at', postgresql_where=sql_text("status = 'new'")),
+        Index('ix_night_group_messages_line', 'line_id', postgresql_where=sql_text('line_id IS NOT NULL')),
+    )
+
+
 class NightIntentProposal(Base):
     __tablename__ = 'night_intent_proposals'
     proposal_id: Mapped[str] = mapped_column(String(96), primary_key=True)

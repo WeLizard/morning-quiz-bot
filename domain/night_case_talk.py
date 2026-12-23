@@ -121,25 +121,34 @@ def names_of(look: dict[str, Any], called=()) -> tuple[str, ...]:
     return tuple(dict.fromkeys(_fold(w) for w in (*called, *_WORD.findall(look.get('name') or '')) if len(w) > 2))
 
 
-def addressee_of(text: str, looks: dict[str, dict[str, Any]], heroes, voices) -> str | None:
-    """Who a line is spoken to when the player did not choose: «Сторож, …», «Скажите, пастор, …».
-
-    A name counts only as an address: at the very start, or cut off by commas. «Я не верю сторожу» is talk about him.
-    ``looks`` is the whole house, ``heroes`` its voices, ``voices`` those who can answer in this party. A word that fits
-    several people of the house («Ордынцева») calls nobody."""
+def call_words(looks: dict[str, dict[str, Any]], heroes, voices, *, names: bool = True) -> dict[str, str]:
+    """Word → who it calls. ``looks`` is the whole house, ``heroes`` its voices, ``voices`` those who can answer in this
+    party. A word that fits several people of the house («Ордынцева») calls nobody. Without ``names`` only the words of the
+    voices file count («доктор»): among friends in a chat «Вера, ты идёшь?» is a word to a living Вера."""
     words_of = {hero['character']: hero['called'] for hero in heroes}
     owners: dict[str, set[str]] = {}
     for cid, look in looks.items():
-        for word in names_of(look, words_of.get(cid, ())):
+        for word in names_of(look if names else {}, words_of.get(cid, ())):
             owners.setdefault(word, set()).add(cid)
     called = {word: cid for word, (cid, *others) in owners.items() if not others and cid in voices}
-    called.update({word: HOST for word in _HOST_WORDS})
+    return called | {word: HOST for word in _HOST_WORDS}
+
+
+def addressee_of(text: str, looks: dict[str, dict[str, Any]], heroes, voices) -> str | None:
+    """Who a line is spoken to when the player did not choose: «Сторож, …», «Скажите, пастор, …»."""
+    return addressed(text, call_words(looks, heroes, voices))
+
+
+def addressed(text: str, called: dict[str, str], *, opening: bool = True) -> str | None:
+    """A name counts only as an address: at the very start, or cut off by commas. «Я не верю сторожу» is talk about him.
+    Without ``opening`` it must be cut off at the start too, and something must be said to the one it calls: «Доктор велел
+    пить чай» and a bare «Доктор» (an answer to «Кого подозреваешь?») are said among people."""
     folded = _fold(text)
-    opening = _WORD.findall(folded)[:1]
-    if opening and opening[0] in called:
-        return called[opening[0]]
-    for part in re.split(r'[,!?.…:;\n—]', folded):
-        words = _WORD.findall(part)
+    first = _WORD.findall(folded)[:1]
+    if opening and first and first[0] in called:
+        return called[first[0]]
+    parts = [words for words in map(_WORD.findall, re.split(r'[,!?.…:;\n—]', folded)) if words]
+    for words in parts if opening or len(parts) > 1 else ():
         names = [word for word in words if word in called]
         if names and all(word in called or word in _POLITE for word in words):
             return called[names[0]]

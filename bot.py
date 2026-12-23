@@ -553,6 +553,10 @@ async def main() -> None:
         application_instance.add_handlers(photo_quiz_handlers.get_handlers())
         if mafia_handlers:
             application_instance.add_handlers(mafia_handlers.get_handlers())
+            from handlers.night_group_handlers import LISTENER_GROUP, NightGroupHandlers
+            night_group = NightGroupHandlers(data_manager.postgres_storage.database)
+            application_instance.add_handlers(night_group.get_handlers())
+            application_instance.add_handler(night_group.get_listener(), group=LISTENER_GROUP)
         from handlers.farm_widget_handlers import FarmWidgetHandlers, farm_enabled
         farm_card = bool(data_manager.postgres_storage and farm_enabled())
         if farm_card:

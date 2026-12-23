@@ -17,8 +17,8 @@ from telegram.error import Forbidden
 from application.game_deadlines import GameDeadlineProcessor
 from application.mafia import MafiaApplicationService
 from application.rooms import RoomApplicationService
-from handlers.mafia_handlers import MafiaHandlers, render_room_phase, room_phase_url
-from modules.mini_app_launch import startapp_url
+from handlers.mafia_handlers import MafiaHandlers, render_room_phase
+from modules.mini_app_launch import room_url, startapp_url
 from storage.database import normalize_database_url
 from storage.models import (Account, AccountIdentity, Game, NotificationOutbox, Room,
                             RoomMembership, User)
@@ -419,7 +419,7 @@ def test_room_phase_rendering_and_switch(monkeypatch):
         assert word in text and rows[0][0].url.endswith('roomid_1')
     assert render_room_phase({'status': 'lobby'}) is None
     assert render_room_phase({'status': 'night', 'room_title': 'X'})[1] == []
-    assert room_phase_url('', 'abc') is None
+    assert room_url('', 'abc') is None
     from storage.notifications import NotificationQueue
     for flag, present in (('0', False), ('1', True)):
         monkeypatch.setenv('MQB_ROOM_MAFIA_DELIVERY_ENABLED', flag)

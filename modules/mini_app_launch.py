@@ -113,3 +113,11 @@ def room_invite_param(invite_code):
 
 def room_open_param(room_id):
     return f'roomid_{room_id}'
+
+
+def room_url(bot_username, room_id):
+    """Mini App link that opens one room (``startapp=roomid_<room id>``), or None."""
+    try:
+        return startapp_url(bot_username, room_open_param(room_id), short_name_from_env())
+    except ValueError:
+        return None

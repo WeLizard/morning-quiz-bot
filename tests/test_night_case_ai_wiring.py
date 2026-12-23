@@ -266,14 +266,17 @@ def test_game_worker_runs_narration_only_with_the_flag(tmp_path, monkeypatch):
     import logging
     from scripts.run_game_worker import _night_workers
     from application.night_case_ai_narration import NightAINarrationWorker
+    from application.night_group_talk import NightGroupTalk
     from config.night_case import NightCaseSettings
     settings = NightCaseSettings(enabled=True, starts_enabled=True, cursor_secret=b'w' * 32, readiness_url='http://127.0.0.1:1/healthz')
     path = manifest(tmp_path / 'm.json')
-    for env, expected in ((env_for(path), None), (env_for(path, NIGHT_AI_NARRATION_WORKER='true'), NightAINarrationWorker)):
+    for env, expected, hears in ((env_for(path), None, False), (env_for(path, NIGHT_AI_NARRATION_WORKER='true'), NightAINarrationWorker, False),
+                                 (env_for(path, NIGHT_AI_NARRATION_WORKER='true', NIGHT_TALK_ENABLED='true'), NightAINarrationWorker, True)):
         monkeypatch.setattr('os.environ', env)
-        worker, narration = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
+        worker, narration, group = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
         assert (worker.service_factory.director_template_hash is not None) == (expected is not None)
         assert (type(narration) if narration is not None else None) is expected
+        assert (type(group) is NightGroupTalk) is hears, 'the group is heard only where the talk is on'
     monkeypatch.setattr('os.environ', {})
-    worker, narration = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
-    assert (narration, worker.service_factory.director_template_hash) == (None, None)
+    worker, narration, group = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
+    assert (narration, group, worker.service_factory.director_template_hash) == (None, None, None)

@@ -8,11 +8,11 @@ the answers given in between. It is kept with the reply from that moment (``keep
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timedelta
+from datetime import timedelta
 import hashlib
 import json
 import logging
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from sqlalchemy import and_, func, not_, or_, select
 
@@ -21,10 +21,10 @@ from application.night_case_director import assigned_binding, stable_job_id
 from config.night_case_voices import voices_of
 from domain.night_case_delivery_state import normalize_say_text
 from domain.night_case_projection import npc_visible
-from domain.night_case_talk import (EVERYONE, HOST, MAX_LINE, TALK_LINES, addressee_of, board_notes, hero_request,
+from domain.night_case_talk import (EVERYONE, HOST, MAX_LINE, TALK_LINES, addressee_of, board_notes, call_words, hero_request,
     host_request, on_board, talk_note, trim_request)
 from domain.night_case_text import Renderer, chosen_looks
-from storage.models import GamePlayer, NightRenderJob, NightRendering, NightTalkLine
+from storage.models import GamePlayer, NightRenderJob, NightRendering, NightTalkLine, NightTalkTable
 from storage.night_ai_models import NightAIGameControl, NightAIJobBinding
 from storage.night_cases import canonical_json, json_hash
 
@@ -309,6 +309,24 @@ class NightCaseTalk:
         await self.session.flush()
         return True
 
+    async def table_set(self, context, transition) -> None:
+        """Keep who answers at this table, and by what word one calls them, for the group's bot: it cannot read the case."""
+        doc, voices = transition.state.document(), voices_of(context.case)
+        if voices is None or not await self._hosted(context.locked.game.id):
+            return
+        looks, rules = chosen_looks(context.case.document(), doc), context.rules.document()
+        here = [hero['character'] for hero in _voices_here(voices, context.case, doc)]
+        words = call_words(looks, voices['heroes'], here, names=False)
+        seats = [{'id': voice, 'title': 'Ведущий' if voice == HOST else looks[voice]['title'],
+                  'called': [word for word, owner in words.items() if owner == voice]} for voice in (HOST, *here)]
+        quiet = {key: rules[key] for key in ('timezone', 'quiet_start', 'quiet_end')}
+        table = await self.session.get(NightTalkTable, context.locked.game.id)
+        if table is None:
+            self.session.add(NightTalkTable(game_id=context.locked.game.id, voices=seats, quiet=quiet, updated_at=context.now))
+        elif (table.voices, table.quiet) != (seats, quiet):
+            table.voices, table.quiet, table.updated_at = seats, quiet, context.now
+        await self.session.flush()
+
     async def window_opened(self, context, transition) -> None:
         """New hours of the game: the host starts the conversation. Runs inside the transition, under the game lock."""
         doc = transition.state.document()
@@ -403,9 +421,9 @@ class TransitionHooks:
 
     async def __call__(self, context, transition):
         await self.first(context, transition)
-        try:
-            async with self.session.begin_nested():
-                await self.talk.window_opened(context, transition)
-                await self.talk.clue_laid(context, transition)
-        except Exception as error:   # talk is an ornament: it must never hold the clock of the party
-            logger.warning('Night talk could not hear the turn of the game: %s', type(error).__name__)
+        for turn in (self.talk.table_set, self.talk.window_opened, self.talk.clue_laid):
+            try:
+                async with self.session.begin_nested():
+                    await turn(context, transition)
+            except Exception as error:   # talk is an ornament: it must never hold the clock of the party
+                logger.warning('Night talk could not hear the turn of the game: %s', type(error).__name__)

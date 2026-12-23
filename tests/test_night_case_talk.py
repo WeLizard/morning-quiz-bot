@@ -6,7 +6,7 @@ import unittest
 
 from config.night_case_voices import voices_of
 from domain.night_case_v2_format import compile_v2, load_v2
-from domain.night_case_talk import (VoicesError, addressee_of, check_reply, check_voices, confesses, free_answers,
+from domain.night_case_talk import (VoicesError, addressed, addressee_of, call_words, check_reply, check_voices, confesses, free_answers,
     hero_request, host_request, on_board, open_secrets, talk_note, trim_request)
 from domain.night_case_text import Renderer, chosen_looks
 
@@ -172,6 +172,15 @@ class Addressing(unittest.TestCase):
                      'Друг мой, садитесь', 'Хозяин, где вы?', ''):
             with self.subTest(text):
                 self.assertIsNone(self.who(text))
+
+    def test_among_friends_only_a_plain_address_counts(self):
+        """In the group's chat people bear the same names as the heroes and talk of the game in passing."""
+        words = call_words(self.LOOKS, VOICES['heroes'], HEROES, names=False)
+        for text, wanted in (('Доктор, где вы были?', 'doctor'), ('Скажите, сторож, вы спали?', 'watchman'), ('Ведущий, что дальше?', 'host'),
+                             ('Ну что, доктор?', 'doctor'), ('Доктор велел пить чай', None), ('Доктор', None), ('Доктор!', None),
+                             ('Жорж, идёшь обедать?', None), ('Ксения, скинь отчёт', None), ('По-моему, это доктор сделал', None)):
+            with self.subTest(text):
+                self.assertEqual(addressed(text, words, opening=False), wanted)
 
     def test_a_hero_somebody_plays_answers_for_himself(self):
         self.assertIsNone(self.who('Адвокат, где вы были?'))

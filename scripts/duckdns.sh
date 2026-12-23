@@ -22,8 +22,9 @@ require_token() {
         return
     fi
     # certbot запускает хуки от root, cron — от владельца: ищем в обоих местах.
+    # Под systemd (certbot.timer) переменной HOME нет вовсе: тогда домашний путь пропускаем.
     local file
-    for file in ${DUCKDNS_TOKEN_FILE:-} "$HOME/.duckdns_token" /etc/mqb/duckdns_token; do
+    for file in "${DUCKDNS_TOKEN_FILE:-}" "${HOME:+$HOME/.duckdns_token}" /etc/mqb/duckdns_token; do
         [ -n "$file" ] || continue
         if [ -r "$file" ]; then
             TOKEN="$(tr -d '[:space:]' < "$file")"

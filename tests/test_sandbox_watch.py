@@ -57,3 +57,7 @@ def test_a_broken_check_is_a_finding(monkeypatch):
         monkeypatch.setattr(watch, name, lambda: None)
     monkeypatch.setattr(watch, 'check_bot', lambda: 1 / 0)
     assert watch.collect()['бот'] == 'проверка не сработала: ZeroDivisionError'
+
+
+def test_a_message_of_several_lines_stays_one_curl_option():
+    assert watch.quoted('a\n"b" \\') == '"a\\n\\"b\\" \\\\"'

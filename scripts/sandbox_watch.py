@@ -109,13 +109,18 @@ def decide(found, previous, today):
     return state, messages
 
 
+def quoted(value):
+    """A value of a curl config line: a raw line break or quote inside would end the option."""
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n') + '"'
+
+
 def notify(text):
     token, chat = os.environ.get('BOT_TOKEN'), os.environ.get('CHAT_ID')
     if not token or not chat:
         print(f'[без Telegram] {text}')
         return True
-    options = [f'url = "https://api.telegram.org/bot{token}/sendMessage"', f'data-urlencode = "chat_id={chat}"',
-               f'data-urlencode = "text={text}"', f'max-time = {TIMEOUT}', 'silent', 'show-error', 'fail', 'output = "/dev/null"']
+    options = [f'url = "https://api.telegram.org/bot{token}/sendMessage"', f'data-urlencode = {quoted("chat_id=" + chat)}',
+               f'data-urlencode = {quoted("text=" + text)}', f'max-time = {TIMEOUT}', 'silent', 'show-error', 'fail', 'output = "/dev/null"']
     if os.environ.get('TELEGRAM_PROXY_URL'):
         options.append(f'proxy = "{os.environ["TELEGRAM_PROXY_URL"]}"')
     sent = subprocess.run(['curl', '--config', '-'], input='\n'.join(options), capture_output=True, text=True, timeout=TIMEOUT + 10)

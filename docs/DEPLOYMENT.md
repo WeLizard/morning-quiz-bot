@@ -303,6 +303,28 @@ Mini app и воркер читают одно и то же окружение (
 Первая обкатка 2026-11-16 и её откат — в [ранбуке обкатки](tasks/night_city/NIGHT_CASE_REHEARSAL_RUNBOOK.md).
 На прод — только с разрешения владельца.
 
+### Копии базы и сторож
+
+База песочницы — настоящие данные игроков. С 2026-12-23 на `serverold` в cron пользователя `lizard` стоят две задачи:
+
+- `scripts/sandbox_backup.sh`, каждый день в 04:20 — дамп в `backups/daily/`. Хранятся 14 последних и 8 понедельничных
+  (`backups/daily/weekly/`). Ручные копии в соседних папках скрипт не трогает.
+- `scripts/sandbox_watch.py`, каждые 5 минут — сайт, сертификаты, службы, бот, возраст копии, место на диске. Пишет владельцу
+  в Telegram только об изменениях: о поломке со второй проверки подряд и потом раз в день, и о том, что она прошла. Бот и чат —
+  из `/home/lizard/watchdog/watchdog.env`. Сторож стоит на том же сервере: если выключится сам сервер, он промолчит.
+
+Копия лежит на том же диске, что и база. От поломки диска она не спасает.
+
+Проверить копию восстановлением (нужен Docker на ПК; из Git Bash — с `MSYS_NO_PATHCONV=1`):
+`python scripts/verify_rehearsal_backup.py --backup /home/lizard/mqb-rehearsal/backups/daily/<файл>.dump --report .local/restore.json`.
+Проверено 2026-12-23: 86 таблиц, схема совпала с кодом.
+
+Эти два файла не входят в набор `deploy_rehearsal.py`: после правки добавляй `--also scripts/sandbox_backup.sh --also scripts/sandbox_watch.py`.
+
+Сертификаты `quiz.mr-lizard.ru` и `quizzywizzy.duckdns.org` продлевает `certbot.timer` через `/home/lizard/duckdns.sh`
+(источник — `scripts/duckdns.sh`). Проверять продление надо так, как его запускает systemd, без `HOME`:
+`sudo systemd-run --wait --pipe --collect certbot renew --dry-run`. `bb.mr-lizard.ru` выпущен вручную и сам не продлится.
+
 ## Диагностика
 
 - **Бот не стартует, `RuntimeError: Morning Quiz runtime requires STORAGE_BACKEND=postgres`** —

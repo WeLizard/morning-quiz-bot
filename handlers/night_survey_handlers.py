@@ -11,6 +11,7 @@ import logging
 import os
 
 from telegram import InlineKeyboardButton as Button, InlineKeyboardMarkup, Update
+from telegram.constants import ChatAction
 from telegram.error import TelegramError
 from telegram.ext import ApplicationHandlerStop, CallbackQueryHandler, ConversationHandler, MessageHandler, filters
 
@@ -23,7 +24,7 @@ QUIET = '-'                 # in the callback instead of a question: «Не хо
 ASK = ('Дело закрыто, а у ведущего остались вопросы к тебе: их {left}. Отвечай своими словами, можно подробно. '
        'Читает ответы только автор игры, другим игрокам они не видны.')
 REMIND = 'Ведущий ещё ждёт твоих слов о закрытом деле, вопросов осталось: {left}. Это последнее напоминание.'
-HOW = 'Напиши ответ сообщением сюда.'
+HOW = 'Напиши ответ сюда, можно несколькими сообщениями. Следующий вопрос придёт, когда ты закончишь.'
 THANKS = 'Это всё, спасибо! По таким ответам решают, что менять в следующих делах. Вспомнишь ещё что-то — ответь на любой из вопросов выше, я допишу.'
 ADDED = 'Записано, добавлю к ответу.'
 REFUSED = 'Хорошо, больше не спрашиваю. Спасибо за игру!'
@@ -71,11 +72,39 @@ class NightSurveyHandlers:
             return
         if heard.status == 'unfit':
             await message.reply_text(UNFIT)
-        elif heard.status == 'added':
+        elif not self._end_pause(context, user.id) and heard.status == 'added':
             await message.reply_text(ADDED)
         else:
-            await self._go_on(context, user.id, heard)
+            await self._after_a_pause(context, user.id, heard)
         raise ApplicationHandlerStop
+
+    @staticmethod
+    def _end_pause(context, user_id) -> bool:
+        """Drop the waiting for the rest of the thought. True when there was one."""
+        queue = getattr(context, 'job_queue', None)
+        jobs = queue.get_jobs_by_name(f'night-survey:{user_id}') if queue else ()
+        for job in jobs:
+            job.schedule_removal()
+        return bool(jobs)
+
+    async def _after_a_pause(self, context, user_id, heard):
+        """People write a thought in several messages: the next question waits until they fall silent, or the rest would answer it."""
+        from application.night_case_survey import THOUGHT
+        if getattr(context, 'job_queue', None) is None:
+            await self._go_on(context, user_id, heard.game_id, heard.asking)
+            return
+        context.job_queue.run_once(self._thought_over, THOUGHT, data=heard.game_id, name=f'night-survey:{user_id}', user_id=user_id)
+        try:
+            await context.bot.send_chat_action(user_id, ChatAction.TYPING)
+        except TelegramError:
+            logger.info('The host does not show as typing')
+
+    async def _thought_over(self, context):
+        from application.night_case_survey import upcoming
+        async with self.database.transaction() as session:
+            asking = await upcoming(session, user_id=context.job.user_id, game_id=context.job.data)
+        if asking is not None:
+            await self._go_on(context, context.job.user_id, context.job.data, asking)
 
     @staticmethod
     def _someone_waits(update, context) -> bool:
@@ -101,22 +130,25 @@ class NightSurveyHandlers:
             await query.edit_message_reply_markup(None)
         except TelegramError:
             logger.info('Buttons of a survey question stay')
+        if heard.status == 'stale':
+            return
+        self._end_pause(context, user.id)
         if heard.status == 'refused':
             await context.bot.send_message(user.id, REFUSED)
-        elif heard.status == 'passed':
-            await self._go_on(context, user.id, heard)
+        else:
+            await self._go_on(context, user.id, heard.game_id, heard.asking)
 
-    async def _go_on(self, context, user_id, heard):
+    async def _go_on(self, context, user_id, game_id, asking):
         """The next question, or thanks when there is none."""
         from application.night_case_survey import asked_next
-        if heard.asking.question is None:
+        if asking.question is None:
             await context.bot.send_message(user_id, THANKS)
             return
-        text, rows = render_question(heard.asking, heard.game_id)
+        text, rows = render_question(asking, game_id)
         message = await context.bot.send_message(user_id, text, parse_mode='HTML', reply_markup=InlineKeyboardMarkup(rows))
         async with self.database.transaction() as session:
-            await asked_next(session, game_id=heard.game_id, user_id=user_id, message_id=message.message_id,
-                             question=heard.asking.question, now=datetime.now(timezone.utc))
+            await asked_next(session, game_id=game_id, user_id=user_id, message_id=message.message_id,
+                             question=asking.question, now=datetime.now(timezone.utc))
 
     def get_listener(self):
         return MessageHandler(filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE & ~filters.COMMAND

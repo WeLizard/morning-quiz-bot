@@ -11,10 +11,12 @@ from sqlalchemy import select, update
 from telegram.ext import ApplicationHandlerStop
 
 from application.night_case import NightCaseError
-from application.night_case_survey import (KIND, LISTENS_FOR, NightCaseSurvey, answers_page, asked, asked_next, hear, prepare, press)
+from application.night_case_survey import (KIND, LISTENS_FOR, THOUGHT, NightCaseSurvey, answers_page, asked, asked_next, hear, prepare, press,
+                                           upcoming)
 from domain.night_case_survey import QUESTIONS, questions_for
 from storage.models import Account, NightGameSealed, NightSurvey, NotificationOutbox
 from tests import test_night_case_nudges_postgres as reminders
+from tests.test_night_case_survey import Silence
 
 base = reminders.base
 
@@ -152,7 +154,7 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
             await asked_next(session, game_id=game, user_id=user, message_id=103, question=order[3], now=self.now)
         last = await self.say(user, 'Сыграю')
         self.assertEqual((last.status, last.asking.question), ('kept', None))
-        self.assertIsNone(await self.say(user, 'А что нового?'), 'the talk is over: plain words are not answers')
+        self.assertIsNone(await self.say(user, 'А что нового?', later=THOUGHT), 'the talk is over: plain words are not answers')
         self.assertEqual((await self.say(user, 'И подлиннее', reply_to=103)).status, 'added')
         kept = await self.row(game, account)
         self.assertEqual(kept.status, 'done')
@@ -160,6 +162,35 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([kept.answers[key]['via'] for key in order], ['telegram', 'app', 'telegram', 'telegram'])
         async with self.db.transaction() as session:
             self.assertIsNone(await prepare(session, remind.payload), 'nothing left to remind of')
+
+    async def test_a_thought_in_several_messages_is_one_answer(self):
+        game = await self.closed()
+        account, user = self.accounts[1], self.telegram[self.accounts[1]]
+        ask = next(r for r in await self.nudges(game, KIND) if r.user_id == user)
+        await self.deliver(ask, 400)
+        order = questions_for(ask.payload['side'])
+
+        async def after_the_pause(message_id):
+            async with self.db.transaction() as session:
+                asking = await upcoming(session, user_id=user, game_id=game)
+                if asking.question:
+                    await asked_next(session, game_id=game, user_id=user, message_id=message_id, question=asking.question, now=self.now)
+            return asking.question
+        for text in ('Письмо', 'которое нашли', 'под дверью'):
+            heard = await self.say(user, text)
+            self.assertEqual((heard.status, heard.answered), ('kept', order[0]))
+        self.assertEqual(await after_the_pause(401), order[1])
+        await self.say(user, 'Дворецкий')
+        await self.answer(account, game, order[2], None)      # passed over in the app while the bot was waiting
+        self.assertEqual(await after_the_pause(402), order[3])
+        self.assertEqual((await self.say(user, 'Да')).status, 'kept')
+        late = await self.say(user, 'Но с окнами покороче', later=THOUGHT / 2)
+        self.assertEqual((late.status, late.answered), ('added', order[3]))
+        self.assertIsNone(await after_the_pause(403))
+        self.assertIsNone(await self.say(user, 'Как дела?', later=THOUGHT * 2))
+        kept = await self.row(game, account)
+        self.assertEqual([kept.answers[key]['text'] for key in order],
+                         ['Письмо\nкоторое нашли\nпод дверью', 'Дворецкий', None, 'Да\nНо с окнами покороче'])
 
     async def test_the_whole_way_through_the_queue_the_real_handlers_and_back(self):
         """The queued question is sent by the bot's own delivery, a typed answer and a press bring the next ones, the reminder is dropped."""
@@ -171,7 +202,9 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
         async def send_message(chat_id, text, **more):
             posted.append((chat_id, text, more.get('reply_markup')))
             return SimpleNamespace(chat_id=chat_id, message_id=600 + len(posted))
-        context = SimpleNamespace(bot=SimpleNamespace(username='QuizzyBot', id=7, send_message=send_message), application=SimpleNamespace(handlers={}))
+        silence = Silence()
+        context = SimpleNamespace(bot=SimpleNamespace(username='QuizzyBot', id=7, send_message=send_message, send_chat_action=AsyncMock()),
+                                  application=SimpleNamespace(handlers={}), job_queue=silence)
         mail, ears = MafiaHandlers(self.db), NightSurveyHandlers(self.db)
 
         async def deliver(event):
@@ -192,15 +225,21 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await deliver('ask'), 'delivered')
         self.assertIn(QUESTIONS['moment'], mine()[-1][0])
         await write('Часы в гостиной')
+        await write('и письмо')
+        self.assertEqual(len(mine()), 1, 'the next question waits until the player falls silent')
+        await silence.falls(context)
         self.assertIn('Вопрос 2 из 4', mine()[-1][0])
         skip = mine()[-1][1].inline_keyboard[0][0].callback_data
         query = SimpleNamespace(data=skip, answer=AsyncMock(), edit_message_reply_markup=AsyncMock())
         await ears.press(SimpleNamespace(callback_query=query, effective_user=SimpleNamespace(id=user)), context)
         self.assertIn(QUESTIONS['dull'], mine()[-1][0])
         await write('Нигде')
+        await silence.falls(context)
         await write('Да')
+        await silence.falls(context)
         self.assertEqual((len(mine()), mine()[-1][0]), (5, THANKS))
-        self.assertEqual((await self.row(game, self.accounts[1])).status, 'done')
+        kept = await self.row(game, self.accounts[1])
+        self.assertEqual((kept.status, kept.answers['moment']['text']), ('done', 'Часы в гостиной\nи письмо'))
         self.assertEqual(await deliver('remind'), 'skipped')
         self.assertEqual(len(mine()), 5)
 
@@ -235,7 +274,7 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
             await OperationalRepository(session).ensure_chat({'id': user, 'type': 'private'})
             await GameRepository(session).create_current(chat_id=user, mode='photo', state={'status': 'active', 'phase': 'question'})
         self.assertIsNone(await self.say(user, 'Кошка'), 'the player is guessing a picture')
-        self.assertEqual((await self.say(user, 'Собака', reply_to=300)).status, 'added')
+        self.assertEqual((await self.say(user, 'Собака', reply_to=300)).answered, 'moment')
         self.assertEqual((await self.row(game, account)).answers['moment']['text'], 'Кошка\nСобака')
 
     async def test_the_owner_reads_the_answers_by_party_in_the_admin_panel(self):

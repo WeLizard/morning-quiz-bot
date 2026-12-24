@@ -86,12 +86,32 @@ class Database:
 
 
 def bot():
-    return SimpleNamespace(username='QuizzyBot', send_message=AsyncMock(return_value=SimpleNamespace(message_id=78)))
+    return SimpleNamespace(username='QuizzyBot', send_message=AsyncMock(return_value=SimpleNamespace(message_id=78)), send_chat_action=AsyncMock())
 
 
 def private(text='Часы в гостиной', *, reply_to=None):
     message = SimpleNamespace(text=text, message_id=501, reply_text=AsyncMock(), reply_to_message=SimpleNamespace(message_id=reply_to) if reply_to else None)
     return SimpleNamespace(effective_message=message, effective_user=SimpleNamespace(id=42, is_bot=False), callback_query=None)
+
+
+class Silence:
+    """The bot's job queue in miniature: what waits for the player to fall silent runs when the test says so."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def get_jobs_by_name(self, name):
+        return tuple(job for job in self.jobs if job.name == name)
+
+    def run_once(self, callback, when, data=None, name=None, user_id=None):
+        job = SimpleNamespace(callback=callback, when=when, data=data, name=name, user_id=user_id)
+        job.schedule_removal = lambda: self.jobs.remove(job)
+        self.jobs.append(job)
+
+    async def falls(self, context):
+        jobs, self.jobs = self.jobs, []
+        for context.job in jobs:
+            await context.job.callback(context)
 
 
 def listened(monkeypatch, heard, update, *, waiting=()):
@@ -126,6 +146,59 @@ def test_after_the_last_answer_come_thanks_and_no_question(monkeypatch):
     done = listened(monkeypatch, Heard('kept', GAME, 'again', Asking(None, 4, 4)), private())
     assert done.bot.send_message.await_args.args[1] == handlers.THANKS
     done.next.assert_not_awaited()
+
+
+def test_a_thought_in_several_messages_waits_for_silence_and_then_brings_one_question(monkeypatch):
+    talk = NightSurveyHandlers(Database())
+    silence, api = Silence(), bot()
+    context = SimpleNamespace(bot=api, job_queue=silence, application=SimpleNamespace(handlers={}))
+    monkeypatch.setattr(service, 'asked_next', AsyncMock())
+    monkeypatch.setattr(service, 'hear', AsyncMock(return_value=Heard('kept', GAME, 'moment', Asking('suspect', 2, 4))))
+    # What to ask is decided when the player has finished: the second question may have been answered in the app by then.
+    monkeypatch.setattr(service, 'upcoming', AsyncMock(return_value=Asking('dull', 3, 4)))
+
+    async def play():
+        for text in ('Письмо', 'которое нашли', 'под дверью'):
+            with pytest.raises(ApplicationHandlerStop):
+                await talk.listen(private(text), context)
+        api.send_message.assert_not_awaited()
+        assert [job.when for job in silence.jobs] == [service.THOUGHT], 'every message starts the waiting anew'
+        await silence.falls(context)
+        assert api.send_message.await_count == 1 and QUESTIONS['dull'] in api.send_message.await_args.args[1]
+        # An addition after the last answer is silent while the thanks are on their way, and is confirmed after them.
+        service.hear.return_value = Heard('kept', GAME, 'again', Asking(None, 4, 4))
+        service.upcoming.return_value = Asking(None, 4, 4)
+        more = private('И ещё')
+        with pytest.raises(ApplicationHandlerStop):
+            await talk.listen(private('Да'), context)
+        service.hear.return_value = Heard('added', GAME, 'again', Asking(None, 4, 4))
+        with pytest.raises(ApplicationHandlerStop):
+            await talk.listen(more, context)
+        more.effective_message.reply_text.assert_not_awaited()
+        await silence.falls(context)
+        assert api.send_message.await_count == 2 and api.send_message.await_args.args[1] == handlers.THANKS
+    asyncio.run(play())
+
+
+def test_a_refusal_during_the_pause_ends_the_talk_without_another_question(monkeypatch):
+    talk = NightSurveyHandlers(Database())
+    silence, api = Silence(), bot()
+    context = SimpleNamespace(bot=api, job_queue=silence, application=SimpleNamespace(handlers={}))
+    monkeypatch.setattr(service, 'hear', AsyncMock(return_value=Heard('kept', GAME, 'moment', Asking('suspect', 2, 4))))
+    monkeypatch.setattr(service, 'press', AsyncMock(return_value=Heard('refused', GAME)))
+    monkeypatch.setattr(service, 'upcoming', AsyncMock(return_value=None))
+    query = SimpleNamespace(data=f'ncs:{GAME}:-', answer=AsyncMock(), edit_message_reply_markup=AsyncMock())
+
+    async def play():
+        with pytest.raises(ApplicationHandlerStop):
+            await talk.listen(private(), context)
+        waiting = silence.jobs[0]
+        await talk.press(SimpleNamespace(callback_query=query, effective_user=SimpleNamespace(id=42)), context)
+        assert silence.jobs == []
+        silence.jobs = [waiting]     # the refusal came in the app at the same moment: the job runs and finds nothing to ask
+        await silence.falls(context)
+        assert [call.args[1] for call in api.send_message.await_args_list] == [handlers.REFUSED]
+    asyncio.run(play())
 
 
 @pytest.mark.parametrize('status, words', [('added', handlers.ADDED), ('unfit', handlers.UNFIT)])

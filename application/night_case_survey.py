@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from application.night_case import NightCaseError, _atomic
@@ -28,6 +28,7 @@ KIND = 'night_case.survey'
 ASK_AFTER = timedelta(hours=1)          # first the ending and «кто был кем», then the questions
 REMIND_AFTER = timedelta(days=1)
 LISTENS_FOR = timedelta(days=3)         # later a plain message is not an answer any more; a reply to a question always is
+THOUGHT = timedelta(seconds=10)         # a thought is written in several messages: the next question waits for this long a silence
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,7 @@ class Asking:
 
 @dataclass(frozen=True)
 class Heard:
-    """What came of a private message or a press: kept, added (to an earlier answer), passed, refused, stale, unfit."""
+    """What came of a private message or a press: kept (the talk goes on), added (nothing new to say to it), passed, refused, stale, unfit."""
     status: str
     game_id: str
     answered: str | None = None
@@ -77,16 +78,15 @@ async def _row(session, game_id, account_id, seat, now) -> NightSurvey:
         .with_for_update().execution_options(populate_existing=True))
 
 
-def _keep(row: NightSurvey, question: str, text: str | None, via: str, now: datetime) -> bool:
-    """Write an answer (or None: passed over) into the row. False when it only added to what had been said."""
+def _keep(row: NightSurvey, question: str, text: str | None, via: str, now: datetime) -> None:
+    """Write an answer (or None: passed over) into the row; words of an answered question are added to what had been said."""
     before = row.answers.get(question)
     said = before['text'] if before else None
     if text is None and before:      # a late «Пропустить» does not wipe an answer
-        return False
+        return
     row.answers = {**row.answers, question: {'text': None if text is None else joined(said, text), 'via': via, 'at': now.isoformat()}}
     row.status = 'open' if next_question(row.side, row.answers) else 'done'
     row.updated_at = now
-    return said is None
 
 
 # --- the closing screen of the case ------------------------------------------
@@ -210,8 +210,14 @@ async def _addressed(session, user_id, reply_to, now):
     # A game of pictures in this chat is waiting for words too: there the player is guessing.
     if await session.scalar(select(exists().where(Game.chat_id == user_id, Game.mode == 'photo', Game.is_current, Game.ended_at.is_(None)))):
         return None
-    row = await session.scalar(rows.where(NightSurvey.status == 'open', NightSurvey.asked_at > now - LISTENS_FOR))
-    return None if row is None else (row, row.asked[max(row.asked, key=int)])
+    row = await session.scalar(rows.where(or_(and_(NightSurvey.status == 'open', NightSurvey.asked_at > now - LISTENS_FOR),
+                                              and_(NightSurvey.status == 'done', NightSurvey.updated_at > now - THOUGHT))))
+    if row is None:
+        return None
+    last = row.asked[max(row.asked, key=int)]
+    if row.status == 'done' and row.answers.get(last, {}).get('via') != 'telegram':
+        return None          # the talk was finished in the app: there is no unfinished thought here
+    return row, last
 
 
 async def hear(session, *, user_id: int, text: str | None, reply_to: int | None, now: datetime) -> Heard | None:
@@ -226,9 +232,18 @@ async def hear(session, *, user_id: int, text: str | None, reply_to: int | None,
         text = clean_answer(text)
     except ValueError:
         return Heard('unfit', row.game_id, question)
-    first = _keep(row, question, text, 'telegram', now)
+    was_open = row.status == 'open'
+    _keep(row, question, text, 'telegram', now)
     await session.flush()
-    return Heard('kept' if first else 'added', row.game_id, question, _asking(row.side, row.answers))
+    asking = _asking(row.side, row.answers)
+    more = asking.question not in row.asked.values() if asking.question else was_open
+    return Heard('kept' if more else 'added', row.game_id, question, asking)
+
+
+async def upcoming(session, *, user_id: int, game_id: str) -> Asking | None:
+    """What the player hears when the thought is over: the next question, or an Asking without one (thanks). None: refused meanwhile."""
+    row = await _of_user(session, user_id, game_id)
+    return None if row is None or row.status == 'refused' else _asking(row.side, row.answers)
 
 
 async def press(session, *, user_id: int, game_id: str, question: str | None, now: datetime) -> Heard:

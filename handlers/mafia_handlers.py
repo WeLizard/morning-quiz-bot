@@ -12,6 +12,7 @@ from telegram.ext import CallbackQueryHandler, CommandHandler
 
 from application.mafia import MafiaApplicationService
 from handlers.night_group_handlers import render_talk
+from handlers.night_survey_handlers import render_invitation
 from modules.mini_app_launch import direct_mafia_link, direct_photo_link, room_url
 from modules.telegram_menu import acknowledge, card
 from storage.repositories import OperationalRepository
@@ -510,7 +511,7 @@ class MafiaHandlers:
                  'photo.question', 'photo.hint', 'photo.feedback',
                  'photo.result', 'photo.finished', 'farm.request',
                  'problem_report.text', 'problem_report.images', 'mafia.room_phase',
-                 'night_case.nudge', 'night_case.group'}
+                 'night_case.nudge', 'night_case.group', 'night_case.survey'}
         # Pause this delivery kind before claiming: pending rows and their deadlines stay intact.
         if os.getenv('MQB_FARM_REQUEST_DELIVERY_ENABLED', '1') == '0':
             kinds.discard('farm.request')
@@ -521,6 +522,7 @@ class MafiaHandlers:
         if os.getenv('MQB_NIGHT_CASE_DELIVERY_ENABLED', '1') == '0':
             kinds.discard('night_case.nudge')
             kinds.discard('night_case.group')
+            kinds.discard('night_case.survey')
         for _ in range(20):
             item = await queue.claim(worker_id, kinds=kinds)
             if item is None:
@@ -542,6 +544,9 @@ class MafiaHandlers:
                     continue
                 if item['kind'] == 'night_case.group':
                     await self._deliver_night_group(context, queue, worker_id, item)
+                    continue
+                if item['kind'] == 'night_case.survey':
+                    await self._deliver_night_survey(context, queue, worker_id, item)
                     continue
                 if item['kind'] == 'farm.request':
                     payload = item['payload']
@@ -687,6 +692,24 @@ class MafiaHandlers:
         await self._send_private_nudge(context, queue, worker_id, item, rendered,
                                        lambda session: summary_is_current(session, payload, chat_id),
                                        on_forbidden=unlink, on_migrated=migrated, on_sent=remember, reply_to=payload.get('reply_to'))
+
+    async def _deliver_night_survey(self, context, queue, worker_id, item):
+        """The host's question to one player of a closed case, or the one reminder about it."""
+        from datetime import datetime, timezone
+        from application.night_case_survey import asked, prepare
+        payload = item['payload']
+        async with self.database.transaction() as session:
+            asking = await prepare(session, payload)
+
+        async def current(session):   # answered in the app between the two looks: not a word more
+            return await prepare(session, payload) == asking
+
+        async def remember(message):
+            async with self.database.transaction() as session:
+                await asked(session, payload=payload, user_id=item['user_id'], message_id=message.message_id,
+                            question=asking.question, now=datetime.now(timezone.utc))
+        await self._send_private_nudge(context, queue, worker_id, item, render_invitation(payload, asking) if asking else None,
+                                       current, on_sent=remember)
 
     async def night_dossier(self, update: Update, context):
         """Page the private «Досье» card. Only the player it was sent to can turn its pages."""

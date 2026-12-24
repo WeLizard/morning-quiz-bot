@@ -555,6 +555,10 @@ async def main() -> None:
             night_group = NightGroupHandlers(data_manager.postgres_storage.database)
             application_instance.add_handlers(night_group.get_handlers())
             application_instance.add_handler(night_group.get_listener(), group=LISTENER_GROUP)
+            from handlers.night_survey_handlers import NightSurveyHandlers
+            night_survey = NightSurveyHandlers(data_manager.postgres_storage.database)
+            application_instance.add_handlers(night_survey.get_handlers())
+            application_instance.add_handler(night_survey.get_listener(), group=LISTENER_GROUP)
         from handlers.farm_widget_handlers import FarmWidgetHandlers, farm_enabled
         farm_card = bool(data_manager.postgres_storage and farm_enabled())
         if farm_card:

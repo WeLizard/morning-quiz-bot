@@ -85,6 +85,10 @@
                     <span class="nav-icon">🌙</span>
                     Ведущий «Ночного города»
                 </a>
+                <a class="nav-item" data-section="night-surveys">
+                    <span class="nav-icon">🗣️</span>
+                    Отзывы о делах
+                </a>
                 <a class="nav-item" data-section="claude-ai">
                     <span class="nav-icon">🤖</span>
                     Claude AI
@@ -534,6 +538,18 @@
                 <div id="problemReportCard"></div>
             </section>
 
+            <!-- Night City: what the players say about a closed case -->
+            <section id="night-surveys" class="section">
+                <div class="content-header">
+                    <h1 class="page-title">🗣️ Отзывы о делах</h1>
+                    <div class="header-actions">
+                        <button class="btn btn-secondary" id="nightSurveysRefresh" type="button">Обновить</button>
+                    </div>
+                </div>
+                <p class="night-ai-note">После закрытия дела ведущий задаёт каждому игроку четыре вопроса: в личке с ботом и на экране итога.</p>
+                <div id="nightSurveysList"><p>Загрузка...</p></div>
+            </section>
+
             <!-- Night City narrator access -->
             <section id="night-ai" class="section">
                 <div class="content-header">
@@ -832,6 +848,7 @@
     <script src="/static/js/postgres-admin.js"></script>
     <script src="/static/js/problem-reports.js"></script>
     <script src="/static/js/night-ai-admin.js"></script>
+    <script src="/static/js/night-surveys.js"></script>
     <script>
         // Инициализация модального окна при загрузке
         document.addEventListener('DOMContentLoaded', () => {

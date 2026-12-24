@@ -544,6 +544,8 @@ def install_postgres_admin(app: FastAPI) -> None:
     router.include_router(make_notifications_router())
     from web.problem_reports_admin import make_problem_reports_router
     router.include_router(make_problem_reports_router())
+    from web.night_survey_admin import make_night_survey_router
+    router.include_router(make_night_survey_router())
     router.include_router(make_night_ai_admin_router())
     app.include_router(router)
     pg_endpoints = {route.endpoint for route in router.routes}

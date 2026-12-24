@@ -64,7 +64,7 @@ def night_viewer_matches(expected, account_id, *, required):
 
 def register_night_case_routes(app, *, principal, identity_for, read_body,
                                enabled=False, service_factory=None, orchestrator=None, ai_enabled=False,
-                               talk_factory=None):
+                               talk_factory=None, survey_factory=None):
     """Mount with the real room_principal context manager and an explicit service factory.
 
     The feature is off unless configured. Tests can inject a boundary fake; production
@@ -192,6 +192,16 @@ def register_night_case_routes(app, *, principal, identity_for, read_body,
         if enabled and talk_factory is None:
             raise HTTPException(404, 'Недоступно.')
         return await invoke(request, identity, 'post_talk', write=True, factory=talk_factory, game_id=game_id, command=await body(request))
+
+    # After the end: the host's questions to the player. The answers are read in the admin panel only.
+    @app.get('/api/night-case/games/{game_id}/survey')
+    async def survey(request: Request, game_id: str, identity: str | None = Query(None)):
+        return await invoke(request, identity, 'get_survey', factory=survey_factory, game_id=game_id)
+
+    @app.post('/api/night-case/games/{game_id}/survey')
+    async def answer_survey(request: Request, game_id: str, identity: str | None = Query(None)):
+        return await invoke(request, identity, 'answer_survey', write=True, factory=survey_factory, game_id=game_id,
+                            command=await body(request, ['question', 'text']))
 
     @app.post('/api/night-case/games/{game_id}/quote')
     async def quote(request: Request, game_id: str, identity: str | None = Query(None)):

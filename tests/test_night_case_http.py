@@ -301,6 +301,23 @@ def test_lobby_history_and_confirmation_pass_only_their_declared_inputs(monkeypa
     asyncio.run(run())
 
 
+def test_the_questions_after_the_end_are_wired_and_an_answer_is_a_guarded_write(monkeypatch):
+    async def run():
+        app, service, _ = app_for(monkeypatch)
+        monkeypatch.setattr('application.night_case_survey.NightCaseSurvey', lambda session, inner: inner)
+        path, words = f'/api/night-case/games/{GAME}/survey', {'question': 'moment', 'text': 'Ы' * 4096}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers={'X-Night-Expected-Viewer': str(ACCOUNT)}, cookies={'mqb_guest': 's' * 43}) as client:
+            page = await client.get(path)
+            assert page.status_code == 200 and 'no-store' in page.headers['cache-control']
+            assert service.calls[-1] == ('get_survey', {'account_id': ACCOUNT, 'game_id': GAME})
+            assert (await client.post(path, json=words)).status_code == 403
+            assert (await client.post(path, headers=headers(), json={**words, 'account_id': str(uuid4())})).status_code == 422
+            assert service.calls[-1][0] == 'get_survey'
+            assert (await client.post(path, headers=headers(), json=words)).status_code == 200, 'the longest answer fits the request'
+            assert service.calls[-1] == ('answer_survey', {'account_id': ACCOUNT, 'game_id': GAME, 'command': words})
+    asyncio.run(run())
+
+
 def test_real_api_heartbeat_is_startup_owned_cancelled_and_awaited_across_restarts(monkeypatch):
     from application.night_case_runtime import NightRuntimeHealthMonitor
     from config.night_case import NightCaseSettings

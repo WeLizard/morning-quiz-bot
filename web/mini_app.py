@@ -443,6 +443,10 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         from application.night_case_talk import NightCaseTalk
         return NightCaseTalk(session, night_case_service_factory(session))
 
+    def night_survey_factory(session):
+        from application.night_case_survey import NightCaseSurvey
+        return NightCaseSurvey(session, night_case_service_factory(session))
+
     if night_ai is not None and night_case_orchestrator is None:
         # The orchestrator carries the starter's AI choice into the start transaction. Free text («Своими словами»,
         # screen 20) needs the durable dispatcher; it is given only where the host is configured to speak
@@ -1180,7 +1184,8 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
                                read_body=bounded_request_body, enabled=night_case_enabled,
                                service_factory=night_case_service_factory,orchestrator=night_case_orchestrator,
                                ai_enabled=night_ai is not None,
-                               talk_factory=night_talk_factory if getattr(night_ai, 'talk_enabled', False) else None)
+                               talk_factory=night_talk_factory if getattr(night_ai, 'talk_enabled', False) else None,
+                               survey_factory=night_survey_factory)
     from web.night_case_ai_routes import register_night_case_ai_routes
     register_night_case_ai_routes(app, principal=room_principal, identity_for=room_identity,
                                   read_body=bounded_request_body, enabled=night_ai is not None,

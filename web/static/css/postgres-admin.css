@@ -200,3 +200,12 @@
 .night-ai-trial h4, .night-ai-trial h5, .night-ai-trial p { margin: 0; }
 .night-ai-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
 .night-ai-pair p { white-space: pre-line; line-height: 1.5; }
+
+/* What the players say about a closed case (night-surveys.js) */
+.night-survey-party { margin: 16px 0; padding: 20px; max-width: 860px; }
+.night-survey-party h2 { margin: 0 0 4px; font-size: 18px; overflow-wrap: anywhere; }
+.night-survey-party .night-ai-note { margin: 0; font-size: 14px; }
+.night-survey-person { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-color); }
+.night-survey-person h3 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
+.night-survey-question { margin: 12px 0 4px; color: var(--text-secondary); }
+.night-survey-answer { margin: 0 0 12px; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5; }

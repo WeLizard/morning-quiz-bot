@@ -945,6 +945,11 @@ class NightCaseApplicationService:
         await enqueue_case_nudges(self.session,game=locked.game,case_doc=case.readonly(),rules_doc=rules.document(),
             before=before,after=doc,messages=transition.messages,events=transition.events,actor_key=actor_key,now=now,
             dossier=lambda account:_projection(case,rules,state,account)['self'])
+        if lifecycle=='finished':
+            # An hour after the end the host asks each player how it was (application/night_case_survey.py).
+            from application.night_case_survey import enqueue_surveys
+            await enqueue_surveys(self.session,game=locked.game,case_doc=case.readonly(),rules_doc=rules.document(),
+                before=before,after=doc,now=now)
         await self.session.flush()
         return state
 

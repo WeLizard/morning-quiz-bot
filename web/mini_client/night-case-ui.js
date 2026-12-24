@@ -257,7 +257,7 @@ function open(options) {
         if (locked || !alive) return;
         locked = true; epoch++; controller.abort(); clearInterval(poll); timer?.stop(); timer = null;
         view = proposal = room = game = boot = invitation = viewer = null;
-        ownDraft = selectedOriginal = notice = askText = freeText = freeNote = ''; recipients = []; forgetTalk(); channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
+        ownDraft = selectedOriginal = notice = askText = freeText = freeNote = ''; recipients = []; forgetTalk(); forgetSurvey(); channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
         ai = aiPresets = aiMode = null; aiAt = 0; aiKeyForm = false;
         outbox.clear(); clearHistory(); assets.clear(); assetWorld = null; worldPack = null; kit.useWorld?.(null);
         Q.nav.pop?.('night-case-room'); Q.nav.pop?.('night-case-section'); Q.nav.pop?.('night-case-pick'); popFlow(); Q.menu.register([], 'Ночной город');
@@ -531,6 +531,8 @@ function open(options) {
                 }
                 await loadTab(tab);
                 if (!live() || generation !== epoch) return;
+                await loadSurvey();
+                if (!live() || generation !== epoch) return;
                 if (aiOn()) {
                     await loadAI();
                     if (!live() || generation !== epoch) return;
@@ -697,7 +699,7 @@ function open(options) {
     }
     // A company and its case are one step below the root: BackButton / ‹ returns to the list.
     async function enterRoom(next) {
-        epoch++; room = next; view = null; proposal = null; tab = 'place'; fresh = null; popFlow(); forgetTalk();
+        epoch++; room = next; view = null; proposal = null; tab = 'place'; fresh = null; popFlow(); forgetTalk(); forgetSurvey();
         selectedOriginal = ''; clearHistory();
         Q.nav.pop?.('night-case-section');
         Q.nav.push?.({id: 'night-case-room', onBack: () => { entry().catch(fail); return true; }});
@@ -2370,7 +2372,49 @@ function open(options) {
         if (sealed) { hero.setAttribute('role', 'img'); hero.setAttribute('aria-label', text(final?.variant_art?.alt).slice(0, 300) || 'Развязка дела'); }
         const truth = bodyText(final?.variant_final_text) ? card('story', 'Что случилось на самом деле', '', p(bodyText(final.variant_final_text))) : null;
         const [mine, who] = final ? finaleCards(final) : [null, null];
-        return [hero, put(el('div', 'nc-col'), ...[mine, verdictCard(final?.verdict), truth].filter(Boolean)), who ? put(el('div', 'nc-col'), who) : null].filter(Boolean);
+        return [hero, put(el('div', 'nc-col'), ...[mine, verdictCard(final?.verdict), truth, surveyCard()].filter(Boolean)), who ? put(el('div', 'nc-col'), who) : null].filter(Boolean);
+    }
+    /* After the end the host asks how it was: one question at a time, in the player's own words. The answers go to the author of
+       the game only; the same questions come from the bot in private, and what is answered there is not asked again here. */
+    let survey = null, surveyFor = null, surveyDraft = '', surveyNote = '', surveying = false, surveyTurn = 0;
+    function forgetSurvey() { survey = surveyFor = null; surveyDraft = surveyNote = ''; surveying = false; surveyTurn++; }
+    // A draft belongs to its question: once that one is answered (here, in Telegram, or by a request whose reply was lost), it goes.
+    function askedNow(page) {
+        if (page?.question?.id !== survey?.question?.id) surveyDraft = surveyNote = '';
+        survey = page; surveyFor = game;
+    }
+    async function loadSurvey() {
+        if (view?.runtime_status !== 'finished' || surveyFor === game && survey?.status !== 'open') return;
+        const turn = surveyTurn, current = () => live() && turn === surveyTurn;   // a page read before an own answer is old news
+        try { const page = await request(api('survey')); if (current()) askedNow(page); }
+        catch (error) { if (current() && !error.network && !(error.status >= 500)) askedNow(null); /* The ending never waits for the questions. */ }
+    }
+    async function answerSurvey(skip = false) {
+        const words = surveyDraft.trim(), question = survey?.question;
+        if (!question || surveying || !skip && !words) return;
+        surveying = true; surveyTurn++; surveyNote = ''; render();
+        try {
+            askedNow(await request(api('survey'), {method: 'POST', body: {question: question.id, text: skip ? null : words}}));
+        } catch (error) {
+            if (!live()) return;
+            surveyNote = error.network ? 'Нет связи: ответ не отправлен. Он остался в поле, попробуй ещё раз.' : errorText(error);
+        }
+        surveying = false; surveyTurn++; render();
+    }
+    function surveyCard() {
+        if (!survey || surveyFor !== game || survey.status === 'refused') return null;
+        const question = survey.question;
+        if (!question) return card('talk', 'Ведущий спрашивает', '', p('Спасибо, ответы записаны. По ним решают, что менять в следующих делах.'));
+        const input = el('textarea', 'nc-field ncase-draft'), send = button('Ответить', () => answerSurvey(), 'primary'), skip = button('Пропустить', () => answerSurvey(true));
+        input.value = surveyDraft; input.rows = 3; input.maxLength = 4096; input.placeholder = 'Своими словами, можно подробно'; input.setAttribute('aria-label', question.text);
+        input.disabled = skip.disabled = surveying;
+        const ready = () => { send.disabled = surveying || !input.value.trim(); };
+        input.addEventListener('input', () => { surveyDraft = input.value; ready(); });
+        ready();
+        const note = surveyNote ? el('p', 'nc-note', surveyNote) : null;
+        note?.setAttribute('role', 'alert');
+        return card('talk', 'Ведущий спрашивает', `${survey.number} из ${survey.total}`, el('p', 'nc-lead', question.text), input, note, kit.row(skip, send),
+            el('p', 'nc-muted', 'Ответ прочитает только автор игры, другим игрокам он не виден.'));
     }
     // After the final the room can take a new case: only its owner starts one; the server allows it once the game is over.
     function finaleDock() {
@@ -2592,7 +2636,7 @@ function open(options) {
     function close() {
         if (!alive) return;
         alive = false; epoch++; controller.abort(); clearInterval(poll); timer?.stop();
-        view = proposal = room = game = boot = invitation = fresh = null; ownDraft = ''; recipients = []; forgetTalk();
+        view = proposal = room = game = boot = invitation = fresh = null; ownDraft = ''; recipients = []; forgetTalk(); forgetSurvey();
         outbox.clear(); cursors.clear(); for (const page of Object.values(pages)) page.items.length = 0;
         assets.clear(); assetWorld = null; worldPack = null;
         Q.nav.pop?.('night-case-room'); Q.nav.pop?.('night-case-section'); Q.nav.pop?.('night-case-pick'); popFlow(); kit.music?.stop?.(); kit.useWorld(null); document.documentElement.classList.remove('nc');

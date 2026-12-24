@@ -1241,6 +1241,31 @@ class NightGroupMessage(Base):
     )
 
 
+class NightSurvey(Base):
+    """What a player said about a closed case (application/night_case_survey.py). Only the owner of the project reads it.
+
+    The row appears when the player is first asked in Telegram or first answers in the app."""
+    __tablename__ = 'night_surveys'
+    game_id: Mapped[str] = mapped_column(String(64), ForeignKey('games.id', ondelete='RESTRICT'), primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey('accounts.id', ondelete='RESTRICT'), primary_key=True)
+    hero: Mapped[str] = mapped_column(String(80), nullable=False)
+    side: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(8), nullable=False)
+    answers: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)   # {question: {text, via, at}}; text null — passed over
+    user_id: Mapped[Optional[int]] = mapped_column(BigInteger)   # whom the bot asks in private
+    asked: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)   # {id of the bot's message: question}
+    asked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'done', 'refused')", name='ck_night_survey_status'),
+        CheckConstraint("side IN ('investigation', 'shadow', 'independent')", name='ck_night_survey_side'),
+        CheckConstraint('octet_length(answers::text) <= 262144', name='ck_night_survey_answers'),
+        CheckConstraint('(user_id IS NULL) = (asked_at IS NULL)', name='ck_night_survey_asked'),
+        Index('ix_night_surveys_user', 'user_id', 'asked_at', postgresql_where=sql_text('user_id IS NOT NULL')),
+    )
+
+
 class NightIntentProposal(Base):
     __tablename__ = 'night_intent_proposals'
     proposal_id: Mapped[str] = mapped_column(String(96), primary_key=True)

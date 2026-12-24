@@ -940,6 +940,84 @@ test('screen 14: the ending heads the finale, the own result, how the table deci
     fixture.handle.close();
 });
 
+// After the end the host asks how it was, on the closing screen (application/night_case_survey.py).
+const ASKED = {moment: 'Какой момент запомнился больше всего?', suspect: 'Кто казался тебе виновным и что сбило с толку?'};
+const askPage = (key, number) => ({status: key ? 'open' : 'done', number, total: 4, question: key ? {id: key, text: ASKED[key]} : null});
+function closedCase() {
+    const state = view();
+    state.runtime_status = 'finished';
+    state.public.final = {code: 'solved', at: '2026-11-20T10:00:00Z'};
+    state.self.postmortem = {code: 'solved', ending: {text: 'Дом услышал правду.'}, variant_final_text: {text: 'Хозяина держал дворецкий.'}, goal_results: [],
+        cast: [{character_id: 'lawyer', account_id: VIEWER, faction: 'investigation'}]};
+    return state;
+}
+const answerBox = host => find(host, node => node.tagName === 'textarea');
+
+test('the closed case asks one question at a time and keeps what is typed until it is written', async () => {
+    let page = askPage('moment', 1), offline = true; const sent = [];
+    const fixture = controller(closedCase(), (url, init) => {
+        if (!url.endsWith('/survey')) return undefined;
+        if (init.method !== 'POST') return page;
+        sent.push(init.body);
+        if (offline) { const error = new Error('offline'); error.network = true; throw error; }
+        page = sent.length === 2 ? askPage('suspect', 2) : askPage(null, 4);
+        return page;
+    });
+    await settle();
+    let all = fixture.host.textContent;
+    assert.match(all, /Хозяина держал дворецкий\..*Ведущий спрашивает.*1 из 4.*Какой момент запомнился.*прочитает только автор игры.*Кто был кем/s, 'after the true story, before the cast');
+    assert.equal(byText(fixture.host, 'Ответить').disabled, true, 'nothing to send yet');
+    answerBox(fixture.host).value = 'Часы в гостиной'; answerBox(fixture.host).events.input();
+    assert.equal(byText(fixture.host, 'Ответить').disabled, false);
+    await byText(fixture.host, 'Ответить').click(); await settle();
+    assert.match(fixture.host.textContent, /ответ не отправлен/);
+    assert.equal(answerBox(fixture.host).value, 'Часы в гостиной', 'a lost answer stays in the box');
+    offline = false;
+    await byText(fixture.host, 'Ответить').click(); await settle();
+    assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {question: 'moment', text: 'Часы в гостиной'});
+    assert.match(fixture.host.textContent, /2 из 4.*Кто казался тебе виновным/s);
+    assert.equal(answerBox(fixture.host).value, '', 'the next question starts with an empty box');
+    assert.doesNotMatch(fixture.host.textContent, /не отправлен/);
+    await byText(fixture.host, 'Пропустить').click(); await settle();
+    assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {question: 'suspect', text: null});
+    assert.match(fixture.host.textContent, /Спасибо, ответы записаны/);
+    assert.equal(answerBox(fixture.host), undefined);
+    fixture.handle.close();
+});
+
+test('a question answered in Telegram meanwhile is gone with its draft; a refusal and an old server ask nothing', async () => {
+    let page = askPage('moment', 1);
+    const fixture = controller(closedCase(), url => url.endsWith('/survey') ? page : undefined);
+    await settle();
+    answerBox(fixture.host).value = 'Часы'; answerBox(fixture.host).events.input();
+    await fixture.handle.refresh(); await settle();
+    assert.equal(answerBox(fixture.host).value, 'Часы', 'the same question keeps the draft through a poll');
+    page = askPage('suspect', 2);
+    await fixture.handle.refresh(); await settle();
+    assert.match(fixture.host.textContent, /Кто казался тебе виновным/);
+    assert.equal(answerBox(fixture.host).value, '', 'words about the first question do not slip under the second');
+    fixture.handle.close();
+    for (const answer of [{status: 'refused', number: 1, total: 4, question: null}, null]) {
+        const quiet = controller(closedCase(), url => {
+            if (!url.endsWith('/survey')) return undefined;
+            if (!answer) { const error = new Error('gone'); error.status = 404; throw error; }
+            return answer;
+        });
+        await settle();
+        assert.match(quiet.host.textContent, /Кто был кем/);
+        assert.doesNotMatch(quiet.host.textContent, /Ведущий спрашивает/);
+        await quiet.handle.refresh(); await settle();
+        assert.equal(quiet.calls.filter(row => row.url.endsWith('/survey')).length, 1, 'and it is not asked about again');
+        quiet.handle.close();
+    }
+});
+
+test('a running case asks nothing about itself', async () => {
+    const fixture = controller(view()); await settle();
+    assert.equal(fixture.calls.filter(row => row.url.endsWith('/survey')).length, 0);
+    fixture.handle.close();
+});
+
 test('screen 17: a lost answer is repeated from the dock, «Отмена» drops it; the banner has no second «Повторить»', async () => {
     let offline = true;
     const fixture = controller(view(), url => { if (url.endsWith('/intent') && offline) { const error = new Error('offline'); error.network = true; throw error; } });

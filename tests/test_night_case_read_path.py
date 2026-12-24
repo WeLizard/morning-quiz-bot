@@ -113,17 +113,17 @@ class NightReadPathPostgresTests(NightApplicationPostgresTests):
             service = self.service(session)
             original = service._view
 
-            async def racing(*args, snapshot, **kwargs):
-                calls.append(snapshot)
-                result = await original(*args, snapshot=snapshot, **kwargs)
-                if snapshot:  # a writer commits between the state read and the revision check
+            async def racing(*args, lock, **kwargs):
+                calls.append(lock)
+                result = await original(*args, lock=lock, **kwargs)
+                if lock == {'snapshot': True}:  # a writer commits between the state read and the revision check
                     async with self.db.transaction() as other:
                         await self.service(other).execute(account_id=self.owner, game_id=game, command=command)
                 return result
 
             service._view = racing
             view = await service.get_view(account_id=self.owner, game_id=game)
-        self.assertEqual(calls, [True, False])
+        self.assertEqual(calls, [{'snapshot': True}, {'shared': True}])
         self.assertEqual(view['self']['actor_seq'], command['actor_seq'] + 1)
 
 

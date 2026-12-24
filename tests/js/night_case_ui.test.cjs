@@ -1339,9 +1339,9 @@ test('the owner opens the lobby to strangers in «Пригласить» (mockup
 
 test('an invitation sent from Telegram opens the case in Telegram, a browser one in the browser', async () => {
     const invite = {short_code: 'K7Q4-MD2X', web_url: 'https://qw.example/app#room=TOKEN', telegram_url: 'https://t.me/QuizzyBot/play?startapp=room_TOKEN'};
-    const open = async telegram => {
+    const open = async (telegram, invite) => {
         const {state, manifest, pointer} = openLobbyFixture();
-        const fixture = controller(state, (url, init) => url === pointer ? manifest
+        const fixture = controller(state, url => url === pointer ? manifest
             : url === '/api/guest/rooms/room' ? {id: 'room', title: 'Комната', role: 'owner', open: false, open_expires_at: null}
                 : url === '/api/guest/rooms/room/invites' ? invite : undefined, {telegram: () => telegram});
         await settle();
@@ -1349,7 +1349,7 @@ test('an invitation sent from Telegram opens the case in Telegram, a browser one
         await press('Создать приглашение'); await settle();
         return {fixture, press, link: () => find(fixture.host, node => node.tagName === 'input' && node.readOnly === true).value};
     };
-    const sent = [], inside = await open({initData: 'signed', openTelegramLink: url => sent.push(new URL(url))});
+    const sent = [], tg = {initData: 'signed', openTelegramLink: url => sent.push(new URL(url))}, inside = await open(tg, invite);
     assert.equal(inside.link(), invite.telegram_url);
     assert.match(inside.fixture.host.textContent, /Ссылка откроет сбор в Telegram\. Дальше друг нажимает «Присоединиться к столу»/);
     await inside.press('Поделиться ссылкой'); await settle();
@@ -1358,10 +1358,13 @@ test('an invitation sent from Telegram opens the case in Telegram, a browser one
     assert.equal(sent[0].searchParams.get('url'), invite.telegram_url);
     assert.match(sent[0].searchParams.get('text'), /«Комната».*K7Q4-MD2X/);
     inside.fixture.handle.close();
-    const outside = await open(null);
-    assert.equal(outside.link(), invite.web_url);
-    assert.match(outside.fixture.host.textContent, /Ссылка откроет сбор в браузере/);
-    outside.fixture.handle.close();
+    // Out of Telegram, or on a server without the bot's name, the link is the browser one, and the card says so.
+    for (const [telegram, given] of [[null, invite], [tg, {...invite, telegram_url: null}]]) {
+        const outside = await open(telegram, given);
+        assert.equal(outside.link(), invite.web_url);
+        assert.match(outside.fixture.host.textContent, /Ссылка откроет сбор в браузере/);
+        outside.fixture.handle.close();
+    }
 });
 
 test('the root lists my cases with my hero and every company with its state; «Новое дело» is the dock (mockup 1)', async () => {

@@ -1150,8 +1150,8 @@ function open(options) {
         const copyLink = async () => { await navigator.clipboard.writeText(link.input.value); notice = 'Ссылка скопирована.'; render(); };
         const share = async () => { if (!await kit.shareInvite(invitation, tg, `Садись за стол «${room.title || 'Компания'}»: дело в Ночном городе. Код: ${invitation.short_code}`)) await copyLink(); };
         return panel('Пригласить друзей', kit.ticket({code: invitation.short_code, onCopy: async code => { await navigator.clipboard.writeText(code); notice = 'Код скопирован.'; render(); }}),
-            link.node, kit.row(button('Скопировать ссылку', copyLink), button('Поделиться ссылкой', share)),
-            p(`Ссылка откроет сбор ${tg ? 'в Telegram' : 'в браузере'}. Дальше друг нажимает «Присоединиться к столу», выбирает героя и жмёт «Я готов».`), openToggle());
+            link.node, kit.stack(button('Поделиться ссылкой', share), button('Скопировать ссылку', copyLink)),
+            p(`Ссылка откроет сбор ${link.input.value === invitation.telegram_url ? 'в Telegram' : 'в браузере'}. Дальше друг нажимает «Присоединиться к столу», выбирает героя и жмёт «Я готов».`), openToggle());
     }
     // Section tabs as on the mockups: a sign over the label, a badge with what is new since the player last looked.
     // «Гостиная у камина» is the shared feed (talk and the case's shared events); the personal events are in «Досье».

@@ -2,16 +2,18 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from unittest.mock import AsyncMock
+from uuid import UUID
 
 import httpx
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import select, update
+from telegram.ext import ApplicationHandlerStop
 
 from application.night_case import NightCaseError
 from application.night_case_survey import (KIND, LISTENS_FOR, NightCaseSurvey, answers_page, asked, asked_next, hear, prepare, press)
 from domain.night_case_survey import QUESTIONS, questions_for
-from storage.models import Account, Game, NightGameSealed, NightSurvey
+from storage.models import Account, NightGameSealed, NightSurvey, NotificationOutbox
 from tests import test_night_case_nudges_postgres as reminders
 
 base = reminders.base
@@ -80,7 +82,6 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.row(game, self.accounts[0]), 'nobody has said anything yet')
 
     async def view(self, game, account):
-        from uuid import UUID
         async with self.db.transaction() as session:
             return await self.service(session).get_view(account_id=UUID(str(account)), game_id=game)
 
@@ -160,6 +161,49 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
         async with self.db.transaction() as session:
             self.assertIsNone(await prepare(session, remind.payload), 'nothing left to remind of')
 
+    async def test_the_whole_way_through_the_queue_the_real_handlers_and_back(self):
+        """The queued question is sent by the bot's own delivery, a typed answer and a press bring the next ones, the reminder is dropped."""
+        from handlers.mafia_handlers import MafiaHandlers
+        from handlers.night_survey_handlers import THANKS, NightSurveyHandlers
+        game, user = await self.closed(), self.telegram[self.accounts[1]]
+        posted = []
+
+        async def send_message(chat_id, text, **more):
+            posted.append((chat_id, text, more.get('reply_markup')))
+            return SimpleNamespace(chat_id=chat_id, message_id=600 + len(posted))
+        context = SimpleNamespace(bot=SimpleNamespace(username='QuizzyBot', id=7, send_message=send_message), application=SimpleNamespace(handlers={}))
+        mail, ears = MafiaHandlers(self.db), NightSurveyHandlers(self.db)
+
+        async def deliver(event):
+            async with self.db.transaction() as session:   # the party's clock is not the clock of the queue; only this question is due
+                await session.execute(update(NotificationOutbox).where(NotificationOutbox.status == 'pending')   # and no letter of another test
+                    .values(available_at=datetime.now(timezone.utc) + timedelta(days=1)))
+                await session.execute(update(NotificationOutbox).where(NotificationOutbox.dedupe_key == f'night:{game}:survey:{event}:{user}')
+                    .values(available_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+            await mail._deliver_notifications(context)
+            async with self.db.transaction() as session:
+                return await session.scalar(select(NotificationOutbox.status).where(NotificationOutbox.dedupe_key == f'night:{game}:survey:{event}:{user}'))
+        mine = lambda: [(text, markup) for chat, text, markup in posted if chat == user]
+
+        async def write(text):
+            message = SimpleNamespace(text=text, message_id=501, reply_text=AsyncMock(), reply_to_message=None)
+            with self.assertRaises(ApplicationHandlerStop):
+                await ears.listen(SimpleNamespace(effective_message=message, effective_user=SimpleNamespace(id=user, is_bot=False)), context)
+        self.assertEqual(await deliver('ask'), 'delivered')
+        self.assertIn(QUESTIONS['moment'], mine()[-1][0])
+        await write('Часы в гостиной')
+        self.assertIn('Вопрос 2 из 4', mine()[-1][0])
+        skip = mine()[-1][1].inline_keyboard[0][0].callback_data
+        query = SimpleNamespace(data=skip, answer=AsyncMock(), edit_message_reply_markup=AsyncMock())
+        await ears.press(SimpleNamespace(callback_query=query, effective_user=SimpleNamespace(id=user)), context)
+        self.assertIn(QUESTIONS['dull'], mine()[-1][0])
+        await write('Нигде')
+        await write('Да')
+        self.assertEqual((len(mine()), mine()[-1][0]), (5, THANKS))
+        self.assertEqual((await self.row(game, self.accounts[1])).status, 'done')
+        self.assertEqual(await deliver('remind'), 'skipped')
+        self.assertEqual(len(mine()), 5)
+
     async def test_who_refused_or_switched_the_messages_off_is_left_alone(self):
         game = await self.closed()
         rows = await self.nudges(game, KIND)
@@ -185,17 +229,13 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
         await self.deliver(ask, 300)
         self.assertIsNone(await self.say(user, 'Кошка', later=LISTENS_FOR + timedelta(minutes=1)))
         self.assertEqual((await self.say(user, 'Кошка', reply_to=300, later=LISTENS_FOR + timedelta(minutes=1))).status, 'kept')
-        photo = str(uuid4())
         async with self.db.transaction() as session:
+            from storage.games import GameRepository
             from storage.repositories import OperationalRepository
             await OperationalRepository(session).ensure_chat({'id': user, 'type': 'private'})
-            session.add(Game(id=photo, chat_id=user, mode='photo', status='active', phase='question', state={}, revision=0, is_current=True))
-        try:
-            self.assertIsNone(await self.say(user, 'Кошка'), 'the player is guessing a picture')
-            self.assertEqual((await self.say(user, 'Собака', reply_to=300)).status, 'added')
-        finally:
-            async with self.db.transaction() as session:
-                await session.delete(await session.get(Game, photo))
+            await GameRepository(session).create_current(chat_id=user, mode='photo', state={'status': 'active', 'phase': 'question'})
+        self.assertIsNone(await self.say(user, 'Кошка'), 'the player is guessing a picture')
+        self.assertEqual((await self.say(user, 'Собака', reply_to=300)).status, 'added')
         self.assertEqual((await self.row(game, account)).answers['moment']['text'], 'Кошка\nСобака')
 
     async def test_the_owner_reads_the_answers_by_party_in_the_admin_panel(self):

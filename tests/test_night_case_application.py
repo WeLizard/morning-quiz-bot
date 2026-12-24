@@ -118,6 +118,24 @@ class NightApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((row.revision,row.updated_at),old)
             self.assertNotIn('canary',json.dumps(row.state))
 
+    async def test_the_premise_is_told_to_the_table_and_stays_with_whoever_leaves(self):
+        game,*_=await self.running()
+        async def view(account):
+            async with self.db.transaction() as session:
+                return await self.service(session).get_view(account_id=account,game_id=game)
+        told=(await view(self.owner))['premise']
+        self.assertEqual(set(told),{'title','blurb','crime'})
+        self.assertTrue(all(told.values()))
+        leaver=self.accounts[1]
+        forfeit=await self.player_command(game,leaver,'forfeit')
+        async with self.db.transaction() as session:
+            self.assertTrue((await self.service(session).execute(account_id=leaver,game_id=game,command=forfeit))['receipt']['accepted'])
+        for account in (self.owner,leaver):
+            seen=await view(account)
+            self.assertEqual(seen['premise'],told)
+            # A departure freezes the public part and checks its keys: the premise stands beside it.
+            self.assertNotIn('premise',seen['public'])
+
     async def test_two_sessions_same_and_different_actor_commands(self):
         game,*_=await self.running()
         a=await self.player_command(game,self.owner,'seen')

@@ -223,7 +223,10 @@ class Game(Table):
     def role_and_place(self):
         lead = self.lead
         self.open(lead)
-        # The first window opens on the role card back; until it is turned and read, the place stays behind it.
+        # The first window opens on what has happened, then on the role card back; the place stays behind them.
+        lead.page.get_by_role('button', name='Взять карту роли').wait_for(timeout=15000)
+        self.shot(lead, '06b_premise')
+        lead.click('Взять карту роли')
         lead.page.get_by_role('button', name='Перевернуть карту').wait_for(timeout=15000)
         self.shot(lead, '06a_role_back')
         lead.click('Перевернуть карту')
@@ -257,12 +260,14 @@ class Game(Table):
 
     @staticmethod
     def past_role(pl):
-        """The first window opens on the role card for everyone: a player turns it and reads it first.
-        The card is drawn a moment after the dock, so wait for either the tabs or the card's button."""
+        """The first window opens on the premise and the role card until the player's first move: both are read first.
+        They are drawn a moment after the dock, so wait for either the tabs or the button of the premise."""
         page = pl.page
-        card = page.get_by_role('button', name='Перевернуть карту')
-        page.locator('nav.ncase-tabs').or_(card).first.wait_for(timeout=15000)
-        if card.count():
+        story, card = (page.get_by_role('button', name=name) for name in ('Взять карту роли', 'Перевернуть карту'))
+        page.locator('nav.ncase-tabs').or_(story).first.wait_for(timeout=15000)
+        if story.count():
+            pl.click('Взять карту роли')
+            card.wait_for(timeout=10000)
             pl.click('Перевернуть карту')
             page.get_by_role('button', name=re.compile('^Понятно')).first.click()
             page.locator('nav.ncase-tabs').wait_for(timeout=10000)

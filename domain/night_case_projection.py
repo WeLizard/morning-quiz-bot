@@ -10,7 +10,7 @@ from .night_case_narrative import LegalAction
 from .night_case_delivery import dialogue_topic, say_audience, sent_count
 from .night_case_personal import story_index, story_predicate, completed_steps, open_offers, original_state, step_visible, work_progress
 from .night_case_state import KernelState, PlayerActor, _case_doc, canonical_hash, parse_command
-from .night_case_text import Renderer, public_look
+from .night_case_text import Renderer, premise, public_look
 from .night_case_time import _parse, _utc
 
 
@@ -552,6 +552,7 @@ def project(case, rules, state, viewer=None):
     # Appearance of the party: the kernel keeps raw templates, the projection renders them for these looks.
     renderer = Renderer(c, doc, player["character_id"] if player else None)
     result["looks"] = {cid: public_look(look) for cid, look in sorted(renderer.looks.items())}
+    result["premise"] = {"title": c["meta"]["title"], **premise(c, renderer)}
     if player:
         own_look = renderer.looks[player["character_id"]]
         result["self"]["role"] = {"id": player["character_id"], "look_id": own_look["id"], "title": own_look["title"], "title_forms": copy.deepcopy(own_look["title_forms"]), "gender": own_look["gender"], "age": own_look["age"], "bio": copy.deepcopy(own_look["bio"]), "art": copy.deepcopy(own_look["art"])}

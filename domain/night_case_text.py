@@ -179,6 +179,12 @@ class Renderer:
         return value
 
 
+def premise(case_doc: dict[str, Any], renderer: Renderer) -> dict[str, str]:
+    """What the case opens with, in the author's words: where we are and what happened. Known to the whole table."""
+    setting = case_doc.get("setting") or {}
+    return {key: renderer.text(setting[key]["text"]) for key in ("blurb", "crime") if setting.get(key)}
+
+
 def render_text(text: str, case_doc: dict[str, Any], doc: dict[str, Any] | None = None,
                 viewer_character: str | None = None) -> str:
     return Renderer(case_doc, doc, viewer_character).text(text)

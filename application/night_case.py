@@ -1136,7 +1136,7 @@ class NightCaseApplicationService:
         player=next(p for p in state.players if p['account_id']==str(original))
         if player['status']=='departed':
             cutoff=await self._departure(locked,state,original)
-            view=copy.deepcopy(cutoff['frozen_view']); menu=[]
+            view=copy.deepcopy(cutoff['frozen_view']); menu=[]; opening=_projection(case,rules,state)['premise']
             if view['public'].get('art')!=await self._art(locked.sealed,case):
                 raise NightCaseError('game_quarantined',503)
             # The final summary is separately allowed; fresh public state is never mixed in.
@@ -1145,7 +1145,7 @@ class NightCaseApplicationService:
             raw=_projection(case,rules,state,str(original))
             art,sealed=await self._art(locked.sealed,case,with_sealed=True)
             view={'public':_public(case,rules,state,art),'self':raw['self']}
-            view['self'].pop('receipts',None)
+            view['self'].pop('receipts',None); opening=raw['premise']
             # «в сети / был недавно» beside each hero: when the player last had the case open, to the minute.
             seen=await self._presence_of(game_id)
             for row in view['public'].get('players',[]):
@@ -1156,7 +1156,8 @@ class NightCaseApplicationService:
                 if nearby.get('controller')=='npc': nearby['title']=titles[nearby['character_id']]
             menu=_menu(available_actions(case,rules,state,PlayerActor(str(account.id)),now_utc=now),case) if original==account.id and locked.sealed.lifecycle=='running' else []
             final=None
-        result={'game_id':game_id,'mode':'night_case',**view,'menu':menu,'server_now':_stamp(now),
+        # The premise stands beside the public part, not in it: a departure freezes the public part as it was that day.
+        result={'game_id':game_id,'mode':'night_case',**view,'premise':opening,'menu':menu,'server_now':_stamp(now),
             'runtime_status':locked.sealed.lifecycle,'final_summary':final}
         if locked.sealed.lifecycle in {'finished','stopped'}:
             titles={cid:look['title'] for cid,look in _projection(case,rules,state)['looks'].items()}

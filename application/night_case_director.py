@@ -19,7 +19,7 @@ from domain.night_case_director import (
 )
 from domain.night_case_projection import MenuChoice, available_actions
 from domain.night_case_state import PlayerActor, event_scope
-from domain.night_case_text import Renderer
+from domain.night_case_text import Renderer, premise
 from storage.models import NightEvent, NightRenderJob
 from storage.night_ai_models import (
     NightAIBinding, NightAIGameControl, NightAIJobBinding, NightAIProfile,
@@ -108,9 +108,8 @@ def director_cast(case_doc, doc, *, audience_key='public', heroes=(), observatio
         who=', '.join(str(x) for x in (('женщина' if look['gender']=='f' else 'мужчина') if kind=='reader' else None,
                                        look.get('name'),f"{look['age']} лет" if look.get('age') else None) if x)
         return SafeCast(kind,look['title'],(who+': ' if who else '')+renderer.text(look['bio']['text'])[:900])
-    setting=case_doc.get('setting') or {}
-    cast=[SafeCast('case',title,renderer.text(setting[key]['text'])[:1000])
-          for key,title in (('blurb',case_doc['meta']['title'][:80]),('crime','Что случилось')) if setting.get(key)]
+    titles={'blurb':case_doc['meta']['title'][:80],'crime':'Что случилось'}
+    cast=[SafeCast('case',titles[key],text[:1000]) for key,text in premise(case_doc,renderer).items()]
     account=audience_key.removeprefix('account:') if audience_key!='public' else None
     reader=next((p['character_id'] for p in doc.get('players',[]) if account and p.get('account_id')==account),None)
     if reader is not None: cast.append(described('reader',renderer.looks[reader]))

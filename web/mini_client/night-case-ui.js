@@ -19,6 +19,7 @@ function playerView(value) {
     // A wrong verdict is the only way out of play to a removed seat: the removed screen names that hearing.
     safe.public.removals = arr(value?.public?.chronicle).filter(entry => entry?.kind === 'hearing' && entry.payload?.stage === 'closed' && entry.payload?.resolution === 'wrong')
         .map(entry => ({window_idx: entry.window_idx, suspect: entry.payload.suspect}));
+    safe.premise = pick(value?.premise, ['title', 'blurb', 'crime']);
     safe.public.chronicle_count = arr(value?.public?.chronicle).length;
     // The window in which each board record was published (screen 10 signs it «герой · игрок · окно N»).
     safe.public.board_windows = Object.fromEntries(arr(value?.public?.chronicle).filter(entry => entry?.kind === 'board' && entry.payload?.board_id)
@@ -367,6 +368,7 @@ function open(options) {
     function showTab(next) {
         conversation = null; closeSheet(false);
         if (next === 'feed' && tab !== 'feed') feedToBottom = true;
+        else if (next !== tab) scrollPage(0);   // the feed is left at its bottom: another tab still opens on its first line
         const home = homeTab();
         if (next !== home && tab === home) Q.nav.push?.({id: 'night-case-section', title: next, onBack: () => { tab = homeTab(); if (tab === 'feed') feedToBottom = true; render(); return true; }});
         else if (next === home && tab !== home) Q.nav.pop?.('night-case-section');
@@ -1243,14 +1245,43 @@ function open(options) {
                 row.window_idx ? el('span', 'nc-muted', `окно ${row.window_idx}`) : null), p(row.text));
         }), el('p', 'nc-muted', 'Записку видишь только ты. Ответить можно в «Гостиной» — «Приватно», если вы в одном месте.'));
     }
+    /* What the case opens with (the owner's note of 2026-12-24: the game began without a word of what had happened): where
+       we are and what happened — the author's texts — then what to do. It stands before the role card of the first window,
+       at the head of the feed and in «Правила дела». */
+    const premiseTold = () => Boolean(text(view?.premise?.blurb) || text(view?.premise?.crime));
+    function premiseCards() {
+        const {blurb, crime} = view.premise;
+        return [text(blurb) ? card('house', 'Где мы', '', el('p', 'ncase-tale', blurb)) : null, text(crime) ? card('lens', 'Что случилось', '', el('p', 'ncase-tale', crime)) : null].filter(Boolean);
+    }
+    function firstSteps() {
+        const step = (lead, words) => put(el('li'), el('b', null, lead), ` ${words}`);
+        return card('story', 'Что делать', '', put(el('ol', 'ncase-next'),
+            step('Ищи.', 'На вкладке «Место» переходи из комнаты в комнату, осматривай вещи, расспрашивай людей. На одно окно у тебя три действия.'),
+            step('Говори.', hosted() ? 'В «Гостиной» сидят все игроки, ведущий и герои дома. Спрашивай и спорь сколько хочешь: действий это не тратит.' : 'В «Гостиной» собираются все игроки. Спрашивай, спорь, договаривайся.'),
+            step('Показывай.', 'Находки видишь только ты. Выложи улику на доску, и её увидит весь стол.'),
+            step('Не спеши.', `Окна открываются утром и вечером, заходи, когда удобно. Через неделю стол ответит на вопрос: «${finalAsk()[0]}»`)));
+    }
+    function premiseScreen(eyebrow) {
+        const hero = pictureHero({img: kit.sceneUrl?.({slot: 'lobby', time: 'evening'}) || placeUrl(view.self.location), pos: '50% 55%', cls: 'short',
+            eyebrow: 'С чего всё началось', title: text(view.premise.title) || 'Дело'});
+        const next = () => { premiseRead.add(game); render(); root.scrollTo?.(0, 0); };
+        return frame([hero, put(el('div', 'nc-col'), ...premiseCards()), put(el('div', 'nc-col'), firstSteps())], 'Дело началось', eyebrow,
+            kit.dock({hint: 'Дальше — твоя роль, её видишь только ты', buttons: [button('Взять карту роли', next, 'primary')]}));
+    }
+    const premiseNote = () => put(el('article', 'ncase-report ncase-premise'), put(el('div'), el('span', 'nc-eyebrow', 'С чего всё началось'),
+        ...[view.premise.blurb, view.premise.crime].filter(text).map(words => p(words))));
     /* Screen 6: in the first window the role comes as a card back; a tap turns it over, «Понятно, в усадьбу» goes to the
-       place. Remembered for this session only: the client keeps nothing of the case on the device. */
-    const seenRoles = new Set();
+       place. Remembered for this session only: the client keeps nothing of the case on the device. Whoever has spent an
+       action or finished the window has read both, and a later visit opens on the game itself. The counter of commands does
+       not tell that: the server marks «зашёл» by a command of its own as soon as the case is opened. */
+    const seenRoles = new Set(), premiseRead = new Set();
     // flipping: only the first drawing after the tap plays the turn; every later one (a poll each 8 s) shows the card lying still.
     let turned = false, flipping = false;
-    const roleSeen = () => options.revealRole === false || seenRoles.has(game);
+    const hasPlayed = () => Number(view.self.ap) < 3 || view.self.finished_window === true;
+    const roleSeen = () => options.revealRole === false || seenRoles.has(game) || hasPlayed();
     function revealRole(clock) {
-        const eyebrow = `Дело началось · окно ${clock.window_idx || 1}`;
+        const eyebrow = `Окно ${clock.window_idx || 1} из 14`;
+        if (premiseTold() && !premiseRead.has(game) && !turned) return premiseScreen(eyebrow);
         if (!turned) {
             const open = () => { turned = flipping = true; render(); flipping = false; };
             return frame([put(el('section', 'ncase-reveal ncase-turn'), kit.roleCard?.({face: false, onOpen: open}),
@@ -2006,7 +2037,7 @@ function open(options) {
         rows.sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : (a.window || 0) - (b.window || 0)) || opens(a) - opens(b) || a.i - b.i);
         const older = pages.public.next_cursor || pages.messages.next_cursor || hosted() && talk.older;
         const earlier = async () => { await loadHistory('public', true); await loadHistory('messages', true); if (hosted()) await olderTalk(); render(); };
-        return [older ? kit.row(button('Раньше', earlier)) : null, ...(rows.length ? feedNodes(rows) : [p('Пока тихо. Первая реплика может быть твоей.')])].filter(Boolean);
+        return [older ? kit.row(button('Раньше', earlier)) : premiseTold() ? premiseNote() : null, ...(rows.length ? feedNodes(rows) : [p('Пока тихо. Первая реплика может быть твоей.')])].filter(Boolean);
     }
     /* Live talk (NIGHT_CASE_OWNER_DIRECTION §11): one common room where people write anything and the host and the heroes
        run by the game answer in their own words. What is said here is never a move or a proof: the server decides both. */
@@ -2565,7 +2596,7 @@ function open(options) {
         return node;
     }
     function rules() {
-        return [panel('Как идёт дело', p('Четырнадцать окон на семь дней. Окна открывает сервер; заходи в удобное время. На перемещения и действия тратятся очки действий.'),
+        return [...(premiseTold() ? premiseCards() : []), panel('Как идёт дело', p('Четырнадцать окон на семь дней. Окна открывает сервер; заходи в удобное время. На перемещения и действия тратятся очки действий.'),
             p(ABSENCE_RULE),
             p('Личные находки известны только тебе. Публикуй доказательства на доску, сравнивай документы и проверяй показания. Архивные запросы приходят в следующее окно.'),
             p('Обвинение обсуждается на слушании. Найти хозяина — ещё не значит доказать, кто его вывел и скрывал. Личная цель указана в твоём досье и засчитывается сервером.'),

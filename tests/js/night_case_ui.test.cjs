@@ -1552,6 +1552,41 @@ test('in the first window the role comes as a card back, turns over and leads to
     fixture.handle.close();
 });
 
+test('the case opens with what has happened and what to do, before the role card (owner, 2026-12-24)', async () => {
+    const value = view();
+    value.premise = {title: 'Хозяин исчез', blurb: 'Декабрь, усадьба у озера.', crime: 'Утром дверь открыли, хозяина нет.', truth: 'NEVER_RENDER_THIS'};
+    value.public.crime_type = 'missing';
+    value.self = {...value.self, faction: 'investigation', role: {title: 'Садовник'}};
+    const button = (fixture, label) => find(fixture.host, node => node.tagName === 'button' && node.textContent.trim() === label);
+    let fixture = controller(value, undefined, {revealRole: true});
+    await settle();
+    const page = () => fixture.host.textContent;
+    for (const words of [/Хозяин исчез/, /Декабрь, усадьба у озера\./, /Утром дверь открыли, хозяина нет\./, /Что делать/, /Кто вывел и скрывал хозяина\?/]) assert.match(page(), words);
+    assert.doesNotMatch(page(), /NEVER_RENDER_THIS|Садовник|ведущий/, 'no role yet, and no host in a party without one');
+    // The server marks the visit by a command of its own: the counter grows while the player only reads.
+    value.self.actor_seq = 1;
+    for (const poll of [...fixture.intervals]) await poll(); await settle();
+    assert.ok(button(fixture, 'Взять карту роли'), 'a poll does not turn the page');
+    await button(fixture, 'Взять карту роли').click(); await settle();
+    assert.ok(button(fixture, 'Перевернуть карту'));
+    assert.doesNotMatch(page(), /Декабрь, усадьба/);
+    await button(fixture, 'Перевернуть карту').click(); await settle();
+    await button(fixture, 'Понятно, в усадьбу').click(); await settle();
+    await button(fixture, 'Гостиная').click(); await settle();
+    assert.match(page(), /С чего всё началось.*Декабрь, усадьба у озера\..*Утром дверь открыли/, 'the feed starts with it');
+    fixture.handle.close();
+
+    // Whoever has made a move comes back to the game, not to its first page.
+    for (const played of [{ap: 2}, {ap: 3, finished_window: true}]) {
+        Object.assign(value.self, played);
+        fixture = controller(value, undefined, {revealRole: true});
+        await settle();
+        assert.ok(!button(fixture, 'Взять карту роли') && !button(fixture, 'Перевернуть карту'));
+        assert.ok(button(fixture, 'Место'));
+        fixture.handle.close();
+    }
+});
+
 test('an error of a background reading leaves with the next good reading', async () => {
     let broken = false;
     const fixture = controller(view(), url => { if (broken && url.includes('/view')) throw Object.assign(new Error(), {status: 503, code: ''}); return undefined; });

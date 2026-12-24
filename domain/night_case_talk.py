@@ -10,7 +10,7 @@ import re
 import unicodedata
 from typing import Any
 
-from domain.night_case_text import Renderer, foreign_letters, invented_hours
+from domain.night_case_text import Renderer, foreign_letters, invented_hours, premise
 
 SCHEMA = 'night-voices/1'
 HOST = 'host'
@@ -202,8 +202,7 @@ def _short(text: str, limit: int = LINE_LIMIT) -> str:
 
 
 def _story(case_doc, renderer):
-    setting = case_doc.get('setting') or {}
-    return ' '.join(renderer.text(setting[key]['text']) for key in ('blurb', 'crime') if setting.get(key))
+    return ' '.join(premise(case_doc, renderer).values())
 
 
 def household(renderer) -> list[str]:

@@ -1065,18 +1065,25 @@ class NightCaseApplicationService:
         if selected not in aliases: raise NightCaseError('unavailable',404)
         return selected
 
-    async def get_view(self,*,account_id,game_id,original_account_id=None):
-        # Lock-free first: the view is a function of the sealed row plus rows that
-        # every game writer changes together with storage_revision (seats, cutoffs)
-        # or that are immutable (case). ACL rows are read after the sealed row, so
-        # they are never older than the state. If any game write committed while
-        # we read, the revision moved: redo the view under FOR SHARE, which
-        # excludes writers exactly like the old FOR UPDATE did.
-        result,locked=await self._view(account_id,game_id,original_account_id,snapshot=True)
+    async def _steady(self,game_id,read):
+        """Run ``read(lock)`` -> ``(value, locked)`` of one running game without row locks.
+
+        A player signed in through Telegram reads in a READ ONLY transaction, where PostgreSQL refuses
+        FOR SHARE and FOR UPDATE; that transaction sees one snapshot, so the lock-free read is whole.
+        A guest reads in READ COMMITTED. There the value is a function of the sealed row plus rows that
+        every game writer changes together with storage_revision (seats, cutoffs, events, messages) or
+        that are immutable (case). ACL rows are read after the sealed row, so they are never older than
+        the state. If a game write committed meanwhile, the revision moved: read again under FOR SHARE,
+        which excludes writers.
+        """
+        value,locked=await read({'snapshot':True})
         revision=await self.session.scalar(select(NightGameSealed.storage_revision).where(NightGameSealed.game_id==game_id))
-        if revision==locked.sealed.storage_revision: return result
-        result,_=await self._view(account_id,game_id,original_account_id,snapshot=False)
-        return result
+        if revision==locked.sealed.storage_revision: return value
+        value,_=await read({'shared':True})
+        return value
+
+    async def get_view(self,*,account_id,game_id,original_account_id=None):
+        return await self._steady(game_id,lambda lock:self._view(account_id,game_id,original_account_id,lock=lock))
 
     # Presence (owner decision 2026-11-27): having the case open is «Я здесь». The client reports that the case is open;
     # the server keeps the time for «в сети / был недавно» and, once per window, marks the seat present in the case with
@@ -1107,8 +1114,8 @@ class NightCaseApplicationService:
         rows=(await self.session.execute(select(NightPresence.account_id,NightPresence.seen_at).where(NightPresence.game_id==game_id))).all()
         return {str(account):_stamp(seen.replace(second=0,microsecond=0)) for account,seen in rows}
 
-    async def _view(self,account_id,game_id,original_account_id,*,snapshot):
-        account,locked,aliases=await self._access(account_id,game_id,history=True,snapshot=snapshot,shared=not snapshot)
+    async def _view(self,account_id,game_id,original_account_id,*,lock):
+        account,locked,aliases=await self._access(account_id,game_id,history=True,**lock)
         selected=self._history_selection(locked,aliases,original_account_id)
         now=self.clock()
         if locked.sealed.lifecycle=='lobby':
@@ -1209,16 +1216,22 @@ class NightCaseApplicationService:
             'sender_account_id':str(row.sender_account_id),'recipient_account_ids':copy.deepcopy(row.recipients),'at':_stamp(row.created_at)}
 
     async def get_message(self,*,account_id,game_id,message_id):
-        _,locked,aliases=await self._access(account_id,game_id,history=True,shared=True)
+        return await self._steady(game_id,lambda lock:self._message(account_id,game_id,message_id,lock=lock))
+
+    async def _message(self,account_id,game_id,message_id,*,lock):
+        _,locked,aliases=await self._access(account_id,game_id,history=True,**lock)
         case,rules,state=await self._runtime(locked)
         row=await self.repo.message(game_id,message_id,authorized_aliases=tuple(aliases))
         if row is None or not await self._message_allowed(locked,state,row,aliases): raise NightCaseError('unavailable',404)
-        return self._message_dto(row)
+        return self._message_dto(row),locked
 
     async def history(self,*,account_id,game_id,stream,cursor=None,limit=50,original_account_id=None,latest=False):
         """A page of one stream, oldest first. ``latest`` starts from the newest items and its cursor walks to older ones
         (the feed «Гостиная у камина» shows the end of the table and loads the past on request)."""
-        account,locked,aliases=await self._access(account_id,game_id,history=True,shared=True)
+        return await self._steady(game_id,lambda lock:self._history(account_id,game_id,stream,cursor,limit,original_account_id,latest,lock=lock))
+
+    async def _history(self,account_id,game_id,stream,cursor,limit,original_account_id,latest,*,lock):
+        account,locked,aliases=await self._access(account_id,game_id,history=True,**lock)
         selected=self._history_selection(locked,aliases,original_account_id)
         if selected is not None: aliases=frozenset({selected})
         if stream not in {'public','self','messages'} or type(limit) is not int or not 1<=limit<=50:
@@ -1303,7 +1316,7 @@ class NightCaseApplicationService:
                 if place in jobs: item['job_id']=jobs[place]
                 # What happened comes before what can be done next.
                 if place in narration: item['narration']=sorted(narration[place],key=lambda part:part['kind']=='story_offer')
-        return {'items':items,'next_cursor':self._cursor(account.id,game_id,cursor_scope,next_key) if next_key is not None else None}
+        return {'items':items,'next_cursor':self._cursor(account.id,game_id,cursor_scope,next_key) if next_key is not None else None},locked
 
     @_atomic
     async def propose_intent(self,*,account_id,game_id,request_id,selection_id=None,text=None):

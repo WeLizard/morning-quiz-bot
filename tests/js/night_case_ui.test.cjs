@@ -546,7 +546,9 @@ test('presence: opening the case reports it once per window, the place has no «
     assert.match(fixture.host.textContent, /Повар.*был 40 мин назад/);
     await button(fixture.host, 'Гостиная').click(); await settle();
     assert.match(fixture.host.textContent, /За столом.*Дворецкий.*был 3 дня назад/);
-    assert.doesNotMatch(fixture.host.textContent, /Вера[^·]*в сети/, 'no line about oneself');
+    const table = find(fixture.host, node => node.className === 'ncase-people').children;
+    assert.deepEqual(table.map(node => /в сети|был/.test(node.textContent)), [false, true, true, true], 'no line about oneself');
+    assert.match(table[0].textContent, /ты$/, 'the player is at the table too, first and marked');
     fixture.handle.close();
 });
 
@@ -1538,11 +1540,27 @@ test('in the first window the role comes as a card back, turns over and leads to
     assert.doesNotMatch(fixture.host.textContent, /Садовник/, 'the role is hidden until the card turns');
     await button('Перевернуть карту').click(); await settle();
     assert.match(fixture.host.textContent, /Садовник/);
+    const card = () => find(fixture.host, node => /(^| )ncase-rolecard( |$)/.test(node.className));
+    assert.match(card().className, /turned/, 'the tap turns the card');
+    for (const poll of [...fixture.intervals]) await poll(); await settle();
+    assert.doesNotMatch(card().className, /turned/, 'a poll redraws the page and must not turn the card again');
     assert.match(fixture.host.textContent, /Досье всегда открыто во вкладке «Досье»/);
     await button('Понятно, в усадьбу').click(); await settle();
     assert.ok(!button('Понятно, в усадьбу') && !button('Перевернуть карту'));
     await fixture.handle.refresh(); await settle();
     assert.ok(!button('Перевернуть карту'), 'shown once in the session');
+    fixture.handle.close();
+});
+
+test('an error of a background reading leaves with the next good reading', async () => {
+    let broken = false;
+    const fixture = controller(view(), url => { if (broken && url.includes('/view')) throw Object.assign(new Error(), {status: 503, code: ''}); return undefined; });
+    await settle();
+    const poll = async () => { for (const fn of [...fixture.intervals]) await fn(); await settle(); };
+    broken = true; await poll();
+    assert.match(fixture.host.textContent, /Действие сейчас недоступно/);
+    broken = false; await poll();
+    assert.doesNotMatch(fixture.host.textContent, /Действие сейчас недоступно/);
     fixture.handle.close();
 });
 

@@ -126,7 +126,7 @@ test('a full house is chosen in a sheet; the strip keeps the chosen hero and the
     };
     assert.deepEqual(strip(), ['Всем', 'Ведущий', 'Герои · 6']);
     assert.equal(chip(game.host, 'Герои · 6').attrs['aria-haspopup'], 'dialog');
-    assert.match(game.host.textContent, /За столом\s*7[\s\S]*Герои, которых ведёт игра · 6/);
+    assert.match(game.host.textContent, /За столом\s*8\s+Садовник\s*ты\s+Горничная\s*Кира[\s\S]*Герои, которых ведёт игра · 6/, 'the player is at the table too, first and marked');
     await chip(game.host, 'Герои · 6').click(); await settle();
     assert.match(find(game.host, node => node.attrs?.role === 'dialog').textContent, /С кем поговорить[\s\S]*Адвокат[\s\S]*Врач[\s\S]*Дворецкий\s*Леонтий Гуляев[\s\S]*Сторож/);
     await button(game.host, 'Закрыть').click(); await settle();

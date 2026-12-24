@@ -496,6 +496,7 @@ function open(options) {
         if (key === 'feed') { await loadHistory('public'); await loadHistory('messages'); if (hosted()) await loadHistory('self'); }
         if (key === 'self') { await loadHistory('self'); await loadHistory('messages'); }
     };
+    let readFailure = '';
     async function refresh({preserveUI = false} = {}) {
         if (!live() || reading) return;
         const generation = epoch;
@@ -546,8 +547,12 @@ function open(options) {
                     if (!live() || generation !== epoch) return;
                 }
             }
-            if (preserveRoom) paintRoom(); else render();
-        } catch (error) { if (!preserveUI) fail(error); }
+            // The line about a failed reading leaves with the next good one; the player's own notices stay.
+            const healed = Boolean(readFailure) && notice === readFailure;
+            if (healed) notice = '';
+            readFailure = '';
+            if (preserveRoom && !healed) paintRoom(); else render();
+        } catch (error) { if (!preserveUI) { fail(error); readFailure = notice; } }
         finally { reading = false; }
         deedIn(spoken);
     }
@@ -1199,7 +1204,7 @@ function open(options) {
         if (!turning) return dossier();
         const own = view.self, data = own.role || {}, faction = SIDES[own.faction] ? own.faction : 'investigation';
         const look = [data.name, data.age ? plural(Number(data.age), 'год', 'года', 'лет') : ''].filter(Boolean).join(', ');
-        return [put(el('section', 'ncase-reveal'), put(el('div', 'ncase-rolewrap'), roleCard(data, faction, turning), put(el('div', 'ncase-role-copy'),
+        return [put(el('section', 'ncase-reveal'), put(el('div', 'ncase-rolewrap'), roleCard(data, faction, flipping), put(el('div', 'ncase-role-copy'),
             card('scales', faction === 'independent' ? said('Ты сам по себе', 'Ты сама по себе') : SIDES[faction][0], '', look ? p(look) : null, p(bodyText(data.bio))),
             arr(own.secrets).length ? card('seal', 'Твоя тайна', '', ...arr(own.secrets).map(item => kit.secret(bodyText(item)))) : null,
             card('laurel', 'Твоя цель', '', p(bodyText(own.goal?.body)), el('h3', 'nc-h3', 'Как засчитывается цель'), p(bodyText(own.goal?.criteria)),
@@ -1241,12 +1246,13 @@ function open(options) {
     /* Screen 6: in the first window the role comes as a card back; a tap turns it over, «Понятно, в усадьбу» goes to the
        place. Remembered for this session only: the client keeps nothing of the case on the device. */
     const seenRoles = new Set();
-    let turned = false;
+    // flipping: only the first drawing after the tap plays the turn; every later one (a poll each 8 s) shows the card lying still.
+    let turned = false, flipping = false;
     const roleSeen = () => options.revealRole === false || seenRoles.has(game);
     function revealRole(clock) {
         const eyebrow = `Дело началось · окно ${clock.window_idx || 1}`;
         if (!turned) {
-            const open = () => { turned = true; render(); };
+            const open = () => { turned = flipping = true; render(); flipping = false; };
             return frame([put(el('section', 'ncase-reveal ncase-turn'), kit.roleCard?.({face: false, onOpen: open}),
                 p('Твоя роль — тайна дела. Переверни карту, когда никто не смотрит в твой экран.'))],
             'Твоя роль', eyebrow, kit.dock({hint: 'Нажми на карту или на кнопку', buttons: [button('Перевернуть карту', open, 'primary')]}));
@@ -1979,8 +1985,9 @@ function open(options) {
             : `${whisper ? 'Приватная беседа — только 2–3 игрокам рядом, за 1 действие. ' : ''}${removedWord()} разговаривают отдельно.`;
         const list = put(el('div', 'nc-chat ncase-feed'), ...feedList());
         room_ = {list, top: null, input: null};
-        // Who else is at the table and when they last had the case open (owner decision 2026-11-27).
-        const seated = arr(view.public.players).filter(row => row.status !== 'departed' && row.account_id !== view.self.account_id)
+        // Who is at the table and when they last had the case open (owner decision 2026-11-27); the player comes first, marked «ты».
+        const mine = row => row.account_id === view.self.account_id;
+        const seated = arr(view.public.players).filter(row => row.status !== 'departed').sort((a, b) => mine(b) - mine(a))
             .map(row => ({character_id: row.character_id, name: row.name, controller: 'player'}));
         const heroes = hosted() ? arr(talk.voices) : [], crowd = heroes.length > TALK_INLINE;
         if (!crowd) seated.push(...heroes.map(char => ({character_id: char, controller: 'npc'})));

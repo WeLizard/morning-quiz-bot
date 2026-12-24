@@ -102,7 +102,9 @@ class NightCaseAIViews:
         await operation_fence(self.session)
         await self.ai._account(account_id)
         try:
-            account, locked, aliases = await self.app._access(account_id, game_id, history=True)
+            # No row lock: a Telegram player reads in a READ ONLY transaction, where PostgreSQL refuses one.
+            # The status is advisory and read again every 20 s; a control change is fenced by its epoch.
+            account, locked, aliases = await self.app._access(account_id, game_id, history=True, snapshot=True)
         except NightCaseError as exc:
             raise NightAIControlError('not_found' if exc.status == 404 else 'game_unavailable',
                                       404 if exc.status == 404 else 503) from None

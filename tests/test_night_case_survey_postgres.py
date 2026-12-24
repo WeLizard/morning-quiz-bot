@@ -7,14 +7,14 @@ from uuid import UUID
 
 import httpx
 from fastapi import FastAPI
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from telegram.ext import ApplicationHandlerStop
 
 from application.night_case import NightCaseError
 from application.night_case_survey import (KIND, LISTENS_FOR, THOUGHT, NightCaseSurvey, answers_page, asked, asked_next, hear, prepare, press,
                                            upcoming)
 from domain.night_case_survey import QUESTIONS, questions_for
-from storage.models import Account, NightGameSealed, NightSurvey, NotificationOutbox
+from storage.models import Account, Game, NightGameSealed, NightSurvey, NotificationOutbox
 from tests import test_night_case_nudges_postgres as reminders
 from tests.test_night_case_survey import Silence
 
@@ -273,8 +273,12 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
             from storage.repositories import OperationalRepository
             await OperationalRepository(session).ensure_chat({'id': user, 'type': 'private'})
             await GameRepository(session).create_current(chat_id=user, mode='photo', state={'status': 'active', 'phase': 'question'})
-        self.assertIsNone(await self.say(user, 'Кошка'), 'the player is guessing a picture')
-        self.assertEqual((await self.say(user, 'Собака', reply_to=300)).answered, 'moment')
+        try:
+            self.assertIsNone(await self.say(user, 'Кошка'), 'the player is guessing a picture')
+            self.assertEqual((await self.say(user, 'Собака', reply_to=300)).answered, 'moment')
+        finally:
+            async with self.db.transaction() as session:      # the bot restores every unfinished game of pictures it finds in the base
+                await session.execute(delete(Game).where(Game.chat_id == user))
         self.assertEqual((await self.row(game, account)).answers['moment']['text'], 'Кошка\nСобака')
 
     async def test_the_owner_reads_the_answers_by_party_in_the_admin_panel(self):

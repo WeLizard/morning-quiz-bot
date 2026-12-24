@@ -1905,6 +1905,7 @@
                 if (bootstrap.enabled === true) {
                     window.NightCity.close();
                     window.NightCase.open({host: content, target, identity, bootstrap, isCurrent: () => version === generation,
+                        telegram: () => (tg?.initData ? tg : null),
                         quick: room => openNightCity({mode: 'legacy_mafia', ...(room?.id ? {room} : {})})});
                     return;
                 }

@@ -282,27 +282,6 @@ def test_group_lines_are_public_and_the_end_never_quotes_the_ending():
     assert not {e['text'] for e in endings.values()} & set(NIGHT_GROUP_RESULTS.values())
 
 
-def _delo(chat_type, args, *, admin_status='member'):
-    import asyncio
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock
-
-    from handlers.mafia_handlers import MafiaHandlers
-
-    message = SimpleNamespace(reply_text=AsyncMock())
-    chat = SimpleNamespace(id=-100, type=chat_type, title='Наши')
-    update = SimpleNamespace(effective_message=message, effective_user=SimpleNamespace(id=42), effective_chat=chat)
-    bot = SimpleNamespace(get_chat_member=AsyncMock(return_value=SimpleNamespace(status=admin_status)))
-    asyncio.run(MafiaHandlers(None).delo(update, SimpleNamespace(args=args, bot=bot)))
-    return message.reply_text.await_args
-
-
-def test_delo_explains_itself_outside_a_group_and_without_a_code():
-    assert 'пишут в группе' in _delo('private', ['K7Q4-MD2X']).args[0]
-    help_call = _delo('supergroup', [])
-    assert '/delo КОД' in help_call.args[0] and help_call.kwargs['parse_mode'] == 'HTML'
-
-
 def test_a_group_the_bot_was_removed_from_is_unlinked_and_the_summary_skipped(monkeypatch):
     import asyncio
     from contextlib import asynccontextmanager

@@ -51,7 +51,7 @@ def command_menus(app_config: "AppConfig", farm: bool = False) -> dict:
         BotCommand("photo_quiz", "🖼️ Фото-загадки"),
         BotCommand("mafia", "🌒 Собрать стол «Ночного города»"),
         BotCommand("geroi", "🗣 Поговорить с героями дела"),
-        BotCommand("delo", "🌒 Сводки дела компании в эту группу"),
+        BotCommand("delo", "🌒 Играть дело этой группой"),
         BotCommand(c.top, "🏆 Рейтинг чата"),
         BotCommand(c.global_top, "🏆 Глобальный рейтинг"),
         BotCommand(c.mystats, "📊 Моя статистика"),

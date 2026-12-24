@@ -5,6 +5,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {runInNewContext} = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../web/mini_client/night-case-ui.js'), 'utf8');
+const kitSource = fs.readFileSync(path.resolve(__dirname, '../../web/mini_client/night-city-kit.js'), 'utf8');
+// The kit is a stub, but which link an owner sends is a rule: the real functions are run.
+const inviteSource = kitSource.slice(kitSource.indexOf('kit.inviteUrl ='), kitSource.indexOf('const CODE ='));
 const shellSource = fs.readFileSync(path.resolve(__dirname, '../../web/shell/qw-shell.js'), 'utf8');
 
 class Node {
@@ -60,7 +63,7 @@ function controller(view, requestHook, options = {}) {
         loadShell() {}, useWorld() {}, seats(rows) { return wrap('seats', rows.map(row => make('span', '', row.name))); },
         track(opts) { const node = make('div', 'nc-track'); node.setAttribute('aria-label', opts.label || ''); node.dataset.ready = String(opts.ready); node.dataset.total = String(opts.total); return node; },
         dock(opts) { return wrap('nc-dock', [opts.hint ? make('p', 'nc-dock-hint', opts.hint) : null, ...opts.buttons].filter(Boolean)); },
-        tag(value) { return make('span', 'nc-tag', value); },
+        tag(value) { return make('span', 'nc-tag', value); }, ticket(opts) { return wrap('nc-code', [make('span', 'nc-code-value', opts.code)]); },
         // World pack art as the kit gives it (frames, emblems, the card back) when a world is in use.
         art(name) { const file = {frame_hero: 'frame_hero', frame_evidence: 'frame_evidence', frame_dossier: 'frame_dossier', card_back_role: 'back_role',
             emblem_investigation: 'emblem_investigation', emblem_shadow: 'emblem_shadow', emblem_independent: 'emblem_independent'}[name]
@@ -72,6 +75,7 @@ function controller(view, requestHook, options = {}) {
         music: {places: [], follow(place) { this.places.push(place); }, stop() { this.places.push(null); }},
         toggle(opts) { const node = make('button', 'nc-toggle', opts.title); node.dataset.on = String(opts.on); node.addEventListener('click', () => opts.onChange(!opts.on)); node.append(make('span', '', opts.text)); return node; },
     };
+    runInNewContext(inviteSource, {kit, encodeURIComponent});
     const zoneApi = shellPrefs(options.Intl || Intl).prefs;
     const menu = {items: [], register(items) { this.items = items; }};
     const win = {NightCity: {kit, parseLaunch: () => null}, QW: {prefs: zoneApi, configure() {}, menu, nav: options.nav || {push() {}, pop() {}}}, crypto: {randomUUID: () => `request-${++next}`, subtle} };

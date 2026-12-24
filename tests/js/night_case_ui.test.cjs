@@ -1337,6 +1337,33 @@ test('the owner opens the lobby to strangers in «Пригласить» (mockup
     fixture.handle.close();
 });
 
+test('an invitation sent from Telegram opens the case in Telegram, a browser one in the browser', async () => {
+    const invite = {short_code: 'K7Q4-MD2X', web_url: 'https://qw.example/app#room=TOKEN', telegram_url: 'https://t.me/QuizzyBot/play?startapp=room_TOKEN'};
+    const open = async telegram => {
+        const {state, manifest, pointer} = openLobbyFixture();
+        const fixture = controller(state, (url, init) => url === pointer ? manifest
+            : url === '/api/guest/rooms/room' ? {id: 'room', title: 'Комната', role: 'owner', open: false, open_expires_at: null}
+                : url === '/api/guest/rooms/room/invites' ? invite : undefined, {telegram: () => telegram});
+        await settle();
+        const press = name => find(fixture.host, node => node.tagName === 'button' && node.textContent === name).click();
+        await press('Создать приглашение'); await settle();
+        return {fixture, press, link: () => find(fixture.host, node => node.tagName === 'input' && node.readOnly === true).value};
+    };
+    const sent = [], inside = await open({initData: 'signed', openTelegramLink: url => sent.push(new URL(url))});
+    assert.equal(inside.link(), invite.telegram_url);
+    assert.match(inside.fixture.host.textContent, /Ссылка откроет сбор в Telegram\. Дальше друг нажимает «Присоединиться к столу»/);
+    await inside.press('Поделиться ссылкой'); await settle();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].origin + sent[0].pathname, 'https://t.me/share/url');
+    assert.equal(sent[0].searchParams.get('url'), invite.telegram_url);
+    assert.match(sent[0].searchParams.get('text'), /«Комната».*K7Q4-MD2X/);
+    inside.fixture.handle.close();
+    const outside = await open(null);
+    assert.equal(outside.link(), invite.web_url);
+    assert.match(outside.fixture.host.textContent, /Ссылка откроет сбор в браузере/);
+    outside.fixture.handle.close();
+});
+
 test('the root lists my cases with my hero and every company with its state; «Новое дело» is the dock (mockup 1)', async () => {
     const mine = {items: [
         {room_id: 'r1', title: 'Пятничный стол', members: 6, game_id: 'g1', status: 'running', window: {idx: 5, count: 14}, phase: 'investigation', seated: true, players: 6,

@@ -1146,10 +1146,12 @@ function open(options) {
             } finally { create.disabled = false; }
         });
         if (!invitation) return panel('Пригласить друзей', p('Ссылка добавляет в компанию. Каждый отдельно присоединится к сбору; в Telegram-чат она никого не добавляет.'), kit.row(create), openToggle());
-        const link = field('Ссылка в компанию', invitation.web_url || ''); link.input.readOnly = true;
+        const tg = options.telegram?.(), link = field('Ссылка в компанию', kit.inviteUrl(invitation, tg)); link.input.readOnly = true;
+        const copyLink = async () => { await navigator.clipboard.writeText(link.input.value); notice = 'Ссылка скопирована.'; render(); };
+        const share = async () => { if (!await kit.shareInvite(invitation, tg, `Садись за стол «${room.title || 'Компания'}»: дело в Ночном городе. Код: ${invitation.short_code}`)) await copyLink(); };
         return panel('Пригласить друзей', kit.ticket({code: invitation.short_code, onCopy: async code => { await navigator.clipboard.writeText(code); notice = 'Код скопирован.'; render(); }}),
-            link.node, kit.row(button('Скопировать ссылку', async () => { await navigator.clipboard.writeText(link.input.value); notice = 'Ссылка скопирована.'; render(); })),
-            p('Отправь код или ссылку друзьям. Присоединение к партии остаётся отдельным действием.'), openToggle());
+            link.node, kit.row(button('Скопировать ссылку', copyLink), button('Поделиться ссылкой', share)),
+            p(`Ссылка откроет сбор ${tg ? 'в Telegram' : 'в браузере'}. Дальше друг нажимает «Присоединиться к столу», выбирает героя и жмёт «Я готов».`), openToggle());
     }
     // Section tabs as on the mockups: a sign over the label, a badge with what is new since the player last looked.
     // «Гостиная у камина» is the shared feed (talk and the case's shared events); the personal events are in «Досье».

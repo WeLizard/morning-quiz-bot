@@ -1,7 +1,8 @@
-"""«Ночной город» in the company's group: words to the host and the heroes, and their answers.
+"""«Ночной город» in the company's group: ``/delo`` links the group and calls people to the table, then they talk to the
+host and the heroes there.
 
-A Telegram adapter only: what is for the game and who may speak decides ``application/night_group_talk.py``. The answers come
-through the notification outbox (``MafiaHandlers._deliver_night_group``).
+A Telegram adapter only: whose company it is decides ``application/room_group.py``, what is for the game and who may speak —
+``application/night_group_talk.py``. The answers come through the notification outbox (``MafiaHandlers._deliver_night_group``).
 
 Without admin rights a bot sees in a group only commands and answers to its own messages, so there the talk goes by answers
 and by the buttons of ``/geroi``; a bot that is an admin of the group also hears «Доктор, …».
@@ -18,20 +19,29 @@ from telegram.constants import ChatAction, ChatType
 from telegram.error import TelegramError
 from telegram.ext import ApplicationHandlerStop, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from modules.mini_app_launch import room_url
+from modules.mini_app_launch import room_invite_param, room_url, short_name_from_env, startapp_url
 from modules.telegram_menu import acknowledge
 
 logger = logging.getLogger(__name__)
 
 LISTENER_GROUP = -50        # before every other handler of text: a word to the game is nobody else's
 CALLBACK = 'ngt'
+COMPANY = 'ngd'             # the buttons of /delo
+STOP_WORDS = {'стоп', 'stop', 'off', 'выкл'}
 HINT_EVERY = 600.0          # seconds between two «ты не игрок» in one group
 STRANGER = 'С ведущим и героями говорят игроки дела. Собрать следующую партию можно в приложении.'
 OVER = 'Это дело уже закрыто, в доме никого нет. Новое можно начать в приложении.'
 GONE = 'За столом этого героя сейчас нет. С кем поговорить — /geroi.'
 UNFIT = 'Так много в доме за раз не выслушают: до 500 знаков. Скажи короче.'
-NOT_LINKED = ('Эта группа ещё не связана с компанией. Хозяин компании пишет здесь <code>/delo КОД</code> — код приглашения '
-              'есть в приложении: компания → «Пригласить».')
+NOT_LINKED = 'Эта группа ещё не играет. Кто собрал компанию в приложении, пишет здесь /delo — и я позову всех за стол.'
+ONLY_GROUP = 'Команду /delo пишут в группе, куда добавлен бот: я подключу её к твоей компании и позову всех за стол.'
+NO_ACCOUNT = 'Мы ещё не знакомы: открой приложение кнопкой ниже и собери компанию в «Ночном городе». Потом повтори /delo здесь.'
+NO_COMPANY = ('У тебя пока нет своей компании. Собери её в «Ночном городе» и повтори /delo здесь. '
+              'Если компанию собрал кто-то другой, /delo пишет он.')
+WHICH = 'С какой компанией играет эта группа?'
+ABOUT = ('Сюда придут новые окна, слушания и итог дела. В партии с ИИ-ведущим здесь же говорят с ведущим и героями: /geroi. '
+         'Роли, тайны и письма сюда не попадают. Отключить: <code>/delo стоп</code>.')
+CASE_NOTES = {'lobby': ' · идёт сбор', 'running': ' · дело идёт'}
 NO_PARTY = 'Сейчас дело не идёт. Когда партия начнётся, здесь можно будет говорить с ведущим и героями.'
 NO_HOST = 'Эта партия идёт без ИИ-ведущего: герои в ней не отвечают.'
 
@@ -53,6 +63,34 @@ def render_talk(payload: dict, *, url: str | None = None):
     if url and (payload.get('act') or payload.get('opens')):
         rows.append([Button('Сделать это в деле' if payload.get('act') else 'Открыть дело', url=url)])
     return f'{speaker}\n' + (f'<i>{text}</i>' if payload.get('silent') else text), rows
+
+
+def render_company(company, *, username, invite: str | None = None, linked: bool = False, switch: bool = False, elsewhere: bool = False):
+    """The company and what goes on there, with the button that leads to it. ``elsewhere``: another group plays with it, this one
+    may only come to the table."""
+    title = escape(company.title)
+    lines = [f'🌒 Компания «{title}» играет с другой группой: сводки и разговор с героями идут туда.' if elsewhere else
+             f'🌒 Эта группа играет с компанией «{title}».' if linked else f'🌒 Готово: эта группа играет с компанией «{title}».']
+    url, label = room_url(username, company.id), 'Открыть компанию'
+    if company.case == 'lobby':
+        enough = company.seated >= company.needs_from
+        lines.append(f'Идёт сбор на дело. За столом: {company.seated}, ' + ('можно начинать.' if enough else f'нужно от {company.needs_from}.'))
+        label = 'Открыть сбор'
+        if invite:
+            lines[-1] += ' Жми «Сесть за стол» и выбирай героя.'
+            url, label = startapp_url(username, room_invite_param(invite), short_name_from_env()), 'Сесть за стол'
+    elif company.case == 'running':
+        lines.append('Дело уже идёт.')
+        label = 'Открыть дело'
+    else:
+        lines.append('Дела пока нет: его собирают в приложении. Соберёшь — напиши /delo ещё раз, и я позову всех за стол.')
+    rows = [[Button(label, url=url)]] if url else []
+    if elsewhere:
+        rows.append([Button('Перенести игру сюда', callback_data=f'{COMPANY}:move:{company.id}')])
+        return '\n\n'.join(lines), rows
+    if switch:
+        rows.append([Button('Другая компания', callback_data=f'{COMPANY}:list')])
+    return '\n\n'.join([*lines, ABOUT]), rows
 
 
 class NightGroupHandlers:
@@ -109,6 +147,116 @@ class NightGroupHandlers:
     def _open(context, room_id):
         url = room_url(getattr(context.bot, 'username', None), room_id) if room_id else None
         return InlineKeyboardMarkup([[Button('Открыть дело', url=url)]]) if url else None
+
+    # --- the company of the group --------------------------------------------
+
+    async def delo(self, update: Update, context):
+        """``/delo`` in a group: its owner links the company (В11) and calls the people of the group to the table."""
+        from application.room_group import GroupLinkRefused, link_group, unlink_group
+        message, user, chat = update.effective_message, update.effective_user, update.effective_chat
+        if not message or not user or not chat:
+            return
+        if chat.type not in {ChatType.GROUP, ChatType.SUPERGROUP}:
+            await message.reply_text(ONLY_GROUP)
+            return
+        word = ' '.join(getattr(context, 'args', None) or [])
+        admin, rows = await self._is_admin(context, chat.id, user.id), []
+        async with self.database.transaction() as session:
+            account = await self._account(session, user.id)
+            if account is None:
+                text, rows = NO_ACCOUNT, self._app(context)
+            else:
+                # A refusal is answered from inside the transaction: a wrong code is counted (room_limits).
+                try:
+                    if word.lower() in STOP_WORDS:
+                        room = await unlink_group(session, account_id=account, chat_id=chat.id, sender_is_admin=admin)
+                        text = ('Эта группа и так не подключена к делу.' if room is None else
+                                f'Группа больше не подключена к компании «{escape(room.title)}».')
+                    elif word:
+                        room = await link_group(session, account_id=account, chat_id=chat.id, chat_title=chat.title or '', code=word,
+                                                now=datetime.now(timezone.utc), sender_is_admin=admin)
+                        text, rows = await self._linked(session, context, account, room.id)
+                    else:
+                        text, rows = await self._find_company(session, context, account, chat, admin)
+                except GroupLinkRefused as refused:
+                    text = escape(refused.message)
+        await message.reply_text(text, parse_mode='HTML', reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+
+    async def _find_company(self, session, context, account, chat, admin):
+        """No code: the group's own company, the only one of the caller, or a choice of theirs."""
+        from application.room_group import group_room, link_company, own_companies
+        room, own = await group_room(session, chat.id), await own_companies(session, account)
+        if room is not None:
+            others = any(company.id != room.id for company in own)
+            return await self._linked(session, context, account, room.id, linked=True,
+                                      switch=others and (admin or room.owner_account_id == account))
+        if not own:
+            return NO_COMPANY, self._app(context)
+        if len(own) > 1:
+            return WHICH, self._choice(own)
+        if own[0].chat_id is not None:      # the other group must not fall silent because somebody called people here
+            return await self._linked(session, context, account, own[0].id, elsewhere=True)
+        await link_company(session, account_id=account, chat_id=chat.id, chat_title=chat.title or '', room_id=own[0].id, sender_is_admin=admin)
+        return await self._linked(session, context, account, own[0].id)
+
+    async def _linked(self, session, context, account, room_id, **more):
+        from application.room_group import call_to_table, company_of
+        company = await company_of(session, room_id)
+        try:
+            invite = await call_to_table(session, account_id=account, company=company, now=datetime.now(timezone.utc))
+        except LookupError:      # the owner has left the company: it still plays, nobody new is called
+            invite = None
+        return render_company(company, username=getattr(context.bot, 'username', None), invite=invite, **more)
+
+    async def choose_company(self, update: Update, context):
+        """A pressed company. Anybody may press; only its owner links it."""
+        from application.room_group import GroupLinkRefused, link_company, own_companies
+        query, user = update.callback_query, update.effective_user
+        chat = query.message.chat if query and query.message else None
+        if not query or not user or chat is None:
+            return
+        key, refusal, text, rows = str(query.data).partition(':')[2], None, None, []
+        move, key = key.startswith('move:'), key.removeprefix('move:')
+        admin = await self._is_admin(context, chat.id, user.id)
+        async with self.database.transaction() as session:
+            account = await self._account(session, user.id)
+            own = await own_companies(session, account) if account is not None else []
+            if not own:
+                refusal = 'Компанию подключает тот, кто её собрал.'
+            elif key == 'list':
+                text, rows = WHICH, self._choice(own)
+            elif not move and any(company.id == key and company.chat_id not in (None, chat.id) for company in own):
+                text, rows = await self._linked(session, context, account, key, elsewhere=True)
+            else:
+                try:
+                    await link_company(session, account_id=account, chat_id=chat.id, chat_title=chat.title or '', room_id=key, sender_is_admin=admin)
+                    text, rows = await self._linked(session, context, account, key)
+                except GroupLinkRefused as refused:
+                    refusal = refused.message
+        await acknowledge(query, refusal, alert=refusal is not None)
+        if text is not None:
+            await query.edit_message_text(text, parse_mode='HTML', reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+
+    @staticmethod
+    def _choice(companies):
+        return [[Button(company.title[:40] + CASE_NOTES.get(company.case, ''), callback_data=f'{COMPANY}:{company.id}')] for company in companies]
+
+    @staticmethod
+    def _app(context):
+        url = startapp_url(getattr(context.bot, 'username', None), 'home', short_name_from_env())
+        return [[Button('Открыть приложение', url=url)]] if url else []
+
+    @staticmethod
+    async def _account(session, user_id):
+        from storage.games import GameRepository
+        return await GameRepository(session).existing_account_for_telegram_user(user_id)
+
+    @staticmethod
+    async def _is_admin(context, chat_id, user_id) -> bool:
+        try:
+            return (await context.bot.get_chat_member(chat_id, user_id)).status in {'creator', 'administrator'}
+        except TelegramError:
+            return False
 
     # --- whom to speak to ----------------------------------------------------
 
@@ -184,4 +332,5 @@ class NightGroupHandlers:
         return MessageHandler(filters.ChatType.GROUPS & filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND, self.listen)
 
     def get_handlers(self):
-        return [CommandHandler('geroi', self.heroes), CallbackQueryHandler(self.choose, pattern=rf'^{CALLBACK}:')]
+        return [CommandHandler('geroi', self.heroes), CallbackQueryHandler(self.choose, pattern=rf'^{CALLBACK}:'),
+                CommandHandler('delo', self.delo), CallbackQueryHandler(self.choose_company, pattern=rf'^{COMPANY}:')]

@@ -88,10 +88,8 @@ logging.basicConfig(
 )
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
-logging.getLogger("telegram.ext.ExtBot").setLevel(logging.INFO)
-logging.getLogger("telegram.bot").setLevel(logging.INFO)
-logging.getLogger("telegram.net.TelegramRetryer").setLevel(logging.INFO)
-logging.getLogger("telegram.net.HTTPXRequest").setLevel(logging.INFO)
+# On DEBUG the library writes every update whole: the words people say in a group must not stay in the log.
+logging.getLogger("telegram").setLevel(logging.INFO)
 logging.getLogger("apscheduler").setLevel(logging.INFO)
 
 

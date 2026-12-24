@@ -537,13 +537,8 @@ function open(options) {
     async function shareInvite(invite) {
         const tg = options.telegram?.();
         const text = `Садись за стол «${ctx.room.title || QUICK_ROOM}»: быстрая партия в Ночном городе.${invite.short_code ? ` Код: ${invite.short_code}` : ''}`;
-        const url = (tg?.initData && invite.telegram_url) || invite.web_url || invite.telegram_url;
-        if (tg?.initData && tg.openTelegramLink && url) {
-            try { tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`); return; } catch { /* fall back */ }
-        }
-        if (globalThis.navigator?.share && url) {
-            try { await globalThis.navigator.share({title: 'Ночной город', text, url}); return; } catch (error) { if (error?.name === 'AbortError') return; }
-        }
+        if (await kit.shareInvite(invite, tg, text)) return;
+        const url = kit.inviteUrl(invite, tg);
         await copyText(url ? `${text}\n${url}` : text, 'Ссылка скопирована — отправь её друзьям.');
     }
     function confirmLeave(lobby, what = 'room') {

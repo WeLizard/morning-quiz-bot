@@ -1,14 +1,16 @@
 """«Ночной город» nudges on PostgreSQL: a real case writes them in the move's transaction, once, publicly."""
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
 from application.night_case_nudges import GROUP_KIND, KIND, nudge_is_current, summary_is_current
-from application.room_group import GroupLinkRefused, link_group, room_group_chat, unlink_group
+from application.room_group import GroupLinkRefused, link_company, link_group, room_group_chat, unlink_group
 from domain.night_case_engine import _due
-from storage.models import Account, AccountIdentity, NightGameSealed, NotificationOutbox, RoomJoinAttempt, User
+from storage.models import Account, AccountIdentity, NightGameSealed, NotificationOutbox, Room, RoomJoinAttempt, RoomMembership, User
 from tests import test_night_case_application as base
 
 # Everything a nudge may carry. Anything else (a clue, a message text) is a leak; the start nudge alone carries
@@ -186,6 +188,74 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(finals[0].chat_id, second)
         self.assertLessEqual(set(finals[0].payload), (PUBLIC_PAYLOAD - {'account_id'}) | {'final_code'})
         self.assertTrue(finals[0].payload['final_code'])
+
+    async def delo(self, account, *, chat, press=None):
+        """``/delo`` from the menu (no code), or a pressed company, through the bot's own handler."""
+        from handlers.night_group_handlers import COMPANY, NightGroupHandlers
+        bot = SimpleNamespace(username='QuizzyBot', get_chat_member=AsyncMock(return_value=SimpleNamespace(status='member')))
+        here, user = SimpleNamespace(id=chat, type='supergroup', title='Наши'), SimpleNamespace(id=self.telegram[account])
+        message = SimpleNamespace(reply_text=AsyncMock(), chat=here)
+        query = SimpleNamespace(data=f'{COMPANY}:{press}', answer=AsyncMock(), edit_message_text=AsyncMock(), message=message)
+        update = SimpleNamespace(effective_message=message, effective_user=user, effective_chat=here, callback_query=query)
+        handler, context = NightGroupHandlers(self.db), SimpleNamespace(bot=bot, args=[])
+        await (handler.choose_company if press else handler.delo)(update, context)
+        call = (query.edit_message_text if press else message.reply_text).await_args
+        if call is None:
+            return query.answer.await_args.args[0], []
+        markup = call.kwargs['reply_markup']
+        return call.args[0], [button for row in (markup.inline_keyboard if markup else ()) for button in row]
+
+    async def test_delo_without_a_code_links_the_owners_company_and_seats_the_group(self):
+        from application.rooms import RoomApplicationService
+        chat, newcomer = -1_000_000_000_000 - uuid4().int % 1_000_000, uuid4()
+        async with self.db.transaction() as session:
+            (await session.get(Room, self.room)).title = 'Семейная'
+            session.add(Account(id=newcomer, display_name='Newcomer'))
+        self.assertIn('пока нет своей компании', (await self.delo(self.accounts[1], chat=chat))[0])
+        await self.lobby()
+        text, (seat,) = await self.delo(self.owner, chat=chat)
+        self.assertIn('Готово', text)
+        self.assertRegex(text, r'За столом: 1, нужно от \d')
+        async with self.db.transaction() as session:
+            self.assertEqual(await room_group_chat(session, self.room), chat)
+            joined = await RoomApplicationService(session).join_by_invite(
+                account_id=newcomer, invite_code=seat.url.partition('startapp=room_')[2])
+        self.assertEqual((joined['id'], joined['joined']), (self.room, True), 'the button in the group lets a newcomer in')
+        # A second group is called to the same table; the first one keeps the game until the owner moves it.
+        second = chat - 1
+        text, buttons = await self.delo(self.owner, chat=second)
+        self.assertEqual([button.text for button in buttons], ['Сесть за стол', 'Перенести игру сюда'])
+        async with self.db.transaction() as session:
+            self.assertEqual(await room_group_chat(session, self.room), chat)
+        await self.delo(self.owner, chat=second, press=f'move:{self.room}')
+        async with self.db.transaction() as session:
+            self.assertEqual(await room_group_chat(session, self.room), second)
+        await self.delo(self.owner, chat=chat, press=f'move:{self.room}')
+        # A member who is not the owner sees the state, and gives nobody a way in.
+        text, (look,) = await self.delo(self.accounts[1], chat=chat)
+        self.assertEqual((look.text, 'startapp=roomid_' in look.url), ('Открыть сбор', True))
+
+    async def test_several_companies_are_a_choice_and_only_the_owner_makes_it(self):
+        chat, quiet = -1_000_000_000_000 - uuid4().int % 1_000_000, uuid4().hex
+        async with self.db.transaction() as session:
+            (await session.get(Room, self.room)).title = 'Идёт'
+            await session.flush()
+            session.add(Room(id=quiet, kind='standalone', title='Новее, но без дела', owner_account_id=self.owner))
+            await session.flush()
+            session.add(RoomMembership(room_id=quiet, account_id=self.owner, role='owner'))
+        await self.running()
+        _, buttons = await self.delo(self.owner, chat=chat)
+        self.assertEqual([button.text for button in buttons], ['Идёт · дело идёт', 'Новее, но без дела'], 'the case under way comes first')
+        async with self.db.transaction() as session:
+            self.assertIsNone(await room_group_chat(session, self.room), 'nothing is linked before the choice')
+        self.assertEqual((await self.delo(self.accounts[1], chat=chat, press=self.room))[0], 'Компанию подключает тот, кто её собрал.')
+        text, buttons = await self.delo(self.owner, chat=chat, press=self.room)
+        self.assertIn('Дело уже идёт', text)
+        self.assertEqual([button.text for button in buttons], ['Открыть дело'], 'a running case takes no newcomers')
+        async with self.db.transaction() as session:
+            with self.assertRaises(GroupLinkRefused):
+                await link_company(session, account_id=self.accounts[1], chat_id=chat, chat_title='', room_id=quiet, sender_is_admin=True)
+            self.assertEqual(await room_group_chat(session, self.room), chat)
 
 
 if __name__ == '__main__':

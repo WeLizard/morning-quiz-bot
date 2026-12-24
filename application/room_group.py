@@ -1,7 +1,8 @@
 """A company's Telegram group: where the bot posts the open summaries of its «Ночной город» cases.
 
-Owner decision В11 (2026-12-10): the owner of the company adds the bot to the group and writes
-``/delo <invite code>`` there. The code only names the company; the link is made for its owner alone.
+Owner decision В11 (2026-12-10): the owner of the company adds the bot to the group and links it with ``/delo``.
+The bot finds the caller's companies itself (2026-12-24); ``/delo <invite code>`` names one directly. A code or a
+pressed button only names the company; the link is made for its owner alone.
 The group then gets public summaries (a new window, a hearing, the end of the case) and never a role,
 a secret, a clue or a message. The company (``Room``), not the chat, owns its cases: the link is a
 delivery address kept in ``room_transports`` as kind ``telegram_group``. One company has at most one
@@ -9,14 +10,19 @@ group and one group serves at most one company; a new link replaces the old one.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import and_, delete, or_, select
 
 from application import room_limits
-from storage.models import Room, RoomInvite, RoomTransport
+from application.rooms import RoomApplicationService, night_case_table_summary
+from storage.models import Game, NightGameSealed, Room, RoomInvite, RoomTransport
 
 KIND = 'telegram_group'
+COMPANIES_SHOWN = 6                 # buttons under «which company»
+CALL_SECONDS = 24 * 60 * 60         # the seat button in the group: a day, like the invitation of the app
+CALL_USES = 20                      # more than a full table: somebody opens it twice from another account
 
 
 class GroupLinkRefused(LookupError):
@@ -25,6 +31,55 @@ class GroupLinkRefused(LookupError):
     def __init__(self, message: str):
         super().__init__(message)
         self.message = message
+
+
+@dataclass(frozen=True)
+class Company:
+    """A company as a group may see it. ``case``: 'lobby', 'running' or None; the seats are of a lobby; ``chat_id``: its group."""
+    id: str
+    title: str
+    owner_account_id: object
+    case: str | None = None
+    seated: int = 0
+    needs_from: int = 0
+    chat_id: int | None = None
+
+
+def _companies():
+    """Standalone rooms with the case they are gathering or playing now; that case first, then the newest."""
+    return (select(Room, NightGameSealed.lifecycle, NightGameSealed.lobby, RoomTransport.external_id)
+            .outerjoin(RoomTransport, and_(RoomTransport.room_id == Room.id, RoomTransport.kind == KIND))
+            .outerjoin(Game, and_(Game.room_id == Room.id, Game.mode == 'night_case', Game.is_current.is_(True)))
+            .outerjoin(NightGameSealed, and_(NightGameSealed.game_id == Game.id,
+                                             NightGameSealed.lifecycle.in_(('lobby', 'running'))))
+            .where(Room.kind == 'standalone')
+            .order_by(NightGameSealed.game_id.is_(None), Game.created_at.desc(), Room.created_at.desc(), Room.id))
+
+
+def _company(room, lifecycle, lobby, chat) -> Company:
+    table = night_case_table_summary(lobby) if lifecycle == 'lobby' and lobby else {}
+    return Company(room.id, room.title, room.owner_account_id, lifecycle, table.get('seated', 0), table.get('needs_from', 0),
+                   None if chat is None else int(chat))
+
+
+async def own_companies(session, account_id) -> list[Company]:
+    """The companies this account owns, the ones with a case under way first."""
+    rows = await session.execute(_companies().where(Room.owner_account_id == account_id).limit(COMPANIES_SHOWN))
+    return [_company(*row) for row in rows]
+
+
+async def company_of(session, room_id: str) -> Company | None:
+    row = (await session.execute(_companies().where(Room.id == room_id).limit(1))).first()
+    return None if row is None else _company(*row)
+
+
+async def call_to_table(session, *, account_id, company: Company, now: datetime) -> str | None:
+    """An invitation for the people of the group while the case gathers, asked for by the owner; None otherwise."""
+    if company.case != 'lobby' or company.owner_account_id != account_id:
+        return None
+    invite = await RoomApplicationService(session).create_invite(
+        account_id=account_id, room_id=company.id, expires_in_seconds=CALL_SECONDS, max_uses=CALL_USES, now=now)
+    return invite['invite_code']
 
 
 async def group_room(session, chat_id: int) -> Room | None:
@@ -66,6 +121,20 @@ async def link_group(session, *, account_id, chat_id: int, chat_title: str, code
     if room is None:
         await room_limits.record_code_failure(session, account_id, now)
         raise GroupLinkRefused('Код не подходит. Проверь буквы и цифры.')
+    return await _link(session, room, account_id=account_id, chat_id=chat_id, chat_title=chat_title,
+                       sender_is_admin=sender_is_admin)
+
+
+async def link_company(session, *, account_id, chat_id: int, chat_title: str, room_id: str, sender_is_admin: bool) -> Room:
+    """Link the group to a company the caller picked from their own. The rules are those of ``link_group``."""
+    room = await session.scalar(select(Room).where(Room.id == room_id, Room.kind == 'standalone').with_for_update())
+    if room is None:
+        raise GroupLinkRefused('Этой компании больше нет.')
+    return await _link(session, room, account_id=account_id, chat_id=chat_id, chat_title=chat_title,
+                       sender_is_admin=sender_is_admin)
+
+
+async def _link(session, room: Room, *, account_id, chat_id: int, chat_title: str, sender_is_admin: bool) -> Room:
     if room.owner_account_id != account_id:
         raise GroupLinkRefused(f'Связать группу может только хозяин компании «{room.title}».')
     current = await group_room(session, chat_id)

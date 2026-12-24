@@ -66,12 +66,6 @@ NIGHT_GROUP_RESULTS = {
     'unresolved': 'метель кончилась раньше, чем стол договорился',
     'forgotten': 'партию оставили без выводов',
 }
-DELO_HELP = ('Чтобы сюда приходили открытые сводки дела — новые окна, слушания и итог, — хозяин компании пишет '
-             '<code>/delo КОД</code> с кодом приглашения компании (в приложении: компания → «Пригласить»). '
-             'В партии с ИИ-ведущим здесь же можно говорить с ведущим и героями: /geroi. '
-             'Роли, тайны и письма в группу не попадают. Отключить: <code>/delo стоп</code>.')
-DELO_STOP = {'стоп', 'stop', 'off', 'выкл'}
-
 DOSSIER_PAGES = {'r': 'Роль', 's': 'Тайна', 'g': 'Цель'}
 DOSSIER_CALLBACK = 'ncd'
 
@@ -694,53 +688,6 @@ class MafiaHandlers:
                                        lambda session: summary_is_current(session, payload, chat_id),
                                        on_forbidden=unlink, on_migrated=migrated, on_sent=remember, reply_to=payload.get('reply_to'))
 
-    async def delo(self, update: Update, context):
-        """``/delo КОД`` in a group: the company's owner links the group for open case summaries (В11)."""
-        from datetime import datetime, timezone
-        from application.room_group import GroupLinkRefused, link_group, unlink_group
-        from storage.games import GameRepository
-        message, user, group = update.effective_message, update.effective_user, self._group(update)
-        if not message or not user:
-            return
-        if group is None:
-            await message.reply_text('Команду /delo пишут в группе, куда добавлен бот: тогда туда будут '
-                                     'приходить открытые сводки дела вашей компании.')
-            return
-        args = list(getattr(context, 'args', None) or [])
-        if not args:
-            await message.reply_text(DELO_HELP, parse_mode='HTML')
-            return
-        try:
-            member = await context.bot.get_chat_member(group.id, user.id)
-            admin = getattr(member, 'status', None) in {'creator', 'administrator'}
-        except TelegramError:
-            admin = False
-        stop = args[0].lower() in DELO_STOP
-        async with self.database.transaction() as session:
-            account_id = await GameRepository(session).existing_account_for_telegram_user(user.id)
-            if account_id is None:
-                reply = ('Сначала открой бота в личке и зайди в приложение. Потом повтори '
-                         '<code>/delo</code> здесь.')
-            else:
-                # A refusal is answered from inside the transaction: a wrong code is counted (room_limits).
-                try:
-                    if stop:
-                        room = await unlink_group(session, account_id=account_id, chat_id=group.id,
-                                                  sender_is_admin=admin)
-                        reply = ('Эта группа и так не получает сводки дела.' if room is None else
-                                 f'Сводки компании «{escape(room.title)}» сюда больше не приходят.')
-                    else:
-                        room = await link_group(session, account_id=account_id, chat_id=group.id,
-                                                chat_title=group.title or '', code=' '.join(args),
-                                                now=datetime.now(timezone.utc), sender_is_admin=admin)
-                        reply = (f'Готово: сюда будут приходить открытые сводки компании «{escape(room.title)}» — '
-                                 'новые окна, слушания и итог дела. В партии с ИИ-ведущим здесь же можно говорить '
-                                 'с ведущим и героями: /geroi. Роли, тайны и письма сюда не попадают. '
-                                 'Отключить: <code>/delo стоп</code>.')
-                except GroupLinkRefused as refused:
-                    reply = escape(refused.message)
-        await message.reply_text(reply, parse_mode='HTML')
-
     async def night_dossier(self, update: Update, context):
         """Page the private «Досье» card. Only the player it was sent to can turn its pages."""
         from storage.models import NotificationOutbox
@@ -1023,7 +970,6 @@ class MafiaHandlers:
     def get_handlers(self):
         return [
             CommandHandler('mafia', self.open),
-            CommandHandler('delo', self.delo),
             CallbackQueryHandler(self.callback, pattern=r'^mafia:'),
             CallbackQueryHandler(self.night_dossier, pattern=rf'^{DOSSIER_CALLBACK}:'),
         ]

@@ -1,6 +1,7 @@
 """The Telegram side of the talk in a group: what the bot answers itself, the buttons, the look of an answer."""
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -8,9 +9,11 @@ import pytest
 from telegram.ext import ApplicationHandlerStop
 
 import application.night_group_talk as service
+import application.room_group as room_group
 from application.night_group_talk import Heard, Table
+from application.room_group import Company
 from handlers import night_group_handlers as handlers
-from handlers.night_group_handlers import CALLBACK, NightGroupHandlers, render_talk, voice_key
+from handlers.night_group_handlers import CALLBACK, NightGroupHandlers, render_company, render_talk, voice_key
 
 VOICES = ({'id': 'host', 'title': 'Ведущий', 'called': ['ведущий']}, {'id': 'house_doctor', 'title': 'Доктор', 'called': ['доктор']},
           {'id': 'watchman', 'title': 'Сторож', 'called': ['сторож']})
@@ -98,7 +101,6 @@ def test_nothing_is_heard_while_the_answers_are_switched_off(monkeypatch):
 
 
 def heroes(monkeypatch, table, *, linked=True, chat_type='supergroup', api=None):
-    import application.room_group as room_group
     monkeypatch.setattr(service, 'table_of', AsyncMock(return_value=table))
     monkeypatch.setattr(room_group, 'group_room', AsyncMock(return_value=object() if linked else None))
     update = group_message('/geroi', chat_type=chat_type)
@@ -218,3 +220,154 @@ def test_the_bot_listens_before_every_other_text_handler():
     source = Path('bot.py').read_text(encoding='utf-8')
     assert 'night_group.get_listener(), group=LISTENER_GROUP' in source and 'night_group.get_handlers()' in source
     assert -90 < handlers.LISTENER_GROUP < -1
+
+
+# --- /delo: which company the group plays with ------------------------------------------------------------------------
+
+OWNER, OTHER = 'owner', 'other'
+FAMILY = Company('0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e01', 'Семейная <компашка>', OWNER, 'lobby', 1, 3)
+OLD = Company('0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e02', 'Старый стол', OWNER)
+TOKEN = 'T' * 43
+
+
+def companies(monkeypatch, *, account=OWNER, own=(FAMILY,), linked=None, refusal=None):
+    """The service of the group's company, faked: what the handler asks of it is returned as a list."""
+    asked, rooms = [], {company.id: company for company in (*own, *([linked] if linked else ()), OLD, FAMILY)}
+
+    async def link_company(session, *, account_id, chat_id, chat_title, room_id, sender_is_admin):
+        asked.append(('link', room_id, sender_is_admin))
+        if refusal:
+            raise room_group.GroupLinkRefused(refusal)
+
+    async def link_group(session, *, code, **more):
+        asked.append(('code', code))
+        if refusal:
+            raise room_group.GroupLinkRefused(refusal)
+        return FAMILY
+
+    async def unlink_group(session, **more):
+        asked.append(('stop',))
+        return linked
+
+    async def call_to_table(session, *, account_id, company, now):
+        return TOKEN if company.case == 'lobby' and company.owner_account_id == account_id else None
+    for name, fake in {'link_company': link_company, 'link_group': link_group, 'unlink_group': unlink_group, 'call_to_table': call_to_table,
+                       'own_companies': AsyncMock(return_value=list(own)), 'group_room': AsyncMock(return_value=linked),
+                       'company_of': AsyncMock(side_effect=lambda session, room_id: rooms[room_id])}.items():
+        monkeypatch.setattr(room_group, name, fake)
+    monkeypatch.setattr(NightGroupHandlers, '_account', AsyncMock(return_value=account))
+    return asked
+
+
+def delo(*words, chat_type='supergroup', status='member'):
+    update, api = group_message('/delo', chat_type=chat_type), bot()
+    update.effective_chat.title = 'Наши'
+    api.get_chat_member.return_value = SimpleNamespace(status=status)
+    asyncio.run(NightGroupHandlers(Database()).delo(update, SimpleNamespace(bot=api, args=list(words))))
+    call = update.effective_message.reply_text.await_args
+    markup = call.kwargs.get('reply_markup')
+    return call.args[0], [button for row in (markup.inline_keyboard if markup else ()) for button in row]
+
+
+def test_delo_from_the_menu_links_the_only_company_and_calls_the_group_to_the_table(monkeypatch):
+    asked = companies(monkeypatch)
+    text, (seat,) = delo()
+    assert asked == [('link', FAMILY.id, False)]
+    assert 'Готово' in text and 'Семейная &lt;компашка&gt;' in text and 'За столом: 1, нужно от 3.' in text and '/geroi' in text
+    assert (seat.text, seat.url) == ('Сесть за стол', f'https://t.me/QuizzyBot/play?startapp=room_{TOKEN}')
+
+
+def test_delo_asks_which_company_when_there_are_several(monkeypatch):
+    asked = companies(monkeypatch, own=(FAMILY, OLD))
+    text, buttons = delo()
+    assert asked == [] and text == handlers.WHICH
+    assert [button.text for button in buttons] == ['Семейная <компашка> · идёт сбор', 'Старый стол']
+    assert [button.callback_data for button in buttons] == [f'{handlers.COMPANY}:{FAMILY.id}', f'{handlers.COMPANY}:{OLD.id}']
+    assert all(len(button.callback_data.encode()) <= 64 for button in buttons)
+
+
+def test_delo_in_a_linked_group_calls_again_and_only_its_owner_calls(monkeypatch):
+    asked = companies(monkeypatch, own=(FAMILY, OLD), linked=FAMILY)
+    text, buttons = delo()
+    assert asked == [] and 'Готово' not in text and [button.text for button in buttons] == ['Сесть за стол', 'Другая компания']
+    companies(monkeypatch, account=OTHER, own=(), linked=FAMILY)
+    text, (only,) = delo()
+    assert only.text == 'Открыть сбор' and f'roomid_{FAMILY.id}' in only.url and 'Сесть за стол' not in text
+
+
+def test_a_second_group_is_called_to_the_table_and_the_first_one_keeps_the_game(monkeypatch):
+    asked = companies(monkeypatch, own=(replace(FAMILY, chat_id=-200),))
+    text, buttons = delo()
+    assert asked == [], 'nothing moves without a word of the owner'
+    assert 'играет с другой группой' in text and 'За столом: 1' in text and '/geroi' not in text
+    assert [button.text for button in buttons] == ['Сесть за стол', 'Перенести игру сюда']
+    assert buttons[1].callback_data == f'{handlers.COMPANY}:move:{FAMILY.id}'
+    # The same when the company was picked from several; only «Перенести» moves the game.
+    asked = companies(monkeypatch, own=(replace(FAMILY, chat_id=-200), OLD))
+    shown = picked(FAMILY.id).edit_message_text.await_args
+    assert asked == [] and 'играет с другой группой' in shown.args[0]
+    assert 'Готово' in picked(f'move:{FAMILY.id}').edit_message_text.await_args.args[0]
+    assert asked == [('link', FAMILY.id, False)]
+
+
+def test_delo_tells_a_newcomer_what_to_do(monkeypatch):
+    companies(monkeypatch, account=None)
+    text, (app,) = delo()
+    assert text == handlers.NO_ACCOUNT and app.url == 'https://t.me/QuizzyBot/play?startapp=home'
+    companies(monkeypatch, own=())
+    text, (app,) = delo()
+    assert text == handlers.NO_COMPANY and app.text == 'Открыть приложение'
+    assert delo(chat_type='private') == (handlers.ONLY_GROUP, [])
+
+
+def test_delo_still_takes_a_code_and_the_stop_word(monkeypatch):
+    asked = companies(monkeypatch, linked=FAMILY)
+    assert delo('K7Q4-MD2X')[1][0].text == 'Сесть за стол'
+    assert 'больше не подключена' in delo('Стоп')[0]
+    assert asked == [('code', 'K7Q4-MD2X'), ('stop',)]
+    companies(monkeypatch, refusal='Код <не> подходит.')
+    assert delo('AAAA-AAAA') == ('Код &lt;не&gt; подходит.', [])
+
+
+def test_the_company_without_a_case_says_so_and_a_running_one_calls_nobody():
+    text, rows = render_company(OLD, username='QuizzyBot')
+    assert 'Дела пока нет' in text and rows[0][0].text == 'Открыть компанию'
+    text, rows = render_company(Company(OLD.id, 'Стол', OWNER, 'running'), username='QuizzyBot')
+    assert 'Дело уже идёт' in text and rows[0][0].text == 'Открыть дело'
+    assert 'можно начинать' in render_company(Company(OLD.id, 'Стол', OWNER, 'lobby', 3, 3), username='QuizzyBot')[0]
+
+
+def picked(key):
+    query = SimpleNamespace(data=f'{handlers.COMPANY}:{key}', answer=AsyncMock(), edit_message_text=AsyncMock(),
+                            message=SimpleNamespace(chat=SimpleNamespace(id=-100, title='Наши')))
+    update = SimpleNamespace(callback_query=query, effective_user=group_message('').effective_user)
+    asyncio.run(NightGroupHandlers(Database()).choose_company(update, SimpleNamespace(bot=bot())))
+    return query
+
+
+def test_a_pressed_company_is_linked_in_the_same_message(monkeypatch):
+    asked = companies(monkeypatch, own=(FAMILY, OLD))
+    query = picked(FAMILY.id)
+    assert asked == [('link', FAMILY.id, False)] and query.answer.await_args.args == (None,)
+    assert query.edit_message_text.await_args.kwargs['reply_markup'].inline_keyboard[0][0].text == 'Сесть за стол'
+    assert picked('list').edit_message_text.await_args.args[0] == handlers.WHICH
+
+
+def test_somebody_elses_press_changes_nothing(monkeypatch):
+    for own, refusal in (((), None), ((OLD,), 'Связать группу может только хозяин компании «Стол».')):
+        companies(monkeypatch, account=OTHER, own=own, refusal=refusal)
+        query = picked(FAMILY.id)
+        query.edit_message_text.assert_not_awaited()
+        assert query.answer.await_args.kwargs['show_alert'] is True
+
+
+def test_the_words_of_a_group_do_not_reach_the_log():
+    """The library writes every update whole on DEBUG, and the sandbox bot runs with LOG_LEVEL=DEBUG."""
+    import logging
+    import bot as entry
+    entry.update_logging_level(SimpleNamespace(log_level_str='DEBUG', debug_mode=False))
+    try:
+        for name in ('telegram.ext.Application', 'telegram.ext.ConversationHandler', 'telegram.ext.ExtBot', 'telegram.Bot'):
+            assert not logging.getLogger(name).isEnabledFor(logging.DEBUG), name
+    finally:
+        entry.update_logging_level(SimpleNamespace(log_level_str='INFO', debug_mode=False))

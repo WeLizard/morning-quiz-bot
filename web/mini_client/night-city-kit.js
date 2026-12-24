@@ -948,6 +948,21 @@ const uuid = () => globalThis.crypto?.randomUUID?.() || `nc-${Date.now()}-${Math
 const uncertain = error => error.network || !error.status || error.status >= 500;
 
 /* ================= links and invitation codes ================= */
+/** The link an owner sends. From Telegram it is the Telegram one: a browser link signs the friend in as a guest, and the
+    company's group would not know them as a player. `tg` is the signed-in Telegram, or null. */
+kit.inviteUrl = (invite, tg) => (tg?.initData && invite?.telegram_url) || invite?.web_url || invite?.telegram_url || '';
+/** Sends it by the means at hand: the chat list of Telegram, the share sheet; false when only copying is left. */
+kit.shareInvite = async (invite, tg, text) => {
+    const url = kit.inviteUrl(invite, tg);
+    if (!url) return false;
+    if (tg?.initData && tg.openTelegramLink) {
+        try { tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`); return true; } catch { /* fall back */ }
+    }
+    if (globalThis.navigator?.share) {
+        try { await globalThis.navigator.share({title: 'Ночной город', text, url}); return true; } catch (error) { if (error?.name === 'AbortError') return true; }
+    }
+    return false;
+};
 const CODE = /^[A-Za-z0-9_-]{4,64}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;

@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 
 from domain.night_case_state import Clock, rules_snapshot
-from domain.night_case_time import after_quiet, next_slot, resume_deadline
+from domain.night_case_time import after_quiet, extend_deadline, next_slot, resume_deadline
 
 
 def utc(value):
@@ -53,6 +53,16 @@ class TimeTests(unittest.TestCase):
         self.assertEqual(changed.closes_at, clock.closes_at)
         self.assertEqual(changed.timer_seq, clock.timer_seq)
         self.assertEqual(len(changed.resume_receipts), 1)
+
+    def test_operator_extends_only_an_open_window_and_only_to_a_waking_hour_within_a_day(self):
+        doc = {"timezone":"Europe/Berlin","window_idx":1,"window_seq":1,"timer_seq":1,"opened_at":"2026-01-01T21:00:00Z","closes_at":"2026-01-02T08:00:00Z","early_not_before":"2026-01-01T21:30:00Z","slot_cursor":None,"phase":"investigation","opening_pending":False,"freeze_at":None,"forget_at":None,"resume_receipts":[]}
+        clock, now = Clock.from_document(doc), utc("2026-01-01T22:00:00Z")
+        changed = extend_deadline(clock, utc("2026-01-02T18:00:00Z"), self.rules, now)
+        self.assertEqual(changed.document(), {**clock.document(), "closes_at": "2026-01-02T18:00:00Z", "timer_seq": 2})
+        for until, at in (("2026-01-02T08:00:00Z", now), ("2026-01-02T07:30:00Z", now), ("2026-01-03T08:00:01Z", now),
+                          ("2026-01-02T23:00:00Z", now), ("2026-01-02T18:00:00Z", utc("2026-01-02T08:00:00Z"))):
+            with self.subTest(until=until, at=at), self.assertRaises(ValueError):
+                extend_deadline(clock, utc(until), self.rules, at)
 
     def test_clock_rejects_short_open_window(self):
         document = {"timezone":"Europe/Berlin","window_idx":1,"window_seq":1,"timer_seq":1,"opened_at":"2026-01-01T08:00:00Z","closes_at":"2026-01-01T08:00:02Z","early_not_before":"2026-01-01T08:00:01Z","slot_cursor":None,"phase":"investigation","opening_pending":False,"freeze_at":None,"forget_at":None,"resume_receipts":[]}

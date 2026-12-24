@@ -24,7 +24,7 @@ from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from domain.address import effective_address_form, parse_address_form
-from domain.night_case_engine import Transition, open_counts, start, start_open, step
+from domain.night_case_engine import Transition, extend_window, open_counts, start, start_open, step
 from domain.night_case_text import chosen_looks, looks_of, public_look
 from domain.night_case_projection import CommandIntent, available_actions, project, quote_action
 from domain.night_case_state import (KernelState, PlayerActor, SystemActor, RulesSnapshot,
@@ -1523,11 +1523,35 @@ class NightCaseApplicationService:
         if type(command) is not dict or command.get('kind')!='system.resume': raise NightCaseError('invalid_command',422)
         return await self.advance_due(game_id=game_id,command=command)
 
-    async def close_interrupted(self,*,operator: OperatorPrincipal,game_id,action_id,reason):
-        await operation_fence(self.session,exclusive=True)
+    async def _operator(self,operator,reason):
         if not isinstance(operator,OperatorPrincipal) or not operator.operator_id or not reason.strip():
             raise NightCaseError('operator_required',403)
         if operator.account_id is not None: await self._principal(operator.account_id)
+
+    @_atomic
+    async def extend_window(self,*,operator: OperatorPrincipal,game_id,action_id,until: datetime,reason):
+        """The owner of the server gives a table more time in its open window; the players see the new end on the timer."""
+        await self._operator(operator,reason)
+        locked=await self.repo.lock_game(game_id)
+        if locked is None: raise NightCaseError('unavailable',404)
+        actor='operator:'+operator.operator_id
+        try: payload={'action':'extend_window','until':_stamp(until),'reason':reason}
+        except ValueError as exc: raise NightCaseError('invalid_command',422) from exc
+        prior=await self.repo.command_receipt(game_id,actor,action_id,json_hash(payload))
+        if prior: return copy.deepcopy(prior.result)
+        if locked.sealed.lifecycle!='running': raise NightCaseError('game_not_running')
+        case,rules,state=await self._runtime(locked); now=self.clock(); before=state.clock
+        try: transition=extend_window(case,rules,state,until,now_utc=now)
+        except ValueError as exc: raise NightCaseError('invalid_command',422) from exc
+        state=await self._persist(locked,case,rules,transition,now,actor)
+        result={'game_id':game_id,'window_idx':before['window_idx'],'closed_at':before['closes_at'],'closes_at':state.clock['closes_at'],'action_id':action_id}
+        await self.repo.put_command_receipt(game_id=game_id,actor_key=actor,actor_account_id=operator.account_id,
+            client_command_id=action_id,kind='night.extend_window',payload=payload,result=result,status='applied',now=now)
+        return result
+
+    async def close_interrupted(self,*,operator: OperatorPrincipal,game_id,action_id,reason):
+        await operation_fence(self.session,exclusive=True)
+        await self._operator(operator,reason)
         room_id=await self.session.scalar(select(Game.room_id).where(Game.id==game_id,Game.mode=='night_case'))
         if room_id is None: raise NightCaseError('unavailable',404)
         from storage.games import night_room_lock

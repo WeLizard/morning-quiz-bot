@@ -13,7 +13,7 @@ from .night_case_projection import _eligibility, _predicates, _module, _flag, np
 from .night_case_delivery import make_message, dialogue_topic, resolve_dialogue
 from .night_case_personal import story_index, story_predicate, completed_steps, open_offers, original_state, work_progress, record_story, publication
 from .night_case_state import Clock, KernelState, PlayerActor, SystemActor, canonical_hash, event_id_for, parse_command, engine_build_for
-from .night_case_time import _parse, _stamp, _utc, after_quiet, next_slot, resume_deadline
+from .night_case_time import _parse, _stamp, _utc, after_quiet, extend_deadline, next_slot, resume_deadline
 from .night_case_text import chosen_looks, pick_looks
 
 ENGINE_BUILD = "night-case-core/1"
@@ -808,6 +808,13 @@ def _apply_player(doc, c, rules, batch, player, kind, params, target, command_id
         _recovery(doc, c, rules, batch, now)
     _terminal(doc, c, rules, batch, now)
     return result
+
+
+def extend_window(case, rules, state, until, *, now_utc) -> Transition:
+    """The open window lasts until ``until``: the clock and the timer alone, no event and no move (operator only)."""
+    doc = state.validated_for(case, rules).document()
+    doc["clock"] = extend_deadline(Clock.from_document(doc["clock"]), until, rules, now_utc).document()
+    return _transition(doc, case, rules, [])
 
 
 def step(case, rules, state, actor, command, *, now_utc):

@@ -83,6 +83,26 @@ def after_quiet(at_utc: datetime, tz: str, rules) -> datetime:
     return max(instant, _civil_slot(end_day, end, zone))
 
 
+def extend_deadline(clock, until: datetime, rules, now: datetime):
+    """More time for the open window by an operator's decision: only later, at most a day more, never into the quiet hours."""
+    from .night_case_state import Clock
+
+    now, until = _utc(now), _utc(until)
+    data = clock.document()
+    if data["phase"] not in {"investigation", "final_hearing"}:
+        raise ValueError("no open window")
+    closes = _parse(data["closes_at"])
+    if now >= closes:
+        raise ValueError("the window is over")
+    if not closes < until <= closes + timedelta(days=1):
+        raise ValueError("the new end must be later, by a day at most")
+    if after_quiet(until, data["timezone"], rules) != until:
+        raise ValueError("the new end falls into the quiet hours")
+    data["closes_at"] = _stamp(until)
+    data["timer_seq"] += 1
+    return Clock.from_document(data)
+
+
 def resume_deadline(clock, outage: dict, rules, now: datetime):
     """Record a confirmed outage and, once, extend a deadline it covered."""
     from .night_case_state import Clock, canonical_hash

@@ -36,10 +36,10 @@ RUNTIME_DIRS = ('alembic', 'application', 'config', 'domain', 'handlers', 'infra
 RUNTIME_ROOT_FILES = ('alembic.ini', 'requirements.txt')  # plus top-level *.py
 # Read by the services outside those folders: the «Ночной город» case (config/night_case.py builds the allowed cases
 # from it) and its schema (domain/night_case_v2_format.py). Missing them broke two case releases.
-# Of scripts/ only what runs on the server: the game worker is a service of its own, the other two register a case there.
+# Of scripts/ only what runs on the server: the game worker is a service of its own, two register a case there, one gives a table more time.
 # tests/test_deploy_rehearsal.py walks the imports of the services and fails when one leaves this set.
 RUNTIME_EXTRA = ('content/night_city/', 'docs/tasks/night_city/case.v2.schema.json', 'scripts/run_game_worker.py',
-                 'scripts/register_night_case.py', 'scripts/validate_night_case_v2.py')
+                 'scripts/register_night_case.py', 'scripts/validate_night_case_v2.py', 'scripts/extend_night_window.py')
 
 REMOTE_HASH = (
     'set -e; cd "$1"; shift; '

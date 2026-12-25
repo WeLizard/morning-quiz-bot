@@ -269,6 +269,18 @@ test('a portrait in the room opens the card of its hero: what everybody may know
     game.handle.close();
 });
 
+test('words on the board wear the face of the speaker, a record without a drawing is not marked by the lens', async () => {
+    const data = state();
+    data.public.observations.push({observation_id: 'words', kind: 'claim', title: 'Слова сторожа', speaker: 'watchman', body: {text: 'Я спал.'}});
+    data.public.board.push({id: 'b2', owner_account_id: 'a1', kind: 'claim', observation_id: 'words'});
+    const game = table({data}); await settle();
+    await chip(game.host, 'Сторож').click(); await settle();
+    await button(game.host, 'Показать улику с доски').click(); await settle();
+    const tiles = find(game.host, node => node.className === 'ncase-evi-grid').children;
+    assert.deepEqual(tiles.map(node => [node.className, node.textContent.trim()]), [['ncase-evi-tile', 'Ключ от будки'], ['ncase-evi-tile claim', 'Слова сторожа']]);
+    game.handle.close();
+});
+
 test('a clue shown in a line opens in full, and one that is not on the board does not', async () => {
     const game = table({lines: [line('k', 1, {character_id: 'maid', text: 'Гляди', shown: {id: 'key', title: 'Ключ от будки'}}), line('x', 2, {character_id: 'maid', text: 'И это', shown: {id: 'gone', title: 'Нечто'}})]}); await settle();
     assert.equal(find(bubble(game.host, 'x'), node => node.attrs?.['aria-label'] === 'Открыть: Нечто'), undefined);

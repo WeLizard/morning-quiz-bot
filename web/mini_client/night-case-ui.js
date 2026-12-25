@@ -1852,7 +1852,7 @@ function open(options) {
     function evidenceCard(item, source, actions = [], extra = null) {
         const claim = item.kind === 'claim', art = assets.get(item.art?.asset_id);
         const record = kit.evidence({kind: claim ? 'claim' : 'proof', title: item.title || (claim ? 'Утверждение' : 'Доказательство'),
-            image: art?.url || null, icon: claim ? 'story' : 'lens', meta: source || '', text: bodyText(item.body) || text(item.text),
+            image: art?.url || (claim ? assets.get(lookOf(item.speaker)?.art?.asset_id)?.url : null) || null, icon: claim ? 'story' : 'papers', meta: source || '', text: bodyText(item.body) || text(item.text),
             children: [extra, actions.length ? kit.row(...actions) : null]});
         record.className += ` ncase-evi${claim ? ' claim-card' : ''}`;
         return record;
@@ -1877,10 +1877,15 @@ function open(options) {
         root.setTimeout?.(() => { if (box.isConnected) shut.focus?.(); }, 0);
         return [scrim, box];
     }
+    // The picture of a record: the item, the one whose words these are, or a sign of a record without a drawing. The lens is not
+    // used for it: players read it as «still unknown» (owner, 2026-12-25). A room is never drawn: it may not be named in the record.
+    function recordPic(item) {
+        const claim = item?.kind === 'claim', art = assets.get(item?.art?.asset_id) || claim && assets.get(lookOf(item.speaker)?.art?.asset_id);
+        return art ? Object.assign(el('img', item?.art ? '' : 'who'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'sign'), icon(claim ? 'story' : 'papers'));
+    }
     // A tile of «Улики»: the item's picture (or a sign), its title and one short line; the record itself is in the sheet.
     function evidenceTile(entry) {
-        const {key, item, line, mark} = entry, claim = item.kind === 'claim', art = assets.get(item.art?.asset_id);
-        const pic = art ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'sign'), icon(claim ? 'story' : 'lens'));
+        const {key, item, line, mark} = entry, claim = item.kind === 'claim', pic = recordPic(item);
         const title = item.title || (claim ? 'Утверждение' : 'Улика');
         const tile = put(el('button', `ncase-evi-tile${claim ? ' claim' : ''}`), put(el('span', 'pic'), pic, mark ? el('span', 'ncase-evi-flag', mark) : null),
             el('span', 'nm', title), line ? el('span', 'sub', line) : null);
@@ -2515,8 +2520,8 @@ function open(options) {
     function showSheet() {
         const rows = new Map(arr(view.public.board).filter(row => row.observation_id).map(row => [row.observation_id, boardObservation(row)]));
         return sheet(`Что показать: ${voiceName(talkTo)}`, put(el('div', 'ncase-evi-grid'), ...[...rows].map(([key, item]) => {
-            const art = assets.get(item?.art?.asset_id), title = item?.title || 'Улика';
-            const tile = put(el('button', 'ncase-evi-tile'), put(el('span', 'pic'), art ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'sign'), icon('lens'))), el('span', 'nm', title));
+            const title = item?.title || 'Улика';
+            const tile = put(el('button', `ncase-evi-tile${item?.kind === 'claim' ? ' claim' : ''}`), put(el('span', 'pic'), recordPic(item)), el('span', 'nm', title));
             tile.type = 'button'; tile.addEventListener('click', () => { talkShown = key; closeSheet(); });
             return tile;
         })));

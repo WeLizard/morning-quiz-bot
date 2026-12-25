@@ -36,7 +36,7 @@ class Gateway:
 
 def told(payload, **changes):
     if 'talk' in payload:
-        host = {'wants_action': False} if payload['kind'] != 'hero_reply' else {}
+        host = {'wants_action': False, 'buttons': []} if payload['kind'] != 'hero_reply' else {}
         return json.dumps({'request_token': payload['request_token'], 'kind': payload['kind'], 'text': 'За окном метёт, и свеча дрожит.',
                            'used': [], **host, **changes}, ensure_ascii=False)
     text = {'scene_narration': 'Метель замела тропу к лодочному.',

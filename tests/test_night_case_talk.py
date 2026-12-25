@@ -8,7 +8,7 @@ from config.night_case_voices import voices_of
 from domain.night_case_v2_format import compile_v2, load_v2
 from domain.night_case_state import RULE_DEFAULTS
 from domain.night_case_talk import (LEADS, VoicesError, addressed, addressee_of, asks_how_to_play, call_words, check_reply, check_voices, confesses,
-    deal_offers, free_answers, hero_request, host_request, leads, offers_for, on_board, open_deeds, open_secrets, refusal_of, talk_note, told_offers, trim_request)
+    answering, buttons_of, deal_offers, find_marks, free_answers, laid_offers, hero_request, host_request, leads, offers_for, on_board, open_deeds, open_secrets, refusal_of, talk_note, told_offers, trim_request)
 from domain.night_case_text import Renderer, chosen_looks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +40,8 @@ def host(kind='host_reply', *, doc=None, line=None, **kwargs):
 
 
 def answer(payload, text, used=(), **extra):
+    if payload['kind'] != 'hero_reply' and 'wants_action' in extra:
+        extra = {'buttons': [], **extra}
     return {'request_token': payload['request_token'], 'kind': payload['kind'], 'text': text, 'used': list(used), **extra}
 
 
@@ -212,9 +214,10 @@ class Secrets(unittest.TestCase):
         self.assertEqual(show(doc, known=near['gives']), whole[1:], 'found by this player')
         self.assertEqual(show(party(board=tuple(near['gives']))), whole[1:], 'shown to the table')
         self.assertEqual(show(doc, heroes=()), whole[:2], 'the hero has been taken by a player')
-        told = told_offers(RAW, doc, offers, Renderer(RAW, doc))
-        self.assertEqual(told[0], f"Главный зал: {near['label']}")
-        self.assertEqual(told[2], 'Расспросить за столом: Сторож')
+        heroes = ('priest', 'watchman')
+        told = told_offers(RAW, doc, offers, answering(chosen_looks(RAW, doc), VOICES, heroes), heroes)
+        self.assertEqual(told[0], {'id': 'o01', 'text': f"Главный зал: {near['label']}"})
+        self.assertEqual(told[2], {'id': 'h02', 'text': 'Расспросить за столом: Сторож'}, 'by the number he has among those who answer')
         title = next(row['title'] for row in RAW['observations'] if row['id'] in near['gives'])
         self.assertNotIn(title, json.dumps([whole, told], ensure_ascii=False), 'what is found there is not told')
         self.assertFalse(any('gives' in row for row in whole))
@@ -392,6 +395,181 @@ class Answers(unittest.TestCase):
     def test_confession(self):
         self.assertTrue(confesses('Ладно. Я увёл его в погреб.'))
         self.assertFalse(confesses('Он закрыл дверь, а я его искал.'))
+
+
+class ShownFind(unittest.TestCase):
+    """Three papers of a made-up case: one typed, one written by hand, one that does not say how it was made."""
+    TEXTS = {'duty_roster': ('Первая записка', 'Листок напечатан на машинке. «Приходите к причалу».'),
+             'owner_letter': ('Вторая записка', 'Листок исписан от руки, почерк мелкий. «Не ждите меня».'),
+             'draft_copy': ('Третья записка', 'Сложенный вчетверо листок. «Всё решено».')}
+    A, B, C = TEXTS
+
+    def setUp(self):
+        self.case = copy.deepcopy(RAW)
+        for row in self.case['observations']:
+            if row['id'] in self.TEXTS:
+                row['title'], row['body']['text'] = self.TEXTS[row['id']]
+
+    def ask(self, shown, talk=(), line='Что скажете об этом?', cid='watchman'):
+        doc = party(board=tuple(self.TEXTS))
+        return hero_request(token='t', case_doc=self.case, doc=doc, hero=HEROES[cid], talk=list(talk), line={'who': 'Адвокат', 'text': line}, shown=shown)
+
+    def history(self, oid, text):
+        mark = find_marks(self.case, party(board=tuple(self.TEXTS)))[oid]
+        return [talk_note('Адвокат', 'Что это?', 'Сторож', mark), talk_note('Сторож', text, about=mark)]
+
+    def test_the_find_and_the_words_about_it_carry_one_number(self):
+        payload = self.ask(self.B, self.history(self.A, 'Напечатано на машинке, вот оно как.'))
+        self.assertEqual((payload['shown']['id'], payload['shown']['title']), ('b02', 'Вторая записка'))
+        self.assertTrue(payload['board'][1].startswith('b02 Вторая записка: '))
+        self.assertEqual(payload['talk'][0], 'Адвокат (к кому: Сторож; о находке b01 «Первая записка»): Что это?')
+        self.assertEqual(payload['talk'][1], 'Сторож (о находке b01 «Первая записка»): Напечатано на машинке, вот оно как.')
+        self.assertEqual(payload['shown']['not_seen'], ['машинопись'])
+        self.assertEqual(self.ask(self.C)['shown']['not_seen'], ['машинопись', 'почерк'])
+        self.assertIsNone(self.ask(None)['shown'])
+        self.assertIsNone(self.ask('scarf_receipt')['shown'], 'not on the board')
+
+    def test_the_three_papers_one_after_another_and_the_first_again(self):
+        typed, hand = 'Опять та же машинка, буквы ровные.', 'Почерк мелкий, торопливый.'
+        said = []
+        for shown, good, bad in ((self.A, typed, None), (self.B, hand, typed), (self.C, 'Листок сложен вчетверо. Больше ничего не разберу.', typed),
+                                 (self.C, 'Листок как листок.', hand), (self.A, typed, None)):
+            payload = self.ask(shown, said)
+            with self.subTest(shown=shown, bad=bad):
+                self.assertIsNone(refusal_of(payload, answer(payload, good)))
+                if bad:
+                    self.assertEqual(refusal_of(payload, answer(payload, bad)), 'borrowed')
+            said += self.history(shown, good)
+
+    def test_a_mark_of_another_find_is_refused_however_it_is_put(self):
+        payload = self.ask(self.C, self.history(self.A, 'Напечатано на машинке.'))
+        for text in ('Это напечатано на машинке.', 'Ну, машинопись, вижу.', 'Как и та записка, эта напечатана.', 'Кто же это на машинке отстучал?',
+                     'Не пойму, кто печатал.', 'Не на машинке это.', 'Это писано от руки.', 'На листке кровь.', 'Тут сургуч сломан.'):
+            with self.subTest(text):
+                self.assertEqual(refusal_of(payload, answer(payload, text)), 'borrowed')
+
+    def test_a_doubt_a_comparison_and_another_find_by_its_name_are_free(self):
+        payload = self.ask(self.C, self.history(self.A, 'Напечатано на машинке.'), line='Это на машинке напечатано?')
+        for text in ('Не разобрать, машинка это или рука.', 'Сличить бы с тем, что на машинке напечатано.', 'На машинке? Не скажу.', 'Не видно, чтобы печатали.',
+                     'Та записка напечатана, а про эту не скажу.', 'Первая записка напечатана, оно так.', 'Крови тут нет, и не ищи крови.', 'Не было крови.'):
+            with self.subTest(text):
+                self.assertIsNone(refusal_of(payload, answer(payload, text)))
+        payload = self.ask(self.B)
+        self.assertIsNone(refusal_of(payload, answer(payload, 'Это не на машинке, тут рука живая.')), 'the find itself says how it was written')
+
+    def test_what_the_hero_knows_himself_stays_his(self):
+        payload = self.ask(self.C)
+        payload['you_know'].append({'id': 'k09', 'text': 'Машинка стоит в зале, на ней печатают все.'})
+        self.assertIsNone(refusal_of(payload, answer(payload, 'Машинка стоит в зале.', ['k09'])))
+        self.assertEqual(refusal_of(payload, answer(payload, 'Это с машинки из зала.', ['k09'])), 'borrowed')
+
+    def ask_case(self, shown, *board, cid='watchman'):
+        doc = party(board=(shown, *board))
+        return hero_request(token='t', case_doc=RAW, doc=doc, hero=HEROES[cid], talk=[], line={'who': 'Адвокат', 'text': 'Что это?'}, shown=shown)
+
+    def verdicts(self, payload, rule, *texts):
+        for text in texts:
+            with self.subTest(text):
+                self.assertEqual(refusal_of(payload, answer(payload, text)), rule)
+
+    def test_the_name_of_another_find_does_not_free_the_mark(self):
+        self.verdicts(self.ask_case('owner_letter', 'typewriter_sample'), 'borrowed', 'Напечатано на машинке.', 'Опять та же машинка, буквы ровные.', 'Это отпечатано ровно.', 'Печатные буквы.')
+        self.verdicts(self.ask_case('owner_letter', 'knitting_carbon'), 'borrowed', 'Копирка, вижу.')
+        self.verdicts(self.ask_case('will_register_copy', 'held_letter_text'), 'borrowed', 'Письмо напечатано на машинке.')
+
+    def test_a_find_written_by_a_hand_has_a_hand(self):
+        for oid in ('heraldic_envelope', 'postbook', 'governess_blotter', 'draft_copy'):
+            payload = self.ask_case(oid, 'owner_letter')
+            self.assertNotIn('почерк', payload['shown']['not_seen'], oid)
+            self.verdicts(payload, None, 'Почерк знакомый, да не скажу чей.', 'Это писано от руки.')
+
+    def test_a_doubt_covers_its_own_clause_only(self):
+        self.verdicts(self.ask(self.C), 'borrowed', 'Подпись не разобрать, а текст напечатан на машинке.', 'Не знаю, откуда это, но напечатано на машинке.',
+                      'Рано или поздно узнаем: это напечатано на машинке.', 'Кровь на листке не свежая.')
+        self.verdicts(self.ask(self.C), None, 'Не разобрать, машинка это или рука.', 'Не уверен, что это машинка.')
+
+    def test_a_hero_who_knows_the_machine_does_not_give_it_to_the_paper(self):
+        self.verdicts(self.ask(self.C, cid='investigator'), 'borrowed', 'Напечатано на машинке.', 'Опять та же машинка.')
+
+    def test_what_a_hero_tells_of_another_thing_he_knows_is_free(self):
+        payload = self.ask(self.C)
+        payload['you_know'].append({'id': 'k09', 'text': 'Управляющий получил вечером приглашение, напечатанное на машинке.'})
+        self.verdicts(payload, None, 'Управляющий вечером получил приглашение, напечатанное на машинке.')
+        self.verdicts(payload, 'borrowed', 'Напечатанное на машинке.', 'Управляющий получил вечером приглашение, и это напечатано на машинке.')
+
+    def test_plain_speech_is_not_a_mark(self):
+        self.verdicts(self.ask(self.C), None, 'У меня от таких слов кровь стынет.', 'Я вчера промок до нитки.', 'Машинка стоит в зале.', 'Про машинку спросите у хозяина.')
+
+    def test_a_talk_without_a_find_is_as_before(self):
+        payload = self.ask(None, self.history(self.A, 'Напечатано на машинке.'))
+        self.assertIsNone(refusal_of(payload, answer(payload, 'Напечатано было на машинке, помню.')))
+
+    def test_the_numbers_of_the_rows_are_not_said_aloud(self):
+        payload = self.ask(self.A)
+        self.assertEqual(refusal_of(payload, answer(payload, 'Гляди в b01.')), 'machine')
+        self.assertEqual(refusal_of(payload, answer(payload, 'Их там 03 было.')), 'number')
+
+
+class Buttons(unittest.TestCase):
+    """The word of the host and the button under it are one deed."""
+    HERE = ('priest', 'watchman', 'cook')   # h01, h02, h03
+
+    def setUp(self):
+        self.doc = party()
+        deeds = deal_offers(RAW, self.doc, 's', heroes=('priest',))
+        self.view = {'offers': deeds, 'heroes': list(self.HERE)}
+        self.payload = host(doc=self.doc, line={'who': 'Адвокат', 'text': 'Что дальше?'}, offers=deeds, heroes=self.HERE, here=self.HERE)
+
+    def picked(self, text, *buttons):
+        said = answer(self.payload, text, wants_action=False, buttons=list(buttons))
+        self.assertIsNone(refusal_of(self.payload, said))
+        return buttons_of(self.payload, said)
+
+    def test_the_model_reads_the_numbers(self):
+        self.assertEqual([row['id'] for row in self.payload['offers']], ['o01', 'o02', 'h01'])
+        self.assertEqual([(row['id'], row['name']) for row in self.payload['answers']][2], ('h03', 'Повар'))
+
+    def test_a_question_to_one_hero_never_brings_the_button_of_another(self):
+        text = 'Повар, а кому вы вчера оставили ужин?'
+        self.assertEqual(self.picked(text, 'h03'), ['h03'])
+        self.assertEqual(laid_offers(self.view, ['h03'], text), [{'hero': 'cook'}])
+        self.assertEqual(self.picked(text, 'h01'), [], 'the laid hero is not the one he speaks to')
+        self.assertEqual(self.picked('Повар, что скажете? Пастор вон молчит.', 'h01', 'h03'), ['h03'])
+        self.assertEqual(self.picked('Расспросите повара о вчерашнем ужине.', 'h03'), ['h03'])
+
+    def test_people_in_the_scene_do_not_take_the_button_away(self):
+        for text, number in (('Сторож молчит у двери. Расспросите повара об ужине.', 'h03'), ('Пастор отвёл глаза. А что скажет повар?', 'h03'),
+                             ('Повар ставит чашку. Сторож, а что видели вы?', 'h02'), ('Молчат все: пастор, сторож. Спросите повара.', 'h03')):
+            with self.subTest(text):
+                self.assertEqual(self.picked(text, number), [number])
+        self.assertEqual(self.picked('Повар ставит чашку. Сторож, а что видели вы?', 'h03'), [], 'he is only seen, another is asked')
+
+    def test_only_what_is_marked_stands(self):
+        self.assertEqual(self.picked('Кто за что возьмётся?', 'o02', 'o02', 'h99', 'o07'), ['o02'])
+        self.assertEqual(laid_offers(self.view, ['o02'], ''), [self.view['offers'][1]])
+        self.assertEqual(self.picked('Тихо в доме.'), [])
+        self.payload['offers'] = []
+        self.assertEqual(self.picked('Повар, что скажете?', 'h03'), [], 'nothing is to be offered now')
+
+    def test_a_hero_gone_after_the_words_is_not_replaced(self):
+        laid = laid_offers(self.view, ['o01', 'h03'], '')
+        shown = offers_for(RAW, self.doc, laid, known=set(), heroes=('priest', 'watchman'))
+        self.assertEqual([set(row) for row in shown], [{'action_id', 'label', 'location'}])
+        here = host(doc=self.doc, offers=self.view['offers'], heroes=self.HERE, here=('watchman', 'cook'))
+        self.assertEqual([row['id'] for row in here['answers']], ['h02', 'h03'], 'the others keep their numbers')
+        self.assertEqual([row['id'] for row in here['offers']], ['o01', 'o02'])
+
+    def test_words_said_before_the_marks_lose_a_wrong_hero(self):
+        answers = answering(chosen_looks(RAW, self.doc), VOICES, self.HERE)
+        heroes = lambda text: [row for row in laid_offers(self.view, None, text, answers, self.HERE) if 'hero' in row]
+        self.assertEqual(heroes('Повар, а кому вы оставили ужин?'), [])
+        self.assertEqual(heroes('Пастор, вы ведь не спали?'), [{'hero': 'priest'}])
+        self.assertEqual(heroes('Свеча дрожит. Кто за что возьмётся?'), [{'hero': 'priest'}])
+
+    def test_the_mark_is_asked_for(self):
+        said = answer(self.payload, 'Тихо.')
+        for bad in (said, {**said, 'wants_action': False}, {**said, 'wants_action': False, 'buttons': [1]}, {**said, 'wants_action': False, 'buttons': 'h01'}):
+            self.assertEqual(refusal_of(self.payload, bad), 'shape')
 
 
 if __name__ == '__main__':

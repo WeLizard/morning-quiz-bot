@@ -33,7 +33,7 @@ from domain.night_case_director import AuthorizedSource, SafeOffer, FrozenContex
 from domain.night_case_narrative import LegalAction
 from domain.night_case_projection import MenuChoice, available_actions
 from domain.night_case_state import PlayerActor, event_scope
-from domain.night_case_talk import check_reply, refusal_of
+from domain.night_case_talk import buttons_of, check_reply, refusal_of
 from infrastructure.night_ai_adapters import (AdapterError, BoundedResponse, build_inference,
     answer_json, build_oauth)
 from infrastructure.night_ai_gateway import (CachedTokenRef, DispatchAuthorization, NetworkBudget,
@@ -340,7 +340,9 @@ class NightCaseAIDispatcher:
         if source.kind=='intent':properties['selection_id']={'type':'string','enum':[*(x['selection_id'] for x in payload['choices']),NO_CHOICE]}
         elif 'talk' in payload:
             properties.update(text={'type':'string'},used=listed([x['id'] for x in payload.get('you_know',())]))
-            if payload['kind']!='hero_reply':properties['wants_action']={'type':'boolean'}
+            if payload['kind']!='hero_reply':
+                properties.update(wants_action={'type':'boolean'},
+                    buttons=listed(dict.fromkeys(x['id'] for x in (*payload['offers'],*payload['answers'])) if payload['offers'] else ()))
         else:
             properties.update(text={'type':'string'},references=listed(payload['references']),catalog_ids=listed(payload['catalog_ids']))
         return {'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}
@@ -653,7 +655,7 @@ class NightCaseAIDispatcher:
                     text,used,acts=said if said is not None else (ctx.row.fallback,(),False)
                     result=self._render_result(await ctx.app.repo.commit_rendering(NightRendering(job_id=ctx.row.job_id,text=text,
                         source='authored' if said is None else 'ai',content_hash=hashlib.sha256(text.encode()).hexdigest(),
-                        references=list(used),catalog_ids=['act'] if acts else [],created_at=now)))
+                        references=list(used),catalog_ids=['act'] if acts else buttons_of(ctx.payload,parsed) if said is not None and ctx.payload['kind']!='hero_reply' else [],created_at=now)))
                 else:
                     decision=validate_director_result(ctx.context,parsed,job_id=ctx.row.job_id,now=now,
                         current_window=ctx.state.clock['window_idx'],cause_id=ctx.row.cause_id,kind=ctx.row.kind,

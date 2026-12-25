@@ -26,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from application.night_case_ai_probe import TABLE_TALK as CHAT, TalkSample, sample_case, sample_voices, talk_request  # noqa: E402
 from application.night_case_talk import HERO_SYSTEM, HOST_SYSTEM  # noqa: E402
-from domain.night_case_talk import check_reply, talk_note  # noqa: E402
+from domain.night_case_talk import buttons_of, check_reply, talk_note  # noqa: E402
 
 # People who play for the first time: they talk, nobody has shown a find and nobody knows what to do next.
 NEWCOMERS = (talk_note('Адвокат', 'Ну что ж, приступим, пожалуй.'), talk_note('Горничная', 'Это точно не я, говорю сразу!'),
@@ -162,7 +162,8 @@ def main():
         refused += checked is None
         name = row['you']['name'] if row['kind'] == 'hero_reply' else row['kind']
         print(f"{'ok     ' if checked else 'REFUSED'} {name}: {row['line'] and row['line']['text']}\n        → {answer and answer.get('text')}"
-              f"{' [действие]' if checked and checked[2] else ''} {answer and answer.get('used')}")
+              f"{' [действие]' if checked and checked[2] else ''} {answer and answer.get('used')}"
+              f"{' кнопки ' + str(buttons_of(row, answer)) if checked and row['kind'] != 'hero_reply' else ''}")
     print(f'refused {refused} of {len(rows)}')
     return 1 if refused else 0
 

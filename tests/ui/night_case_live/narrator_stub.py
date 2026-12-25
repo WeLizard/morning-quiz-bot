@@ -43,7 +43,7 @@ def talk(payload):
     reply = {'request_token': payload['request_token'], 'kind': payload['kind'], 'used': []}
     if payload['kind'] == 'hero_reply':
         known = [(row['text'], row['id']) for row in payload['you_know']] + [(text, None) for text in payload['you_keep']]
-        shown = stems(payload['shown'] or '')
+        shown = stems((payload['shown'] or {}).get('text', ''))
         score, text, row = max(((len((said | shown) & stems(text)), text, row) for text, row in known), key=lambda x: x[0], default=(0, '', None))
         words = re.split(r' — |\): |\. ', text, maxsplit=1)[-1] if score else payload['you']['life'].split('. ')[0]
         return {**reply, 'text': f'(стенд) {words}'[:600], 'used': [row] if score and row else []}
@@ -52,8 +52,9 @@ def talk(payload):
     # The stand has no imagination: it only marks the place where a real model plays the scene.
     text = 'Тут живой ведущий подведёт к находке.' if acts else payload['start_from'] or f"{'На столе новое' if payload['news'] else 'Вот что уже известно'}: {payload['news'] or about}"
     if payload['offers'] and not acts:
-        text += ' Что выберете? ' + '; '.join(payload['offers']) + '.'
-    return {**reply, 'text': f'(стенд) {text}'[:600], 'wants_action': acts and payload['kind'] == 'host_reply'}
+        text += ' Что выберете? ' + '; '.join(row['text'] for row in payload['offers']) + '.'
+    return {**reply, 'text': f'(стенд) {text}'[:600], 'wants_action': acts and payload['kind'] == 'host_reply',
+            'buttons': [] if acts else [row['id'] for row in payload['offers']]}
 
 
 def answer(payload):

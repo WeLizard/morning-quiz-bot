@@ -8,7 +8,7 @@ from config.night_case_voices import voices_of
 from domain.night_case_v2_format import compile_v2, load_v2
 from domain.night_case_state import RULE_DEFAULTS
 from domain.night_case_talk import (LEADS, VoicesError, addressed, addressee_of, asks_how_to_play, call_words, check_reply, check_voices, confesses,
-    free_answers, hero_request, host_request, leads, on_board, open_secrets, refusal_of, talk_note, trim_request)
+    deal_offers, free_answers, hero_request, host_request, leads, offers_for, on_board, open_deeds, open_secrets, refusal_of, talk_note, told_offers, trim_request)
 from domain.night_case_text import Renderer, chosen_looks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,6 +176,46 @@ class Secrets(unittest.TestCase):
             self.assertEqual((offers[row]['kind'], offers[row]['available_when'], offers[row].get('personal_step')), ('examine', [], None), row)
         given = {effect['observation'] for outcome in offers[row]['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
         self.assertNotIn(row, {lead for seed in map(str, range(300)) for lead in leads(RAW, party(board=tuple(given)), seed)})
+
+    def test_the_host_lays_a_deed_of_the_common_room_one_of_another_and_a_hero(self):
+        doc, dealt, seen = party(), set(), []
+        deeds = {row['action']: row for row in open_deeds(RAW, doc)}
+        for seed in map(str, range(12)):
+            near, far, hero = deal_offers(RAW, doc, seed, heroes=('watchman', 'priest'), dealt=dealt)
+            self.assertEqual(deeds[near['action']]['location'], 'main_hall', 'half of the house begins there: nobody has to walk first')
+            self.assertNotEqual(deeds[far['action']]['location'], 'main_hall')
+            self.assertIn(hero['hero'], ('watchman', 'priest'))
+            self.assertFalse(dealt & {near['action'], far['action']}, 'other deeds every time while there are any')
+            seen.append(hero['hero'])
+            dealt = {near['action'], far['action'], hero['hero']} | dealt
+        self.assertEqual(set(seen), {'watchman', 'priest'})
+        self.assertEqual(len(deal_offers(RAW, doc, 's', heroes=(), dealt=set(deeds))), 2, 'all of them were laid once: again from the start')
+
+    def test_the_laid_deeds_stay_in_the_house_when_the_common_room_is_empty(self):
+        given = {row['gives'] and next(iter(row['gives'])) for row in open_deeds(RAW, party()) if row['location'] == 'main_hall'}
+        doc = party(board=tuple(given))
+        rooms = {row['action']: row['location'] for row in open_deeds(RAW, doc)}
+        self.assertNotIn('main_hall', rooms.values())
+        first, second = (rooms[row['action']] for row in deal_offers(RAW, doc, 's'))
+        self.assertNotEqual(first, second)
+
+    def test_a_laid_deed_leaves_the_screen_once_it_is_played(self):
+        doc = party()
+        offers = deal_offers(RAW, doc, 's', heroes=('watchman',))
+        near = next(row for row in open_deeds(RAW, doc) if row['action'] == offers[0]['action'])
+        show = lambda doc_, known=(), heroes=('watchman',): offers_for(RAW, doc_, offers, known=set(known), heroes=heroes)
+        whole = show(doc)
+        self.assertEqual(whole[0], {'action_id': near['action'], 'label': near['label'], 'location': 'main_hall'})
+        self.assertEqual(whole[2], {'character_id': 'watchman'})
+        self.assertEqual(show(doc, known=near['gives']), whole[1:], 'found by this player')
+        self.assertEqual(show(party(board=tuple(near['gives']))), whole[1:], 'shown to the table')
+        self.assertEqual(show(doc, heroes=()), whole[:2], 'the hero has been taken by a player')
+        told = told_offers(RAW, doc, offers, Renderer(RAW, doc))
+        self.assertEqual(told[0], f"Главный зал: {near['label']}")
+        self.assertEqual(told[2], 'Расспросить за столом: Сторож')
+        title = next(row['title'] for row in RAW['observations'] if row['id'] in near['gives'])
+        self.assertNotIn(title, json.dumps([whole, told], ensure_ascii=False), 'what is found there is not told')
+        self.assertFalse(any('gives' in row for row in whole))
 
     def test_trim_drops_the_oldest_and_keeps_the_question(self):
         payload = dict(request(board=('duty_roster',)), talk=[talk_note('Адвокат', f'реплика {i} ' + 'а' * 100) for i in range(20)])

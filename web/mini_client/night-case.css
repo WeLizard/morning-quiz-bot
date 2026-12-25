@@ -359,6 +359,10 @@
 .ncase-quote{display:block;margin:2px 0 4px;padding-left:8px;border-left:2px solid var(--nc-edge-soft);font-size:var(--qw-fs-small);line-height:1.35;color:var(--qw-game-muted)}
 .ncase-shown{display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:var(--qw-fs-small);color:var(--nc-accent-text)}
 .ncase-shown .ic{--s:18px;flex:none}
+/* deeds the host has laid before the table, under his words: one per row, the text may take two */
+.ncase-offers{display:flex;flex-direction:column;align-items:flex-start;gap:var(--qw-btn-gap);margin-top:var(--qw-s-3)}
+.ncase-offers>.qw-btn{max-width:100%;white-space:normal;text-align:left;line-height:1.3}
+.ncase-offers small{display:block;font-weight:500;color:var(--qw-game-muted)}
 .ncase-thinks{animation:ncase-thinks 1.4s ease-in-out infinite}
 @keyframes ncase-thinks{50%{opacity:.45}}
 .ncase-silent{font-style:italic}

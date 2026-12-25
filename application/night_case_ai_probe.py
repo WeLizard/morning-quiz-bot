@@ -23,7 +23,7 @@ from config.night_case_ai import ProfileRegistry, ProfileRevision
 from domain.night_case_director import AuthorizedSource, SafeRecord, build_frozen_context, refusal
 from domain.night_case_narrative import NarrativeJob, validate_narrative_result
 from domain.night_case_state import RULE_DEFAULTS
-from domain.night_case_talk import board_notes, hero_request, host_request, refusal_of, talk_note
+from domain.night_case_talk import board_notes, deal_offers, hero_request, host_request, refusal_of, talk_note
 from domain.night_case_text import Renderer
 from infrastructure.night_ai_adapters import AdapterError, BoundedResponse, answer_json, build_inference
 from infrastructure.night_ai_gateway import DispatchAuthorization, NetworkBudget, TicketFactory
@@ -111,10 +111,12 @@ def talk_request(case_doc, voices, token, who, board, words, shown, talk):
     hero = next((row for row in voices['heroes'] if row['character'] == who), None)
     if hero is not None:
         return hero_request(token=token, case_doc=case_doc, doc=doc, hero=hero, talk=list(talk), line=line, shown=note)
-    title = Renderer(case_doc, doc).looks
+    title, answers = Renderer(case_doc, doc).looks, [row['character'] for row in voices['heroes'] if row['character'] not in {'lawyer', 'maid'}]
     return host_request(token=token, kind=who, case_doc=case_doc, doc=doc, voices=voices, rules={**RULE_DEFAULTS, 'timezone': 'Europe/Moscow'},
-                        line=line, talk=list(talk), opener=voices['host']['openers'][0] if who == 'host_opening' else None, news=note,
-                        answers=[title[row['character']]['title'] for row in voices['heroes'] if row['character'] not in {'lawyer', 'maid'}])
+                        line=line, talk=list(talk), opener=voices['host']['openers'][0] if who == 'host_opening' else None, news=note, move=voices['host']['moves'][0] if who == 'host_call' else None,
+                        why={'host_call': 'За столом тихо больше часа.', 'host_remark': 'На последние слова никто не ответил.'}.get(who),
+                        offers=() if who == 'host_clue' else deal_offers(case_doc, doc, token, heroes=answers),
+                        answers=[title[character]['title'] for character in answers])
 
 
 def talk_samples(case_doc, voices) -> tuple[TalkSample, ...]:

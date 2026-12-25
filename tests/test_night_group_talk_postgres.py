@@ -10,7 +10,8 @@ from sqlalchemy import func, select, update
 from telegram.ext import ApplicationHandlerStop
 
 from application.night_case_nudges import GROUP_KIND, summary_is_current
-from application.night_case_talk import CALL_AFTER, NightTableCaller
+from application.night_case_talk import NightTableCaller
+from domain.night_case_host import SILENCE
 from application.night_group_talk import HEARD_IN_TIME, NOTICES, NightGroupTalk, hear, sent, table_of
 from storage.models import AccountIdentity, NightGameSealed, NightGroupMessage, NightTalkLine, NightTalkTable, NotificationOutbox, RoomTransport, User
 from storage.night_ai_models import NightAIGameControl
@@ -178,7 +179,7 @@ class NightGroupTalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         await self.open_hours()
         await self.worker.run_once()
         await self.say('Кто-нибудь тут есть?')
-        self.base.now += CALL_AFTER + timedelta(minutes=1)
+        self.base.now += SILENCE
         self.assertEqual(await NightTableCaller(self.base.db, lambda session: self.base.service(session), clock=lambda: self.base.now).run_once(), 1)
         self.answer = {'text': 'Лампа мигнула, а вопрос так и висит.', 'used': []}
         await self.worker.run_once()

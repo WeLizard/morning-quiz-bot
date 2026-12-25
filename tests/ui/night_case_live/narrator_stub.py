@@ -51,6 +51,8 @@ def talk(payload):
     about = (payload['board'] or payload['happened'] or [payload['story']])[-1]
     # The stand has no imagination: it only marks the place where a real model plays the scene.
     text = 'Тут живой ведущий подведёт к находке.' if acts else payload['start_from'] or f"{'На столе новое' if payload['news'] else 'Вот что уже известно'}: {payload['news'] or about}"
+    if payload['offers'] and not acts:
+        text += ' Что выберете? ' + '; '.join(payload['offers']) + '.'
     return {**reply, 'text': f'(стенд) {text}'[:600], 'wants_action': acts and payload['kind'] == 'host_reply'}
 
 

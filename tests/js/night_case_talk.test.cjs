@@ -325,6 +325,66 @@ test('a deed done before the page was opened is not asked for again', async () =
     open.handle.close();
 });
 
+const LAID = [{action_id: 'shelves', label: 'Осмотреть полки', location: 'library'}, {action_id: 'tub', label: 'Осмотреть кадку', location: 'garden'}, {character_id: 'watchman'}];
+const host = (id, minute, extra) => line(id, minute, {voice: 'host', character_id: null, text: 'Свет мигнул. Кто возьмётся?', ...extra});
+const inBubble = (game, id) => { const found = []; const walk = node => { if (node.tagName === 'button') found.push(node.textContent.trim()); for (const child of node.children || []) walk(child); }; walk(bubble(game.host, id)); return found; };
+const garden = data => { data.public.locations.push({id: 'garden', name: 'Зимний сад', body: {text: 'Сыро.'}}); data.menu.push({kind: 'choice', label: 'Зимний сад', quote: {kind: 'move', params: {location: 'garden'}, selection_id: 'sel-garden', cost: 1}}); return data; };
+
+test('deeds the host lays are played right under his words: here, in the next room, with a hero', async () => {
+    const intents = [], data = garden(state());
+    const game = table({data, lines: [host('h', 5, {offers: LAID})], hook: (url, init) => {
+        if (url.endsWith('/intent')) { intents.push(init.body); return {kind: 'proposal', proposal: {proposal_id: 'prop', selection_id: init.body.selection_id, cost: 1}}; }
+    }});
+    await settle();
+    assert.deepEqual(inBubble(game, 'h'), ['Осмотреть полки · 1 ОД', 'Осмотреть кадку Зимний сад · 1 ОД до места', 'Спросить: Сторож']);
+    await button(game.host, 'Осмотреть полки · 1 ОД').click(); await settle();
+    assert.deepEqual([intents[0].selection_id, intents[0].text], ['sel-shelves', null]);
+    assert.match(game.host.textContent, /Осмотреть полки · 1 действие из 3/, 'nothing is spent before «Подтвердить»');
+    assert.deepEqual(inBubble(game, 'h'), [], 'one decision at a time');
+    await button(game.host, 'Отмена').click(); await settle();
+    await button(game.host, 'Осмотреть кадку Зимний сад · 1 ОД до места').click(); await settle();
+    assert.equal(intents[1].selection_id, 'sel-garden');
+    assert.match(game.host.textContent, /Перейти: Зимний сад · 1 действие из 3/);
+    await button(game.host, 'Отмена').click(); await settle();
+    await button(game.host, 'Спросить: Сторож').click();
+    assert.equal(chip(game.host, 'Сторож').attrs['aria-pressed'], 'true');
+    game.handle.close();
+});
+
+test('a deed just played cannot be pressed again while the fresh view is on its way', async () => {
+    let arrive = null, late = false;
+    const data = garden(state());
+    const game = table({data, lines: [host('h', 5, {offers: LAID})], hook: url => {
+        if (url.endsWith('/intent')) return {kind: 'proposal', proposal: {proposal_id: 'prop', selection_id: 'sel-shelves', cost: 1}};
+        if (url.endsWith('/confirm')) { late = true; return {receipt: {accepted: true}}; }
+        if (late && url.includes('/view')) return new Promise(done => { arrive = () => { const next = state(); next.menu = garden(next).menu.filter(row => row.quote?.kind !== 'act'); next.self.ap = 2; done(next); }; });
+    }});
+    await settle();
+    await button(game.host, 'Осмотреть полки · 1 ОД').click(); await settle();
+    button(game.host, 'Подтвердить').click(); await settle();
+    assert.equal(button(game.host, 'Осмотреть полки · 1 ОД').disabled, true, 'the old choice is still drawn, and it is dead');
+    arrive(); late = false; await settle();
+    assert.equal(button(game.host, 'Осмотреть полки · 1 ОД'), undefined);
+    assert.ok(!button(game.host, 'Спросить: Сторож').disabled, 'and the table is live again');
+    game.handle.close();
+});
+
+test('a laid deed is offered only while this player can do it', async () => {
+    const shown = async (change, lines = [host('h', 5, {offers: LAID})]) => {
+        const data = garden(state()); change(data);
+        const game = table({data, lines}); await settle();
+        const rows = Object.fromEntries(lines.map(row => [row.id, inBubble(game, row.id)])); game.handle.close();
+        return rows;
+    };
+    const without = kind => data => { data.menu = data.menu.filter(row => row.quote?.kind !== kind); };
+    assert.deepEqual((await shown(without('act'))).h, ['Осмотреть кадку Зимний сад · 1 ОД до места', 'Спросить: Сторож'], 'looked at already');
+    assert.deepEqual((await shown(data => { data.self.ap = 1; })).h, ['Осмотреть полки · 1 ОД', 'Спросить: Сторож'], 'the last one would be spent on the walk');
+    assert.deepEqual((await shown(data => { data.self.ap = 0; data.menu = data.menu.filter(row => !row.quote); })).h, ['Спросить: Сторож'], 'talk is free');
+    assert.deepEqual((await shown(without('move'))).h, ['Осмотреть полки · 1 ОД', 'Спросить: Сторож'], 'no way there from here');
+    assert.deepEqual((await shown(data => { data.self.status = 'ghost'; })).h, []);
+    assert.deepEqual(await shown(() => {}, [host('old', 4, {offers: LAID}), host('h', 5, {offers: [LAID[2]]}), line('p', 6, {text: 'Ну, я пошёл'})]), {old: [], h: ['Спросить: Сторож'], p: []}, 'the newest word is the one to answer');
+});
+
 test('somebody else\'s deed is not offered to this player', async () => {
     const game = table({lines: [line('q', 1, {character_id: 'maid', to: 'host', text: 'Иду на кухню'}), line('a', 2, {voice: 'host', character_id: null, reply_to: 'q', text: 'Иди.', act: true})]});
     await settle();

@@ -215,7 +215,10 @@ function open(options) {
     const put = (node, ...children) => { for (const child of children.flat(Infinity)) if (child != null) node.append(child); return node; };
     const p = value => el('p', 'nc-note', value);
     const status = value => { const node = el('p', 'nc-note ncase-sending', value); node.setAttribute('role', 'status'); return node; };
-    const button = (label, callback, kind = 'secondary') => kit.button(label, () => Promise.resolve(callback()).catch(fail), {kind, disabled: outbox.busy});
+    /* Between a deed the server has taken and the fresh view the old choices are still drawn: none of them may be pressed. */
+    let settling = false, readDone = Promise.resolve();
+    const busy = () => outbox.busy || settling;
+    const button = (label, callback, kind = 'secondary') => kit.button(label, () => Promise.resolve(callback()).catch(fail), {kind, disabled: busy()});
     const panel = (title, ...children) => kit.panel({title}, ...children);
     const field = (label, value = '', multi = false) => {
         const input = el(multi ? 'textarea' : 'input', 'nc-field'); input.value = value;
@@ -246,7 +249,7 @@ function open(options) {
         const row = showRow(key), title = observationTitle(key) || 'находка';
         if (!row) return null;
         const node = kit.button(`Показать столу${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => Promise.resolve(selectAction(row, `Показать столу: ${title}`)).catch(fail),
-            {kind: 'secondary', compact: true, disabled: outbox.busy});
+            {kind: 'secondary', compact: true, disabled: busy()});
         node.setAttribute('aria-label', `Показать столу: ${title}`);
         return node;
     }
@@ -475,9 +478,12 @@ function open(options) {
                 openTalk({...sent.talk, events: arr(result.caused_event_ids), cost: Number(sent.cost) || 0});
         } finally {
             // The dialog leaves at once; the fresh view arrives after.
-            proposal = null; sending = ''; if (sent.free) freeText = ''; render();
+            proposal = null; sending = ''; if (sent.free) freeText = ''; settling = true; render();
         }
-        await refresh();
+        try {
+            await readDone;   // a reading that began before the deed knows nothing of it
+            await refresh({settles: true});
+        } finally { if (settling) { settling = false; if (live()) render(); } }
         if (sent.talk) hearHost();
     }
     // The host answers in a few seconds: ask for it sooner than the usual poll, and only while the talk is open.
@@ -538,11 +544,11 @@ function open(options) {
         if (key === 'self') { await loadHistory('self'); await loadHistory('messages'); }
     };
     let readFailure = '';
-    async function refresh({preserveUI = false} = {}) {
+    async function refresh({preserveUI = false, settles = false} = {}) {
         if (!live() || reading) return;
         const generation = epoch;
-        let preserveRoom = false, spoken = [];
-        reading = true;
+        let preserveRoom = false, spoken = [], done;
+        reading = true; readDone = new Promise(resolve => { done = resolve; });
         try {
             if (game) {
                 const value = await request(api(`view${selectedOriginal ? '?original_account_id=' + encodeURIComponent(selectedOriginal) : ''}`));
@@ -592,10 +598,10 @@ function open(options) {
             // The line about a failed reading leaves with the next good one; the player's own notices stay.
             const healed = Boolean(readFailure) && notice === readFailure;
             if (healed) notice = '';
-            readFailure = '';
+            readFailure = ''; if (settles) settling = false;
             if (preserveRoom && !healed) paintRoom(); else render();
         } catch (error) { if (!preserveUI) { fail(error); readFailure = notice; } }
-        finally { reading = false; }
+        finally { reading = false; done(); }
         deedIn(spoken);
     }
     async function loadAI(force = false) {
@@ -1046,7 +1052,7 @@ function open(options) {
         // A free hero seats a joined player who is not yet ready; a taken one is closed; the own seat reopens the pick when the hero has several characters.
         const open = Boolean(data.self_seat) && !ownSeat(data)?.ready;
         const go = !open ? null : !sitter ? () => hero.multiple ? openPick(hero) : takeSeat(hero.id) : mine && hero.multiple ? () => openPick(hero) : null;
-        card.disabled = !go && !mine || outbox.busy;
+        card.disabled = !go && !mine || busy();
         if (go) card.addEventListener('click', () => Promise.resolve(go()).catch(fail));
         return card;
     }
@@ -1055,7 +1061,7 @@ function open(options) {
         const back = kit.art?.('card_back_role'), image = back ? el('img') : put(el('span', 'blank'), icon('people'));
         if (back) { image.src = back; image.alt = ''; }
         const who = here.length ? `Здесь: ${here.map(row => row.seat === data.self_seat ? 'ты' : seatName(row)).join(', ')}.` : '';
-        const end = mine ? kit.tag('ты здесь', {tone: 'amber'}) : data.self_seat && !ownSeat(data)?.ready ? kit.button('Сесть', () => takeSeat(null).catch(fail), {compact: true, disabled: outbox.busy}) : null;
+        const end = mine ? kit.tag('ты здесь', {tone: 'amber'}) : data.self_seat && !ownSeat(data)?.ready ? kit.button('Сесть', () => takeSeat(null).catch(fail), {compact: true, disabled: busy()}) : null;
         return put(el('div', 'ncase-anyseat'), image, put(el('div'), el('strong', null, 'Любое свободное место'), el('span', 'nc-muted', ['Персонажа выберет игра при старте.', who].filter(Boolean).join(' '))), end);
     }
     function npcRow(data, map = assets) {
@@ -1151,7 +1157,7 @@ function open(options) {
             const picked = hero.id === lateHero, sub = lookLine(hero.look);
             const node = put(el('button', 'ncase-hero'), put(el('span', 'pic'), lookPortrait(hero.look), picked ? tick() : null),
                 put(el('span', 'cap'), el('span', 'nm', hero.title), sub ? el('span', 'sub', sub) : null));
-            node.type = 'button'; node.disabled = outbox.busy;
+            node.type = 'button'; node.disabled = busy();
             node.setAttribute('aria-pressed', String(picked)); node.setAttribute('aria-label', [hero.title, sub].filter(Boolean).join(' · '));
             node.addEventListener('click', () => { lateHero = hero.id; notice = ''; render(); });
             return node;
@@ -1504,7 +1510,7 @@ function open(options) {
         else pic = put(el('span', 'obj sign'), icon(sign));
         put(tile, pic, put(el('span'), el('span', 'nm', label), sub ? el('span', 'sub', sub) : null));
         if (pressed(row)) tile.setAttribute('aria-pressed', 'true');
-        if (outbox.busy) tile.disabled = true;
+        if (busy()) tile.disabled = true;
         tile.addEventListener('click', () => Promise.resolve(selectAction(row, full)).catch(fail));
         return tile;
     }
@@ -1530,7 +1536,7 @@ function open(options) {
             if (rows.length === 1) return talkTile(rows[0]);
             const npc = rows[0].npc_character_id, tile = el('button', 'ncase-act'); tile.type = 'button';
             put(tile, face(npc, 'face'), put(el('span'), el('span', 'nm', rows[0].npc_title || heroTitle(npc)), el('span', 'sub', plural(rows.length, 'вопрос', 'вопроса', 'вопросов'))));
-            if (outbox.busy) tile.disabled = true;
+            if (busy()) tile.disabled = true;
             tile.addEventListener('click', () => { openTalk({npc, question: '', events: [], cost: 0}); render(); });
             return tile;
         });
@@ -1544,7 +1550,7 @@ function open(options) {
         // Who is where stays private (the public view has no positions), so the tile shows only the place.
         put(tile, put(el('span', 'cap'), el('span', 'nm', target?.name || row.label)));
         if (pressed(row)) tile.setAttribute('aria-pressed', 'true');
-        if (outbox.busy) tile.disabled = true;
+        if (busy()) tile.disabled = true;
         tile.addEventListener('click', () => Promise.resolve(selectAction(row, `Перейти: ${target?.name || row.label}`)).catch(fail));
         return tile;
     }
@@ -1811,7 +1817,7 @@ function open(options) {
         // A short button in the sheet names the find for screen readers and in the confirmation; it closes the sheet first.
         const publish = (row, short, full) => {
             const node = kit.button(`${short}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => { closeSheet(false); return Promise.resolve(selectAction(row, full)).catch(fail); },
-                {kind: 'secondary', compact: true, disabled: outbox.busy});
+                {kind: 'secondary', compact: true, disabled: busy()});
             node.setAttribute('aria-label', full);
             return node;
         };
@@ -2266,7 +2272,7 @@ function open(options) {
             : line.state === 'silent' ? el('p', 'nc-muted ncase-silent', text(line.text)) : p(text(line.text));
         const node = put(el('div', `nc-msg${line.mine ? ' mine' : ''}${host ? ' ncase-host-line' : ''}`),
             line.mine ? null : host ? put(el('span', 'ncase-face xs blank'), icon('story')) : portraitFrame(char, face(char, 'ncase-face xs')),
-            put(el('div', `bub${line.voice === 'player' ? '' : ' ncase-npc-say'}`), who, quote, shown, words, ...talkNext(line)));
+            put(el('div', `bub${line.voice === 'player' ? '' : ' ncase-npc-say'}`), who, quote, shown, words, ...talkNext(line), talkOffers(line)));
         node.dataset.line = line.id;
         return node;
     }
@@ -2282,10 +2288,35 @@ function open(options) {
         const cost = costLine(questions_);
         return questions_.length ? [kit.row(button(`Расспросить по делу${cost ? ` · ${cost}` : ''}`, () => { openTalk({npc: line.character_id, question: '', events: [], cost: 0}); render(); }))] : [];
     }
+    /* The host lays deeds before the table, and they are played from here: a thing in this room is examined, a thing in the
+       next one is walked to, a hero is asked. What this player has already found the server leaves out. */
+    function offerButton(row) {
+        const own = view.self, ap = Number(own.ap) || 0;
+        const make = (label, run) => kit.button(label, run, {kind: 'secondary', compact: true, disabled: busy()});
+        if (row.character_id) return arr(talk.voices).includes(row.character_id) && talk.can_write ? make(`Спросить: ${heroTitle(row.character_id)}`, () => { turnTo(row.character_id); room_?.input?.focus?.(); }) : null;
+        const go = (choice, label, about) => make(label, () => Promise.resolve(selectAction(choice, about)).catch(fail));
+        const price = choice => choice.quote.cost ? ` · ${choice.quote.cost} ОД` : '';
+        const act = choiceList().find(choice => choice.quote.kind === 'act' && choice.quote.params.action_id === row.action_id);
+        if (act) return go(act, `${row.label}${price(act)}`, row.label);
+        const way = choiceList().find(choice => choice.quote.kind === 'move' && choice.quote.params.location === row.location);
+        if (!way || ap <= (Number(way.quote.cost) || 0)) return null;   // done already, too far, or nothing would be left to do it with
+        const place = placeName(row.location);
+        return go(way, put(el('span', null, `${row.label} `), el('small', null, `${place}${price(way) && `${price(way)} до места`}`)), `Перейти: ${place}`);
+    }
+    function talkOffers(line) {
+        if (!arr(line.offers).length || line !== talk.lines.findLast(row => arr(row.offers).length) || proposal || view.self?.status !== 'active') return null;
+        const nodes = line.offers.map(offerButton).filter(Boolean);
+        return nodes.length ? put(el('div', 'ncase-offers'), ...nodes) : null;
+    }
     // The own result of a deed stands in the talk too, marked: nobody else at the table sees it.
     function ownLine(item) {
         return put(el('article', 'ncase-own'), el('span', 'nc-eyebrow', 'Видишь только ты'), ...told(item, eventText(item)),
             item.kind === 'observation_granted' ? kit.row(...[showButton(item.payload?.observation_id), kit.button('Открыть в «Уликах»', () => showTab('board'), {kind: 'text', compact: true})].filter(Boolean)) : null);
+    }
+    function turnTo(target) {
+        const left = channel === 'whisper'; channel = 'square'; talkTo = target; talkNote = '';
+        if (target === EVERYONE || target === HOST_VOICE) talkShown = null;
+        if (left) render(); else paintTop();
     }
     function talkTargets() {
         const row = el('div', 'ncase-to qw-fade-x'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Кому говоришь');
@@ -2297,11 +2328,7 @@ function open(options) {
             node.addEventListener('click', pick);
             return node;
         };
-        const speakTo = target => () => {
-            const left = channel === 'whisper'; channel = 'square'; talkTo = target; talkNote = '';
-            if (target === EVERYONE || target === HOST_VOICE) talkShown = null;
-            if (left) render(); else paintTop();
-        };
+        const speakTo = target => () => turnTo(target);
         const heroes = arr(talk.voices), crowd = heroes.length > TALK_INLINE;
         const pickHero = crowd ? chip(`Герои · ${heroes.length}`, false, () => openSheet('talk:who'), icon('talk')) : null;
         if (pickHero) { pickHero.removeAttribute('aria-pressed'); pickHero.setAttribute('aria-haspopup', 'dialog'); }
@@ -2652,7 +2679,7 @@ function open(options) {
             ...arr(answered.observation_ids).map(oid => observationOf(oid)).filter(Boolean).map(obs => evidenceCard(obs,
                 `архив${answered.answered_window ? ` · окно ${answered.answered_window}` : ''} · видишь только ты`,
                 choiceList().filter(row => row.quote.kind === 'pin' && row.quote.params.observation_id === obs.observation_id)
-                    .map(row => kit.button('Показать столу', () => Promise.resolve(selectAction(row, `Показать столу: ${obs.title || 'копия'}`)).catch(fail), {compact: true, disabled: outbox.busy}))))) : null;
+                    .map(row => kit.button('Показать столу', () => Promise.resolve(selectAction(row, `Показать столу: ${obs.title || 'копия'}`)).catch(fail), {compact: true, disabled: busy()}))))) : null;
         return [hero, put(el('div', 'nc-col'), ask, list), answer ? put(el('div', 'nc-col'), answer) : null].filter(Boolean);
     }
     // Screen 22 «Версии» (mockup 22): the revisions of one paper side by side (own), the table's theories with their published links.
@@ -2681,7 +2708,7 @@ function open(options) {
                         `${link.relation === 'supports' ? 'подтверждает' : 'противоречит'}: ${observationTitle(link.observation_id) || 'улика'}`);
                 });
                 const marks = choiceList().filter(row => row.quote.kind === 'version_mark' && row.quote.params.version_id === item.id)
-                    .map(row => kit.button(archived ? 'Вернуть версию' : 'В архив', () => Promise.resolve(selectAction(row, archived ? `Вернуть версию: ${item.title}` : `В архив: ${item.title}`)).catch(fail), {compact: true, disabled: outbox.busy}));
+                    .map(row => kit.button(archived ? 'Вернуть версию' : 'В архив', () => Promise.resolve(selectAction(row, archived ? `Вернуть версию: ${item.title}` : `В архив: ${item.title}`)).catch(fail), {compact: true, disabled: busy()}));
                 const row = marks.length ? kit.row(...marks) : null;
                 row?.classList?.add('ncase-left');
                 return put(el('article', `ncase-theory${archived ? ' archived' : ''}`), put(el('div', 'top'), el('strong', null, item.title), el('span', 'nc-tag', archived ? 'в архиве' : 'активная')),

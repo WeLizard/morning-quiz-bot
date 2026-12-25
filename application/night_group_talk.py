@@ -234,7 +234,7 @@ class NightGroupTalk:
                     cast(NightGroupMessage.chat_id, String) == RoomTransport.external_id))
                 .where(NightTalkLine.created_at > now - STILL_NEWS, NightGameSealed.lifecycle == 'running',
                     or_(NightGroupMessage.message_id.is_not(None), and_(NightTalkLine.reply_to.is_(None), or_(
-                        NightRenderJob.frozen_view['opens'].as_boolean(), NightRenderJob.frozen_view['calls'].as_boolean(),
+                        NightRenderJob.frozen_view['opens'].as_boolean(), NightRenderJob.frozen_view['aloud'].as_boolean(),
                         NightRenderJob.frozen_view['clue'].as_string().is_not(None)))),
                     ~exists().where(NotificationOutbox.dedupe_key == key))
                 .order_by(NightTalkLine.created_at, NightTalkLine.seq))).all()

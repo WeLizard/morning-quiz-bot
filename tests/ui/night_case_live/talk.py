@@ -6,13 +6,15 @@
 Needs the stand app and worker with NC_LIVE_NARRATOR=1 and a provider: narrator_stub.py, or a real model chosen on the
 stand's admin screen (admin.py). Checks on the way: the party opens in the common room, the second phone hears the first
 without a reload, a hero answers in place, a clue from the board can be shown, the host's answer leads to the game's own
-action that is spent only after «Подтвердить». Shots and issues.json go to .local/night-case-live/runs/<run>/talk/.
+action that is spent only after «Подтвердить»; a newcomer asks how to play and gets from the walk to a find shown to the
+table by the buttons under the host's words, never leaving the room. Shots and issues.json go to .local/night-case-live/runs/<run>/talk/.
 --more says one line in the party of an earlier run, prints the answer and takes the shots more_* (more_house: the sheet of heroes).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -139,6 +141,42 @@ class Party(Game):
         return False
 
 
+def newcomer(game, room, shot):
+    """From «как тут играть?» to a find on the table by the buttons under the host's words."""
+    page, laid = room.page, lambda: room.page.locator('.ncase-offers button').all_inner_texts()
+    deed = lambda: page.locator('.ncase-offers button', has_text='ОД').first
+
+    def press(what):
+        print('press:', deed().inner_text())
+        deed().click()
+        yes = page.locator('.nc-dock button', has_text=re.compile('^(Подтвердить|Перейти)$'))
+        try:
+            yes.wait_for(timeout=15000)
+        except Exception:
+            page.screenshot(path=str(game.run / 'talk' / f't7_{what}_lost.png'))
+            print('lost:', what, page.locator('.nc-dock').all_inner_texts(), page.locator('.nc-alert, .nc-net').all_inner_texts(), laid())
+            raise
+        page.screenshot(path=str(game.run / 'talk' / f't7_{what}_390.png'))
+        assert not laid(), 'one decision at a time'
+        yes.click()
+        page.locator('.ncase-offers button:enabled').first.wait_for(timeout=15000)   # dead until the fresh view has come
+    room.to('Ведущий')
+    print('host:', room.say('Никто не понимает, как тут играть')[-1])
+    print('laid:', laid())
+    assert laid() and room.at_end(), 'the host lays deeds before the player, and they are on screen'
+    shot(room, 't7_laid')
+    if 'до места' in deed().inner_text():
+        press('walk')
+        print('there:', laid())
+        assert 'до места' not in deed().inner_text(), 'the thing is in this room now'
+    name, left = deed().inner_text(), game.view(room.pl)['self']['ap']
+    press('look')
+    room.until(lambda: page.locator('.ncase-own').count(), 'the find among the lines')
+    assert name not in laid() and game.view(room.pl)['self']['ap'] == left - 1, 'played once, for the price it named'
+    page.locator('.ncase-own').get_by_role('button', name='Показать столу').last.wait_for(timeout=15000)
+    shot(room, 't8_found')
+
+
 def play(game):
     issues, shots = {}, game.run / 'talk'
 
@@ -146,6 +184,11 @@ def play(game):
         issues.update(snap(room.page, shots, name, **kw))
     game.begin()
     first, second = Room(game, game.players[0]), Room(game, game.players[1])
+    if game.args.newcomer:
+        second.enter()
+        newcomer(game, second, shot)
+        print('issues', {name: rows for name, rows in issues.items() if rows})
+        return
     first.enter()
     second.enter()
     assert first.page.locator('nav.ncase-tabs button').first.get_attribute('aria-current') == 'page', 'the party opens in the common room'
@@ -177,6 +220,7 @@ def play(game):
     first.until(lambda: first.page.locator('.ncase-own').count(), 'the own result among the lines')
     assert game.view(game.players[0])['self']['ap'] < left, 'the deed is spent once it is confirmed'
     shot(first, 't6_talk')
+    newcomer(game, second, shot)
     (shots / 'issues.json').write_text(json.dumps(issues, ensure_ascii=False, indent=1), encoding='utf-8')
     print('issues', {name: rows for name, rows in issues.items() if rows})
     print('run', shots)
@@ -186,6 +230,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--run', required=True)
     parser.add_argument('--heroes', default='gardener,maid,investigator', help='everybody else stays with the game and answers')
+    parser.add_argument('--newcomer', action='store_true', help='only the way of a newcomer by the buttons under the host\'s words')
     parser.add_argument('--more', help='one more line in the party of this run')
     parser.add_argument('--to', default='Всем')
     parser.add_argument('--player', default='p01')

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from collections import Counter
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -53,7 +54,7 @@ def check_voices(doc: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any
     characters = {row['id']: row for row in case_doc['characters']}
     host = doc['host']
     _texts(host['manner'], 'host manner')
-    for key in ('silence', 'openers'):
+    for key in ('silence', 'openers', 'moves'):
         _need(type(host[key]) is list and host[key], 'host ' + key)
         for text in host[key]:
             _texts(text, 'host ' + key, 400)
@@ -302,8 +303,8 @@ def table_now(case_doc, doc, rules, renderer) -> list[str]:
     return rows
 
 
-def leads(case_doc, doc, seed: str) -> list[str]:
-    """Things anybody may look at, with their rooms, that nobody has shown the table yet: a few, others every time.
+def open_deeds(case_doc, doc) -> list[dict[str, Any]]:
+    """Things anybody may look at that nobody has shown the table yet: ``action``, its room and what may be found by it.
 
     Only the plain offers of the rooms, the same for every hero and under every solution; what is found there is not told."""
     places, shown = {row['id']: row['name'] for row in case_doc['locations']}, set(on_board(doc))
@@ -311,14 +312,53 @@ def leads(case_doc, doc, seed: str) -> list[str]:
     for action in case_doc['actions']:
         gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
         if action['kind'] == 'examine' and not action['available_when'] and not action.get('personal_step') and gives and not gives & shown:
-            rows.append((hashlib.sha256(f"{seed}:{action['id']}".encode()).hexdigest(), f"{places[action['location']]}: {action['label']}"))
-    return [text for _, text in sorted(rows)[:LEADS]]
+            rows.append({'action': action['id'], 'label': action['label'], 'location': action['location'], 'place': places[action['location']], 'gives': gives})
+    return rows
 
 
-def host_request(*, token: str, kind: str, case_doc, doc, voices, rules, line, talk, opener=None, news=None, answers=(), silent=()) -> dict[str, Any]:
+def _shuffled(rows, seed: str, key) -> list:
+    return sorted(rows, key=lambda row: hashlib.sha256(f'{seed}:{key(row)}'.encode()).hexdigest())
+
+
+def leads(case_doc, doc, seed: str) -> list[str]:
+    """A few of the open deeds with their rooms, others every time."""
+    return [f"{row['place']}: {row['label']}" for row in _shuffled(open_deeds(case_doc, doc), seed, lambda row: row['action'])[:LEADS]]
+
+
+def deal_offers(case_doc, doc, seed: str, *, heroes=(), dealt=()) -> list[dict[str, str]]:
+    """What the host lays before the table: two open deeds in different rooms and one hero to ask, not the ones ``dealt`` before.
+
+    One of the deeds is in the room where most of the heroes begin: many can play it on the spot, without a walk."""
+    homes = Counter(row['home'] for row in case_doc['characters'])
+    common = max(sorted(homes), key=homes.get)
+    deeds = sorted(_shuffled(open_deeds(case_doc, doc), seed, lambda row: row['action']), key=lambda row: row['action'] in dealt)
+    here, away = ([row for row in deeds if (row['location'] == common) is near] for near in (True, False))
+    laid = here[:1] + away[:1]
+    laid += [row for row in away if row['location'] not in {taken['location'] for taken in laid}][:2 - len(laid)]
+    asked = sorted(_shuffled(heroes, seed, str), key=lambda who: who in dealt)[:1]
+    return [{'action': row['action']} for row in laid] + [{'hero': who} for who in asked]
+
+
+def told_offers(case_doc, doc, offers, renderer) -> list[str]:
+    """The same for the model, in words."""
+    deeds = {row['action']: f"{row['place']}: {row['label']}" for row in open_deeds(case_doc, doc)}
+    return [deeds[row['action']] if 'action' in row else f"Расспросить за столом: {renderer.looks[row['hero']]['title']}"
+            for row in offers if row.get('action') in deeds or 'hero' in row]
+
+
+def offers_for(case_doc, doc, offers, *, known, heroes) -> list[dict[str, str]]:
+    """The same for one player's screen: without what this player has already found and without heroes that have left."""
+    deeds = {row['action']: row for row in open_deeds(case_doc, doc) if not row['gives'] <= known}
+    return [{'action_id': row['action'], 'label': deeds[row['action']]['label'], 'location': deeds[row['action']]['location']} if 'action' in row
+            else {'character_id': row['hero']} for row in offers if row.get('action') in deeds or row.get('hero') in heroes]
+
+
+def host_request(*, token: str, kind: str, case_doc, doc, voices, rules, line, talk, opener=None, news=None, answers=(), silent=(), why=None, move=None, offers=()) -> dict[str, Any]:
     """The host sees what the whole table sees, so there is nothing for it to give away.
 
-    ``answers`` — titles of the heroes the game speaks for here; ``silent`` — of those whose players have not said a word yet."""
+    ``answers`` — titles of the heroes the game speaks for here; ``silent`` — of those whose players have not said a word yet;
+    ``why`` — what made the game give him the word; ``move`` — an authored way to stir the table;
+    ``offers`` — the deeds that stand as buttons under his words, see ``deal_offers``."""
     renderer = Renderer(case_doc, doc)
     scenes = [event['payload'].get('body') for event in doc['public']['chronicle'] if event['kind'] == 'scene']
     players = [renderer.looks[row['character_id']]['title'] for row in doc['players'] if row['status'] in {'active', 'fog'}]
@@ -330,7 +370,7 @@ def host_request(*, token: str, kind: str, case_doc, doc, voices, rules, line, t
         'board': board_notes(case_doc, doc, renderer), 'household': household(renderer), 'players': players,
         'silent': list(silent), 'answers': list(answers),
         'places': [row['name'] for row in case_doc['locations']], 'leads': leads(case_doc, doc, token),
-        'news': news, 'start_from': opener, 'talk': talk, 'line': line,
+        'why': why, 'move': move, 'offers': told_offers(case_doc, doc, offers, renderer), 'news': news, 'start_from': opener, 'talk': talk, 'line': line,
     }
 
 

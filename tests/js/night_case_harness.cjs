@@ -50,7 +50,7 @@ function controller(view, requestHook, options = {}) {
     const make = (tag, cls, text) => { const node = new Node(tag); node.className = cls || ''; if (text != null) node.textContent = text; nodes.push(node); return node; };
     const wrap = (cls, children) => { const node = make('section', cls); node.append(...children.flat(Infinity)); return node; };
     const kit = {
-        button(label, click, opts) { const node = make('button', 'qw-btn ' + opts.kind, label); node.addEventListener('click', click); return node; },
+        button(label, click, opts) { const node = make('button', 'qw-btn ' + opts.kind); if (typeof label === 'object') node.append(label); else node.textContent = label; node.disabled = Boolean(opts.disabled); node.addEventListener('click', click); return node; },
         panel(opts, ...children) { return wrap('nc-card', [make('h2', '', opts.title), opts.count ? make('span', 'nc-count', opts.count) : null, ...children].filter(Boolean)); },
         evidence(opts) { return wrap(`nc-evidence ${opts.kind}`, [make('span', 'nc-evidence-kind', opts.kind === 'claim' ? 'Утверждение' : 'Доказательство'), make('strong', '', opts.title),
             opts.image ? Object.assign(make('img', 'pic'), {src: opts.image}) : null, make('span', 'meta', opts.meta), make('p', '', opts.text), ...(opts.children || [])].filter(Boolean)); },

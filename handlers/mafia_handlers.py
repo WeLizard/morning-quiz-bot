@@ -44,6 +44,7 @@ NIGHT_NUDGE_LINES = {
     'whisper': 'тебе шепнули. Прочитать можно в деле.',
     'letter': 'тебе пришло письмо.',
     'final': 'дело закрыто. Итог и «кто был кем» — в деле.',
+    'called': 'к тебе обратились в «Гостиной»: {by}. Прочитать и ответить можно в деле.',
 }
 # Added to the 'window' line of a player who missed the last windows (application/night_case_nudges.py absence).
 NIGHT_ABSENCE_LINES = {
@@ -93,7 +94,7 @@ def _closing(payload: dict) -> str:
 
 def _line_values(payload: dict) -> dict:
     """What the lines of the messages are filled with."""
-    values = {key: escape(str(payload.get(key, ''))) for key in ('window_idx', 'window_count', 'suspect')}
+    values = {key: escape(str(payload.get(key, ''))) for key in ('window_idx', 'window_count', 'suspect', 'by')}
     count, closing = payload.get('actions'), _closing(payload)
     count = f'снова {count} {"действие" if count == 1 else "действия" if count in (2, 3, 4) else "действий"}' if type(count) is int else 'снова есть действия'
     last = payload.get('window_idx') == payload.get('window_count')

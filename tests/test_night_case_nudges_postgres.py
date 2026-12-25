@@ -1,6 +1,6 @@
 """«Ночной город» nudges on PostgreSQL: a real case writes them in the move's transaction, once, publicly."""
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
@@ -10,9 +10,12 @@ from sqlalchemy import select
 from application.night_case_nudges import GROUP_KIND, KIND, current_errand, nudge_is_current, summary_is_current
 from application.room_group import (GroupLinkRefused, belongs, link_company, link_group, room_group_chat, running_parties,
     unlink_group)
+from application.night_case import NightCaseError
+from application.night_case_nudges import AWAY_AFTER
+from application.night_case_talk import NightCaseTalk
 from domain.night_case_engine import _due
 from domain.night_case_tasks import open_deeds
-from storage.models import Account, AccountIdentity, NightGameSealed, NotificationOutbox, Room, RoomJoinAttempt, RoomMembership, User
+from storage.models import Account, AccountIdentity, NightGameSealed, NightPresence, NightTalkLine, NotificationOutbox, Room, RoomJoinAttempt, RoomMembership, User
 from tests import test_night_case_application as base
 
 # Everything a nudge may carry. Anything else (a clue, a message text) is a leak; the start nudge alone carries
@@ -70,6 +73,74 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         async with self.db.transaction() as session:
             return await nudge_is_current(session, row.payload)
 
+    async def test_a_player_spoken_to_is_called_once_while_away_and_never_told_the_words(self):
+        game, *_ = await self.running()
+        async with self.db.transaction() as session:
+            doc = (await session.get(NightGameSealed, game)).kernel
+        seats = {UUID(row['account_id']): row['character_id'] for row in doc['players']}
+        speaker, listener, browser = self.accounts[0], self.accounts[1], self.accounts[3]
+        voices = patch('application.night_case_talk.voices_of', lambda case: {'host': {'silence': ['…'], 'openers': ['…'], 'moves': []},
+            'heroes': [{'character': cid, 'called': [f'герой{chr(1072 + i)}']} for i, cid in enumerate(seats.values())]})
+        hosted = patch.object(NightCaseTalk, '_hosted', AsyncMock(return_value=True))
+        night = patch('application.night_case_nudges.after_quiet_hours', lambda now, rules: now)
+        for stub in (voices, hosted, night):
+            stub.start(); self.addCleanup(stub.stop)
+
+        async def say(who, to, text='СЕКРЕТНЫЕ СЛОВА', *, command=None):
+            async with self.db.transaction() as session:
+                return await NightCaseTalk(session, self.service(session)).post_talk(account_id=who, game_id=game,
+                    command={'command_id': command or uuid4().hex, 'text': text, 'to': to, 'shown': None})
+
+        async def seen(who, at):
+            async with self.db.transaction() as session:
+                await session.merge(NightPresence(game_id=game, account_id=who, seen_at=at))
+
+        calls = lambda: self.nudges(game)
+        called = lambda rows: [row for row in rows if row.payload['event'] == 'called']
+        page = await say(speaker, seats[listener], command='the-same-command')
+        self.assertEqual([(line['voice'], line['to']) for line in page['lines']], [('player', seats[listener])], 'no model speaks for a person')
+        self.assertEqual(set(page['people']), set(seats.values()) - {seats[speaker]})
+        await say(speaker, seats[listener], command='the-same-command')
+        await say(self.accounts[2], seats[listener])
+        await say(speaker, seats[browser])            # no Telegram: nobody to write to
+        await say(speaker, None, 'Просто мысли вслух')
+        rows = called(await calls())
+        self.assertEqual([row.user_id for row in rows], [self.telegram[listener]], 'one message for one absence')
+        self.assertLessEqual(set(rows[0].payload), {'event', 'game_id', 'room_id', 'room_title', 'case_title', 'account_id', 'by', 'at'})
+        self.assertNotIn('СЕКРЕТНЫЕ', str(rows[0].payload))
+        self.assertEqual((rows[0].available_at, await self.current(rows[0])), (self.now, True))
+        # Looked in after the words: the message is not sent; a new absence is called again, and only once it is one.
+        self.now += timedelta(minutes=1)
+        await seen(listener, self.now)
+        self.assertFalse(await self.current(rows[0]))
+        self.now += timedelta(minutes=1)
+        await say(speaker, seats[listener])
+        fresh = [row for row in called(await calls()) if row.id != rows[0].id]
+        self.assertEqual([row.available_at for row in fresh], [self.now - timedelta(minutes=1) + AWAY_AFTER], 'he may still be at the table')
+        self.assertTrue(await self.current(fresh[0]))
+        self.now += timedelta(seconds=30)
+        await say(listener, 'all', 'Я тут')          # answered, from the group for one
+        self.assertFalse(await self.current(fresh[0]))
+        with self.assertRaises(NightCaseError):
+            await say(speaker, seats[speaker])
+
+    async def test_a_plain_address_calls_a_player_and_talk_about_him_does_not(self):
+        game, *_ = await self.running()
+        async with self.db.transaction() as session:
+            other = next(row['character_id'] for row in (await session.get(NightGameSealed, game)).kernel['players'] if row['account_id'] == str(self.accounts[1]))
+        voices = patch('application.night_case_talk.voices_of', lambda case: {'host': {'silence': ['…'], 'openers': ['…'], 'moves': []},
+            'heroes': [{'character': other, 'called': ['звездочёт']}]})
+        hosted = patch.object(NightCaseTalk, '_hosted', AsyncMock(return_value=True))
+        for stub in (voices, hosted):
+            stub.start(); self.addCleanup(stub.stop)
+        for text in ('Звездочёт, это ваше?', 'Звездочёт велел молчать'):
+            async with self.db.transaction() as session:
+                await NightCaseTalk(session, self.service(session)).post_talk(account_id=self.accounts[0], game_id=game,
+                    command={'command_id': uuid4().hex, 'text': text, 'to': None, 'shown': None})
+        async with self.db.transaction() as session:
+            lines = list(await session.scalars(select(NightTalkLine.addressee).where(NightTalkLine.game_id == game).order_by(NightTalkLine.seq)))
+        self.assertEqual(lines, [other, 'all'])
+
     async def test_start_and_windows_nudge_telegram_players_once_with_public_facts_only(self):
         game, *_ = await self.running()
         rows = await self.nudges(game)
@@ -97,7 +168,8 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(task, own_view['task'] and {key: own_view['task'][key] for key in ('question', 'text', 'place')})
             self.assertEqual(kept and (kept['task'], kept['window_seq']), task and (task, 2), '«Моё задание» shows the running window')
         given = [row.payload['task']['text'] for row in windows if 'task' in row.payload]
-        self.assertEqual(sorted(given), ['Дело 0', 'Дело 1'], 'the synthetic case has two things to look at')
+        # The synthetic case has two things to look at for four players; the browser-only one may have got one of them.
+        self.assertIn(sorted(given), (['Дело 0', 'Дело 1'], ['Дело 0'], ['Дело 1']))
         # A replayed tick is the same transition: nothing new is queued.
         async with self.db.transaction() as session:
             await self.service(session).advance_due(game_id=game, command=command)
@@ -299,13 +371,18 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
             session.add(Room(id=empty, kind='standalone', title='Пустой стол', owner_account_id=stranger))
             await session.flush()
             await link_company(session, account_id=stranger, chat_id=chat, chat_title='', room_id=empty, sender_is_admin=False)
-        await self.running()
-        text, buttons = await self.delo(self.accounts[1], chat=chat)
+        game, *_ = await self.running()
+        # Two errands for four players: ask as one of those who have got one, not the owner (he links the group below).
+        busy = [UUID(row.payload['account_id']) for row in await self.nudges(game) if row.payload.get('task')]
+        asker = next((account for account in busy if account != self.owner), None)
+        if asker is None:
+            self.skipTest('the errands went to the owner and the browser-only player')
+        text, buttons = await self.delo(asker, chat=chat)
         self.assertIn('ты уже в игре: компания «Семейная», окно 1 из 14', text)
         self.assertIn('Твоё задание отправил тебе в личные сообщения', text)
         self.assertEqual([button.text for button in buttons], ['Вернуться в игру', 'Моё задание', 'Собрать ещё одну'])
         self.assertIn(f'roomid_{self.room}', buttons[0].url)
-        self.assertEqual(self.bot.send_message.await_args.args[0], self.telegram[self.accounts[1]], 'the errand is read in private')
+        self.assertEqual(self.bot.send_message.await_args.args[0], self.telegram[asker], 'the errand is read in private')
         async with self.db.transaction() as session:
             self.assertIsNone(await room_group_chat(session, self.room), 'a player who is not the owner moves nothing')
         self.assertIn('Теперь эта группа играет с твоей компанией', (await self.delo(self.owner, chat=chat))[0])

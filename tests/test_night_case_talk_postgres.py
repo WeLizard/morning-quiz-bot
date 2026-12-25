@@ -73,7 +73,7 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         async with base.db.transaction() as s:
             state = (await s.get(NightGameSealed, self.game)).kernel
         self.hero = next(row['character_id'] for row in state['npcs'] if row['character_id'] != 'missing_keeper')
-        self.seated = state['players'][0]['character_id']
+        self.seated = next(row['character_id'] for row in state['players'] if row['account_id'] == str(base.accounts[0]))
 
     async def say(self, text, *, to=None, shown=None, who=0, command_id=None):
         async with self.base.db.transaction() as s:
@@ -592,7 +592,10 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(reply['text'], self.answer['text'])
         self.assertNotIn(self.hero, page['voices'])
         self.assertTrue(page['can_write'])
-        await self.refused('invalid_command', 'А теперь?', to=self.hero)
+        spoken = (await self.say('А теперь?', to=self.hero))['lines']
+        self.assertEqual((spoken[-1]['voice'], spoken[-1]['to']), ('player', self.hero), 'said to the person, and no model answers')
+        self.assertIn(self.hero, (await self.read())['people'])
+        self.assertNotIn(self.hero, page['people'], 'nobody speaks to himself')
         spoken = (await self.say('Теперь отвечаю я.', who=late))['lines']
         self.assertEqual([(line['voice'], line['character_id'], line['mine']) for line in spoken if line['text'] == 'Теперь отвечаю я.'], [('player', self.hero, True)])
         async with self.base.db.transaction() as s:

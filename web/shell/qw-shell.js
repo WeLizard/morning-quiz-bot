@@ -633,6 +633,38 @@
         sync();
         return el;
     }
+    /* A strip a mouse can turn too: a finger scrolls it by itself, a mouse drags it or turns the wheel over it. A drag is not
+       a press on what lies under the pointer, and the wheel goes to the page once the strip has reached its end. */
+    const dragBound = new WeakSet();
+    function dragStrip(el) {
+        if (!el || dragBound.has(el)) return el;
+        dragBound.add(el);
+        el.classList.add('qw-drag-x');
+        let from = null, dragged = false;
+        el.addEventListener('pointerdown', event => {
+            dragged = false;
+            from = event.pointerType === 'mouse' && event.button === 0 && el.scrollWidth - el.clientWidth > 1 ? {id: event.pointerId, x: event.clientX, left: el.scrollLeft} : null;
+        });
+        el.addEventListener('pointermove', event => {
+            if (!from || event.pointerId !== from.id) return;
+            const moved = event.clientX - from.x;
+            if (!dragged && Math.abs(moved) < 6) return;
+            if (!dragged) { dragged = true; call(() => el.setPointerCapture(event.pointerId)); el.setAttribute('data-dragging', ''); }
+            el.scrollLeft = from.left - moved;
+        });
+        const drop = () => { from = null; el.removeAttribute('data-dragging'); };
+        for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(name, drop);
+        el.addEventListener('click', event => { if (dragged) { dragged = false; event.preventDefault(); event.stopPropagation(); } }, true);
+        el.addEventListener('dragstart', event => event.preventDefault());
+        el.addEventListener('wheel', event => {
+            if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+            const max = el.scrollWidth - el.clientWidth, step = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+            if (max <= 1 || (step < 0 ? el.scrollLeft <= 0 : el.scrollLeft >= max - 1)) return;
+            event.preventDefault();
+            el.scrollLeft += step;
+        }, {passive: false});
+        return el;
+    }
     const bindFades = () => document.querySelectorAll('.qw-fade-x').forEach(edgeFade);
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', bindFades, {once: true}); else bindFades();
 
@@ -1308,7 +1340,7 @@
         get sdkState() { return sdkState; },
         get tg() { return isTelegram() ? tg() : null; },
         header, menu, nav, fullscreen, session, haptic, report, errors,
-        goHome, openProfile, icon: svg, edgeFade,
+        goHome, openProfile, icon: svg, edgeFade, dragStrip,
         prefs: {
             get() { return {...prefs, gamePreferences: {...prefs.gamePreferences}}; },
             setTheme(value) { if (['system', 'dark', 'light'].includes(value)) { prefs.theme = value; savePrefs(); applyTheme(); } },

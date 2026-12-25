@@ -2212,6 +2212,8 @@ function open(options) {
        run by the game answer in their own words. What is said here is never a move or a proof: the server decides both. */
     const OWN_IN_FEED = new Set(['action_result', 'observation_granted']);
     const hosted = () => talk?.enabled === true;
+    // Whom one may speak to: heroes the game answers for and the other people at the table. A person answers for himself.
+    const people = () => arr(talk?.people), living = char => people().includes(char), company = () => [...people(), ...arr(talk?.voices)];
     const roomOpen = () => Boolean(hosted() && tab === 'feed' && room_ && view?.self && !view.lobby);
     const caseOver = value => Boolean(value?.public?.final || value?.final_summary);
     const turnOf = value => JSON.stringify([value?.public?.clock?.window_seq, value?.public?.clock?.phase, value?.self?.status, value?.runtime_status, value?.public?.hearing?.id || null, caseOver(value)]);
@@ -2246,7 +2248,7 @@ function open(options) {
         const joined = [...ids].some(key => was.has(key)), kept = joined ? talk.lines.filter(line => !ids.has(line.id)) : [];
         const first = !talk;
         talk = {...page, lines: [...kept, ...arr(page.lines)], older: joined ? talk.older : page.older === true};
-        if (talkTo !== EVERYONE && talkTo !== HOST_VOICE && !arr(talk.voices).includes(talkTo)) talkTo = EVERYONE;
+        if (talkTo !== EVERYONE && talkTo !== HOST_VOICE && !company().includes(talkTo)) talkTo = EVERYONE;
         return first ? [] : talk.lines.filter(line => line.state !== 'waits' && was.get(line.id)?.state !== line.state);
     }
     async function olderTalk() {
@@ -2302,7 +2304,7 @@ function open(options) {
         const host = line.voice === HOST_VOICE, char = line.character_id, seat = arr(view.public.players).find(row => row.character_id === char);
         const who = put(el('span', 'ncase-who'), el('span', 'nm', host ? 'Ведущий' : heroTitle(char)),
             line.mine ? el('span', 'ncase-tag me', 'ты') : line.voice !== 'player' ? el('span', 'ncase-tag game', host ? 'ИИ' : 'ведёт игра') : seat ? el('span', 'ncase-tag', seatName(seat)) : null,
-            line.voice === 'player' && line.to && line.to !== EVERYONE ? el('span', 'nc-muted', `→ ${voiceName(line.to, 'dat')}`) : null);
+            line.voice === 'player' && line.to && line.to !== EVERYONE ? el('span', toMe(line) ? 'ncase-tag me' : 'nc-muted', `→ ${toMe(line) ? 'тебе' : voiceName(line.to, 'dat')}`) : null);
         const at = talk.lines.indexOf(line), asked = lineOf(line.reply_to);
         // An answer names its question only when other lines stand between them.
         const quote = asked && talk.lines[at - 1] !== asked ? el('span', 'ncase-quote', `${asked.mine ? 'Тебе' : heroTitle(asked.character_id)}: «${brief(asked.text)}»`) : null;
@@ -2315,8 +2317,12 @@ function open(options) {
         node.dataset.line = line.id;
         return node;
     }
+    const toMe = line => Boolean(line.voice === 'player' && !line.mine && line.to && line.to === view?.self?.character_id);
     // Under the newest answer to this player: the deed the host heard in the words, or the questions of the case that count.
     function talkNext(line) {
+        // The last words a person has said to this player can be answered from here.
+        if (toMe(line) && talk.can_write && living(line.character_id) && talkTo !== line.character_id && line === talk.lines.findLast(row => toMe(row) || row.mine))
+            return [kit.row(kit.button('Ответить', () => { turnTo(line.character_id); paintRoom(); room_?.input?.focus?.(); }, {kind: 'text', compact: true}))];
         if (line.voice === 'player' || line.state === 'waits' || lineOf(line.reply_to)?.mine !== true || proposal) return [];
         if (talk.lines.some(row => row !== line && row.voice === line.voice && row.character_id === line.character_id && row.reply_to && lineOf(row.reply_to)?.mine && talk.lines.indexOf(row) > talk.lines.indexOf(line))) return [];
         if (wantsDeed(line)) {
@@ -2368,13 +2374,13 @@ function open(options) {
             return node;
         };
         const speakTo = target => () => turnTo(target);
-        const heroes = arr(talk.voices), crowd = heroes.length > TALK_INLINE;
+        const heroes = company(), crowd = heroes.length > TALK_INLINE;
         const pickHero = crowd ? chip(`Герои · ${heroes.length}`, false, () => openSheet('talk:who'), icon('talk')) : null;
         if (pickHero) { pickHero.removeAttribute('aria-pressed'); pickHero.setAttribute('aria-haspopup', 'dialog'); }
         put(row, chip('Всем', !aside && talkTo === EVERYONE, speakTo(EVERYONE), icon('people')), chip('Ведущий', !aside && talkTo === HOST_VOICE, speakTo(HOST_VOICE), icon('story')),
             pickHero, ...(crowd ? lately(heroes) : heroes).map(char => chip(heroTitle(char), !aside && talkTo === char, speakTo(char), face(char, 'ncase-face to'))),
             secret ? chip('Приватно', aside, () => { channel = 'whisper'; recipients = []; render(); }, icon('lock')) : null);
-        Q.edgeFade?.(row);
+        Q.edgeFade?.(row); Q.dragStrip?.(row);
         if (room_) room_.targets = row;
         return row;
     }
@@ -2385,13 +2391,18 @@ function open(options) {
         return !heroes.includes(talkTo) || last.includes(talkTo) ? last : [talkTo, ...last].slice(0, 3);
     }
     function whoSheet() {
-        const heroes = [...arr(talk.voices)].sort((a, b) => heroTitle(a).localeCompare(heroTitle(b), 'ru'));
-        return sheet('С кем поговорить', put(el('div', 'ncase-acts'), ...heroes.map(char => {
-            const tile = put(el('button', 'ncase-act'), face(char, 'face'), put(el('span'), el('span', 'nm', heroTitle(char)), text(lookOf(char)?.name) ? el('span', 'sub', text(lookOf(char).name)) : null));
+        const byName = chars => [...chars].sort((a, b) => heroTitle(a).localeCompare(heroTitle(b), 'ru'));
+        const tiles = chars => put(el('div', 'ncase-acts'), ...byName(chars).map(char => {
+            const seat = living(char) && arr(view.public.players).find(row => row.character_id === char);
+            const sub = seat ? [seatName(seat), seenText(char)].filter(Boolean).join(' · ') : text(lookOf(char)?.name);
+            const tile = put(el('button', 'ncase-act'), face(char, 'face'), put(el('span'), el('span', 'nm', heroTitle(char)), sub ? el('span', 'sub', sub) : null));
             tile.type = 'button'; tile.setAttribute('aria-pressed', talkTo === char ? 'true' : 'false');
             tile.addEventListener('click', () => { channel = 'square'; talkTo = char; talkNote = ''; closeSheet(); });
             return tile;
-        })));
+        }));
+        if (!people().length) return sheet('С кем поговорить', tiles(arr(talk.voices)));
+        return sheet('С кем поговорить', el('p', 'nc-eyebrow ncase-who-head', 'Игроки'), tiles(people()),
+            ...(arr(talk.voices).length ? [el('p', 'nc-eyebrow ncase-who-head', 'Герои, которых ведёт игра'), tiles(arr(talk.voices))] : []));
     }
     // The strip is drawn anew with every reading: it stays where the player left it, with the chosen one in sight.
     function paintTop() {
@@ -2409,7 +2420,8 @@ function open(options) {
     }
     function roomTop() {
         const toHero = ![EVERYONE, HOST_VOICE].includes(talkTo), proofs = toHero ? arr(view.public.board).filter(row => row.observation_id) : [];
-        const reads = toHero ? `${voiceName(talkTo)} ответит при всех` : talkTo === HOST_VOICE ? 'Ведущий ответит при всех'
+        const away = living(talkTo) ? seenText(talkTo) : '';
+        const reads = living(talkTo) ? `${voiceName(talkTo)} получит обращение, увидят все${away && away !== 'в сети' ? ` · ${away}` : ''}` : toHero ? `${voiceName(talkTo)} ответит при всех` : talkTo === HOST_VOICE ? 'Ведущий ответит при всех'
             : 'Слышат все за столом';
         const move = talkNote || notice || toHero ? null : nextMove();
         const hint = move ? put(el('div', move.long ? 'ncase-move long' : 'ncase-move'), el('span', null, move.words), move.run ? kit.button(move.label, move.run, {kind: 'text', compact: true}) : null)

@@ -214,6 +214,42 @@ def errand(game, room, shot):
     shot(room, 'e5_done')
 
 
+def people(game, first, second, shot, shots):
+    """One player speaks to another: chosen in the sheet, nobody answers for him, he sees it is said to him and answers in one press."""
+    issues = first.shoot_house(shots, 'p1_house')
+    first.to('Горничная')
+    assert 'получит обращение, увидят все' in first.page.locator('.nc-dock-hint').inner_text()
+    shot(first, 'p2_chosen')
+    strip = first.page.locator('.ncase-to')
+    left = lambda: strip.evaluate('node => node.scrollLeft')
+    box, was = strip.bounding_box(), left()
+    assert was > 0, 'the chosen one is past the edge: there is something to turn'
+    x, y = box['x'] + 60, box['y'] + box['height'] / 2
+    first.page.mouse.move(x, y)
+    first.page.mouse.down()
+    first.page.mouse.move(x + 90, y, steps=6)
+    first.page.mouse.up()
+    assert left() < was, 'a mouse drags the strip'
+    assert first.page.locator('.ncase-to-chip[aria-pressed="true"]').inner_text().startswith('Горничная'), 'a drag is not a press'
+    at = left()
+    first.page.mouse.wheel(0, 60)
+    first.page.wait_for_timeout(300)
+    assert left() > at, 'the wheel turns it too'
+    first.say('Где ты была вечером?', wait=False)
+    first.page.wait_for_timeout(2500)
+    assert not first.page.locator('.ncase-thinks').count(), 'no model answers for a person'
+    shot(first, 'p3_said')
+    second.until(lambda: '→ тебе' in ' '.join(second.lines().values()), 'the words said to this player', timeout=10)
+    shot(second, 'p4_heard')
+    second.page.get_by_role('button', name='Ответить').click()
+    assert second.page.locator('.ncase-to-chip[aria-pressed="true"]').inner_text().startswith('Садовник')
+    second.say('На кухне, с поваром.', wait=False)
+    first.until(lambda: 'На кухне' in ' '.join(first.lines().values()), 'the answer on the first phone', timeout=10)
+    assert not second.page.get_by_role('button', name='Ответить').count(), 'answered'
+    shot(first, 'p5_answered')
+    return issues
+
+
 def play(game):
     issues, shots = {}, game.run / 'talk'
 
@@ -228,6 +264,10 @@ def play(game):
         return
     first.enter()
     second.enter()
+    if game.args.people:
+        issues.update(people(game, first, second, shot, shots))
+        print('issues', {name: rows for name, rows in issues.items() if rows})
+        return
     assert first.page.locator('nav.ncase-tabs button').first.get_attribute('aria-current') == 'page', 'the party opens in the common room'
     shot(first, 't1_room')
     first.say('Вечер добрый. Кто последним видел хозяина?', wait=False)
@@ -272,6 +312,7 @@ def main():
     parser.add_argument('--heroes', default='gardener,maid,investigator', help='everybody else stays with the game and answers')
     parser.add_argument('--newcomer', action='store_true', help='only the way of a newcomer by the buttons under the host\'s words')
     parser.add_argument('--errand', action='store_true', help='only the errand of the window: from its line over the text field to the find')
+    parser.add_argument('--people', action='store_true', help='only one player speaking to another')
     parser.add_argument('--more', help='one more line in the party of this run')
     parser.add_argument('--to', default='Всем')
     parser.add_argument('--player', default='p01')

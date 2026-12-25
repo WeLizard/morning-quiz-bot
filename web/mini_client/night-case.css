@@ -306,6 +306,8 @@
 .ncase-npc .nc-muted{margin-top:6px}
 :root.nc .nc-msg .ncase-npc-say{background:var(--nc-tint);border-color:var(--nc-edge)}
 .ncase-acts.one{grid-template-columns:minmax(0,1fr)}
+:root.nc .ncase-who-head{margin:0 0 var(--qw-s-2)}
+:root.nc .ncase-acts+.ncase-who-head{margin-top:var(--qw-s-5)}
 
 /* ---------- 09 feed «Гостиная у камина» ---------- */
 .ncase-week .ncase-track{margin-top:2px}
@@ -341,7 +343,7 @@
 /* Live talk: who the player speaks to — one row that scrolls; the chosen one is filled and ticked, not just tinted */
 .ncase-to{display:flex;gap:var(--qw-btn-gap);margin-bottom:var(--qw-s-2);overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}
 .ncase-to::-webkit-scrollbar{display:none}
-@media(min-width:768px){.ncase-to{flex-wrap:wrap;justify-content:center;overflow:visible}}
+@media(min-width:768px){.ncase-to{justify-content:safe center}}
 :root.nc .ncase-to-chip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:var(--qw-tap);margin:0;padding:4px 14px 4px 8px;border-radius:var(--qw-r-pill);
   border:var(--qw-outline-w) solid var(--nc-edge-soft);background:var(--nc-surface-2);color:var(--qw-game-text);font:650 var(--qw-fs-small)/1.2 var(--qw-font);white-space:nowrap;cursor:pointer}
 .ncase-to-chip .ic{--s:22px}

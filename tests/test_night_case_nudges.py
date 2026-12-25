@@ -190,17 +190,18 @@ def test_quiet_hours_of_the_case_time_zone_hold_a_nudge_until_morning(utc, expec
 
 def test_every_event_renders_with_the_open_button_and_unknown_ones_are_dropped():
     base = {'case_title': 'Тайна <усадьбы>', 'room_title': 'Наши', 'window_idx': 3, 'window_count': 14,
-            'suspect': 'Арчибальд'}
-    for event in ('start', 'window', 'hearing', 'whisper', 'letter', 'final'):
+            'suspect': 'Арчибальд', 'by': 'Врач <b>'}
+    for event in ('start', 'window', 'hearing', 'whisper', 'letter', 'final', 'called'):
         text, rows = render_night_nudge({**base, 'event': event}, url='https://t.me/bot/app?startapp=roomid_x')
         assert text.startswith('🌒 <b>Тайна &lt;усадьбы&gt;</b> · Наши\n')
         assert rows[0][0].text == 'Открыть дело'
     assert 'окно 3 из 14' in render_night_nudge({**base, 'event': 'window'})[0]
     assert 'итоговое слушание' in render_night_nudge({**base, 'event': 'window', 'final_hearing': True})[0]
     assert 'Арчибальд' in render_night_nudge({**base, 'event': 'hearing'})[0]
+    assert 'обратились в «Гостиной»: Врач &lt;b&gt;.' in render_night_nudge({**base, 'event': 'called'})[0]
     assert render_night_nudge({**base, 'event': 'role'}) is None
     # The lines only use public placeholders.
-    assert all(set(__import__('re').findall(r'{(\w+)}', line)) <= {'window_idx', 'window_count', 'suspect', 'actions', 'next'}
+    assert all(set(__import__('re').findall(r'{(\w+)}', line)) <= {'window_idx', 'window_count', 'suspect', 'actions', 'next', 'by'}
                for line in NIGHT_NUDGE_LINES.values())
 
 

@@ -29,16 +29,17 @@ from application.room_group import room_group_chat
 from application.room_telegram import telegram_members
 from domain.night_case_text import chosen_looks, public_look
 from domain.night_case_tasks import question_of, tasks_of
-from storage.models import Account, NightGameSealed, NotificationOutbox, Room
+from storage.models import Account, NightGameSealed, NightPresence, NightTalkLine, NotificationOutbox, Room
 from storage.notifications import NotificationQueue
 
 KIND = 'night_case.nudge'
 GROUP_KIND = 'night_case.group'
-EVENTS = frozenset({'start', 'window', 'hearing', 'whisper', 'letter', 'final'})
+EVENTS = frozenset({'start', 'window', 'hearing', 'whisper', 'letter', 'final', 'called'})
 GROUP_EVENTS = frozenset({'start', 'window', 'reminder', 'hearing', 'final'})
 REMINDER_BEFORE = timedelta(hours=3)      # the group is reminded of the errands so long before the window closes
 REMINDER_EVENING = timedelta(hours=1, minutes=30)   # or so long before the quiet hours, if the window closes in or after them
 REMINDER_AFTER = timedelta(hours=1)       # and not sooner than so long after they were given
+AWAY_AFTER = timedelta(minutes=5)         # not «в сети» any more: the client reports an open case every three minutes
 TALK_EVENTS = frozenset({'say', 'notice'})   # the live talk in the group (application/night_group_talk.py)
 # Account-wide switch in «Профиль → Настройки игр» (domain/account_game_preferences.py); absent means on.
 PREFERENCE = 'night_case_notifications'
@@ -249,6 +250,28 @@ async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, aft
     return queued
 
 
+async def enqueue_called(session, *, game, case_doc, rules_doc, account, by: str, now) -> bool:
+    """A living player has been spoken to in the common room: tell them in private, if they are not looking.
+
+    Only that they were called and by whose hero (everybody at the table reads that); the words and the clue stay in the
+    case. One message for one absence: the key holds the time they were last seen, so more words before they come back add
+    nothing. Whoever is at the table now may still be leaving: the message waits until they would count as gone, and is
+    dropped at delivery if they have looked in or spoken since (``nudge_is_current``)."""
+    if not game.room_id:
+        return False
+    user_id = dict(await telegram_members(session, game.room_id, {account})).get(_uuid(account))
+    if user_id is None:
+        return False
+    seen = await session.scalar(select(NightPresence.seen_at).where(NightPresence.game_id == game.id, NightPresence.account_id == _uuid(account)))
+    due = now if seen is None else max(now, seen + AWAY_AFTER)
+    room = await session.get(Room, game.room_id)
+    return await NotificationQueue.enqueue_in(session, kind=KIND,
+        dedupe_key=f"night:{game.id}:called:{int(seen.timestamp()) if seen else 0}:{user_id}",
+        payload={'event': 'called', 'game_id': game.id, 'room_id': game.room_id, 'room_title': (room.title if room else '')[:80],
+                 'case_title': str(case_doc['meta']['title'])[:80], 'account_id': str(account), 'by': by[:80], 'at': now.isoformat()},
+        game_id=game.id, chat_id=user_id, user_id=user_id, available_at=after_quiet_hours(due, rules_doc))
+
+
 def _uuid(value):
     return UUID(str(value))
 
@@ -292,6 +315,13 @@ async def _fact_is_current(session, payload) -> bool:
     if sealed.lifecycle != 'running':
         return False
     kernel = sealed.kernel or {}
+    if payload['event'] == 'called':
+        account, at = _uuid(payload['account_id']), datetime.fromisoformat(payload['at'])
+        seen = await session.scalar(select(NightPresence.seen_at).where(NightPresence.game_id == sealed.game_id, NightPresence.account_id == account))
+        answered = await session.scalar(select(NightTalkLine.id).where(NightTalkLine.game_id == sealed.game_id,
+            NightTalkLine.sender_account_id == account, NightTalkLine.created_at > at).limit(1))
+        seated = any(p['account_id'] == str(account) and p['status'] in {'active', 'fog'} for p in kernel['players'])
+        return seated and answered is None and (seen is None or seen <= at)
     if payload['event'] in {'window', 'reminder'}:
         if (kernel.get('clock') or {}).get('window_seq') != payload.get('window_seq'):
             return False

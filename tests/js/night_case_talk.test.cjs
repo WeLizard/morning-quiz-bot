@@ -20,8 +20,8 @@ const line = (id, minute, extra) => ({id, voice: 'player', character_id: 'garden
 
 // A table with a host: what the server holds, and what the page asked of it.
 function table({lines = [], data = state(), hook = null, ai = {status: 'ai', epoch: 1, own_words: true}, options = {}, enabled = true, older = false, archive = []} = {}) {
-    const room = {lines: [...lines], can_write: true, voices: ['watchman', 'priest'], older, posts: [], fail: null, reply: null, data};
-    const page = () => ({enabled: true, changed: true, rev: JSON.stringify(room.lines.map(row => [row.id, row.state])), voices: room.voices, can_write: room.can_write, lines: room.lines.map(row => ({...row})), older: room.older});
+    const room = {lines: [...lines], can_write: true, voices: ['watchman', 'priest'], people: undefined, older, posts: [], fail: null, reply: null, data};
+    const page = () => ({enabled: true, changed: true, rev: JSON.stringify(room.lines.map(row => [row.id, row.state])), voices: room.voices, people: room.people, can_write: room.can_write, lines: room.lines.map(row => ({...row})), older: room.older});
     const fixture = controller(data, (url, init) => {
         const own = hook?.(url, init);
         if (own !== undefined) return own;
@@ -34,7 +34,7 @@ function table({lines = [], data = state(), hook = null, ai = {status: 'ai', epo
             if (!room.lines.some(row => row.command === init.body.command_id)) {
                 const to = init.body.to || 'all', id = `p${room.lines.length}`;
                 room.lines.push({...line(id, 20 + room.lines.length, {mine: true, to, text: init.body.text, shown: init.body.shown ? {id: init.body.shown, title: 'Ключ от будки'} : null}), command: init.body.command_id});
-                if (to !== 'all') room.lines.push(line(`r${room.lines.length}`, 21 + room.lines.length, {voice: to === 'host' ? 'host' : 'hero', character_id: to === 'host' ? null : to, reply_to: id, state: 'waits', text: null}));
+                if (to !== 'all' && !room.people?.includes(to)) room.lines.push(line(`r${room.lines.length}`, 21 + room.lines.length, {voice: to === 'host' ? 'host' : 'hero', character_id: to === 'host' ? null : to, reply_to: id, state: 'waits', text: null}));
             }
             return page();
         }
@@ -213,6 +213,40 @@ test('a full house is chosen in a sheet; the strip keeps the chosen hero and the
     assert.deepEqual(strip(), ['Всем', 'Ведущий', 'Герои · 6', 'Адвокат', 'Врач', 'Повар']);
     await pickHero('Дворецкий');
     assert.deepEqual(strip(), ['Всем', 'Ведущий', 'Герои · 6', 'Дворецкий', 'Адвокат', 'Врач']);
+    game.handle.close();
+});
+
+test('another player is spoken to like a hero, and nobody answers for him', async () => {
+    const data = state(); data.public.players[1].seen_at = at(20);   // half an hour ago
+    const game = table({data}); game.room.people = ['maid']; await settle();
+    await chip(game.host, 'Горничная').click(); await settle();
+    assert.match(game.host.textContent, /Горничная получит обращение, увидят все · была 30 мин назад/);
+    assert.doesNotMatch(game.host.textContent, /Горничная ответит при всех/);
+    assert.ok(button(game.host, 'Показать улику с доски'), 'a clue of the board can be shown to a person too');
+    await type(game.host, 'Где ты была?'); await button(game.host, 'Сказать').click(); await settle();
+    assert.equal(game.room.posts.at(-1).to, 'maid');
+    assert.equal(game.room.lines.length, 1, 'no answer is waited for');
+    assert.doesNotMatch(game.host.textContent, /Думает…/);
+    game.handle.close();
+});
+
+test('in a full house the sheet parts people from the heroes of the game', async () => {
+    const data = state(); Object.assign(data.public.looks, {butler: {title: 'Дворецкий'}, cook: {title: 'Повар'}});
+    const game = table({data}); game.room.voices = ['watchman', 'priest', 'butler', 'cook']; game.room.people = ['maid']; await settle();
+    await chip(game.host, 'Герои · 5').click(); await settle();
+    assert.match(find(game.host, node => node.attrs?.role === 'dialog').textContent, /С кем поговорить[\s\S]*Игроки\s*Горничная\s*Кира\s*Герои, которых ведёт игра\s*Дворецкий[\s\S]*Сторож/);
+    assert.doesNotMatch(find(game.host, node => node.attrs?.role === 'dialog').textContent, /Садовник/, 'nobody speaks to himself');
+    game.handle.close();
+});
+
+test('words said to this player are marked and answered in one press', async () => {
+    const game = table({lines: [line('q', 1, {character_id: 'maid', to: 'gardener', text: 'Это твой ключ?'})]}); game.room.people = ['maid']; await settle(); await game.tick();
+    assert.match(bubble(game.host, 'q').textContent, /→ тебе/);
+    await button(bubble(game.host, 'q'), 'Ответить').click(); await settle();
+    assert.equal(chip(game.host, 'Горничная').attrs['aria-pressed'], 'true');
+    await type(game.host, 'Не мой'); await button(game.host, 'Сказать').click(); await settle();
+    assert.equal(game.room.posts.at(-1).to, 'maid');
+    assert.equal(button(bubble(game.host, 'q'), 'Ответить'), undefined, 'answered');
     game.handle.close();
 });
 

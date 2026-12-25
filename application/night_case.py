@@ -24,7 +24,8 @@ from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from domain.address import effective_address_form, parse_address_form
-from domain.night_case_engine import Transition, extend_window, open_counts, start, start_open, step
+from domain.night_case_engine import LATE_LAST_WINDOW, Transition, extend_window, free_heroes, open_counts, seat_late, start, start_open, step
+from domain.night_case_seats import late_accounts
 from domain.night_case_text import chosen_looks, looks_of, public_look
 from domain.night_case_projection import CommandIntent, available_actions, project, quote_action
 from domain.night_case_state import (KernelState, PlayerActor, SystemActor, RulesSnapshot,
@@ -1033,7 +1034,8 @@ class NightCaseApplicationService:
             raise NightCaseError('game_quarantined',503)
         doc=state.document(); value=copy.deepcopy(row.result)
         fields={'version','original_account_id','public_seq','self_seq','sender_actor_seq','frozen_view'}
-        roster={p['account_id']:p['actor_seq'] for p in doc['players']}
+        came_later={e['payload']['character_id'] for e in doc['public']['chronicle'][value['public_seq']:] if e['kind']=='player_joined'} if type(value) is dict and type(value.get('public_seq')) is int else set()
+        roster={p['account_id']:p['actor_seq'] for p in doc['players'] if p['character_id'] not in came_later}
         valid=(type(value) is dict and set(value)==fields and type(value['version']) is int and value['version']==1
             and value['original_account_id']==str(original_id) and type(value['sender_actor_seq']) is dict
             and set(value['sender_actor_seq'])==set(roster)
@@ -1114,8 +1116,77 @@ class NightCaseApplicationService:
         rows=(await self.session.execute(select(NightPresence.account_id,NightPresence.seen_at).where(NightPresence.game_id==game_id))).all()
         return {str(account):_stamp(seen.replace(second=0,microsecond=0)) for account,seen in rows}
 
+    async def _late_view(self,account_id,game_id,*,lock):
+        """The running case as a member of the company without a seat sees it: where it stands and who can be taken over.
+
+        Nothing of the investigation: no finds, no talk, no chronicle. Everybody else gets the same 404 as before."""
+        account=await self._principal(account_id)
+        locked=await self.repo.lock_game(game_id,**lock)
+        if locked is None or locked.sealed.lifecycle!='running': raise NightCaseError('unavailable',404)
+        await self._member(locked.game.room_id,account.id)
+        aliases=await historical_aliases(self.session,account.id)
+        case,rules,state=await self._runtime(locked)
+        doc,content=state.document(),case.readonly()
+        if {str(a) for a in aliases}&{p['account_id'] for p in doc['players']}: raise NightCaseError('unavailable',404)
+        looks={cid:public_look(look) for cid,look in chosen_looks(content,doc).items()}
+        titles={c['id']:c['title'] for c in content['characters']}
+        raw=_projection(case,rules,state); clock=raw['clock']
+        taken={p['name'].casefold() for p in doc['players']}|{n['name'].casefold() for n in doc['npcs']}
+        late={'case':{'id':locked.sealed.case_id,'version':locked.sealed.version,'title':content['meta']['title']},
+            'window':{'idx':clock['window_idx'],'count':locked.sealed.rules.get('window_count'),'last_entry':LATE_LAST_WINDOW},
+            'name':_lobby_name(account.display_name,f"seat{len(doc['players'])+1:02d}",taken),
+            'heroes':[{'id':cid,'title':titles[cid],'look':looks[cid]} for cid in free_heroes(content,doc)],
+            'players':[{'name':p['name'],'title':titles[p['character_id']],'look':looks[p['character_id']]} for p in doc['players'] if p['status']!='departed']}
+        meta=content['meta']; public={'world':copy.deepcopy(meta.get('world')),'style_pack':copy.deepcopy(meta.get('style_pack')),
+            'clock':{k:clock[k] for k in ('timezone','window_idx','window_seq','phase','opened_at','closes_at')},
+            'art':await self._art(locked.sealed,case)}
+        return {'game_id':game_id,'mode':'night_case','late':late,'premise':raw['premise'],'public':public,'self':None,'menu':[],
+            'server_now':_stamp(self.clock()),'runtime_status':'running'},locked
+
+    @_atomic
+    async def take_late_seat(self,*,account_id,game_id,command):
+        """A member of the company who missed the start sits down as a hero the game has played so far."""
+        account=await self._principal(account_id)
+        if (type(command) is not dict or set(command)!={'command_id','character_id','name'} or any(type(v) is not str for v in command.values())
+                or not 8<=len(command['command_id'])<=64): raise NightCaseError('invalid_command',422)
+        name=normalize_display_name(command['name'])
+        if not 1<=len(name)<=120: raise NightCaseError('invalid_command',422)
+        room_id=await self.session.scalar(select(Game.room_id).where(Game.id==game_id,Game.mode=='night_case'))
+        if room_id is None: raise NightCaseError('unavailable',404)
+        from storage.games import night_room_lock
+        await night_room_lock(self.session,room_id)   # the order of the lobby: leaving the company and sitting down never cross
+        await self.session.execute(select(Room).where(Room.id==room_id).with_for_update())
+        locked=await self.repo.lock_game(game_id)
+        payload={'kind':'late_seat','character_id':command['character_id'],'name':name}
+        prior=await self.repo.command_receipt(game_id,str(account.id),command['command_id'],json_hash(payload))
+        if prior: return copy.deepcopy(prior.result)
+        await self._member(room_id,account.id,lock=True)
+        if locked.sealed.lifecycle!='running': raise NightCaseError('game_interrupted' if locked.sealed.lifecycle=='interrupted' else 'game_not_running')
+        case,rules,state=await self._runtime(locked); now=self.clock(); _stamp(now)
+        aliases={str(a) for a in await historical_aliases(self.session,account.id)}
+        if aliases&{p['account_id'] for p in state.players}: raise NightCaseError('already_seated')
+        state=await self._availability(locked,case,rules,state,now,str(account.id))
+        try: transition=seat_late(case,rules,state,account_id=str(account.id),display_name=name,character_id=command['character_id'],now_utc=now)
+        except ValueError as exc:
+            code={'hero is not free':'seat_taken','duplicate name':'duplicate_name','no open window':'window_closed','late seats are closed':'late_seats_closed'}.get(str(exc))
+            if code is None: raise
+            raise NightCaseError(code) from exc
+        used={row.seat for row in (await self.session.scalars(select(GamePlayer).where(GamePlayer.game_id==game_id))).all()}
+        seat=next(f'seat{i:02d}' for i in range(1,13) if f'seat{i:02d}' not in used)
+        self.session.add(GamePlayer(game_id=game_id,account_id=account.id,seat=seat,status='active',
+            public_state={'name':name,'seat':seat,'status':'active'},private_state={},joined_at=now))
+        await self.session.flush()
+        await self._persist(locked,case,rules,transition,now,str(account.id))
+        result={'receipt':{'command_id':command['command_id'],'accepted':True,'code':'accepted','self_seat':seat,'character_id':command['character_id']}}
+        await self.repo.put_command_receipt(game_id=game_id,actor_key=str(account.id),actor_account_id=account.id,
+            client_command_id=command['command_id'],kind='late_seat',payload=payload,result=result,status='applied',now=now)
+        return result
+
     async def _view(self,account_id,game_id,original_account_id,*,lock):
-        account,locked,aliases=await self._access(account_id,game_id,history=True,**lock)
+        try: account,locked,aliases=await self._access(account_id,game_id,history=True,**lock)
+        except NightCaseError as exc:
+            if exc.code!='unavailable' or original_account_id is not None: raise
+            return await self._late_view(account_id,game_id,lock=lock)
         selected=self._history_selection(locked,aliases,original_account_id)
         now=self.clock()
         if locked.sealed.lifecycle=='lobby':
@@ -1146,6 +1217,8 @@ class NightCaseApplicationService:
             art,sealed=await self._art(locked.sealed,case,with_sealed=True)
             view={'public':_public(case,rules,state,art),'self':raw['self']}
             view['self'].pop('receipts',None); opening=raw['premise']
+            # The window in which this player came in: their first screens are shown then, not only in window 1.
+            view['self']['joined_window']=late_accounts(state.document()).get(str(original),1)
             # «в сети / был недавно» beside each hero: when the player last had the case open, to the minute.
             seen=await self._presence_of(game_id)
             for row in view['public'].get('players',[]):
@@ -1458,6 +1531,8 @@ class NightCaseApplicationService:
             if own and own.get('character_id') in heroes:
                 item['hero']={'character_id':own['character_id'],'look':public_look(chosen_looks(content,kernel)[own['character_id']])}
                 item['self_status']=own.get('status')
+            # Not at the table, but a hero of the game is free: one can still sit down (late_seat).
+            if own is None and sealed.lifecycle=='running': item['can_sit']=bool(free_heroes(content,kernel))
         return {'items':items}
 
     @_atomic

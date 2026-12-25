@@ -30,7 +30,7 @@ from storage.night_cases import NightCaseRepository, canonical_json
 
 _HASH = re.compile(r'[0-9a-f]{64}\Z')
 # Bookkeeping of the kernel: true, but nothing to tell. What a board post or a grant brought is told by its observation.
-_SILENT_EVENTS = {'window','final','board','world_changed','observation_granted','version_marked'}
+_SILENT_EVENTS = {'window','final','board','world_changed','observation_granted','version_marked','player_joined'}
 _EVENT_LABELS = {
     'archive_requested':'Отправлен запрос в архив', 'npc_revealed':'Появился персонаж',
     'story_return_closed':'Решение по письму зафиксировано',

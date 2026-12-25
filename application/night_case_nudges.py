@@ -104,6 +104,8 @@ def case_nudges(case_doc, before, after, messages, events, *, actor_account=None
             result += [(a, 'whisper', 'whisper:' + message['id'], {}) for a in message['recipient_account_ids']
                        if a != message['sender_account_id']]
     for event in events:
+        if event['kind'] == 'player_joined':   # who came later gets the same dossier as everybody at the start
+            result += [(a, 'start', 'start', {}) for a, p in seats.items() if p['character_id'] == event['payload']['character_id']]
         if event['kind'] in {'story_offer', 'ghost_whisper_received'} and event['audience']['kind'] == 'accounts':
             name = 'letter' if event['kind'] == 'story_offer' else 'whisper'
             result += [(a, name, 'event:' + event['event_id'], {}) for a in event['audience']['ids']]

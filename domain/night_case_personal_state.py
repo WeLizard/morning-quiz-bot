@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 
+from domain.night_case_seats import joined_windows
+
 
 def _require(condition, message):
     if not condition:
@@ -44,6 +46,7 @@ ENTRY_FIELDS = {
     "return_answered": {"kind", "offer_event_id", "decision"},
     "public_reveal": {"kind", "topic_id", "publisher_account_id", "event_id"},
     "actor_closed": {"kind", "account_id"},
+    "actor_joined": {"kind", "account_id"},
     "departed_epilogue": {"kind", "trip_id", "account_id"},
 }
 
@@ -109,6 +112,9 @@ def validate_personal_state(case_doc, state_doc) -> None:
     actions = {a["id"]: a for a in case_doc["actions"]}
     players = {p["account_id"]: p for p in state_doc["players"]}
     account_for_character = {p["character_id"]: a for a, p in players.items()}
+    # Heroes that late players took over: until their own "actor_joined" batch the game played them.
+    waiting = joined_windows(state_doc)
+    late = {account_for_character.pop(character): character for character in list(waiting)}
     observation_by_id = {o["id"]: o for o in case_doc["observations"]}
     public_events = state_doc["public"]["chronicle"]
     private_events = state_doc["private_events"]
@@ -153,7 +159,7 @@ def validate_personal_state(case_doc, state_doc) -> None:
 
     def original_npc(character, window):
         npc = next((n for n in state_doc["npcs"] if n["character_id"] == character), None)
-        _require(character not in account_for_character and npc is not None and npc["origin"] == "authored", "requires original NPC")
+        _require(character not in account_for_character and (character in waiting or npc is not None and npc["origin"] == "authored"), "requires original NPC")
         _require(not any(e["kind"] == "status" and e["window_idx"] < window and e["payload"]["character_id"] == character and e["payload"]["status"] == "removed" for e in public_events), "removed original NPC")
 
     def visible_npc(character, window):
@@ -172,11 +178,12 @@ def validate_personal_state(case_doc, state_doc) -> None:
         previous_window = window
         cause = batch["cause"]
         transition_windows = {window}
+        joins = [e for e in batch["entries"] if type(e) is dict and e.get("kind") == "actor_joined"] if type(batch["entries"]) is list else []
         _require(type(cause) is dict, "cause object")
         if cause.get("kind") == "command":
             _obj(cause, {"kind", "account_id", "command_id"}, "command cause")
             _string(cause["account_id"], 1, 120, "cause account")
-            _require(cause["account_id"] in players, "cause account")
+            _require(cause["account_id"] in players and late.get(cause["account_id"]) not in waiting, "cause account")
             _string(cause["command_id"], 8, 64, "command ID")
             receipt = receipts.get(("account:" + cause["account_id"], cause["command_id"]))
             _require(receipt is not None and receipt["accepted"], "cause lacks accepted own receipt")
@@ -188,6 +195,9 @@ def validate_personal_state(case_doc, state_doc) -> None:
             transition = cause["transition_key"]
             if transition == "start_1":
                 _require(seq == 1 and window == 1, "initial system batch")
+            elif transition.startswith("join_"):
+                # Named by the number of the table's players after it; nothing else happens in such a batch.
+                _require(len(joins) == 1 and batch["entries"] == joins and transition == "join_" + str(len(players) - len(waiting) + 1), "late seat batch")
             elif transition.startswith("close_"):
                 _require(transition in {"close_" + str(window), "close_" + str(window - 1)} and transition != "close_0", "system close cursor")
                 old_window = int(transition.removeprefix("close_"))
@@ -195,6 +205,7 @@ def validate_personal_state(case_doc, state_doc) -> None:
             else:
                 _require(transition == "forget_" + str(window) and state_doc["final"] is not None and state_doc["final"]["code"] == "forgotten", "system terminal cause")
             cause_key = ("system", cause["transition_key"])
+        _require(not joins or cause_key[0] == "system" and cause_key[1].startswith("join_"), "late seat cause")
         _require(cause_key not in causes, "duplicate transition batch")
         causes.add(cause_key)
         entries = _array(batch["entries"], 1, 128, "batch entries")
@@ -204,7 +215,7 @@ def validate_personal_state(case_doc, state_doc) -> None:
             for field in ("account_id", "recipient_account_id", "publisher_account_id"):
                 if field in entry and entry[field] is not None:
                     _string(entry[field], 1, 120, field)
-                    _require(entry[field] in players, "entry account reference")
+                    _require(entry[field] in players and (entry["kind"] == "actor_joined" or late.get(entry[field]) not in waiting), "entry account reference")
             for field in ("step_id", "topic_id", "trip_id"):
                 if field in entry:
                     _content_id(entry[field])
@@ -214,6 +225,12 @@ def validate_personal_state(case_doc, state_doc) -> None:
             if "decision" in entry:
                 _require(type(entry["decision"]) is str and entry["decision"] in {"accepted", "declined", "cancelled"}, "answer decision")
         completed_before = set(done)
+
+        for entry in joins:
+            character = late.get(entry["account_id"])
+            _require(waiting.get(character) == window, "late seat reference, repeat or window")
+            del waiting[character]
+            account_for_character[character] = entry["account_id"]
 
         for entry in (e for e in entries if e["kind"] == "return_offered"):
             account, step_id, offer_id, recipient = entry["account_id"], entry["step_id"], entry["offer_event_id"], entry["recipient_account_id"]
@@ -352,6 +369,7 @@ def validate_personal_state(case_doc, state_doc) -> None:
             _require(state_doc["final"] is not None and state_doc["final"]["code"] != "forgotten" and seq == len(journal), "epilogue requires terminal except forgotten")
             epilogues[(account, trip_id)] = (seq, window)
 
+    _require(not waiting, "late seat lacks its journal batch")
     _require(set(closed) == {a for a, p in players.items() if p["status"] == "departed"}, "departed actor lacks journal cutoff")
     expected_epilogues = {key for key in booked if key[0] not in closed} if state_doc["final"] is not None and state_doc["final"]["code"] != "forgotten" else set()
     _require(set(epilogues) == expected_epilogues, "terminal booked travelers lack deterministic epilogue")

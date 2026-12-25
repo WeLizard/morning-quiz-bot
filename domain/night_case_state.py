@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from domain.frozen_json import FrozenDict
+from domain.night_case_seats import joined_windows, late_accounts
 
 ID = re.compile(r"[a-z][a-z0-9_]{1,31}\Z", re.ASCII)
 HASH = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
@@ -422,7 +423,7 @@ def _event(value, *, private, modules=(), personal=False):
     _int(row["window_idx"], "event.window_idx", 1, 14)
     _int(row["audience_seq"], "event.audience_seq", 1)
     private_kinds = {"action_result", "window_digest", "afk_notice"}
-    public_kinds = {"window", "status", "hearing", "final", "board", "scene", "world_changed"}
+    public_kinds = {"window", "status", "hearing", "final", "board", "scene", "world_changed", "player_joined"}
     if "archive_requests" in modules:
         private_kinds |= {"archive_requested", "archive_response"}
     if "version_archive" in modules:
@@ -458,6 +459,7 @@ def _event(value, *, private, modules=(), personal=False):
     shapes = {
         "window": {"window_idx", "phase", "opened_at", "closes_at"},
         "status": {"character_id", "controller", "status"},
+        "player_joined": {"character_id"},
         "hearing": {"hearing_id", "suspect", "stage", "resolution", "resolve_window"},
         "final": {"code", "at"},
         "action_result": {"body", "observation_ids"},
@@ -500,6 +502,8 @@ def _event(value, *, private, modules=(), personal=False):
         _enum(payload["controller"], {"player", "npc"}, "controller")
         allowed = {"active", "fog", "ghost"} if payload["controller"] == "player" else {"active", "removed"}
         _enum(payload["status"], allowed, "status")
+    elif kind == "player_joined":
+        _id(payload["character_id"], "character_id")
     elif kind == "hearing":
         _str(payload["hearing_id"], "hearing_id", 1, 128)
         _id(payload["suspect"], "suspect")
@@ -1217,6 +1221,11 @@ def _validate_state(doc, case, rules):
     all_events = public["chronicle"] + doc["private_events"]
     _unique(all_events, ("event_id",), "events")
     all_event_by_id = {e["event_id"]: e for e in all_events}
+    joined = joined_windows(doc)
+    if len(joined) != sum(e["kind"] == "player_joined" for e in public["chronicle"]) or not set(joined) <= {r["character_id"] for r in players}:
+        raise ValueError("late seat without its player")
+    if joined and (not open_seating or len(players) - len(joined) < 3):
+        raise ValueError("late seat outside open seating")
     streams = {}
     for event in all_events:
         scope = event_scope(event["audience"])
@@ -1378,7 +1387,7 @@ def _validate_state(doc, case, rules):
             result = row["result_ref"]
             if "communication" in case_doc and type(result) is dict and result.get("kind") == "message":
                 from domain.night_case_delivery_state import validate_message_ref
-                validate_message_ref(result, row, doc["game_id"], accounts, clock.window_idx)
+                validate_message_ref(result, row, doc["game_id"], accounts, clock.window_idx, late_accounts(doc))
             else:
                 _obj(result, {"kind", "event_id"}, "result_ref")
                 if result["kind"] != "event" or result["event_id"] not in private_event_ids:

@@ -409,6 +409,9 @@
 .ncase-empty{margin:var(--qw-s-2) 0}
 .ncase-person.away .ncase-face{filter:grayscale(.75) brightness(.7)}
 .ncase-tale{font-size:var(--qw-fs-body);line-height:1.5;color:var(--qw-game-text)}
+.ncase-before{list-style:none;margin:0;padding:0;display:grid;gap:var(--qw-s-4)}
+.ncase-before li{display:grid;gap:8px}
+.ncase-before li+li{padding-top:var(--qw-s-4);border-top:1px solid var(--nc-rule)}
 .ncase-next{margin:0;padding-left:1.3em;display:grid;gap:8px;font-size:var(--qw-fs-body);line-height:1.45}
 .ncase-next li::marker{color:var(--nc-accent-text);font-weight:800}
 .ncase-free{display:grid;grid-template-columns:64px minmax(0,1fr);gap:var(--qw-s-3);align-items:center;margin-bottom:var(--qw-s-3)}

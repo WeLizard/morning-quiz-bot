@@ -9,6 +9,8 @@ import re
 import unicodedata
 from collections import Counter
 
+from domain.night_case_seats import joined_windows, late_accounts
+
 
 def _need(condition, label):
     if not condition:
@@ -107,7 +109,8 @@ def validate_message_record(record, game_id, command_id):
 MESSAGE_REF_FIELDS = {"kind", "message_id", "text_hash", "channel", "thread_key", "recipient_account_ids", "window_idx"}
 
 
-def validate_message_ref(ref, receipt, game_id, accounts, current_window):
+def validate_message_ref(ref, receipt, game_id, accounts, current_window, late=None):
+    """``late``: {account: window} of the players who sat down after the start; words said before it were not for them."""
     _obj(ref, MESSAGE_REF_FIELDS, "message ref")
     _need(ref["kind"] == "message", "message ref kind")
     _need(receipt["accepted"] is True and receipt["actor_key"].startswith("account:"), "message receipt owner/acceptance")
@@ -117,11 +120,11 @@ def validate_message_ref(ref, receipt, game_id, accounts, current_window):
     _need(type(audience) is list and 1 <= len(audience) <= 12 and all(type(a) is str and a in accounts for a in audience), "message audience roster")
     _need(audience == sorted(set(audience)) and sender in audience, "message frozen audience order/uniqueness/sender")
     _need(type(ref["channel"]) is str and ref["channel"] in {"square", "whisper", "ghost"}, "message channel")
-    _need(ref["channel"] != "square" or set(audience) == accounts, "square frozen roster")
     _need(ref["channel"] != "whisper" or 2 <= len(audience) <= 3, "whisper audience cardinality")
     _hash(ref["text_hash"])
     _hash(ref["thread_key"])
     _int(ref["window_idx"], 1, current_window, "message window")
+    _need(ref["channel"] != "square" or all((late or {}).get(a, 0) >= ref["window_idx"] for a in accounts - set(audience)), "square frozen roster")
     _need(ref["message_id"] == message_id_for(game_id, sender, receipt["command_id"]), "message ID")
     _need(ref["thread_key"] == thread_key_for(game_id, ref["channel"], audience), "message thread")
 
@@ -137,12 +140,12 @@ def validate_delivery_state(case_doc, state_doc):
         _need(case_doc["ruleset_ref"] == {"id": "night_case.core", "version": 2}, "delivery capabilities require profile2")
     accounts = {p["account_id"] for p in state_doc["players"]}
     window = state_doc["clock"]["window_idx"]
-    message_counts = Counter()
+    late, message_counts = late_accounts(state_doc), Counter()
     for receipt in state_doc["receipts"]:
         ref = receipt["result_ref"]
         if ref is not None and ref.get("kind") == "message":
             _need(communication is not None, "message capability disabled")
-            validate_message_ref(ref, receipt, state_doc["game_id"], accounts, window - int(state_doc["clock"]["opening_pending"]))
+            validate_message_ref(ref, receipt, state_doc["game_id"], accounts, window - int(state_doc["clock"]["opening_pending"]), late)
             message_counts[(receipt["actor_key"][8:], ref["window_idx"])] += 1
     if communication is not None:
         _integer_capability(communication)
@@ -186,7 +189,7 @@ def _validate_npc(case, state):
     _int(runtime["version"], 1, 1, "NPC state version")
     topics = {t["id"]: t for t in capability["topics"]}
     _need(type(runtime["decisions"]) is list and len(runtime["decisions"]) <= len(topics) * 14 and type(runtime["lines"]) is list and len(runtime["lines"]) <= len(topics) * 14, "NPC scope bounds")
-    npcs = {n["character_id"]: n for n in state["npcs"]}
+    npcs, joined = {n["character_id"]: n for n in state["npcs"]}, joined_windows(state)
     observations = {o["id"]: o for o in case["observations"]}
     lines, decisions = {}, {}
     game_counts, window_counts = Counter(), Counter()
@@ -196,7 +199,8 @@ def _validate_npc(case, state):
             _id(row[field])
         _int(row["window_idx"], 1, state["clock"]["window_idx"], "line window")
         topic = topics.get(row["topic"])
-        _need(topic is not None and row["npc"] == topic["npc"] and row["npc"] in npcs and npcs[row["npc"]]["origin"] == "authored", "line catalog/original NPC scope")
+        _need(topic is not None and row["npc"] == topic["npc"] and (row["window_idx"] <= joined[row["npc"]] if row["npc"] in joined
+              else row["npc"] in npcs and npcs[row["npc"]]["origin"] == "authored"), "line catalog/original NPC scope")
         key = (row["npc"], row["topic"], row["window_idx"])
         _need(key not in lines, "duplicate line scope")
         index = delivery_draw(state["sealed"]["seed"], row["npc"], row["topic"], row["window_idx"], 1, domain="night-case-line/1", upper=len(topic["lines"]))

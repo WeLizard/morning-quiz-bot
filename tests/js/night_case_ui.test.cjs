@@ -1887,3 +1887,170 @@ test('screen 11: «Досье» — who you are, the goal and the secret on the 
     assert.match(columns[1].textContent, /Твои события.*Окно 5.*Окно 3/, 'newest first');
     fixture.handle.close();
 });
+
+/* Whoever missed the start takes over a hero the game has played so far. */
+function lateFixture(change = {}) {
+    const {state, manifest, pointer} = openLobbyFixture(), heroes = state.lobby.heroes;
+    const late = {game_id: 'game', mode: 'night_case', server_now: state.server_now, runtime_status: 'running', self: null, menu: [],
+        premise: {title: 'Усадьба', blurb: 'Дом отрезан метелью.', crime: 'Хозяин исчез в сочельник.'},
+        public: {...state.public, clock: {timezone: 'Europe/Moscow', window_idx: 2, window_seq: 2, phase: 'investigation', opened_at: '2026-11-26T06:00:00Z', closes_at: '2026-11-26T16:00:00Z', ...change.clock}},
+        late: {case: {id: 'manor_lake', version: 7, title: 'Усадьба'}, window: {idx: 2, count: 14, last_entry: 4}, name: 'Вера',
+            heroes: heroes.map(hero => ({id: hero.id, title: hero.title, look: hero.looks[0]})),
+            players: [{name: 'Нина', title: 'Хозяин усадьбы', look: {id: 'base', art: {asset_id: 'manor_char_host'}}}], ...change.late}};
+    return {late, manifest, pointer};
+}
+const pressed = host => heroCards(host).filter(node => node.attrs['aria-pressed'] === 'true').map(node => node.attrs['aria-label']);
+
+test('who missed the start sees the free heroes, picks one, names themselves and sits down', async () => {
+    const {late, manifest, pointer} = lateFixture();
+    const seated = feedState(); seated.self.joined_window = 5;
+    let sat = false;
+    const fixture = controller(late, url => url === pointer ? manifest : url.endsWith('/late-seat') ? (sat = true, {receipt: {accepted: true}})
+        : url.includes('/view') && sat ? seated : undefined);
+    await settle();
+    const text = fixture.host.textContent;
+    assert.match(text, /Дело уже идёт · окно 2 из 14.*Место за столом есть.*Выбери героя/);
+    assert.match(text, /За столом.*Хозяин усадьбы.*Нина/);
+    assert.match(text, /Дом отрезан метелью\..*Хозяин исчез в сочельник\./);
+    assert.equal(heroCards(fixture.host).length, 2);
+    assert.match(heroCards(fixture.host)[0].textContent, /Экономка.*Агата Карловна Линд, 47 лет/);
+    assert.match(find(heroCards(fixture.host)[0], node => node.tagName === 'img').src, /character_housekeeper\.webp$/);
+    // Nothing of the case is read for somebody without a seat.
+    assert.ok(!fixture.calls.some(call => /history|talk|survey|\/ai/.test(call.url)), fixture.calls.map(call => call.url).join());
+    assert.equal(button(fixture.host, 'Сесть за стол').disabled, true, 'a hero comes first');
+    await heroCards(fixture.host)[0].click(); await settle();
+    assert.deepEqual(pressed(fixture.host), ['Экономка · Агата Карловна Линд, 47 лет']);
+    assert.match(fixture.host.textContent, /Ключи от всего дома носит на поясе\./);
+    const name = find(fixture.host, node => node.attrs?.['aria-label'] === 'Имя в этой партии');
+    assert.equal(name.value, 'Вера');
+    name.value = ' Вера К. '; name.events.input();
+    // The typed name outlives another choice.
+    await heroCards(fixture.host)[1].click(); await heroCards(fixture.host)[0].click(); await settle();
+    assert.equal(find(fixture.host, node => node.attrs?.['aria-label'] === 'Имя в этой партии').value, ' Вера К. ');
+    await button(fixture.host, 'Сесть: Экономка').click(); await settle();
+    const sent = fixture.calls.find(call => call.url.endsWith('/late-seat'));
+    assert.deepEqual([sent.url, sent.method, sent.body.character_id, sent.body.name], ['/api/night-case/games/game/late-seat', 'POST', 'housekeeper', 'Вера К.']);
+    assert.ok(sent.body.command_id.length >= 8);
+    assert.doesNotMatch(fixture.host.textContent, /Свободные герои/, 'the case itself opens');
+    assert.ok(button(fixture.host, 'Гостиная') && button(fixture.host, 'Место'), 'the tabs of the case are here');
+    fixture.handle.close();
+});
+
+test('a hero taken a moment earlier: the page says so and shows who is free now; a lost answer repeats the same request', async () => {
+    const {late, manifest, pointer} = lateFixture();
+    let answer = () => { throw Object.assign(new Error('taken'), {status: 409, code: 'seat_taken'}); };
+    const fixture = controller(late, url => url === pointer ? manifest : url.endsWith('/late-seat') ? answer() : undefined);
+    await settle();
+    await heroCards(fixture.host)[0].click(); await settle();
+    late.late.heroes = late.late.heroes.slice(1);
+    await button(fixture.host, 'Сесть: Экономка').click(); await settle();
+    assert.match(fixture.host.textContent, /Этого героя уже занял другой игрок\./);
+    assert.equal(heroCards(fixture.host).length, 1);
+    assert.deepEqual(pressed(fixture.host), []);
+    assert.equal(button(fixture.host, 'Сесть за стол').disabled, true);
+
+    answer = () => { throw Object.assign(new Error('offline'), {network: true}); };
+    await heroCards(fixture.host)[0].click(); await settle();
+    await button(fixture.host, 'Сесть: Следователь').click(); await settle();
+    assert.ok(button(fixture.host, 'Повторить'), fixture.host.textContent);
+    answer = () => ({receipt: {accepted: true}});
+    await button(fixture.host, 'Повторить').click(); await settle();
+    const ids = fixture.calls.filter(call => call.url.endsWith('/late-seat')).map(call => call.body.command_id);
+    assert.equal(ids.length, 3);
+    assert.equal(ids[1], ids[2]); assert.notEqual(ids[0], ids[1]);
+    fixture.handle.close();
+});
+
+test('no seat now: the page says why and offers to look again', async () => {
+    for (const [phase, why] of [['investigation', /Свободных героев не осталось\./], ['frozen', /Стол остановился/]]) {
+        const {late, manifest, pointer} = lateFixture({clock: {phase}, late: {heroes: []}});
+        const fixture = controller(late, url => url === pointer ? manifest : undefined); await settle();
+        assert.match(fixture.host.textContent, /Сесть сейчас нельзя/);
+        assert.match(fixture.host.textContent, why);
+        assert.equal(heroCards(fixture.host).length, 0);
+        const reads = fixture.calls.filter(call => call.url.includes('/view')).length;
+        await button(fixture.host, 'Проверить снова').click(); await settle();
+        assert.equal(fixture.calls.filter(call => call.url.includes('/view')).length, reads + 1);
+        fixture.handle.close();
+    }
+});
+
+test('from the third day the table is closed: the page says why and leads back to the companies', async () => {
+    const {late, manifest, pointer} = lateFixture({clock: {window_idx: 5}, late: {heroes: [], window: {idx: 5, count: 14, last_entry: 4}}});
+    const fixture = controller(late, url => url === pointer ? manifest : url === '/api/guest/rooms' || url === '/api/guest/rooms/open' || url === '/api/night-case/mine' ? {items: []} : undefined); await settle();
+    assert.match(fixture.host.textContent, /Стол уже закрыт.*в первые два дня, а сейчас день 3/);
+    assert.equal(button(fixture.host, 'Проверить снова'), undefined);
+    await button(fixture.host, 'К моим компаниям').click(); await settle();
+    assert.ok(fixture.calls.some(call => call.url === '/api/night-case/mine'));
+    fixture.handle.close();
+    // The last open window says that it is the last.
+    const last = lateFixture({clock: {window_idx: 4}, late: {window: {idx: 4, count: 14, last_entry: 4}}});
+    const open = controller(last.late, url => url === last.pointer ? last.manifest : undefined); await settle();
+    assert.match(open.host.textContent, /Это последнее окно, когда можно сесть\./);
+    open.handle.close();
+});
+
+test('«Что было до тебя»: the newcomer is told what the table already knew, and only up to their own arrival', async () => {
+    const state = feedState(); state.self.joined_window = 5; state.self.ap = 3; state.self.finished_window = false;
+    state.premise = {title: 'Усадьба', blurb: 'Дом отрезан метелью.', crime: 'Хозяин исчез.'};
+    state.public.board = [{id: 'b1', owner_account_id: 'a1', kind: 'proof', observation_id: 'scarf'}, {id: 'b2', owner_account_id: 'a2', kind: 'claim', text: 'Ключ подменили ночью.'},
+        {id: 'b3', owner_account_id: 'a3', kind: 'claim', text: 'Это сказано уже при тебе.'}];
+    state.public.chronicle = [{event_id: 'w3', kind: 'window', window_idx: 3, payload: {window_idx: 3, phase: 'investigation'}},
+        {event_id: 'p1', kind: 'board', window_idx: 3, payload: {board_id: 'b1'}}, {event_id: 'p2', kind: 'board', window_idx: 3, payload: {board_id: 'b2'}},
+        {event_id: 'sc4', kind: 'scene', window_idx: 4, payload: {body: {text: 'В зимнем саду найден шарф.'}}},
+        {event_id: 'h1', kind: 'hearing', window_idx: 4, payload: {hearing_id: 'h1', suspect: 'housekeeper', stage: 'opened', resolve_window: 6}},
+        {event_id: 'j1', kind: 'player_joined', window_idx: 5, payload: {character_id: 'gardener'}},
+        {event_id: 'p3', kind: 'board', window_idx: 5, payload: {board_id: 'b3'}}];
+    const brief = host => find(host, node => node.tagName === 'section' && node.children[0]?.textContent === 'Что было до тебя')?.textContent || '';
+    let fixture = controller(state, undefined, {revealRole: true}); await settle();
+    assert.ok(button(fixture.host, 'Взять карту роли'), 'it comes before the role card');
+    const words = brief(fixture.host);
+    assert.match(words, /Окно 3 · день 2.*На доску легли улики: «Шарф врача» \(Горничная\)\..*Версия, Адвокат: «Ключ подменили ночью\.»/);
+    assert.match(words, /Окно 4 · день 2.*В зимнем саду найден шарф\..*Открыто слушание: обвиняют Экономку\./);
+    assert.match(words, /Это слушание решают те, кто сидел за столом/);
+    assert.doesNotMatch(words, /при тебе|Окно 5|Пока тихо/);
+    fixture.handle.close();
+    // It stays in «Досье» for the whole case.
+    fixture = controller(state); await settle();
+    await button(fixture.host, 'Досье').click(); await settle();
+    assert.match(brief(fixture.host), /Окно 3 · день 2/);
+    fixture.handle.close();
+    // Nothing had happened yet; and whoever sits from the start has no such card.
+    state.public.chronicle = [{event_id: 'j1', kind: 'player_joined', window_idx: 5, payload: {character_id: 'gardener'}}]; state.public.hearing = null;
+    fixture = controller(state, undefined, {revealRole: true}); await settle();
+    assert.match(brief(fixture.host), /Пока тихо: улик на доску никто не выкладывал, обвинений не было\./);
+    fixture.handle.close();
+    state.public.chronicle[0].payload.character_id = 'maid'; state.self.joined_window = 1;
+    fixture = controller(state); await settle();
+    await button(fixture.host, 'Досье').click(); await settle();
+    assert.equal(brief(fixture.host), '');
+    fixture.handle.close();
+});
+
+test('a late player gets the opening screens in the window they came in; the table hears of them', async () => {
+    const told = {title: 'Усадьба', blurb: 'Дом отрезан метелью.', crime: 'Хозяин исчез.'};
+    for (const [joined, shown] of [[5, true], [1, false], [undefined, false]]) {
+        const state = feedState(); state.self.joined_window = joined; state.self.ap = 3; state.self.finished_window = false; state.premise = told;
+        const fixture = controller(state, url => url.includes('stream=public') ? {items: [{event_id: 'j1', kind: 'player_joined', window_idx: 5, at: '2026-11-16T09:30:00Z', payload: {character_id: 'housekeeper'}}], next_cursor: null} : undefined,
+            {revealRole: true});
+        await settle();
+        assert.equal(Boolean(button(fixture.host, 'Взять карту роли')), shown, `joined ${joined}`);
+        if (!shown) {
+            await button(fixture.host, 'Гостиная').click(); await settle();
+            assert.match(fixture.host.textContent, /За столом новый игрок: Экономка\./);
+        }
+        fixture.handle.close();
+    }
+});
+
+test('«Компании» say that one can still sit down', async () => {
+    const row = (id, extra) => ({room_id: id, title: id, members: 8, game_id: 'g' + id, status: 'running', window: {idx: 1, count: 14}, seated: false, players: 6, hero: null, case_title: 'Хозяин исчез', world: 'manor_lake', art: null, ...extra});
+    const mine = {items: [row('открытая', {can_sit: true}), row('полная', {can_sit: false})]}, rooms = {items: mine.items.map(item => ({id: item.room_id, title: item.title, role: 'member'}))};
+    const fixture = controller(null, url => url === '/api/guest/rooms' ? rooms : url === '/api/night-case/mine' ? mine : url === '/api/guest/rooms/open' ? {items: []} : undefined, {target: null});
+    await settle();
+    const line = title => find(fixture.host, node => node.tagName === 'li' && node.textContent.includes(title))?.textContent || '';
+    assert.match(line('открытая'), /8 человек · идёт дело, окно 1 · можно сесть/);
+    assert.match(line('полная'), /8 человек · идёт дело, окно 1/);
+    assert.doesNotMatch(line('полная'), /можно сесть/);
+    fixture.handle.close();
+});

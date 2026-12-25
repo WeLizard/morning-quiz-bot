@@ -23,6 +23,9 @@ ERROR_TEXT = {
     'window_closed': 'Это окно уже закрыто. Обнови дело.',
     'unsupported_count': 'Для этого дела столько игроков не подходит.',
     'seat_taken': 'Этого героя уже занял другой игрок.',
+    'late_seats_closed': 'За идущее дело садятся только в первые два дня.',
+    'already_seated': 'Ты уже за столом. Обнови дело.',
+    'duplicate_name': 'Такое имя за столом уже есть. Возьми другое.',
     'seats_unsolvable': 'С такими местами дело не сходится: пусть кто-то сядет за сыщика или выберет «любое свободное».',
     'players_not_ready': 'Сначала все участники должны подтвердить готовность.',
     'active_game_conflict': 'В этой компании сейчас идёт быстрая партия. Начни дело после неё или в другой компании.',
@@ -37,7 +40,7 @@ ERROR_TEXT = {
     'rate_limited': 'Слишком много запросов подряд. Подожди немного.',
 }
 PUBLIC_CODES = frozenset(ERROR_TEXT) | frozenset({
-    'account_ancestry_invalid', 'action_unavailable', 'case_unavailable', 'duplicate_name',
+    'account_ancestry_invalid', 'action_unavailable', 'case_unavailable',
     'game_not_interrupted', 'game_not_lobby', 'game_not_running', 'game_not_started',
     'historical_command_ambiguous', 'lobby_full', 'operator_required',
 })
@@ -167,7 +170,7 @@ def register_night_case_routes(app, *, principal, identity_for, read_body,
         app.add_api_route('/api/night-case/games/{game_id}/' + path, handle, methods=['POST'], name='night_case_' + path)
 
     for path, method in [('join', 'join_lobby'), ('leave', 'leave_lobby'), ('ready', 'set_ready'), ('seat', 'take_seat'), ('start', 'start_game'),
-                         ('lobby-chat', 'post_lobby_message')]:
+                         ('lobby-chat', 'post_lobby_message'), ('late-seat', 'take_late_seat')]:
         lifecycle(path, method)
 
     @app.get('/api/night-case/games/{game_id}/view')

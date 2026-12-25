@@ -15,7 +15,7 @@ from application.night_case_ai_dispatch import RENDER_TEMPLATE_HASH
 from application.night_case_ai_narration import NightAINarrationWorker
 from application.night_case_director import NightCaseDirectorHook
 from application.night_case_talk import ASKED_ONLY, BURST_WINDOW, HOST_RESTS, REMARK_AFTER, TALK_KIND, NightCaseTalk, TransitionHooks
-from storage.models import NightGameSealed, NightNarratorLimit, NightRenderJob, NightTalkLine
+from storage.models import NightGameSealed, NightNarratorLimit, NightRenderJob, NightTalkLine, NightTalkTable
 from storage.night_ai_models import NightAIBinding, NightAIGameControl
 from tests import test_night_ai_dispatch_application_postgres as harness
 
@@ -316,6 +316,30 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
             await s.execute(update(NightAIBinding).where(NightAIBinding.id == self.binding).values(health='auth_error'))
         page = await self.say('Ты слышишь?', to=self.hero)
         self.assertEqual([line['voice'] for line in page['lines']], ['player'])
+
+    async def test_a_person_takes_the_hero_the_game_was_about_to_answer_for(self):
+        self.hosting = True
+        asked = await self.say('Где вы были ночью?', to=self.hero)
+        self.assertEqual([line['state'] for line in asked['lines']], ['said', 'waits'])
+        late = 4                                    # in the company, missed the start
+        async with self.base.db.transaction() as s:
+            await self.base.service(s).take_late_seat(account_id=self.base.accounts[late], game_id=self.game,
+                command={'command_id': uuid4().hex, 'character_id': self.hero, 'name': 'Опоздавший'})
+        before = len(self.base.backend.payloads)
+        for _ in range(3):
+            await self.worker.run_once()
+        self.assertFalse([p for p in self.base.backend.payloads[before:] if p.get('kind') == 'hero_reply'], 'the game no longer speaks for this hero')
+        page = await self.read(who=late)
+        reply = next(line for line in page['lines'] if line['voice'] == 'hero')
+        self.assertNotEqual(reply['text'], self.answer['text'])
+        self.assertNotIn(self.hero, page['voices'])
+        self.assertTrue(page['can_write'])
+        await self.refused('invalid_command', 'А теперь?', to=self.hero)
+        spoken = (await self.say('Теперь отвечаю я.', who=late))['lines']
+        self.assertEqual([(line['voice'], line['character_id'], line['mine']) for line in spoken if line['text'] == 'Теперь отвечаю я.'], [('player', self.hero, True)])
+        async with self.base.db.transaction() as s:
+            table = await s.get(NightTalkTable, self.game)
+        self.assertNotIn(self.hero, [seat['id'] for seat in table.voices], 'the group cannot call the hero any more')
 
     async def test_who_left_no_longer_hears_the_table(self):
         await self.say('Ну и ночь', to='all')

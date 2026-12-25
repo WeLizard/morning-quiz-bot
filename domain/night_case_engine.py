@@ -278,6 +278,8 @@ def start(case, rules, roster, *, game_id, seed, now_utc):
 
 OPEN_SEATING = "open"
 OPEN_MIN, OPEN_MAX = 3, 12
+# Late seats: the first two days, two windows each (owner decision 2026-12-25). Later the table knows too much to be fair.
+LATE_LAST_WINDOW = 4
 
 
 def playable_heroes(case_doc):
@@ -808,6 +810,54 @@ def _apply_player(doc, c, rules, batch, player, kind, params, target, command_id
         _recovery(doc, c, rules, batch, now)
     _terminal(doc, c, rules, batch, now)
     return result
+
+
+def free_heroes(case_doc, doc):
+    """Heroes a late player can take over in this party now, in the order of the case.
+
+    A hero the game has played from the start, still in the house and not on trial at this moment. The list says
+    nothing about the truth: at the start the same heroes were open to everybody.
+    """
+    clock = doc["clock"]
+    if doc["sealed"]["composition_id"] != OPEN_SEATING or clock["phase"] != "investigation" or clock["opening_pending"] or clock["window_idx"] > LATE_LAST_WINDOW: return []
+    if len(doc["players"]) >= OPEN_MAX: return []
+    closed = {n["character"] for n in _module(case_doc, "turning_point").get("concealed_npcs", [])}
+    if doc["hearing"]: closed.add(doc["hearing"]["suspect"])
+    mine = {n["character_id"] for n in doc["npcs"] if n["status"] == "active" and n["origin"] == "authored"} - closed
+    return [x["id"] for x in case_doc["characters"] if x["can_be_player"] and x["id"] in mine]
+
+
+def seat_late(case, rules, state, *, account_id, display_name, character_id, now_utc) -> Transition:
+    """A player who came after the start sits down as a hero the game has played so far.
+
+    The hero stays where it stands and keeps its look; what it said and did before remains the game's. The player gets
+    what everybody had at the start: the hero's own knowledge, a recap and the moves of the open window.
+    """
+    doc, c, now = state.validated_for(case, rules).document(), case.document(), _utc(now_utc)
+    if type(account_id) is not str or not account_id or type(display_name) is not str or not 1 <= len(display_name) <= 120: raise ValueError("invalid late player")
+    if any(p["account_id"] == account_id for p in doc["players"]): raise ValueError("already at the table")
+    clock, old_due = doc["clock"], _due(doc)
+    if clock["phase"] != "investigation" or clock["opening_pending"] or now >= _parse(old_due["at"]): raise ValueError("no open window")
+    if clock["window_idx"] > LATE_LAST_WINDOW: raise ValueError("late seats are closed")
+    if character_id not in free_heroes(c, doc): raise ValueError("hero is not free")
+    if any(x["name"].casefold() == display_name.casefold() for x in doc["players"] + [n for n in doc["npcs"] if n["character_id"] != character_id]): raise ValueError("duplicate name")
+    npc = next(n for n in doc["npcs"] if n["character_id"] == character_id)
+    doc["npcs"].remove(npc)
+    idx, batch = clock["window_idx"], []
+    player = {"account_id": account_id, "character_id": character_id, "name": display_name, "status": "active", "location": npc["location"], "ap": rules.ap_per_window, "actor_seq": 0, "knowledge_revision": 0, "last_seen_window": 0, "missed_windows": 0, "finished_window": False, "ghost_used_window": None, "accusations_used": 0, "wrong_accusations": 0, "participated_windows": [], "departed_snapshot": None}
+    doc["players"].append(player)
+    doc["sealed"]["assignments"].append({"account_id": account_id, "character_id": character_id})
+    _presence(player, idx)
+    if "personal_tasks" in c:
+        _begin_story(doc, {"kind": "system", "transition_key": "join_" + str(len(doc["players"]))})
+        record_story(doc, {"kind": "actor_joined", "account_id": account_id})
+    _event(doc, batch, "player_joined", {"character_id": character_id})
+    for grant in c["initial"]["personal"]:
+        if grant["character"] == character_id:
+            for oid in grant["observations"]: _grant(doc, batch, oid, account_id, kind="initial", source_id="start:" + doc["game_id"], case_doc=c)
+    _digest(doc, batch, account_id, max(1, idx - 1), initial=idx == 1)
+    if _due(doc) != old_due: clock["timer_seq"] += 1
+    return _transition(doc, case, rules, batch)
 
 
 def extend_window(case, rules, state, until, *, now_utc) -> Transition:

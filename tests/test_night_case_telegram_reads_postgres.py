@@ -53,7 +53,7 @@ class NightCaseTelegramReadsPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         await base.NightApplicationPostgresTests.asyncSetUp(self)
-        self.users = {account: 7_000_000_000 + account.int % 1_000_000_000 for account in self.accounts[:2]}
+        self.users = {account: 7_000_000_000 + account.int % 1_000_000_000 for account in (*self.accounts[:2], self.accounts[4])}
         async with self.db.transaction() as session:
             for account, user in self.users.items():
                 session.add(User(id=user, display_name='Игрок', account_id=account))
@@ -97,7 +97,7 @@ class NightCaseTelegramReadsPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_lobby_a_running_and_a_closed_case_are_read_from_telegram(self):
         game, _, start_command = await self.ready_lobby()
-        owner, guest = [await self.signed_in(account) for account in self.users]
+        owner, guest = [await self.signed_in(account) for account in self.accounts[:2]]
         for client in (owner, guest):
             await self.read_everything(client, game, skip=STARTED | ENDED)
         async with self.db.transaction() as session:
@@ -123,6 +123,29 @@ class NightCaseTelegramReadsPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.fail('the case did not end')
         for client in (owner, guest):
             await self.read_everything(client, game, message_id=line['id'])
+
+    async def test_who_missed_the_start_reads_the_way_in_and_sits_down_from_telegram(self):
+        game, *_ = await self.running()
+        client = await self.signed_in(self.accounts[4])        # in the company, not at the table
+        view = await client.get(GAME.format(game_id=game) + '/view')
+        self.assertEqual(view.status_code, 200, view.text)
+        late = view.json()['late']
+        self.assertEqual((view.json()['self'], len(late['players']), len(late['heroes'])), (None, 4, 8))
+        for route in ('/api/night-case/bootstrap', '/api/night-case/mine', f'/api/rooms/{self.room}/night-case/current'):
+            answer = await client.get(route)
+            self.assertEqual(answer.status_code, 200, answer.text)
+        for route, query in (('/history', {'stream': 'public'}), ('/ai', {}), ('/survey', {})):
+            self.assertEqual((await client.get(GAME.format(game_id=game) + route, params=query)).status_code, 404, route)
+        command = {'command_id': 'late-seat-telegram', 'character_id': late['heroes'][0]['id'], 'name': 'Опоздавший'}
+        headers = {'Origin': ORIGIN, 'X-Mini-CSRF': '1', 'X-Guest-CSRF': '1'}
+        taken = await client.post(GAME.format(game_id=game) + '/late-seat', json={**command, 'character_id': 'nobody'}, headers=headers)
+        self.assertEqual((taken.status_code, taken.json()['code']), (409, 'seat_taken'), taken.text)
+        for _ in range(2):                                     # the second is the retry after a lost answer
+            sat = await client.post(GAME.format(game_id=game) + '/late-seat', json=command, headers=headers)
+            self.assertEqual((sat.status_code, sat.json()['receipt']['accepted']), (200, True), sat.text)
+        await self.read_everything(client, game, skip=ENDED | {GAME + '/messages/{message_id}'})
+        view = (await client.get(GAME.format(game_id=game) + '/view')).json()
+        self.assertEqual((view['self']['character_id'], 'late' in view), (command['character_id'], False))
 
 
 if __name__ == '__main__':

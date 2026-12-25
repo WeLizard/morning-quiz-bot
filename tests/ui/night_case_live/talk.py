@@ -275,6 +275,26 @@ def people(game, first, second, shot, shots):
     return issues
 
 
+def stranded(game, room, shot):
+    """All the actions of the window are spent, the last one on a walk: the room says why there is no way out and what is left."""
+    pl, page = room.pl, room.page
+    while game.view(pl)['self']['ap'] > 1:
+        view = game.view(pl)
+        row = (game.quotes(view, 'act') or game.quotes(view, 'move'))[0]
+        pl.command(game.game, view, row['kind'], row['params'])
+    pl.click('Место')
+    page.wait_for_timeout(9000)
+    page.locator('.ncase-map button').first.click()
+    page.locator('.nc-dock', has_text='Это последнее действие').wait_for()
+    shot(room, 's1_last_walk', full=False)
+    page.locator('.nc-dock button', has_text='Перейти').click()
+    page.get_by_text('Действия кончились').first.wait_for(timeout=20000)
+    shot(room, 's2_stranded')
+    page.get_by_role('button', name='В «Гостиную»').click()
+    page.locator(BOX).wait_for()
+    room.say('Я пока тут, подожду.', wait=False)
+
+
 def volume(page, shots):
     """The slider in the ⚙ menu: dragged by a finger's width, kept while the page redraws the menu, read back from the profile."""
     page.locator('[data-qw-gear]:visible').first.click()
@@ -312,6 +332,10 @@ def play(game):
         return
     first.enter()
     second.enter()
+    if game.args.stranded:
+        stranded(game, first, shot)
+        print('issues', {name: rows for name, rows in issues.items() if rows})
+        return
     if game.args.people:
         issues.update(people(game, first, second, shot, shots))
         print('issues', {name: rows for name, rows in issues.items() if rows})
@@ -360,6 +384,7 @@ def main():
     parser.add_argument('--heroes', default='gardener,maid,investigator', help='everybody else stays with the game and answers')
     parser.add_argument('--newcomer', action='store_true', help='only the way of a newcomer by the buttons under the host\'s words')
     parser.add_argument('--errand', action='store_true', help='only the errand of the window: from its line over the text field to the find')
+    parser.add_argument('--stranded', action='store_true', help='only the last action spent on a walk')
     parser.add_argument('--people', action='store_true', help='only one player speaking to another')
     parser.add_argument('--more', help='one more line in the party of this run')
     parser.add_argument('--to', default='Всем')

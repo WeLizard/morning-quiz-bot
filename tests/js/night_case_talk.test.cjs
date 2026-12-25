@@ -396,7 +396,7 @@ test('the errand of the window stands over the talk, opens in full and leads to 
         if (url.endsWith('/intent')) { intents.push(init.body); return {kind: 'proposal', proposal: {proposal_id: 'prop', selection_id: init.body.selection_id, cost: 1}}; }
     }});
     await settle();
-    assert.match(stepLine(game), /Твоё задание\. В саду лежит шарф\. Чья это вещь\?\s*Открыть/);
+    assert.match(stepLine(game), /Твоё задание, 3 действия\. В саду лежит шарф\. Чья это вещь\?\s*Открыть/);
     await button(game.host, 'Открыть').click(); await settle();
     assert.match(dialog(game).textContent, /Чья это вещь\?[\s\S]*Где: Зимний сад\.[\s\S]*«Где сейчас хозяин\?»[\s\S]*увидишь только ты/);
     await button(dialog(game), 'Осмотреть шарф Зимний сад · 1 ОД до места').click(); await settle();

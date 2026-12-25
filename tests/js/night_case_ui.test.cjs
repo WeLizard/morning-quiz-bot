@@ -655,6 +655,33 @@ test('own words are offered only in a case whose AI host answers this player', a
     assert.equal(await shown({...HOSTED, own_words: false}), false, 'the key of the starter does not work for the others');
 });
 
+test('a player without actions is told why he stays in the room and what he still can do (family test, 2026-12-25)', async () => {
+    const state = view(); state.menu = [{kind: 'choice', label: 'Завершить окно', quote: {kind: 'finish_window', params: {}, selection_id: 'pick-finish', cost: 0}}];
+    state.self.ap = 0; state.public.clock.closes_at = '2026-11-16T16:00:00Z';
+    const fixture = controller(state, url => url.endsWith('/ai') ? HOSTED : undefined, {bootstrap: FREE_BOOT});
+    await settle();
+    const text = fixture.host.textContent;
+    assert.match(text, /Действия кончились[\s\S]*до следующего окна ты остаёшься здесь: оно откроется в \d\d:\d\d/);
+    assert.doesNotMatch(text, /Можно перейти в другое место|Своими словами|Куда пойти/, 'nothing is promised that cannot be done');
+    assert.match(text, /Это не выход из игры/);
+    await byText(fixture.host, 'К находкам').click(); await settle();
+    assert.match(fixture.host.textContent, /Доска дела/);
+    fixture.handle.close();
+});
+
+test('the last action spent on a walk is named before it is spent', async () => {
+    for (const [ap, warns] of [[1, true], [2, false]]) {
+        const state = view(); state.public.locations.push({id: 'hall', name: 'Парадный зал'}); state.self.ap = ap; state.public.clock.closes_at = '2026-11-16T16:00:00Z';
+        state.menu = [{kind: 'choice', label: 'Парадный зал', quote: {kind: 'move', params: {location: 'hall'}, selection_id: 'pick-hall', cost: 1}}];
+        const fixture = controller(state, (url, init) => url.endsWith('/intent') ? {kind: 'proposal', proposal: {proposal_id: 'p', selection_id: 'pick-hall', cost: 1}} : undefined);
+        await settle();
+        await find(fixture.host, node => node.tagName === 'button' && /Парадный зал/.test(node.textContent) && node.events.click).click(); await settle();
+        const dock = find(fixture.host, node => node.className === 'nc-dock').textContent;
+        assert.equal(/Это последнее действие: осмотреться там получится только в следующем окне, в \d\d:\d\d/.test(dock), warns, dock);
+        fixture.handle.close();
+    }
+});
+
 test('own words: the host names what it understood, whatever kind of action it is, or asks to clarify', async () => {
     const quote = (kind, params, cost) => ({kind, params, selection_id: `pick-${kind}`, cost});
     const state = view(); state.public.locations.push({id: 'hall', name: 'Парадный зал'});

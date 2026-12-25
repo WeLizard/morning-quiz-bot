@@ -261,13 +261,19 @@ function open(options) {
     function nextMove() {
         const own = view.self, clock = view.public.clock || {}, ap = Number(own.ap) || 0;
         if (own.status !== 'active' || view.public.final || clock.phase !== 'investigation') return null;
-        if (taskOpen() && taskWay()) return {words: `Твоё задание. ${own.task.text}`, label: 'Открыть', run: () => openSheet('task'), long: true};
+        if (taskOpen() && taskWay()) return {words: `Твоё задание, ${plural(ap, 'действие', 'действия', 'действий')}. ${own.task.text}`, label: 'Открыть', run: () => openSheet('task'), long: true};
         const kept = keptFinds().filter(key => !weighed.has(key));
         if (kept.length) return {words: `Стол не знает ${findsWord(kept.length)}`, label: 'Показать', run: () => showTab('board')};
         if (ap > 0 && !own.finished_window) return {words: `У тебя ${plural(ap, 'действие', 'действия', 'действий')}`, label: 'На «Место»', run: () => showTab('place')};
-        const at = new Date(clock.closes_at || NaN);
-        return {words: Number.isNaN(at.getTime()) ? 'Твои действия кончились' : `Новые действия в ${at.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})}, а говорить можно сейчас`};
+        return {words: opensAt() ? `Новые действия ${opensAt()}, а говорить можно сейчас` : 'Твои действия кончились'};
     }
+    // «в 19:00»: when the next window gives new actions; '' when it is not known.
+    function opensAt() {
+        const at = new Date(view?.public?.clock?.closes_at || NaN);
+        return Number.isNaN(at.getTime()) ? '' : `в ${at.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})}`;
+    }
+    // Walking costs an action too, so a player without actions stays in the room. It looked like a trap (family test, 2026-12-25).
+    const spent = () => view?.self?.status === 'active' && !(Number(view.self.ap) > 0);
     /* The errand of the window (domain/night_case_tasks.py): one own thing to look into, open until its find is known. */
     const taskOpen = () => Boolean(view?.self?.task?.state === 'open' && view.self.status === 'active' && !view.self.finished_window && !view.public.final);
     // The rooms to walk through to get there from here, the last one is the place itself; null when it is behind a closed way.
@@ -579,7 +585,9 @@ function open(options) {
         const split = /^([^:]{2,24}):\s/.exec(proposal.label || '');
         // Own words (screen 20) are confirmed as such: the label names what the host understood, the verb stays plain.
         const verb = proposal.free ? 'Подтвердить' : CONFIRM_VERB[proposal.kind] || (split ? split[1] : 'Подтвердить');
-        return kit.dock({layout: 'row', hint: `${proposal.label || 'Действие'} · ${price}`,
+        const lastWalk = proposal.kind === 'move' && cost > 0 && left - cost <= 0
+            ? ` Это последнее действие: осмотреться там получится только в следующем окне${opensAt() ? `, ${opensAt()}` : ''}.` : '';
+        return kit.dock({layout: 'row', hint: `${proposal.label || 'Действие'} · ${price}${lastWalk ? '.' : ''}${lastWalk}`,
             buttons: [cancel, button(verb, () => confirmProposal().catch(fail), 'primary')]});
     }
     // A stream is read from its end (newest 50); «Раньше» walks to older pages. A refresh reads the end again and keeps the
@@ -1693,14 +1701,19 @@ function open(options) {
         const people = card('people', 'Кто рядом', nearby.length ? String(nearby.length) : '',
             nearby.length ? put(el('ul', 'ncase-people'), ...nearby.map(person)) : p(said('Сейчас ты здесь один.', 'Сейчас ты здесь одна.')));
         if (own.finished_window && !actingAgain()) return [scene, shared, recap(), found, people];
-        const free = hostListens() ? field('Что ты хочешь сделать?', freeText, true) : null;
+        const stuck = spent() && !moves.length && !acts.length && !talks.length;
+        const free = hostListens() && !stuck ? field('Что ты хочешь сделать?', freeText, true) : null;
         free?.input.addEventListener('input', () => { freeText = free.input.value; freeNote = ''; });
         const go = moves.length ? card('door', 'Куда пойти', costLine(moves), put(el('div', 'ncase-map'), ...moves.map(placeTile))) : null;
         return [scene, taskCard(), shared, recap(), found, letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
             archiveEntry(acts.filter(row => row.quote.kind === 'archive_request')),
             talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talkTiles(talks))) : null,
-            acts.length || talks.length ? null : card('lens', 'Действия', '', p('Здесь пока нет доступных действий. Можно перейти в другое место или дождаться следующего окна.')),
+            acts.length || talks.length ? null : stuck ? card('hourglass', 'Действия кончились', '',
+                    p(`Действия этого окна потрачены, а переход тоже стоит действия. Поэтому до следующего окна ты остаёшься здесь: ${opensAt() ? `оно откроется ${opensAt()}` : 'дождись его'}, и можно будет идти дальше.`),
+                    p('Сейчас можно бесплатно говорить за столом и показывать находки.'),
+                    kit.row(...[hosted() ? button('В «Гостиную»', () => showTab('feed')) : null, button('К находкам', () => showTab('board'))].filter(Boolean)))
+                : card('lens', 'Действия', '', p(moves.length ? 'Здесь больше нечего осмотреть. Можно перейти в другое место.' : 'Здесь пока нет доступных действий. Дождись следующего окна.')),
             go,
             ...(free ? freeIntent(free) : [])];
     }
@@ -1733,7 +1746,8 @@ function open(options) {
         try { result = await hearWords(words.trim()); }
         finally {
             asking = false;
-            note(result?.kind !== 'clarification' ? '' : result.code === 'intent_pending' ? 'Ведущий сейчас занят. Попробуй ещё раз через минуту или выбери действие кнопкой. Ничего не потрачено.'
+            note(result?.kind !== 'clarification' ? '' : spent() ? `Действия этого окна кончились, поэтому сделать это сейчас нельзя. Новые будут ${opensAt() || 'в следующем окне'}.`
+                : result.code === 'intent_pending' ? 'Ведущий сейчас занят. Попробуй ещё раз через минуту или выбери действие кнопкой. Ничего не потрачено.'
                 : 'Ведущий не понял. Напиши точнее или выбери одну из доступных кнопок. Ничего не потрачено.');
         }
         if (result?.kind === 'proposal') {
@@ -1831,7 +1845,7 @@ function open(options) {
                 : put(el('div'), p('Действия и переходы закрыты до следующего окна.'),
                     kit.stack(button('Ещё действовать', () => { reopened = windowKey(); render(); }))));
         const finish = choiceList().find(row => row.quote.kind === 'finish_window');
-        return finish ? card('hourglass', 'Окно', '', p(`${said('Сделал', 'Сделала')} всё, что ${said('хотел', 'хотела')}? Заверши окно: когда завершат все, следующее откроется раньше.`), ...keptNote(), kit.stack(actionButton(finish))) : null;
+        return finish ? card('hourglass', 'Окно', '', p(`${said('Сделал', 'Сделала')} всё, что ${said('хотел', 'хотела')}? Заверши окно: когда завершат все, следующее откроется раньше. Это не выход из игры: говорить за столом можно и дальше.`), ...keptNote(), kit.stack(actionButton(finish))) : null;
     }
     // One record in the world's evidence frame (mockup screen 10): proof — found by the game, claim — words, may be false.
     // The item's picture when the pack has it, otherwise a sign on the plate.

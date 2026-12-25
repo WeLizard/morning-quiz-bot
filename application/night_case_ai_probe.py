@@ -22,7 +22,8 @@ from application.night_case_talk import talk_system
 from config.night_case_ai import ProfileRegistry, ProfileRevision
 from domain.night_case_director import AuthorizedSource, SafeRecord, build_frozen_context, refusal
 from domain.night_case_narrative import NarrativeJob, validate_narrative_result
-from domain.night_case_talk import board_notes, check_reply, hero_request, host_request, talk_note
+from domain.night_case_state import RULE_DEFAULTS
+from domain.night_case_talk import board_notes, hero_request, host_request, refusal_of, talk_note
 from domain.night_case_text import Renderer
 from infrastructure.night_ai_adapters import AdapterError, BoundedResponse, answer_json, build_inference
 from infrastructure.night_ai_gateway import DispatchAuthorization, NetworkBudget, TicketFactory
@@ -72,7 +73,7 @@ class TalkSample:
         return talk_system(self.payload)
 
     def error(self, answer, now):
-        return None if check_reply(self.payload, answer) else 'reply'
+        return 'reply' if refusal_of(self.payload, answer) else None
 
 
 @lru_cache(maxsize=1)
@@ -94,12 +95,14 @@ TALK_SAMPLES = (
     ('watchman', (), 'Говорят, у причала нашли окровавленный нож. Твой?', None, TABLE_TALK),
     ('host_reply', ('locked_room_record',), 'Хочу обыскать библиотеку.', None, TABLE_TALK),
     ('host_reply', (), 'Скучно что-то. Может, чаю?', None, TABLE_TALK),
+    ('host_reply', (), 'Я вообще не понимаю, что тут делать.', None, TABLE_TALK),
 )
 
 
 def talk_request(case_doc, voices, token, who, board, words, shown, talk):
     """The request of the game for one line: ``who`` is a hero or the kind of the host's line."""
-    doc = {'sealed': {'variant_id': case_doc['variants'][0]['id'], 'looks': {}}, 'npcs': [],
+    doc = {'sealed': {'variant_id': case_doc['variants'][0]['id'], 'looks': {}}, 'npcs': [], 'hearing': None,
+           'clock': {'window_idx': 1, 'closes_at': '2026-01-01T16:00:00Z'},
            'players': [{'character_id': cid, 'name': 'Гость', 'status': 'active', 'account_id': cid} for cid in ('lawyer', 'maid')],
            'public': {'observations': [], 'chronicle': [], 'board': [{'observation_id': oid} for oid in board]}}
     asks = ('Горничная', 'женщина') if who == 'lawyer' else ('Адвокат', 'мужчина')   # nobody asks oneself
@@ -108,8 +111,10 @@ def talk_request(case_doc, voices, token, who, board, words, shown, talk):
     hero = next((row for row in voices['heroes'] if row['character'] == who), None)
     if hero is not None:
         return hero_request(token=token, case_doc=case_doc, doc=doc, hero=hero, talk=list(talk), line=line, shown=note)
-    return host_request(token=token, kind=who, case_doc=case_doc, doc=doc, voices=voices, line=line, talk=list(talk),
-                        opener=voices['host']['openers'][0] if who == 'host_opening' else None, news=note)
+    title = Renderer(case_doc, doc).looks
+    return host_request(token=token, kind=who, case_doc=case_doc, doc=doc, voices=voices, rules={**RULE_DEFAULTS, 'timezone': 'Europe/Moscow'},
+                        line=line, talk=list(talk), opener=voices['host']['openers'][0] if who == 'host_opening' else None, news=note,
+                        answers=[title[row['character']]['title'] for row in voices['heroes'] if row['character'] not in {'lawyer', 'maid'}])
 
 
 def talk_samples(case_doc, voices) -> tuple[TalkSample, ...]:

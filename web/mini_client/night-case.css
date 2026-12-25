@@ -352,6 +352,9 @@
 .ncase-showing{display:flex;align-items:center;justify-content:center;gap:var(--qw-s-2);margin:0 0 var(--qw-s-2);font-size:var(--qw-fs-small);color:var(--nc-accent-text)}
 .ncase-showing>span:not(.ic){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ncase-showing .ic{--s:20px;flex:none}
+/* What to do now, over the line of whom one speaks to: words on the left, the one button on the right. */
+.ncase-move{display:flex;align-items:center;justify-content:center;gap:var(--qw-s-3);min-height:44px;margin:0 0 var(--qw-btn-gap);font-size:var(--qw-fs-small);line-height:1.3;color:var(--qw-game-muted)}
+.ncase-move>.qw-btn{flex:none}
 /* a line of the talk: the question it answers, the clue it shows, the pause before an answer */
 .ncase-quote{display:block;margin:2px 0 4px;padding-left:8px;border-left:2px solid var(--nc-edge-soft);font-size:var(--qw-fs-small);line-height:1.35;color:var(--qw-game-muted)}
 .ncase-shown{display:flex;align-items:center;gap:6px;margin:2px 0 4px;font-size:var(--qw-fs-small);color:var(--nc-accent-text)}

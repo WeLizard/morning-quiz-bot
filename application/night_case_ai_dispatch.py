@@ -12,6 +12,7 @@ import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import hashlib
+import logging
 import json
 import re
 import time
@@ -32,7 +33,7 @@ from domain.night_case_director import AuthorizedSource, SafeOffer, FrozenContex
 from domain.night_case_narrative import LegalAction
 from domain.night_case_projection import MenuChoice, available_actions
 from domain.night_case_state import PlayerActor, event_scope
-from domain.night_case_talk import check_reply
+from domain.night_case_talk import check_reply, refusal_of
 from infrastructure.night_ai_adapters import (AdapterError, BoundedResponse, build_inference,
     answer_json, build_oauth)
 from infrastructure.night_ai_gateway import (CachedTokenRef, DispatchAuthorization, NetworkBudget,
@@ -77,6 +78,7 @@ story_offer — чем слушатель может заняться дальш
 Верни только JSON с полями: request_token и kind — перепиши из запроса; text — твой рассказ; references — номера r.., на которые ты опираешься; catalog_ids — номера c.., которые ты назвал, или пустой список.'''
 RENDER_TEMPLATE_HASH=hashlib.sha256(RENDER_SYSTEM.encode()).hexdigest()
 EPOCH=datetime(1970,1,1,tzinfo=timezone.utc)
+logger = logging.getLogger(__name__)
 PENDING={'kind':'clarification','code':'intent_pending'}
 TALK_PER_MINUTE=10  # answers one player may ask for; the stories keep their own 4
 WORDS_FIRST=timedelta(seconds=20)  # longer than one request to a model lasts, so the words outlive the one before them
@@ -311,7 +313,7 @@ class NightCaseAIDispatcher:
                 if row.kind==TALK_KIND:
                     if row.template_version!=TALK_TEMPLATE_HASH:raise _Unavailable('stale')
                     # Built when the word is given, then kept with the reply (see reserve): the same bytes to the end.
-                    try:payload=await request_of(s,case=case,doc=state.document(),job=row)
+                    try:payload=await request_of(s,case=case,rules=rules,doc=state.document(),job=row)
                     except ValueError:raise _Unavailable('source_closed') from None
                     system=talk_system(payload);context=None
                 else:
@@ -637,6 +639,16 @@ class NightCaseAIDispatcher:
                 if ctx.source.kind=='intent':
                     result=await self.orchestration._finalize_prepared_in(s,ctx.app,ctx.ai,ctx.actor_id,ctx.locked,ctx.row,parsed)
                 elif self._talks(ctx):
+                    refused=refusal_of(ctx.payload,parsed)
+                    if refused:
+                        # An answer the table cannot be given is the provider's failure: asked once more, like after a lost one.
+                        again=now+timedelta(seconds=1) if attempt.attempt_no==1 and now+timedelta(seconds=13)<=ctx.row.expires_at else None
+                        logger.warning('Night talk %s refused by the rule of %s; %s',ctx.payload['kind'],refused,'asking again' if again else 'authored words stay')
+                        if again is not None:
+                            await self._health(ctx,attempt,outcome)
+                            await self._finish(s,permit,status='failed',error='provider_error',usage=outcome.usage,retry_after=again,
+                                response_hash=hashlib.sha256(outcome.text.encode('utf8')).hexdigest())
+                            return DispatchResult(copy.deepcopy(PENDING),'deferred',again)
                     said=check_reply(ctx.payload,parsed)
                     text,used,acts=said if said is not None else (ctx.row.fallback,(),False)
                     result=self._render_result(await ctx.app.repo.commit_rendering(NightRendering(job_id=ctx.row.job_id,text=text,

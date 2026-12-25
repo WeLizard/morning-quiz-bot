@@ -10,6 +10,7 @@ from sqlalchemy import func, select, update
 from telegram.ext import ApplicationHandlerStop
 
 from application.night_case_nudges import GROUP_KIND, summary_is_current
+from application.night_case_talk import CALL_AFTER, NightTableCaller
 from application.night_group_talk import HEARD_IN_TIME, NOTICES, NightGroupTalk, hear, sent, table_of
 from storage.models import AccountIdentity, NightGameSealed, NightGroupMessage, NightTalkLine, NightTalkTable, NotificationOutbox, RoomTransport, User
 from storage.night_ai_models import NightAIGameControl
@@ -171,6 +172,19 @@ class NightGroupTalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted((w['voice'], w['opens'], w['reply_to']) for w in words), [('host', False, None), ('host', True, None)])
         self.assertEqual(await self.group.tell(), 0)
         self.assertNotIn('PRIVATE_CANARY_', json.dumps(words, ensure_ascii=False))
+
+    async def test_the_group_hears_the_call_to_a_quiet_table(self):
+        self.base.now = self.base.now.replace(hour=9, minute=0)
+        await self.open_hours()
+        await self.worker.run_once()
+        await self.say('Кто-нибудь тут есть?')
+        self.base.now += CALL_AFTER + timedelta(minutes=1)
+        self.assertEqual(await NightTableCaller(self.base.db, lambda session: self.base.service(session), clock=lambda: self.base.now).run_once(), 1)
+        self.answer = {'text': 'Лампа мигнула, а вопрос так и висит.', 'used': []}
+        await self.worker.run_once()
+        await self.group.tell()
+        self.assertEqual([(r.payload['voice'], r.payload['opens'], r.payload['silent'], r.payload['text']) for r in await self.outbox()],
+                         [('host', False, False, self.answer['text'])])
 
     async def test_unasked_words_wait_for_the_morning_and_answers_do_not(self):
         await self.open_hours()

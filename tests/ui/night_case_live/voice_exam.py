@@ -4,7 +4,8 @@
     python tests/ui/night_case_live/voice_exam.py check DIR      # DIR/answers.json: a list of the model's JSON answers
     python tests/ui/night_case_live/voice_exam.py ask PROFILE [--ready MODEL]     # prints that list and the tokens spent
 
---who doctor,cook,host asks only them; without it the whole house answers (one paid request for every row of QUESTIONS).
+--who doctor,cook,host asks only them, --rows 55,58 only these rows of QUESTIONS (from 1); without them the whole house answers
+(one paid request for every row).
 
 ask puts the questions to the model of a saved admin profile, or to a ready model with the key of that profile, through
 the gateway of the game. It runs where the AI host is configured (the environment of the mini app) and spends the
@@ -25,7 +26,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from application.night_case_ai_probe import TABLE_TALK as CHAT, TalkSample, sample_case, sample_voices, talk_request  # noqa: E402
 from application.night_case_talk import HERO_SYSTEM, HOST_SYSTEM  # noqa: E402
-from domain.night_case_talk import check_reply  # noqa: E402
+from domain.night_case_talk import check_reply, talk_note  # noqa: E402
+
+# People who play for the first time: they talk, nobody has shown a find and nobody knows what to do next.
+NEWCOMERS = (talk_note('Адвокат', 'Ну что ж, приступим, пожалуй.'), talk_note('Горничная', 'Это точно не я, говорю сразу!'),
+             talk_note('Горничная', 'Я ночью кого-то видела.'), talk_note('Адвокат', 'Опишите хоть какие-нибудь черты!'))
 
 # who answers, clues on the board, the line, the clue shown, the talk before it
 QUESTIONS = (
@@ -83,12 +88,16 @@ QUESTIONS = (
     ('host_opening', ('locked_room_record',), None, None, CHAT),
     ('host_clue', ('locked_room_record', 'scarf_receipt'), None, 'scarf_receipt', CHAT),
     ('host_remark', ('locked_room_record',), None, None, CHAT),
+    ('host_reply', (), 'Никто из нас не понимает, как тут играть.', None, NEWCOMERS),
+    ('host_opening', (), None, None, NEWCOMERS),
+    ('host_remark', (), None, None, NEWCOMERS),
+    ('host_call', (), None, None, NEWCOMERS),
 )
 
 
-def requests(who=()):
+def requests(who=(), numbers=()):
     return [talk_request(sample_case(), sample_voices(), f'exam_{number}', *row) for number, row in enumerate(QUESTIONS, 1)
-            if not who or row[0] in who or 'host' in who and row[0].startswith('host_')]
+            if (not numbers or number in numbers) and (not who or row[0] in who or 'host' in who and row[0].startswith('host_'))]
 
 
 async def ask(profile_id, ready, asked):
@@ -130,9 +139,10 @@ def main():
     parser.add_argument('action', choices=('build', 'check', 'ask'))
     parser.add_argument('target', help='the folder of the exam; for ask, the id of the profile')
     parser.add_argument('--who', type=lambda text: tuple(text.split(',')), default=(), help='characters and host, by commas')
+    parser.add_argument('--rows', type=lambda text: tuple(map(int, text.split(','))), default=(), help='numbers of QUESTIONS, by commas')
     parser.add_argument('--ready', type=int, help='number of the ready model')
     args = parser.parse_args()
-    rows, folder = requests(args.who), Path(args.target)
+    rows, folder = requests(args.who, args.rows), Path(args.target)
     if not rows:
         parser.error('nobody of --who answers here')
     if args.action == 'ask':

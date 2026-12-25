@@ -4,8 +4,8 @@ The bot does not know the case. It hands over what a player said to the host or 
 line into the party's own talk (``NightCaseTalk.post_talk``) and the answer goes back through the notification outbox
 (``NightGroupTalk``). A message that is not addressed to the game is neither stored nor sent anywhere.
 
-The group hears what the whole table hears: answers to what was asked in the group, the host's opening of new hours and
-the scene of a find laid before everybody. Roles, secrets, whispers and finds a player keeps never come here: the talk
+The group hears what the whole table hears: answers to what was asked in the group, the host's opening of new hours, its
+call to a table that went quiet and the scene of a find laid before everybody. Roles, secrets, whispers and finds a player keeps never come here: the talk
 itself has none of them.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from application.night_case import NightCaseError, historical_aliases
 from application.night_case_nudges import GROUP_KIND, after_quiet_hours
-from application.night_case_talk import LATE, REPLY_WAITS, NightCaseTalk
+from application.night_case_talk import LATE, REPLY_WAITS, NightCaseTalk, stands_alone
 from application.room_group import KIND as GROUP_LINK
 from domain.night_case_delivery_state import normalize_say_text
 from domain.night_case_talk import HOST, MAX_LINE, addressed
@@ -234,7 +234,8 @@ class NightGroupTalk:
                     cast(NightGroupMessage.chat_id, String) == RoomTransport.external_id))
                 .where(NightTalkLine.created_at > now - STILL_NEWS, NightGameSealed.lifecycle == 'running',
                     or_(NightGroupMessage.message_id.is_not(None), and_(NightTalkLine.reply_to.is_(None), or_(
-                        NightRenderJob.frozen_view['opens'].as_boolean(), NightRenderJob.frozen_view['clue'].as_string().is_not(None)))),
+                        NightRenderJob.frozen_view['opens'].as_boolean(), NightRenderJob.frozen_view['calls'].as_boolean(),
+                        NightRenderJob.frozen_view['clue'].as_string().is_not(None)))),
                     ~exists().where(NotificationOutbox.dedupe_key == key))
                 .order_by(NightTalkLine.created_at, NightTalkLine.seq))).all()
             for line, job, rendering, table, room_id, room_title, chat, asked in rows:
@@ -250,7 +251,7 @@ class NightGroupTalk:
                 told += await NotificationQueue.enqueue_in(session, kind=GROUP_KIND, dedupe_key=f'night:{line.game_id}:say:{line.id}',
                     payload={'event': 'say', 'game_id': line.game_id, 'room_id': room_id, 'room_title': (room_title or '')[:80],
                              'voice': voice, 'title': title, 'text': job.fallback if rendering is None else rendering.text,
-                             'silent': asked is not None and not said, 'act': said and 'act' in rendering.catalog_ids,
+                             'silent': asked is not None and not said and not stands_alone(job), 'act': said and 'act' in rendering.catalog_ids,
                              'opens': asked is None and job.frozen_view['opens'], 'window_idx': line.window_idx, 'reply_to': asked,
                              'until': (now + STILL_NEWS if asked is not None else self._morning(now, table) + timedelta(hours=1)).isoformat()},
                     game_id=line.game_id, chat_id=int(chat), user_id=None,

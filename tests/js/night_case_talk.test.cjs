@@ -65,6 +65,35 @@ test('a party with a host opens in the common room: first tab, who answers, a fr
     game.handle.close(); assert.equal(game.intervals.size, 0);
 });
 
+test('the case opens on the newest lines of the talk; a case without the talk opens on its first line', async () => {
+    const opened = async enabled => {
+        let at = 900, frames = [];   // the list of companies was scrolled down
+        const page = {requestAnimationFrame: fn => frames.push(fn), scrollTo: (_x, y) => { at = y; }, document: {documentElement: {scrollHeight: 5000}}};
+        const history = url => url.includes('/history?') ? {items: [{event_id: 'w5', kind: 'window_opened', window_idx: 5, at: '2026-11-16T09:00:00Z', payload: {window_idx: 5}}], next_cursor: null} : undefined;
+        const game = table({enabled, lines: [line('o', 1, {voice: 'host', character_id: null, text: 'Утро.'})], hook: history, options: {page}});
+        for (let i = 0; i < 6; i++) { await settle(); for (const fn of frames.splice(0)) fn(); }
+        game.handle.close();
+        return at;
+    };
+    assert.equal(await opened(true), 5000);
+    assert.equal(await opened(false), 0);
+});
+
+test('a taller dock does not cover the newest line; whoever reads above stays there', async () => {
+    const resized = async from => {
+        let at = 0, frames = [], watch = null;
+        const page = {innerHeight: 800, scrollY: from, requestAnimationFrame: fn => frames.push(fn), scrollTo: (_x, y) => { at = y; }, document: {documentElement: {scrollHeight: 5000}},
+            ResizeObserver: class { constructor(fn) { watch = fn; } observe(node) { node.offsetHeight = 180; } disconnect() {} }};
+        const game = table({options: {page}}); await settle();
+        frames.splice(0); at = null; watch();
+        for (const fn of frames.splice(0)) fn();
+        game.handle.close();
+        return at;
+    };
+    assert.equal(await resized(4200), 5000);
+    assert.equal(await resized(1000), null);
+});
+
 test('the final hearing and a stopped table keep «Место» first: a decision waits there', async () => {
     for (const phase of ['final_hearing', 'frozen']) {
         const data = state(); data.public.clock.phase = phase;
@@ -74,9 +103,52 @@ test('the final hearing and a stopped table keep «Место» first: a decisio
     }
 });
 
-test('the room says how many actions are left', async () => {
-    const game = table(); await settle();
-    assert.match(game.host.textContent, /Слышат все за столом · у тебя 3 действия/);
+test('the room says what this player can do now and leads there: act, show a find, wait for the next window', async () => {
+    let game = table(); await settle();
+    const move = () => find(game.host, node => node.className === 'ncase-move').textContent;
+    assert.match(move(), /У тебя 3 действия\s*На «Место»/);
+    await button(game.host, 'На «Место»').click(); await settle();
+    assert.match(game.host.textContent, /Осмотреть полки/);
+    game.handle.close();
+
+    const data = state();
+    data.self.observations = [{observation_id: 'ash', kind: 'proof', title: 'Пепел', source: {kind: 'action', window_idx: 5, location: 'library'}}];
+    data.menu.push({kind: 'choice', label: 'Опубликовать', quote: {kind: 'pin', params: {observation_id: 'ash'}, selection_id: 'sel-pin', cost: 0}});
+    game = table({data}); await settle();
+    assert.match(move(), /Стол не знает о твоей находке\s*Показать/, 'a find kept in the pocket comes before the actions left');
+    await button(game.host, 'Показать').click(); await settle();
+    assert.match(game.host.textContent, /Твои находки[\s\S]*Пепел/);
+    await button(game.host, 'Гостиная').click(); await settle();
+    assert.match(move(), /У тебя 3 действия/, 'who has looked the finds through has decided: no nagging');
+    game.handle.close();
+
+    const done = state(); done.self.ap = 0; done.public.clock.closes_at = at(59);
+    game = table({data: done}); await settle();
+    assert.match(move(), /Новые действия в \d\d:\d\d, а говорить можно сейчас/);
+    await chip(game.host, 'Сторож').click();
+    assert.match(game.host.textContent, /Сторож ответит при всех/);
+    game.handle.close();
+});
+
+test('an own find in the talk is shown to the table from there', async () => {
+    const data = state();
+    data.self.observations = [{observation_id: 'ash', kind: 'proof', title: 'Пепел', source: {kind: 'action', window_idx: 5, location: 'library'}}];
+    data.menu.push({kind: 'choice', label: 'Опубликовать', quote: {kind: 'pin', params: {observation_id: 'ash'}, selection_id: 'sel-pin', cost: 0}});
+    const game = table({data, hook: url => url.includes('/history?stream=self') ? {items: [{event_id: 'e1', kind: 'observation_granted', window_idx: 5, at: at(10), payload: {observation_id: 'ash'}}], next_cursor: null} : undefined});
+    await settle();
+    const own = find(game.host, node => node.className === 'ncase-own');
+    await find(own, node => node.tagName === 'button' && node.attrs?.['aria-label'] === 'Показать столу: Пепел').click(); await settle();
+    assert.deepEqual(game.calls.filter(call => call.url.endsWith('/intent')).map(call => call.body.selection_id), ['sel-pin']);
+    game.handle.close();
+});
+
+test('in the first windows the box tells that one may ask how to play', async () => {
+    const data = state(); data.public.clock.window_idx = 2;
+    let game = table({data}); await settle();
+    assert.match(box(game.host).placeholder, /как играть\?/);
+    game.handle.close();
+    game = table(); await settle();
+    assert.equal(box(game.host).placeholder, 'Напиши что угодно');
     game.handle.close();
 });
 

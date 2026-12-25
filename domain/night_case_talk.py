@@ -6,9 +6,12 @@ dodge it, the same under every solution, and its words are added only when a nam
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from domain.night_case_text import Renderer, foreign_letters, invented_hours, premise
 
@@ -20,6 +23,7 @@ TALK_LINES = 16          # the last lines a model sees
 BOARD_LINES = 14
 LINE_LIMIT = 320         # one line or one board note inside a request
 MAX_LINE = 500           # what a player may write at once
+LEADS = 6                # things the host may point at in one request
 _WORD = re.compile(r'[^\W\d_]+(?:-[^\W\d_]+)*')
 _FLEETING = re.compile('(?<=[бвгджзклмнпрстфхцчшщ])[еёо](?=[бвгджзклмнпрстфхцчшщ]$)')   # Павел, Павла
 _ENDING = re.compile('[аеиоуыэюяйьмхгв]{0,3}')   # letters of the case endings
@@ -155,6 +159,19 @@ def addressed(text: str, called: dict[str, str], *, opening: bool = True) -> str
     return None
 
 
+# «Как тут играть?», «Что мне делать?», «Не понимаю, куда нажимать»: a word about the game itself, not about the case.
+_FILLER = r'(?:(?:мне|нам|тут|здесь|теперь|дальше|сейчас|вообще|же|надо|нужно|в|это|эту|игру)\s+){0,4}'
+_LOST = re.compile(
+    rf'\bкак\s+{_FILLER}(?:играть|играем|играют|ходить|действовать)\b|\bчто\s+{_FILLER}(?:делать|нажимать|жать)\b|\bкуда\s+{_FILLER}(?:нажимать|жать|тыкать)\b'
+    r'|\bне\s+(?:понимаю|понимаем|понимает|понял|поняла|поняли|понятно|знаю|знаем)\b[^.!?]{0,40}\b(?:игр[аеуы]|играть|делать|правил\w*|нажимать|ходить)\b'
+    r'|\b(?:объясни\w*|расскажи\w*|напомни\w*)\s[^.!?]{0,30}\b(?:правил\w*|играть|делать)\b')
+
+
+def asks_how_to_play(text: str) -> bool:
+    """Somebody at the table is lost: the host answers such a line even when it is said to nobody."""
+    return bool(_LOST.search(_fold(text)))
+
+
 def on_board(doc: dict[str, Any]) -> tuple[str, ...]:
     """Clues the whole table has seen, oldest first."""
     public = doc['public']
@@ -252,17 +269,67 @@ def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None) -> 
     }
 
 
-def host_request(*, token: str, kind: str, case_doc, doc, voices, line, talk, opener=None, news=None) -> dict[str, Any]:
-    """The host sees what the whole table sees, so there is nothing for it to give away."""
+# What the end of the case asks (the screen of the final hearing asks the same: night-case-ui.js FINAL_ASK).
+_FINAL_ASK = {'missing': 'кто вывел и скрывал хозяина'}
+
+
+def how_to_play(case_doc: dict[str, Any], rules: dict[str, Any]) -> list[str]:
+    """The game in a few plain sentences, by the rules of this very party: the host explains from them."""
+    ask = _FINAL_ASK.get(case_doc['meta'].get('crime_type'), 'кто виновен')
+    return [
+        f'Всё идёт к одному вопросу: {ask}. В конце стол ответит на него голосованием.',
+        f"Игра идёт окнами: новое открывается утром и вечером. В каждом у человека дел: {rules['ap_per_window']}. Дело — это перейти в другую комнату, "
+        'осмотреть вещь или расспросить героя. Делают их на вкладке «Место».',
+        'Находку видит только тот, кто нашёл. Остальные узнают о ней, когда он покажет её столу: вкладка «Улики», кнопка «Показать столу». '
+        'Дел это не тратит, показать можно и тогда, когда они кончились.',
+        'Говорить за столом можно сколько угодно, дел это не тратит. Герои, за которых отвечает игра, отвечают прямо здесь.',
+        f"Обвинить можно с окна {rules['first_accusation_window']}. Нужны находки, которые уже показали столу, и согласие большинства.",
+    ]
+
+
+def table_now(case_doc, doc, rules, renderer) -> list[str]:
+    """Where the party stands, as any player sees it. What one of them keeps to himself is not here."""
+    clock, hearing, shown = doc['clock'], doc.get('hearing'), len(on_board(doc))
+    last = clock['window_idx'] >= rules['window_count']
+    closes = clock['closes_at'] and datetime.fromisoformat(clock['closes_at'].replace('Z', '+00:00')).astimezone(ZoneInfo(rules['timezone']))
+    rows = [f"Идёт окно {clock['window_idx']} из {rules['window_count']}."
+            + (f" {'Дело закроется' if last else 'Следующее откроется'} в {closes:%H:%M} по часам живых людей." if closes else ''),
+            f'Находок показали столу: {shown}.' if shown else 'Столу ещё не показали ни одной находки.']
+    if hearing:
+        rows.append(f"Идёт слушание, обвиняют героя: {renderer.looks[hearing['suspect']]['title']}. Каждый решает, поддержать ли обвинение.")
+    elif clock['window_idx'] < rules['first_accusation_window']:
+        rows.append('Обвинять ещё рано.')
+    return rows
+
+
+def leads(case_doc, doc, seed: str) -> list[str]:
+    """Things anybody may look at, with their rooms, that nobody has shown the table yet: a few, others every time.
+
+    Only the plain offers of the rooms, the same for every hero and under every solution; what is found there is not told."""
+    places, shown = {row['id']: row['name'] for row in case_doc['locations']}, set(on_board(doc))
+    rows = []
+    for action in case_doc['actions']:
+        gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
+        if action['kind'] == 'examine' and not action['available_when'] and not action.get('personal_step') and gives and not gives & shown:
+            rows.append((hashlib.sha256(f"{seed}:{action['id']}".encode()).hexdigest(), f"{places[action['location']]}: {action['label']}"))
+    return [text for _, text in sorted(rows)[:LEADS]]
+
+
+def host_request(*, token: str, kind: str, case_doc, doc, voices, rules, line, talk, opener=None, news=None, answers=(), silent=()) -> dict[str, Any]:
+    """The host sees what the whole table sees, so there is nothing for it to give away.
+
+    ``answers`` — titles of the heroes the game speaks for here; ``silent`` — of those whose players have not said a word yet."""
     renderer = Renderer(case_doc, doc)
     scenes = [event['payload'].get('body') for event in doc['public']['chronicle'] if event['kind'] == 'scene']
     players = [renderer.looks[row['character_id']]['title'] for row in doc['players'] if row['status'] in {'active', 'fog'}]
     return {
         'request_token': token, 'kind': kind,
-        'manner': voices['host']['manner'], 'story': _story(case_doc, renderer),
+        'manner': voices['host']['manner'], 'how': how_to_play(case_doc, rules), 'now': table_now(case_doc, doc, rules, renderer),
+        'story': _story(case_doc, renderer),
         'happened': [_short(renderer.text(body['text'])) for body in scenes[-5:] if body],
         'board': board_notes(case_doc, doc, renderer), 'household': household(renderer), 'players': players,
-        'places': [row['name'] for row in case_doc['locations']],
+        'silent': list(silent), 'answers': list(answers),
+        'places': [row['name'] for row in case_doc['locations']], 'leads': leads(case_doc, doc, token),
         'news': news, 'start_from': opener, 'talk': talk, 'line': line,
     }
 
@@ -325,7 +392,13 @@ def _numbers(texts) -> set[str]:
 
 
 def check_reply(payload: dict[str, Any], answer: Any) -> tuple[str, tuple[str, ...], bool] | None:
-    """(text, used facts, asks for an action) or None: the line is not shown and the hero stays silent.
+    """(text, used facts, asks for an action) or None: the line is not shown and the hero stays silent."""
+    return None if refusal_of(payload, answer) else (unicodedata.normalize('NFC', answer['text']).strip(), tuple(dict.fromkeys(answer['used'])),
+        bool(payload['kind'] != 'hero_reply' and answer['wants_action'] and payload['line'] is not None))
+
+
+def refusal_of(payload: dict[str, Any], answer: Any) -> str | None:
+    """Why an answer cannot be shown, or None. The word goes to the log: it names the rule, never what was said.
 
     Refused: a foreign shape, markup, letters of another language, talk about the machine, a confession nobody gave
     the hero, a number or a name that is not in the request. A player would take such a detail for a clue."""
@@ -334,24 +407,30 @@ def check_reply(payload: dict[str, Any], answer: Any) -> tuple[str, tuple[str, .
     if (type(answer) is not dict or set(answer) != fields or answer['request_token'] != payload['request_token']
             or answer['kind'] != payload['kind'] or type(answer['text']) is not str or type(answer['used']) is not list
             or host and type(answer['wants_action']) is not bool):
-        return None
+        return 'shape'
     known = {row['id'] for row in payload.get('you_know', ())}
     admitted = any(item.startswith('x') for item in known)
     if any(type(item) is not str for item in answer['used']) or not set(answer['used']) <= known:
-        return None
+        return 'used'
     text = unicodedata.normalize('NFC', answer['text']).strip()
     if not 1 <= len(text) <= MAX_REPLY or any(unicodedata.category(c) == 'Cc' and c != '\n' for c in text):
-        return None
-    if _MARKUP.search(text) or _speaks_of_machine(payload, text) or not host and not admitted and confesses(text):
-        return None
+        return 'length'
+    if _MARKUP.search(text):
+        return 'markup'
+    if _speaks_of_machine(payload, text):
+        return 'machine'
+    if not host and not admitted and confesses(text):
+        return 'confession'
     asked = list(_said_in({k: v for k, v in payload.items() if k not in {'request_token', 'kind'}}))
-    if foreign_letters(text, asked) or _numbers([text]) - _numbers(asked) or invented_hours(text, asked):
-        return None
+    if foreign_letters(text, asked):
+        return 'letters'
+    if _numbers([text]) - _numbers(asked) or invented_hours(text, asked):
+        return 'number'
     heard = {word for said in asked for word in _WORD.findall(said)}
     lexicon, names = {_stem(word) for word in heard} | _COMMON, [word for word in heard if word[0].isupper()]
     for match in _WORD.finditer(text):
         word = match.group(0)
         if word[0].isupper() and not _SENTENCE.search(text[:match.start()]) and _stem(word) not in lexicon and not any(
                 _case_of(word, name) for name in names):
-            return None
-    return text, tuple(dict.fromkeys(answer['used'])), bool(host and answer['wants_action'] and payload['line'] is not None)
+            return 'name'
+    return None

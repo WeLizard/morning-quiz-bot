@@ -561,6 +561,7 @@ test('screen 7, findings 4, 5 and 7: a finished window closes the place, the fin
     let fixture = controller(state);
     await settle();
     assert.match(fixture.host.textContent, /Найдено здесь.*Пепел в камине/);
+    assert.doesNotMatch(fixture.host.textContent, /Стол пока не знает/, 'nothing is offered to show: no reminder');
     assert.doesNotMatch(fixture.host.textContent, /Старая находка/, 'an earlier window\'s find is in «Улики», not on the place');
     assert.equal(button(fixture.host, 'Осмотреть стол'), undefined, 'a finished window offers no action tiles');
     assert.match(fixture.host.textContent, /Действия и переходы закрыты до следующего окна/);
@@ -576,6 +577,34 @@ test('screen 7, findings 4, 5 and 7: a finished window closes the place, the fin
     assert.match(fixture.host.textContent, /Участие завершено/);
     assert.doesNotMatch(fixture.host.textContent, /Кто рядом|Здесь пока нет доступных действий|Можно перейти|из 3 действий/);
     fixture.handle.close();
+});
+
+test('a find is shown to the table from where it was found, and whoever leaves the window is reminded of it', async () => {
+    const state = view();
+    state.self.account_id = VIEWER; state.self.ap = 0;
+    state.self.observations = [{observation_id: 'ash', kind: 'proof', title: 'Пепел в камине', body: {text: 'Обрывок письма'}, source: {kind: 'action', window_idx: 1, location: 'library'}}];
+    state.menu.push(choice('pin', 'Опубликовать улику', {observation_id: 'ash'}), choice('finish_window', 'Завершить окно'));
+    const fixture = controller(state, url => url.endsWith('/intent') ? {kind: 'proposal', proposal: {proposal_id: 'p1', cost: 0}} : undefined);
+    await settle();
+    assert.match(fixture.host.textContent, /Пепел в камине.*видишь только ты/);
+    assert.match(fixture.host.textContent, /Стол пока не знает о твоей находке.*бесплатно/);
+    const shows = all(fixture.host, node => node.tagName === 'button' && node.attrs?.['aria-label'] === 'Показать столу: Пепел в камине');
+    assert.equal(shows.length, 2, 'on the find and before the end of the window');
+    await shows[0].click(); await settle();
+    const asked = fixture.calls.filter(row => row.url.endsWith('/intent')).map(row => row.body?.selection_id);
+    assert.deepEqual(asked, ['sel-pin-Опубликовать улику']);
+    state.public.board = [{id: 'b1', owner_account_id: VIEWER, kind: 'proof', observation_id: 'ash'}];
+    const dock = find(fixture.host, node => node.className === 'nc-dock');
+    assert.match(dock.textContent, /Показать столу: Пепел в камине · без траты действий/);
+    await button(dock, 'Показать столу').click(); await settle();
+    assert.match(fixture.host.textContent, /Пепел в камине.*видит весь стол/);
+    assert.doesNotMatch(fixture.host.textContent, /Стол пока не знает/);
+    fixture.handle.close();
+    // Showing is a command like any other: it brings a player back into the window, and the page says so beforehand.
+    state.public.board = []; state.self.finished_window = true;
+    const left = controller(state); await settle();
+    assert.match(left.host.textContent, /Ты завершил.*Стол пока не знает о твоей находке.*После этого заверши окно ещё раз/);
+    left.handle.close();
 });
 
 test('publish buttons name the evidence in the sheet, a second publication is one tile and own chat lines are marked', async () => {
@@ -602,8 +631,8 @@ test('publish buttons name the evidence in the sheet, a second publication is on
     await button(fixture.host, 'Закрыть').click(); await settle();
     assert.doesNotMatch(fixture.host.textContent, /Текст записки/, 'the sheet closes');
     await named('Открыть: Черновик').click(); await settle();
-    assert.ok(named('Опубликовать: Черновик'));
-    assert.ok(button(fixture.host, 'Опубликовать'));
+    assert.ok(named('Показать столу: Черновик'));
+    assert.ok(button(fixture.host, 'Показать столу'));
     assert.equal(button(fixture.host, 'Опубликовать улику'), undefined);
     assert.match(fixture.host.textContent, /Оригинала больше нет/);
     await button(fixture.host, 'Закрыть').click(); await settle();
@@ -1643,11 +1672,11 @@ test('screen 9: four tabs, the week, one feed of events and lines in time order,
     assert.equal(find(fixture.host, node => node.className === 'day now').textContent.trim(), '3', 'window 5 is on day 3');
     const track = find(fixture.host, node => String(node.className).includes('ncase-track'));
     assert.equal(track.attrs['aria-label'], 'Окно 5 из 14');
-    const order = ['В зимнем саду найден шарф', 'публикует улику', 'Открылось окно 5 · вечер', 'Ключ оставался изнутри', 'Кто положил ключ', 'Адвокат обвиняет Экономку'];
+    const order = ['В зимнем саду найден шарф', 'показывает улику', 'Открылось окно 5 · вечер', 'Ключ оставался изнутри', 'Кто положил ключ', 'Адвокат обвиняет Экономку'];
     const at = order.map(part => all.indexOf(part));
     assert.ok(at.every(value => value >= 0), JSON.stringify(at));
     assert.deepEqual([...at].sort((a, b) => a - b), at, 'by time, events and lines together');
-    assert.match(all, /Горничная.*Кира.*публикует улику.*Шарф врача/);
+    assert.match(all, /Горничная.*Кира.*показывает улику.*Шарф врача/);
     const mine = find(fixture.host, node => String(node.className).split(' ').includes('mine'));
     assert.match(mine.textContent, /Садовник.*ты.*Кто положил ключ/);
     assert.match(all, /Гостиную видят все за столом · осталось 4 реплики в этом окне/);
@@ -1738,7 +1767,7 @@ test('screen 9: finds one player publishes in one window are one line of the fee
     const pubs = all(fixture.host, node => String(node.className).split(' ').includes('ncase-pub'));
     assert.equal(pubs.length, 2, 'Кира’s three finds are one line, Олег’s one find is its own');
     assert.match(pubs[0].textContent, /Горничная.*Кира.*публикует улики · 3.*«Шарф врача», «Журнал ключей», «Лист обхода»/);
-    assert.match(pubs[1].textContent, /Адвокат.*Олег.*публикует улику.*Журнал ключей/);
+    assert.match(pubs[1].textContent, /Адвокат.*Олег.*показывает улику.*Журнал ключей/);
     fixture.handle.close();
 });
 
@@ -1849,12 +1878,12 @@ test('screen 10: the board as tiles on the left, own finds not yet on it on the 
     assert.match(sheet().textContent, /Утверждение.*Хозяин ушёл по льду.*Версия: Адвокат · Олег · окно 5/);
     await button(fixture.host, 'Закрыть').click(); await settle();
     await tile('Ключ сервисной панели').click(); await settle();
-    const publish = find(fixture.host, node => node.tagName === 'button' && node.attrs?.['aria-label'] === 'Опубликовать: Ключ сервисной панели');
-    assert.match(publish.textContent, /^Опубликовать · 1 ОД$/);
+    const publish = find(fixture.host, node => node.tagName === 'button' && node.attrs?.['aria-label'] === 'Показать столу: Ключ сервисной панели');
+    assert.match(publish.textContent, /^Показать столу · 1 ОД$/);
     await publish.click(); await settle();
     assert.equal(sheet(), undefined, 'the sheet closes so the confirmation in the dock is in view');
     const dock = find(fixture.host, node => node.className === 'nc-dock');
-    assert.match(dock.textContent, /Опубликовать: Ключ сервисной панели · 1 действие из 3/);
+    assert.match(dock.textContent, /Показать столу: Ключ сервисной панели · 1 действие из 3/);
     fixture.handle.close();
 });
 

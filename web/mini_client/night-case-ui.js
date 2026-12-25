@@ -237,6 +237,33 @@ function open(options) {
     const formList = () => arr(view?.menu).filter(row => row.kind === 'form');
     // «Выслушать дворецкого · Дворецкий»: the speaker is appended only when the label does not already name them.
     const mentions = (label, title) => { const stem = text(title).toLowerCase().slice(0, Math.max(4, text(title).length - 2)); return Boolean(stem) && text(label).toLowerCase().includes(stem); };
+    /* A find is seen by its finder alone until it is shown to the table; showing is free, but it cannot be taken back.
+       In the first family party five players of six kept their finds without knowing that (2026-12-25), so the way to the
+       table stands wherever a find is seen. */
+    const onBoard = key => arr(view?.public?.board).some(row => row.observation_id === key);
+    const showRow = key => onBoard(key) ? null : choiceList().find(row => row.quote.kind === 'pin' && row.quote.params.observation_id === key) || null;
+    function showButton(key) {
+        const row = showRow(key), title = observationTitle(key) || 'находка';
+        if (!row) return null;
+        const node = kit.button(`Показать столу${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => Promise.resolve(selectAction(row, `Показать столу: ${title}`)).catch(fail),
+            {kind: 'secondary', compact: true, disabled: outbox.busy});
+        node.setAttribute('aria-label', `Показать столу: ${title}`);
+        return node;
+    }
+    // Finds the table does not know of. Whoever has looked them through in «Улики» has decided: the reminder leaves.
+    const weighed = new Set();
+    const keptFinds = () => arr(view?.self?.observations).map(item => item.observation_id).filter(key => showRow(key));
+    const findsWord = count => count === 1 ? 'о твоей находке' : `о твоих находках: ${count}`;
+    /* What this player can do now, in one line with one button: show a find, act, or wait for the next window. */
+    function nextMove() {
+        const own = view.self, clock = view.public.clock || {}, ap = Number(own.ap) || 0;
+        if (own.status !== 'active' || view.public.final || clock.phase !== 'investigation') return null;
+        const kept = keptFinds().filter(key => !weighed.has(key));
+        if (kept.length) return {words: `Стол не знает ${findsWord(kept.length)}`, label: 'Показать', run: () => showTab('board')};
+        if (ap > 0 && !own.finished_window) return {words: `У тебя ${plural(ap, 'действие', 'действия', 'действий')}`, label: 'На «Место»', run: () => showTab('place')};
+        const at = new Date(clock.closes_at || NaN);
+        return {words: Number.isNaN(at.getTime()) ? 'Твои действия кончились' : `Новые действия в ${at.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})}, а говорить можно сейчас`};
+    }
     const actionButton = (row, label = deed(row)) => button(`${label}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => selectAction(row, label));
     const female = () => view?.self?.role?.gender === 'f';
     const said = (male, fem) => female() ? fem : male;
@@ -255,8 +282,8 @@ function open(options) {
     // Zero-cost bookkeeping needs no «Стоимость: 0 ОД» step: the proposal is confirmed right away.
     const instant = new Set(['seen', 'finish_window', 'story_reply']);
     let info = '';
-    const receipts = {claim: 'Версия опубликована на доске.', accuse: 'Обвинение предъявлено: открыто слушание.', vote: 'Твой голос на слушании записан.',
-        pin: 'Улика опубликована на доске.', finish_window: 'Окно завершено.', archive_request: 'Запрос отправлен. Ответ придёт в следующем окне — в архиве и в «Досье».', seen: 'Отмечено: ты за столом.',
+    const receipts = {claim: 'Версия на доске: её видит весь стол.', accuse: 'Обвинение предъявлено: открыто слушание.', vote: 'Твой голос на слушании записан.',
+        pin: 'Показано: находку видит весь стол, она на доске.', finish_window: 'Окно завершено.', archive_request: 'Запрос отправлен. Ответ придёт в следующем окне — в архиве и в «Досье».', seen: 'Отмечено: ты за столом.',
         ghost_share: 'Воспоминание опубликовано на доске.', ghost_whisper: 'Воспоминание передано лично.', testimony_answer: 'Ответ записан на доске.', ghost_sign: 'Знак явлен всем за столом.',
         testimony_ask: 'Вопрос задан. Ответ «да» или «нет» появится на доске.'};
 
@@ -320,7 +347,13 @@ function open(options) {
         // The last card stays above the dock however tall it is: the reply box grows with the text.
         dockWatch?.disconnect(); dockWatch = null;
         if (dock && root.ResizeObserver) {
-            dockWatch = new root.ResizeObserver(() => { if (dock.offsetHeight) main.style.setProperty('--nc-dock-h', `${Math.max(132, dock.offsetHeight)}px`); chosenInSight(); });
+            dockWatch = new root.ResizeObserver(() => {
+                // The room grows under the page: whoever stood at the newest line of the talk still stands there.
+                const newest = roomOpen() && atEnd();
+                if (dock.offsetHeight) main.style.setProperty('--nc-dock-h', `${Math.max(132, dock.offsetHeight)}px`);
+                if (newest) scrollPage(root.document?.documentElement?.scrollHeight || 0);
+                chosenInSight();
+            });
             dockWatch.observe(dock);
         }
     }
@@ -722,7 +755,8 @@ function open(options) {
         if (!live()) return;
         game = current.game_id || null;
         if (game) await refresh(); else renderRoom();
-        if (live()) scrollPage(0);   // not where the list of companies was scrolled to
+        // Not where the list of companies was scrolled to; «Гостиная» has already gone to its newest lines by itself.
+        if (live() && (tab !== 'feed' || feedToBottom)) scrollPage(0);
     }
     // Pictures of a case pack outside a game (portraits on the root and the case card): verified once per pack, like the game's.
     const artCache = new Map();
@@ -1339,7 +1373,7 @@ function open(options) {
         return card('story', 'Что делать', '', put(el('ol', 'ncase-next'),
             step('Ищи.', 'На вкладке «Место» переходи из комнаты в комнату, осматривай вещи, расспрашивай людей. На одно окно у тебя три действия.'),
             step('Говори.', hosted() ? 'В «Гостиной» сидят все игроки, ведущий и герои дома. Спрашивай и спорь сколько хочешь: действий это не тратит.' : 'В «Гостиной» собираются все игроки. Спрашивай, спорь, договаривайся.'),
-            step('Показывай.', 'Находки видишь только ты. Выложи улику на доску, и её увидит весь стол.'),
+            step('Показывай.', 'Находку видишь только ты, пока не нажмёшь «Показать столу». Это бесплатно, даже если действия кончились.'),
             step('Не спеши.', `Окна открываются утром и вечером, заходи, когда удобно. Через неделю стол ответит на вопрос: «${finalAsk()[0]}»`)));
     }
     function premiseScreen(eyebrow) {
@@ -1521,7 +1555,7 @@ function open(options) {
         const idx = view.public.clock?.window_idx;
         const items = arr(own.observations).filter(item => item.source?.kind === 'action' && item.source?.window_idx === idx && item.source?.location === location?.id);
         if (!items.length) return null;
-        return card('lens', 'Найдено здесь', String(items.length), ...items.map(item => evidenceCard(item, 'Твоя находка · видишь только ты')),
+        return card('lens', 'Найдено здесь', String(items.length), ...items.map(item => evidenceCard(item, onBoard(item.observation_id) ? 'Твоя находка · видит весь стол' : 'Твоя находка · видишь только ты', [showButton(item.observation_id)].filter(Boolean))),
             kit.stack(button('Все находки — в «Уликах»', () => showTab('board'))));
     }
     // Screen 8 «Разговор» (mockup 8): the speaker, the question and the answer, what went to the finds, the next questions.
@@ -1544,7 +1578,8 @@ function open(options) {
             put(el('div', 'nc-msg'), face(npc, 'ncase-face xs'), put(el('div', 'bub ncase-npc-say'), el('span', 'who', heroTitle(npc)),
                 ...told(hostedTalk(), said_ || 'Ответ ещё в пути: он появится здесь и в «Досье».'))),
             ...found.map(item => put(el('span', 'nc-sys'), icon(item.kind === 'claim' ? 'story' : 'lens'),
-                `В твои находки: «${item.title}» — ${item.kind === 'claim' ? 'утверждение' : 'доказательство'}`))));
+                `В твои находки: «${item.title}» — ${item.kind === 'claim' ? 'утверждение' : 'доказательство'}`)),
+            ...found.map(item => showButton(item.observation_id)).filter(Boolean).map(node => kit.row(node))));
         const more = choiceList().filter(row => row.quote.kind === 'talk' && row.npc_character_id === npc);
         const ask = card('talk', 'Расспросить', costLine(more), more.length
             ? put(el('div', `ncase-acts${more.length === 1 ? ' one' : ''}`), ...more.map(row => actTile(row, row.label, {face: npc, full: `${row.label} · ${heroTitle(npc)}`})))
@@ -1705,18 +1740,24 @@ function open(options) {
                 sub: !shared && item.row.quote.cost ? plural(Number(item.row.quote.cost), 'действие', 'действия', 'действий') : ''}))));
         });
     }
+    // Before the window is left: a find kept in the pocket helps nobody, but keeping it is a move of its own.
+    function keptNote(finished = false) {
+        const kept = keptFinds();
+        return kept.length ? [p(`Стол пока не знает ${findsWord(kept.length)}. Показать можно и сейчас, это бесплатно.${finished ? ' После этого заверши окно ещё раз.' : ''}`),   // any command reopens it
+            kit.row(kept.length === 1 ? showButton(kept[0]) : kit.button('Выбрать, что показать', () => showTab('board'), {kind: 'secondary', compact: true}))] : [];
+    }
     // Shown on every tab. Who else has finished stays private: the kernel keeps it out of the public view.
     function windowBar() {
         const own = view.self, pub = view.public, clock = pub.clock || {};
         if (pub.final || view.final_summary || own.status !== 'active' || !['investigation', 'final_hearing'].includes(clock.phase)) return null;
         // The server lets a finished player act again (that action un-finishes the window), so the place says so plainly.
         if (own.finished_window) return panel(said('Ты завершил окно', 'Ты завершила окно'),
-            p('Ждём остальных. Новое окно откроется, когда все завершат своё или выйдет время.'),
+            p('Ждём остальных. Новое окно откроется, когда все завершат своё или выйдет время.'), ...keptNote(true),
             tab !== 'place' ? null : actingAgain() ? p('Действия снова открыты: первое же из них вернёт тебя в окно.')
                 : put(el('div'), p('Действия и переходы закрыты до следующего окна.'),
                     kit.stack(button('Ещё действовать', () => { reopened = windowKey(); render(); }))));
         const finish = choiceList().find(row => row.quote.kind === 'finish_window');
-        return finish ? card('hourglass', 'Окно', '', p(`${said('Сделал', 'Сделала')} всё, что ${said('хотел', 'хотела')}? Заверши окно: когда завершат все, следующее откроется раньше.`), kit.stack(actionButton(finish))) : null;
+        return finish ? card('hourglass', 'Окно', '', p(`${said('Сделал', 'Сделала')} всё, что ${said('хотел', 'хотела')}? Заверши окно: когда завершат все, следующее откроется раньше.`), ...keptNote(), kit.stack(actionButton(finish))) : null;
     }
     // One record in the world's evidence frame (mockup screen 10): proof — found by the game, claim — words, may be false.
     // The item's picture when the pack has it, otherwise a sign on the plate.
@@ -1767,7 +1808,6 @@ function open(options) {
         };
         const windowOf = row => view.public.board_windows?.[row.id];
         const lost = new Set(arr(view.self.personal?.lost_observations));
-        const onBoard = new Set(arr(view.public.board).map(row => row.observation_id).filter(Boolean));
         // A short button in the sheet names the find for screen readers and in the confirmation; it closes the sheet first.
         const publish = (row, short, full) => {
             const node = kit.button(`${short}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => { closeSheet(false); return Promise.resolve(selectAction(row, full)).catch(fail); },
@@ -1779,7 +1819,7 @@ function open(options) {
             const title = item.title || 'улика';
             return choiceList().filter(row => ['pin', 'ghost_share'].includes(row.quote.kind) && row.quote.params.observation_id === item.observation_id)
                 .map(row => row.quote.kind === 'pin'
-                    ? publish(row, onBoard.has(item.observation_id) ? 'Подтвердить от себя' : 'Опубликовать', `${onBoard.has(item.observation_id) ? 'Подтвердить от себя' : 'Опубликовать'}: ${title}`)
+                    ? publish(row, onBoard(item.observation_id) ? 'Подтвердить от себя' : 'Показать столу', `${onBoard(item.observation_id) ? 'Подтвердить от себя' : 'Показать столу'}: ${title}`)
                     : publish(row, row.label, `${row.label}: ${item.title || 'воспоминание'}`));
         };
         const ownWhere = item => {
@@ -1809,12 +1849,13 @@ function open(options) {
                 source: [owners.join('; ') || 'Опубликовано на доске', when].filter(Boolean).join(' · '),
                 state: own && lost.has(own.observation_id) ? 'Оригинала больше нет: от него остался пепел.' : '', actions: own ? ownActions(own) : []};
         });
-        const ownEntries = arr(view.self.observations).filter(item => !onBoard.has(item.observation_id)).map(item => {
+        const ownEntries = arr(view.self.observations).filter(item => !onBoard(item.observation_id)).map(item => {
             const burnt = lost.has(item.observation_id);
             return {key: `mine:${item.observation_id}`, item, line: burnt ? 'пепел' : ownWhere(item), mark: burnt ? null : 'не на доске',
                 source: ownWhere(item), state: burnt ? 'Оригинала больше нет: от него остался пепел. Записанное тобой — всё, что от него осталось.' : '', actions: ownActions(item)};
         });
         const alsoOnBoard = arr(view.self.observations).length - ownEntries.length;
+        keptFinds().forEach(key => weighed.add(key));
         const open = [...publicEntries, ...ownEntries].find(entry => entry.key === sheetKey);
         if (sheetKey && !open) closeSheet(false); // the record left the board or the finds (a new view): no empty sheet
         const claimForm = formList().find(row => row.command_kind === 'claim');
@@ -1825,11 +1866,12 @@ function open(options) {
         left.classList?.add('ncase-left');
         const column = (...children) => put(el('div', 'nc-col'), ...children.flat().filter(Boolean));
         return [column(card('lens', 'Доска дела', publicEntries.length ? plural(publicEntries.length, 'запись', 'записи', 'записей') : '',
-                el('p', 'nc-muted', 'Для обвинения нужны опубликованные доказательства. Слова игроков, версии и показания остаются утверждениями. Нажми на улику, чтобы прочитать её.'),
-                publicEntries.length ? tileGrid(publicEntries) : p('Доска пока пуста. Опубликованная находка появится здесь для всех за столом.')),
+                el('p', 'nc-muted', 'Здесь то, что видит весь стол. Для обвинения нужны доказательства с этой доски. Слова игроков, версии и показания остаются утверждениями. Нажми на улику, чтобы прочитать её.'),
+                publicEntries.length ? tileGrid(publicEntries) : p('Доска пока пуста: столу ещё ничего не показали. Нажми на свою находку и выбери «Показать столу».')),
                 theoriesCard()),
             column(card('papers', 'Твои находки', 'видишь только ты',
-                ownEntries.length ? tileGrid(ownEntries) : p(alsoOnBoard ? 'Всё, что ты нашёл, уже на доске.'.replace('нашёл', said('нашёл', 'нашла')) : 'Пока нет. Находки появляются после осмотров и разговоров; до публикации их не видит никто.'),
+                ownEntries.length ? el('p', 'nc-muted', 'Нажми на находку, чтобы прочитать её и показать столу. Показать ничего не стоит, но забрать назад нельзя.') : null,
+                ownEntries.length ? tileGrid(ownEntries) : p(alsoOnBoard ? 'Всё, что ты нашёл, уже на доске.'.replace('нашёл', said('нашёл', 'нашла')) : 'Пока нет. Находки появляются после осмотров и разговоров. Их не видит никто, пока ты не покажешь их столу.'),
                 ownEntries.length && alsoOnBoard ? el('p', 'nc-muted', `Ещё ${plural(alsoOnBoard, 'твоя находка', 'твои находки', 'твоих находок')} уже на доске.`) : null),
                 revisionsCard(),
                 ...accuseCards(),
@@ -2049,7 +2091,7 @@ function open(options) {
                 const pic = art ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'ncase-pub-sign'), icon(claim ? 'story' : 'lens'));
                 const char = charOfAccount(entry.owner_account_id);
                 return put(el('article', 'ncase-pub'), pic, put(el('div'), char ? heroWho(char) : el('span', 'ncase-who', 'Участник'),
-                    el('span', 'nc-muted', claim ? 'выкладывает версию' : entry.kind === 'proof' ? 'публикует улику' : 'выкладывает показание'),
+                    el('span', 'nc-muted', claim ? 'выкладывает версию' : entry.kind === 'proof' ? 'показывает улику' : 'выкладывает показание'),
                     el('strong', null, claim ? text(entry.text) : obs?.title || 'Улика')));
             }
         }
@@ -2243,7 +2285,7 @@ function open(options) {
     // The own result of a deed stands in the talk too, marked: nobody else at the table sees it.
     function ownLine(item) {
         return put(el('article', 'ncase-own'), el('span', 'nc-eyebrow', 'Видишь только ты'), ...told(item, eventText(item)),
-            item.kind === 'observation_granted' ? kit.row(button('Открыть в «Уликах»', () => showTab('board'))) : null);
+            item.kind === 'observation_granted' ? kit.row(...[showButton(item.payload?.observation_id), kit.button('Открыть в «Уликах»', () => showTab('board'), {kind: 'text', compact: true})].filter(Boolean)) : null);
     }
     function talkTargets() {
         const row = el('div', 'ncase-to qw-fade-x'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Кому говоришь');
@@ -2302,8 +2344,10 @@ function open(options) {
     function roomTop() {
         const toHero = ![EVERYONE, HOST_VOICE].includes(talkTo), proofs = toHero ? arr(view.public.board).filter(row => row.observation_id) : [];
         const reads = toHero ? `${voiceName(talkTo)} ответит при всех` : talkTo === HOST_VOICE ? 'Ведущий ответит при всех'
-            : `Слышат все за столом${view.self.status === 'active' && Number(view.self.ap) > 0 && !view.self.finished_window ? ` · у тебя ${plural(Number(view.self.ap), 'действие', 'действия', 'действий')}` : ''}`;
-        const hint = el('p', 'nc-dock-hint', talkNote || notice || reads);
+            : 'Слышат все за столом';
+        const move = talkNote || notice || toHero ? null : nextMove();
+        const hint = move ? put(el('div', 'ncase-move'), el('span', null, move.words), move.run ? kit.button(move.label, move.run, {kind: 'text', compact: true}) : null)
+            : el('p', 'nc-dock-hint', talkNote || notice || reads);
         if (talkNote || notice) hint.setAttribute('role', 'status');
         const shown = talkShown ? put(el('div', 'ncase-showing'), icon('lens'), el('span', null, `Показываешь: «${observationTitle(talkShown) || 'улика'}»`),
             kit.button('Убрать', () => { talkShown = null; paintTop(); }, {kind: 'text', compact: true}))
@@ -2322,7 +2366,7 @@ function open(options) {
     }
     function roomDock() {
         const name = 'Реплика за столом', input = el('textarea', 'nc-field'), send = button('Сказать', () => speak(), 'primary');
-        input.value = talkDraft; input.rows = 1; input.maxLength = 500; input.placeholder = 'Напиши что угодно'; input.setAttribute('aria-label', name); input.setAttribute('enterkeyhint', 'send');
+        input.value = talkDraft; input.rows = 1; input.maxLength = 500; input.placeholder = Number(view.public.clock?.window_idx) <= 3 ? 'Спроси: как играть?' : 'Напиши что угодно'; input.setAttribute('aria-label', name); input.setAttribute('enterkeyhint', 'send');
         const grow = () => { if (!input.scrollHeight) return; input.style.height = 'auto'; input.style.height = `${Math.min(132, input.scrollHeight + 2)}px`; };
         input.addEventListener('input', () => { talkDraft = input.value; grow(); });
         // A keyboard sends with Enter; a phone keeps Enter for the new line and has the button.
@@ -2608,7 +2652,7 @@ function open(options) {
             ...arr(answered.observation_ids).map(oid => observationOf(oid)).filter(Boolean).map(obs => evidenceCard(obs,
                 `архив${answered.answered_window ? ` · окно ${answered.answered_window}` : ''} · видишь только ты`,
                 choiceList().filter(row => row.quote.kind === 'pin' && row.quote.params.observation_id === obs.observation_id)
-                    .map(row => kit.button('Опубликовать', () => Promise.resolve(selectAction(row, `Опубликовать: ${obs.title || 'копия'}`)).catch(fail), {compact: true, disabled: outbox.busy}))))) : null;
+                    .map(row => kit.button('Показать столу', () => Promise.resolve(selectAction(row, `Показать столу: ${obs.title || 'копия'}`)).catch(fail), {compact: true, disabled: outbox.busy}))))) : null;
         return [hero, put(el('div', 'nc-col'), ask, list), answer ? put(el('div', 'nc-col'), answer) : null].filter(Boolean);
     }
     // Screen 22 «Версии» (mockup 22): the revisions of one paper side by side (own), the table's theories with their published links.
@@ -2679,9 +2723,9 @@ function open(options) {
         return node;
     }
     function rules() {
-        return [...(premiseTold() ? premiseCards() : []), panel('Как идёт дело', p('Четырнадцать окон на семь дней. Окна открывает сервер; заходи в удобное время. На перемещения и действия тратятся очки действий.'),
+        return [firstSteps(), ...(premiseTold() ? premiseCards() : []), panel('Как идёт дело', p('Четырнадцать окон на семь дней. Окна открывает сервер; заходи в удобное время. На перемещения и действия тратятся очки действий.'),
             p(ABSENCE_RULE),
-            p('Личные находки известны только тебе. Публикуй доказательства на доску, сравнивай документы и проверяй показания. Архивные запросы приходят в следующее окно.'),
+            p('Личные находки известны только тебе. Показывай доказательства столу, сравнивай документы и проверяй показания. Архивные запросы приходят в следующее окно.'),
             p('Обвинение обсуждается на слушании. Найти хозяина — ещё не значит доказать, кто его вывел и скрывал. Личная цель указана в твоём досье и засчитывается сервером.'),
             p(`Кого стол отстранил по ошибке, тот остаётся в игре: раз в окно выкладывает воспоминание на доску, передаёт его одному игроку лично или отвечает «да» или «нет» на вопрос. Вопрос выбывшему стоит 1 ОД; его ответ — слова, а не доказательство.`))];
     }

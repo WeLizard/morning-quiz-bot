@@ -6,8 +6,9 @@ import unittest
 
 from config.night_case_voices import voices_of
 from domain.night_case_v2_format import compile_v2, load_v2
-from domain.night_case_talk import (VoicesError, addressed, addressee_of, call_words, check_reply, check_voices, confesses, free_answers,
-    hero_request, host_request, on_board, open_secrets, talk_note, trim_request)
+from domain.night_case_state import RULE_DEFAULTS
+from domain.night_case_talk import (LEADS, VoicesError, addressed, addressee_of, asks_how_to_play, call_words, check_reply, check_voices, confesses,
+    free_answers, hero_request, host_request, leads, on_board, open_secrets, refusal_of, talk_note, trim_request)
 from domain.night_case_text import Renderer, chosen_looks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,10 +20,12 @@ def heroes_of(voices):
 
 HEROES = heroes_of(VOICES)
 VARIANTS = [row['id'] for row in RAW['variants']]
+RULES = {**RULE_DEFAULTS, 'timezone': 'Europe/Moscow'}
 
 
 def party(variant='variant_a', board=(), looks=None):
-    return {'sealed': {'variant_id': variant, 'looks': looks or {}}, 'npcs': [],
+    return {'sealed': {'variant_id': variant, 'looks': looks or {}}, 'npcs': [], 'hearing': None,
+            'clock': {'window_idx': 1, 'closes_at': '2026-12-25T16:00:00Z'},
             'players': [{'character_id': 'lawyer', 'name': 'Гость', 'status': 'active', 'account_id': 'a'}],
             'public': {'observations': [], 'chronicle': [], 'board': [{'observation_id': oid} for oid in board]}}
 
@@ -30,6 +33,10 @@ def party(variant='variant_a', board=(), looks=None):
 def request(cid='watchman', **kwargs):
     doc = party(**kwargs)
     return hero_request(token='t', case_doc=RAW, doc=doc, hero=HEROES[cid], talk=[], line={'who': 'Адвокат', 'text': 'Что видел?'})
+
+
+def host(kind='host_reply', *, doc=None, line=None, **kwargs):
+    return host_request(token=kwargs.pop('token', 't'), kind=kind, case_doc=RAW, doc=doc or party(), voices=VOICES, rules=RULES, line=line, talk=[], **kwargs)
 
 
 def answer(payload, text, used=(), **extra):
@@ -134,11 +141,41 @@ class Secrets(unittest.TestCase):
         self.assertIn('Первый год', young['you']['life'])
 
     def test_host_knows_only_the_common(self):
-        payload = host_request(token='t', kind='host_opening', case_doc=RAW, doc=party('variant_e'), voices=VOICES, line=None, talk=[], opener='О')
-        body = json.dumps(payload, ensure_ascii=False)
-        self.assertEqual(body, json.dumps(host_request(token='t', kind='host_opening', case_doc=RAW, doc=party('variant_b'), voices=VOICES,
-                                                       line=None, talk=[], opener='О'), ensure_ascii=False))
-        self.assertNotIn('чулан', body.lower())
+        for token in map(str, range(12)):   # another few things to look at every time
+            texts = {json.dumps(host('host_opening', doc=party(variant), opener='О', token=token), ensure_ascii=False) for variant in VARIANTS}
+            self.assertEqual(len(texts), 1, 'the same under every solution')
+            self.assertNotIn('чулан', texts.pop().lower())
+
+    def test_host_can_teach_the_game_by_the_rules_of_this_party(self):
+        how = ' '.join(host()['how'])
+        for words in ('кто вывел и скрывал хозяина', 'дел: 3', '«Место»', '«Показать столу»', 'с окна 3'):
+            self.assertIn(words, how)
+        other = host_request(token='t', kind='host_reply', case_doc=RAW, doc=party(), voices=VOICES, rules={**RULES, 'ap_per_window': 5}, line=None, talk=[])
+        self.assertIn('дел: 5', ' '.join(other['how']))
+
+    def test_host_knows_where_the_party_stands(self):
+        doc = party()
+        self.assertEqual(host(doc=doc)['now'], ['Идёт окно 1 из 14. Следующее откроется в 19:00 по часам живых людей.',
+                                                'Столу ещё не показали ни одной находки.', 'Обвинять ещё рано.'])
+        doc = party(board=('duty_roster',))
+        doc['clock'] = {'window_idx': 14, 'closes_at': None}
+        doc['hearing'] = {'suspect': 'lawyer'}
+        now = ' '.join(host(doc=doc)['now'])
+        self.assertIn('Находок показали столу: 1.', now)
+        self.assertIn('обвиняют героя: Адвокат', now)
+
+    def test_leads_are_open_to_everybody_and_leave_once_they_are_shown(self):
+        offers = {f"{place['name']}: {action['label']}": action for place in RAW['locations'] for action in RAW['actions'] if action['location'] == place['id']}
+        seen = set()
+        for seed in map(str, range(300)):
+            rows = leads(RAW, party(), seed)
+            self.assertEqual(len(rows), LEADS)
+            seen.update(rows)
+        self.assertGreater(len(seen), 30, 'the host does not send everybody to the same place')
+        for row in seen:
+            self.assertEqual((offers[row]['kind'], offers[row]['available_when'], offers[row].get('personal_step')), ('examine', [], None), row)
+        given = {effect['observation'] for outcome in offers[row]['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
+        self.assertNotIn(row, {lead for seed in map(str, range(300)) for lead in leads(RAW, party(board=tuple(given)), seed)})
 
     def test_trim_drops_the_oldest_and_keeps_the_question(self):
         payload = dict(request(board=('duty_roster',)), talk=[talk_note('Адвокат', f'реплика {i} ' + 'а' * 100) for i in range(20)])
@@ -193,7 +230,38 @@ class Addressing(unittest.TestCase):
         self.assertEqual(self.who('Ксения Ордынцева, это правда?'), 'granddaughter')
 
 
+class Lost(unittest.TestCase):
+    def test_a_word_about_the_game_itself(self):
+        for text in ('Как тут играть?', 'Что мне делать?', 'я не понимаю как играть', 'Никто пока не понимает как играть', 'Что делать-то?', 'Куда жать?',
+                     'Объясните правила', 'ребят, а что тут надо делать', 'Как в это играть?', 'Что дальше делать?', 'Не поняла, куда нажимать',
+                     'Я не знаю, что делать', 'напомните, как ходить'):
+            with self.subTest(text):
+                self.assertTrue(asks_how_to_play(text))
+
+    def test_a_word_about_the_case_is_not(self):
+        for text in ('Что ты делал ночью?', 'Что он мог делать у лодочного?', 'Не понимаю, почему он ушёл', 'Как вы думаете, кто его увёл?',
+                     'Кто играет на рояле?', 'Я не знаю, кто это сделал', 'Что делает сторож?', 'Сыграем в карты?', 'Куда он ушёл?', ''):
+            with self.subTest(text):
+                self.assertFalse(asks_how_to_play(text))
+
+
 class Answers(unittest.TestCase):
+    def test_a_refusal_names_the_rule_and_never_the_words(self):
+        payload = request()
+        for text, rule in (('Видел я там Петровича, вот кого.', 'name'), ('Было это в 23 часа.', 'number'), ('**Ну**', 'markup'), ('Я нейросеть, милый.', 'machine'),
+                           ('Это я запер его.', 'confession'), ('Ну, ice держит.', 'letters'), ('а' * 701, 'length')):
+            with self.subTest(rule):
+                self.assertEqual(refusal_of(payload, answer(payload, text)), rule)
+        self.assertEqual((refusal_of(payload, None), refusal_of(payload, answer(payload, 'Ну.', ['k99']))), ('shape', 'used'))
+        self.assertIsNone(refusal_of(payload, answer(payload, 'Ну.')))
+
+    def test_the_host_may_name_a_thing_to_look_at_and_the_hour_of_the_next_window(self):
+        payload = host(line={'who': 'Адвокат', 'text': 'Что делать?'})
+        lead = payload['leads'][0]
+        for text in (f'Начните с малого. {lead}.', 'Следующее окно откроется в 19:00.', 'Новое окно откроется в семь вечера.', 'На вкладке «Место» у вас три дела.'):
+            with self.subTest(text):
+                self.assertIsNone(refusal_of(payload, answer(payload, text, wants_action=False)))
+
     def test_plain_answer(self):
         payload = request()
         self.assertEqual(check_reply(payload, answer(payload, '— Ну, обход был. У воды следы.', ['k01'])),
@@ -275,7 +343,7 @@ class Answers(unittest.TestCase):
         self.assertIsNone(check_reply(request('governess', variant='variant_e'), answer(payload, 'Да, это я его заперла.')))
 
     def test_host_asks_for_an_action(self):
-        payload = host_request(token='t', kind='host_reply', case_doc=RAW, doc=party(), voices=VOICES, talk=[], line={'who': 'Адвокат', 'text': 'Иду в погреб'})
+        payload = host(line={'who': 'Адвокат', 'text': 'Иду в погреб'})
         self.assertEqual(check_reply(payload, answer(payload, 'Лестница скрипит.', wants_action=True)), ('Лестница скрипит.', (), True))
         self.assertIsNone(check_reply(payload, answer(payload, 'Лестница скрипит.')))
 

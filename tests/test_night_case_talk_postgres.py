@@ -1,4 +1,5 @@
 """Live talk on a real database: the line, the reply job, the (fake) provider and what the table reads back."""
+from datetime import timedelta
 import json
 import os
 import unittest
@@ -14,7 +15,8 @@ from application.night_case import AvailabilityDecision, CompletedOutage, NightC
 from application.night_case_ai_dispatch import RENDER_TEMPLATE_HASH
 from application.night_case_ai_narration import NightAINarrationWorker
 from application.night_case_director import NightCaseDirectorHook
-from application.night_case_talk import ASKED_ONLY, BURST_WINDOW, HOST_RESTS, REMARK_AFTER, TALK_KIND, NightCaseTalk, TransitionHooks
+from application.night_case_talk import (ASKED_ONLY, BURST_WINDOW, CALL_AFTER, HOST_RESTS, REMARK_AFTER, STEP_IN, STEP_IN_SILENCE, TALK_KIND, NightCaseTalk,
+    NightTableCaller, TransitionHooks)
 from storage.models import NightGameSealed, NightNarratorLimit, NightRenderJob, NightTalkLine, NightTalkTable
 from storage.night_ai_models import NightAIBinding, NightAIGameControl
 from tests import test_night_ai_dispatch_application_postgres as harness
@@ -121,10 +123,18 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.sent()['shown'])
         self.assertEqual((await self.read())['lines'][2]['shown']['id'], 'proof_common')
 
-    async def test_unfit_answer_is_not_shown(self):
+    async def test_unfit_answer_is_asked_for_once_more_and_then_not_shown(self):
         self.answer = {'text': 'Это был Аполлинарий, ровно в 23:15.', 'used': []}
         await self.say('Кто это был?', to=self.hero)
-        await self.worker.run_once()
+        with self.assertLogs('application.night_case_ai_dispatch', 'WARNING') as told:
+            await self.worker.run_once()
+            self.assertEqual((await self.read())['lines'][-1]['state'], 'waits', 'the player still waits for a word')
+            self.base.now += timedelta(seconds=2)
+            await self.worker.run_once()
+        self.assertEqual(len(self.base.backend.payloads), 2)
+        self.assertEqual([('asking again' in row, 'rule of number' in row) for row in told.output], [(True, True), (False, True)])
+        self.assertNotIn('Аполлинарий', ' '.join(told.output))
+        self.assertEqual(await self.worker.run_once(), {}, 'not asked a third time')
         line = (await self.read())['lines'][-1]
         self.assertEqual((line['state'], line['text']), ('silent', 'Герой промолчал.'))
         self.answer = {'text': 'Не скажу.', 'used': []}
@@ -132,8 +142,16 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         await self.worker.run_once()
         self.assertNotIn('промолчал', ' '.join(self.sent()['talk']), 'silence is not something the hero said')
 
+    async def test_a_second_answer_that_fits_is_shown(self):
+        self.answer = {'text': 'Это был Аполлинарий.', 'used': []}
+        await self.say('Кто это был?', to=self.hero)
+        await self.worker.run_once()
+        self.answer = {'text': 'Не разглядел.', 'used': []}
+        self.base.now += timedelta(seconds=2)
+        await self.worker.run_once()
+        self.assertEqual([(line['state'], line['text']) for line in (await self.read())['lines']][1:], [('said', 'Не разглядел.')])
+
     async def test_retry_sends_the_same_bytes_whatever_was_said_meanwhile(self):
-        from datetime import timedelta
         self.base.backend.inference_statuses = [503]
         await self.say('Слышишь меня?', to=self.hero)
         await self.worker.run_once()
@@ -150,7 +168,6 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
                     await s.execute(update(NightTalkLine).where(NightTalkLine.voice == 'hero').values(**change))
 
     async def test_the_host_speaks_after_a_restart_before_anybody_moves(self):
-        from datetime import timedelta
         ended = self.base.now + timedelta(seconds=40)
         outage = CompletedOutage('restart-' + uuid4().hex, self.base.now + timedelta(seconds=10), ended)
         plain = self.base.service
@@ -177,7 +194,6 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((line['state'], line['text']), ('said', self.answer['text']))
 
     async def test_late_answer_leaves_the_authored_words(self):
-        from datetime import timedelta
         await self.say('Ау?', to=self.hero)
         self.base.now += timedelta(minutes=3)
         line = (await self.read())['lines'][-1]
@@ -197,15 +213,86 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.read())['lines'][1]['act'])
 
     async def test_players_talk_freely_and_the_host_steps_in(self):
-        for i in range(REMARK_AFTER - 1):
-            page = await self.say(f'Реплика {i}', who=i % 3)
+        for i in range(STEP_IN - 1):
+            page = await self.say(f'Реплика {i}', who=i % 2)
         self.assertTrue(all(line['voice'] == 'player' and line['to'] == 'all' for line in page['lines']))
+        self.assertFalse(await self.worker.someone_waits())
         page = await self.say('И ещё одна', who=1)
         self.assertEqual(page['lines'][-1]['voice'], 'player', 'nobody asked the host: its word is seen only once it is said')
         await self.worker.run_once()
         self.assertEqual((await self.read())['lines'][-1]['voice'], 'host')
         self.assertEqual((self.sent()['kind'], self.sent()['line']), ('host_remark', None))
         self.assertFalse((await self.read())['lines'][-1]['act'])
+        silent, players = self.sent()['silent'], self.sent()['players']
+        self.assertEqual(len(silent), len(players) - 2, 'the host knows who has not said a word')
+        self.assertTrue(set(silent) < set(players))
+
+    async def test_a_lively_table_is_left_to_itself_for_longer(self):
+        await self.say('Ты тут?', to=self.hero)
+        await self.worker.run_once()
+        for i in range(REMARK_AFTER - 1):
+            await self.say(f'Реплика {i}', who=i % 3)
+        self.assertFalse(await self.worker.someone_waits(), 'a hero has just spoken')
+        await self.say('Восьмая', who=1)
+        self.assertTrue(await self.worker.someone_waits())
+        await self.worker.run_once()
+        self.base.now += STEP_IN_SILENCE
+        for i in range(STEP_IN):
+            self.assertFalse(await self.worker.someone_waits())
+            await self.say(f'Позже {i}', who=i % 3)
+        self.assertTrue(await self.worker.someone_waits(), 'the game has been silent for a while: a few lines are enough')
+
+    async def test_whoever_is_lost_is_answered_at_once_and_even_without_a_model(self):
+        page = await self.say('Никто не понимает, как тут играть')
+        self.assertEqual([(line['voice'], line['to']) for line in page['lines']], [('player', 'all'), ('host', 'all')])
+        await self.worker.run_once()
+        self.assertEqual((self.sent()['kind'], self.sent()['line']['text']), ('host_reply', 'Никто не понимает, как тут играть'))
+        self.assertTrue(self.sent()['how'] and self.sent()['now'])
+        self.base.backend.status = 401
+        await self.say('Ведущий, что мне делать?', who=1)
+        await self.worker.run_once()
+        line = (await self.read())['lines'][-1]
+        self.assertEqual((line['voice'], line['state']), ('host', 'said'))
+        self.assertIn('«Показать столу»', line['text'])
+
+    async def call(self):
+        return await NightTableCaller(self.base.db, lambda session: self.base.service(session), clock=lambda: self.base.now).run_once()
+
+    async def quiet(self, start, end):
+        """The quiet hours of the party: a real table has them at night, a test must not depend on the hour it runs at."""
+        rules = patch('application.night_case_talk.after_quiet_hours', lambda now, doc: now if not start <= now < end else end)
+        rules.start(); self.addCleanup(rules.stop)
+        return rules
+
+    async def test_a_table_gone_quiet_is_called_back_once(self):
+        self.hosting = True
+        await self.quiet(self.base.now - timedelta(days=2), self.base.now - timedelta(days=1))
+        await self.base.next_window(self.game)
+        await self.worker.run_once()
+        await self.say('Кто-нибудь тут есть?')
+        self.assertEqual(await self.call(), 0, 'people have just spoken')
+        self.base.now += CALL_AFTER + timedelta(minutes=1)
+        self.assertEqual(await self.call(), 1)
+        self.answer = {'text': 'Лампа мигнула, а вопрос так и висит.', 'used': []}
+        await self.worker.run_once()
+        self.assertEqual((self.sent()['kind'], self.sent()['line']), ('host_call', None))
+        self.assertEqual((await self.read())['lines'][-1]['text'], self.answer['text'])
+        self.base.now += CALL_AFTER + timedelta(minutes=1)
+        self.assertEqual(await self.call(), 0, 'nobody has answered: the host does not talk to itself')
+        await self.say('Я тут')
+        self.base.now += CALL_AFTER + timedelta(minutes=1)
+        self.assertEqual(await self.call(), 1)
+
+    async def test_nobody_is_called_at_night_nor_when_the_window_is_about_to_close(self):
+        self.hosting = True
+        await self.base.next_window(self.game)
+        await self.say('Ау')
+        self.base.now += CALL_AFTER + timedelta(minutes=1)
+        night = await self.quiet(self.base.now, self.base.now + timedelta(hours=1))
+        self.assertEqual(await self.call(), 0)
+        night.stop()
+        with patch('application.night_case_talk.CALL_LEFT', timedelta(days=3)):
+            self.assertEqual(await self.call(), 0)
 
     async def test_host_makes_a_scene_of_a_clue_laid_on_the_table(self):
         self.hosting = True
@@ -234,7 +321,7 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         async def own():
             async with self.base.db.transaction() as s:
                 return await s.scalar(select(func.count()).select_from(NightRenderJob).where(NightRenderJob.game_id == self.game, NightRenderJob.kind == TALK_KIND))
-        with patch('application.night_case_talk.REMARK_AFTER', 1):
+        with patch('application.night_case_talk.REMARK_AFTER', 1), patch('application.night_case_talk.STEP_IN', 1):
             with patch('application.night_case_talk.REPLIES_PER_DAY', ASKED_ONLY):
                 await self.say('Раз', to='all')
                 self.assertEqual(await own(), 0)

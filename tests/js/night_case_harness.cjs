@@ -78,7 +78,8 @@ function controller(view, requestHook, options = {}) {
     runInNewContext(inviteSource, {kit, encodeURIComponent});
     const zoneApi = shellPrefs(options.Intl || Intl).prefs;
     const menu = {items: [], register(items) { this.items = items; }};
-    const win = {NightCity: {kit, parseLaunch: () => null}, QW: {prefs: zoneApi, configure() {}, menu, nav: options.nav || {push() {}, pop() {}}}, crypto: {randomUUID: () => `request-${++next}`, subtle} };
+    const win = {NightCity: {kit, parseLaunch: () => null}, QW: {prefs: zoneApi, configure() {}, menu, nav: options.nav || {push() {}, pop() {}}}, crypto: {randomUUID: () => `request-${++next}`, subtle},
+        ...options.page};   // what the browser page can do beside that: frames, scrolling, its height
     const host = new Node('div');
     const listeners = new Map();
     const doc = {createElement: make, documentElement: new Node('html'), hidden: false,

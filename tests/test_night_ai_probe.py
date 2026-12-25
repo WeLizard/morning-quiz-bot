@@ -102,9 +102,9 @@ class ProbeTests(unittest.TestCase):
 
     def test_a_good_model_is_accepted_and_the_key_never_comes_back(self):
         result, gateway = self.run_probe(told)
-        self.assertEqual([r['error'] for r in result['samples']], [None] * 7)
+        self.assertEqual([r['error'] for r in result['samples']], [None] * 8)
         self.assertTrue(all(r['text'] and (r['original'] or r['asked']) and r['usage'] for r in result['samples']))
-        self.assertEqual([bool(r['asked']) for r in result['samples']], [False] * 3 + [True] * 4)
+        self.assertEqual([bool(r['asked']) for r in result['samples']], [False] * 3 + [True] * 5)
         systems = [b['messages'][0]['content'] for b in gateway.bodies]
         self.assertEqual(len(set(systems)), 3, 'the story, a hero and the host have their own instructions')
         self.assertEqual(result['model_id'], 'gpt://b1gfolder/deepseek-v4.1-flash')
@@ -115,7 +115,7 @@ class ProbeTests(unittest.TestCase):
 
     def test_a_rejected_answer_is_shown_with_its_reason(self):
         invented, _ = self.run_probe(lambda p: told(p, text='Ночью приехал инспектор Лестрейд.'))
-        self.assertEqual([r['error'] for r in invented['samples']], ['invented'] * 3 + ['reply'] * 4)
+        self.assertEqual([r['error'] for r in invented['samples']], ['invented'] * 3 + ['reply'] * 5)
         self.assertTrue(all('Лестрейд' in r['text'] for r in invented['samples']))
         prose, _ = self.run_probe(lambda p: 'Просто рассказ без JSON.')
         self.assertEqual({r['error'] for r in prose['samples']}, {'not_json'})

@@ -235,19 +235,67 @@ def people(game, first, second, shot, shots):
     first.page.mouse.wheel(0, 60)
     first.page.wait_for_timeout(300)
     assert left() > at, 'the wheel turns it too'
+    strip.evaluate('node => { node.scrollLeft = 0; }')
+    first.page.wait_for_timeout(12000)   # the page reads the case and the talk anew several times
+    assert left() == 0, 'the strip stays where the player has left it'
     first.say('Где ты была вечером?', wait=False)
     first.page.wait_for_timeout(2500)
     assert not first.page.locator('.ncase-thinks').count(), 'no model answers for a person'
     shot(first, 'p3_said')
     second.until(lambda: '→ тебе' in ' '.join(second.lines().values()), 'the words said to this player', timeout=10)
     shot(second, 'p4_heard')
+    volume(second.page, shots)
+    portrait, where = second.page.locator('.nc-msg .ncase-open.xs').last, lambda: second.page.evaluate('scrollY')
+    portrait.scroll_into_view_if_needed()
+    at = where()
+    portrait.click()
+    second.page.locator('.nc-sheet').wait_for()
+    assert 'Садовник' in second.page.locator('.nc-sheet').inner_text()
+    second.pl.click('Закрыть')
+    second.page.wait_for_timeout(500)
+    assert abs(where() - at) < 4, f'the room stays where it was read: {at} -> {where()}'
+    portrait.click()
+    second.page.locator('.nc-sheet').wait_for()
+    shot(second, 'p6_hero', full=False)
+    second.pl.click('Закрыть')
     second.page.get_by_role('button', name='Ответить').click()
     assert second.page.locator('.ncase-to-chip[aria-pressed="true"]').inner_text().startswith('Садовник')
     second.say('На кухне, с поваром.', wait=False)
     first.until(lambda: 'На кухне' in ' '.join(first.lines().values()), 'the answer on the first phone', timeout=10)
     assert not second.page.get_by_role('button', name='Ответить').count(), 'answered'
     shot(first, 'p5_answered')
+    assert game.find_and_pin(game.players[2]), 'no proof to show'
+    clue = first.page.locator('button.ncase-pub, .ncase-pub button').last
+    clue.wait_for(timeout=30000)
+    shot(first, 'p7_published')
+    clue.click()
+    first.page.locator('.nc-sheet .ncase-evi').wait_for()
+    shot(first, 'p8_clue', full=False)
+    first.pl.click('Закрыть')
     return issues
+
+
+def volume(page, shots):
+    """The slider in the ⚙ menu: dragged by a finger's width, kept while the page redraws the menu, read back from the profile."""
+    page.locator('[data-qw-gear]:visible').first.click()
+    slider = page.locator('.qw-menu input[type=range]')
+    slider.wait_for()
+    page.wait_for_timeout(400)
+    box = slider.bounding_box()
+    y = box['y'] + box['height'] / 2
+    page.mouse.move(box['x'] + box['width'] * .2, y)
+    page.mouse.down()
+    page.mouse.move(box['x'] + box['width'] * .5, y, steps=5)
+    page.evaluate('QW.menu.refresh()')   # a fresh view of the game comes while the slider is held
+    page.mouse.move(box['x'] + box['width'] * .8, y, steps=5)
+    with page.expect_response(lambda answer: 'game-preferences' in answer.url and answer.request.method == 'POST') as saved:
+        page.mouse.up()
+    kept = saved.value.json()['game_preferences']['music_volume']
+    assert 70 <= kept <= 90, kept
+    assert page.evaluate('NightCity.kit.music.volume') == kept / 100
+    page.screenshot(path=str(shots / 'p9_volume_390.png'))
+    page.keyboard.press('Escape')
+    print('volume', kept)
 
 
 def play(game):

@@ -317,6 +317,19 @@
 .ncase-report p{margin-top:4px;font-size:var(--qw-fs-body);line-height:1.45}
 .ncase-report.ncase-premise{grid-template-columns:minmax(0,1fr)}
 .ncase-premise p+p{margin-top:8px}
+/* What opens a card: a portrait, a published clue, a title of one. The look stays, the press area is a finger's. */
+:root.nc .ncase-open{appearance:none;box-sizing:border-box;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:inherit;cursor:pointer;border-radius:50%}
+:root.nc .ncase-open:focus-visible{outline:2px solid var(--nc-accent);outline-offset:3px}
+@media(hover:hover){:root.nc .ncase-open:hover{filter:brightness(1.15)}}
+:root.nc .ncase-open.xs{position:relative;width:32px;height:32px}
+.ncase-open.xs::after{content:"";position:absolute;inset:-6px}
+:root.nc .ncase-open.line{display:block;min-height:var(--qw-tap);width:100%;border-radius:8px;text-align:left;text-decoration:underline;text-decoration-color:var(--nc-edge);text-underline-offset:3px}
+.ncase-herocard{display:grid;gap:var(--qw-s-4);padding:var(--qw-s-2) 6px 0}
+.ncase-herocard .ncase-tag+.ncase-seen{margin-left:8px}
+:root.nc .ncase-herocard .ncase-who-head{margin:0 0 calc(-1*var(--qw-s-2))}
+.ncase-pub-list{display:block;font-weight:600;font-size:var(--qw-fs-small);line-height:1.35}
+:root.nc .ncase-open.ncase-pub{display:grid;width:100%;padding:8px 10px;border-radius:12px;border:1px dashed var(--nc-edge-soft);text-align:left}
+.ncase-pub .words{min-width:0}
 .ncase-pub{display:grid;grid-template-columns:52px minmax(0,1fr);gap:var(--qw-s-3);align-items:center;padding:8px 10px;border-radius:12px;border:1px dashed var(--nc-edge-soft)}
 .ncase-pub img{width:52px;height:52px;object-fit:contain;padding:4px;box-sizing:border-box;border-radius:8px;background:var(--nc-surface-2)}
 .ncase-pub .nc-muted{display:block}

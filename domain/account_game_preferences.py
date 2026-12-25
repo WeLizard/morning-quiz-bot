@@ -17,7 +17,7 @@ def parse_game_preferences_patch(value):
                 raise ValueError('game_preferences')
             result[key] = item
         elif key == 'music_volume':
-            if type(item) is not int or not 5 <= item <= 100:
+            if type(item) is not int or not 0 <= item <= 100:
                 raise ValueError('game_preferences')
             result[key] = item
     return result

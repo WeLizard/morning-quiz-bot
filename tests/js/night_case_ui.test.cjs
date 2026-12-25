@@ -1278,6 +1278,28 @@ test('the ⚙ menu has glyphs and switches music through the account preference,
     fixture.handle.close();
 });
 
+test('the volume is moved in the ⚙ menu, heard at once and saved once to the profile value', async () => {
+    let refuse = false;
+    const fixture = controller(view(), (url, init) => { if (!url.startsWith('/api/account/game-preferences')) return undefined;
+        if (refuse) throw Object.assign(new Error('no'), {status: 500});
+        return {account_id: VIEWER, game_preferences: {music: true, ...init.body.game_preferences}}; });
+    let on = true; fixture.kit.musicOn = () => on; fixture.kit.music.volume = 0.15;
+    await settle();
+    const item = () => fixture.menu.items.find(row => row.id === 'night-case-volume'), saved = () => fixture.calls.filter(row => row.url.startsWith('/api/account/game-preferences'));
+    const heard = () => fixture.zoneApi.get().gamePreferences.music_volume;
+    assert.deepEqual([item().range.min, item().range.max, item().range.get()], [0, 100, 15], 'starts from what is heard now');
+    assert.equal(item().hidden(), false); on = false; assert.equal(item().hidden(), true, 'nothing to turn while music is off');
+    for (const value of [20, 45, 70]) { item().range.set(value, false); assert.equal(heard(), value); }
+    assert.equal(saved().length, 0, 'not a request for every step');
+    await item().range.set(70, true); await settle();
+    assert.deepEqual(JSON.parse(JSON.stringify(saved().map(row => row.body.game_preferences))), [{music_volume: 70}]);
+    await item().range.set(0, true); await settle();
+    assert.equal(heard(), 0); assert.equal(item().range.text(0), 'без звука');
+    refuse = true; item().range.set(30, false); await item().range.set(35, true); await settle();
+    assert.equal(heard(), 0, 'refused: back to what is saved');
+    fixture.handle.close();
+});
+
 /* Mockup screens 4–5: the free-seating lobby draws seats as hero portraits and a hero with several characters opens its own pick. */
 function openLobbyFixture() {
     const crypto = require('node:crypto');
@@ -1766,8 +1788,10 @@ test('screen 9: finds one player publishes in one window are one line of the fee
     const all = (node, test) => [...(test(node) ? [node] : []), ...(node.children || []).filter(child => child && child.children).flatMap(child => all(child, test))];
     const pubs = all(fixture.host, node => String(node.className).split(' ').includes('ncase-pub'));
     assert.equal(pubs.length, 2, 'Кира’s three finds are one line, Олег’s one find is its own');
-    assert.match(pubs[0].textContent, /Горничная.*Кира.*публикует улики · 3.*«Шарф врача», «Журнал ключей», «Лист обхода»/);
+    assert.match(pubs[0].textContent, /Горничная.*Кира.*публикует улики · 3.*«Шарф врача»\s+«Журнал ключей»\s+«Лист обхода»/);
     assert.match(pubs[1].textContent, /Адвокат.*Олег.*показывает улику.*Журнал ключей/);
+    await all(pubs[0], node => node.attrs?.['aria-label'] === 'Открыть: Лист обхода')[0].click(); await settle();
+    assert.match(all(fixture.host, node => node.attrs?.role === 'dialog')[0].textContent, /Лист обхода[\s\S]*Обходы/, 'each title opens its own clue, without a host too');
     fixture.handle.close();
 });
 

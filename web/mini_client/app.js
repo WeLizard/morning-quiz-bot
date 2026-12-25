@@ -2201,7 +2201,7 @@
         const volume = el('input');
         volume.name = 'music_volume';
         volume.type = 'number';
-        volume.min = '5'; volume.max = '100'; volume.step = '1';
+        volume.min = '0'; volume.max = '100'; volume.step = '1';
         volume.placeholder = 'По настройкам игры';
         const volumeLabel = el('label', 'Громкость музыки, %', 'field');
         volumeLabel.append(volume);

@@ -452,7 +452,34 @@
     let scrimEl = null;
     let openerEl = null;
 
+    /* A value set by a slider right in the menu ({range: {min, max, step, get, set(value, done), text}}): every move is heard
+       at once, `done` comes when the player lets go. While it is held the menu is not redrawn under the finger. */
+    let rangeHeld = false, redrawLater = false;
+    function rangeNode(item) {
+        const {min = 0, max = 100, step = 1, get, set, text: words = value => String(value)} = item.range;
+        const row = document.createElement('label');
+        row.className = 'qw-menu-item qw-menu-range';
+        row.dataset.qwItem = item.id || '';
+        row.insertAdjacentHTML('beforeend', svg(item.icon));
+        const label = document.createElement('span'), value = document.createElement('span'), input = document.createElement('input');
+        label.className = 'qw-grow'; label.textContent = item.label;
+        value.className = 'qw-value';
+        input.type = 'range'; input.min = String(min); input.max = String(max); input.step = String(step);
+        input.value = String(call(get) ?? min);
+        input.setAttribute('aria-label', item.label);
+        const tell = () => { value.textContent = words(Number(input.value)); input.setAttribute('aria-valuetext', value.textContent); };
+        const release = () => { rangeHeld = false; if (redrawLater) { redrawLater = false; renderMenu(); } };
+        input.addEventListener('pointerdown', () => { rangeHeld = true; });
+        for (const name of ['touchstart', 'touchend']) input.addEventListener(name, event => event.stopPropagation(), {passive: true});   // not a swipe that closes the sheet
+        input.addEventListener('input', () => { tell(); call(() => set?.(Number(input.value), false)); });
+        input.addEventListener('change', () => { tell(); call(() => set?.(Number(input.value), true)); release(); });
+        for (const name of ['pointerup', 'pointercancel', 'blur']) input.addEventListener(name, () => setTimeout(release, 0));
+        tell();
+        row.append(label, value, input);
+        return row;
+    }
     function itemNode(item, onActivate) {
+        if (item.range) return rangeNode(item);
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'qw-menu-item' + (item.danger ? ' qw-danger' : '') + (item.core ? ' qw-core' : '');
@@ -514,6 +541,15 @@
     }
     function renderMenu() {
         if (!menuEl) return;
+        if (rangeHeld) { redrawLater = true; return; }
+        // Drawn anew while open (a fresh view of the game, a switch pressed): the place and the focus stay.
+        const active = menuEl.contains?.(document.activeElement) ? document.activeElement : null, scrolled = menuEl.scrollTop;
+        const focused = active?.closest?.('[data-qw-item]')?.dataset.qwItem;
+        if (focused) queueMicrotask(() => {
+            const row = [...(menuEl?.querySelectorAll('[data-qw-item]') || [])].find(node => node.dataset.qwItem === focused);
+            (row?.querySelector?.('input') || row)?.focus?.({preventScroll: true});
+            if (menuEl) menuEl.scrollTop = scrolled;
+        });
         menuEl.replaceChildren();
         const handle = document.createElement('div');
         handle.className = 'qw-menu-handle';
@@ -552,7 +588,7 @@
     function onMenuKey(event) {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); menu.close(); return; }
         if (event.key !== 'Tab' || !menuEl) return;
-        const focusable = [...menuEl.querySelectorAll('button:not([aria-disabled="true"])')];
+        const focusable = [...menuEl.querySelectorAll('button:not([aria-disabled="true"]),input')];
         if (!focusable.length) return;
         const first = focusable[0], last = focusable[focusable.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -604,6 +640,7 @@
             if (!menuEl) return;
             crumb('menu', 'close');
             document.removeEventListener('keydown', onMenuKey, true);
+            rangeHeld = redrawLater = false;
             scrimEl.remove(); menuEl.remove();
             scrimEl = menuEl = null;
             for (const gear of gears) gear.setAttribute('aria-expanded', 'false');

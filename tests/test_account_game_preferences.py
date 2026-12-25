@@ -22,7 +22,7 @@ def test_sparse_patch_updates_values_and_null_removes_an_override():
     {'music': 1},
     {'animations': 'false'},
     {'sound_effects': None, 'music_volume': True},
-    {'music_volume': 4},
+    {'music_volume': -1},
     {'music_volume': 101},
     {'music_volume': 50.0},
     [],

@@ -427,6 +427,25 @@ function open(options) {
         try { Q.prefs?.applyAccount?.(await request('/api/account/game-preferences', {method: 'POST', body: {account_id: viewer, game_preferences: {music: on}}})); }
         catch { Q.prefs?.applyAccount?.({game_preferences: before}); }
     }
+    // The volume is the same profile value as in «Профиль»: heard while the slider moves, saved when it is let go. An answer
+    // that comes after a newer move is not applied over it.
+    let volumeTurn = 0, volumeKept = null;
+    const volumeNow = () => Math.round((kit.music?.volume ?? 0) * 100);
+    async function setVolume(value, done) {
+        const before = {...(Q.prefs?.get?.().gamePreferences || {})}, turn = ++volumeTurn;
+        if (volumeKept == null) volumeKept = {value: before.music_volume};
+        Q.prefs?.applyAccount?.({game_preferences: {...before, music_volume: value}});
+        if (!done) return;
+        const kept = volumeKept; volumeKept = null;
+        try {
+            const answer = await request('/api/account/game-preferences', {method: 'POST', body: {account_id: viewer, game_preferences: {music_volume: value}}});
+            if (turn === volumeTurn) Q.prefs?.applyAccount?.(answer);
+        } catch {
+            if (turn !== volumeTurn) return;
+            const {music_volume: _, ...rest} = Q.prefs?.get?.().gamePreferences || {};
+            Q.prefs?.applyAccount?.({game_preferences: kept.value == null ? rest : {...rest, music_volume: kept.value}});
+        }
+    }
     async function saveContrast(on) {
         Q.prefs?.setContrast?.(on);
         try { Q.prefs?.applyAccount?.(await request('/api/account/contrast-mode', {method: 'POST', body: {enabled: on}})); }
@@ -438,7 +457,9 @@ function open(options) {
         Q.menu.register([
             {id: 'night-case-rules', label: 'Правила дела', icon: glyph('story'), onSelect: () => showTab('rules')},
             ...(view?.self && !view.lobby && ai?.can_configure ? [{id: 'night-case-narrator', label: 'Ведущий партии', icon: glyph('vial'), onSelect: () => showTab('narrator')}] : []),
-            ...(kit.musicOn ? [{id: 'night-case-music', label: 'Музыка', hint: 'громкость — в профиле', icon: glyph('music'), toggle: () => kit.musicOn(), onSelect: () => saveMusic(!kit.musicOn())}] : []),
+            ...(kit.musicOn ? [{id: 'night-case-music', label: 'Музыка', icon: glyph('music'), toggle: () => kit.musicOn(), onSelect: () => saveMusic(!kit.musicOn())},
+                {id: 'night-case-volume', label: 'Громкость музыки', icon: glyph('music'), hidden: () => !kit.musicOn(),
+                    range: {min: 0, max: 100, step: 1, get: volumeNow, set: setVolume, text: value => value ? `${value} %` : 'без звука'}}] : []),
             ...(Q.prefs?.setContrast ? [{id: 'night-case-contrast', label: 'Контрастный режим', icon: glyph('eye'), toggle: () => Boolean(Q.prefs.get?.().contrast), onSelect: () => saveContrast(!Q.prefs.get?.().contrast)}] : []),
             {id: 'night-case-refresh', label: 'Обновить связь', icon: glyph('repeat'), onSelect: () => refresh()},
             ...(view?.self && choiceList().some(row => row.quote.kind === 'forfeit') ? [{id: 'night-case-leave', label: 'Покинуть дело', hint: 'вернуться в партию будет нельзя', icon: glyph('door'), danger: true, onSelect: () => confirmForfeit()}] : []),
@@ -1536,7 +1557,15 @@ function open(options) {
         return days < 7 ? `${was} ${plural(days, 'день', 'дня', 'дней')} назад` : `${was} давно`;
     }
     const seenLine = char => { const value = seenText(char); return value ? el('span', `ncase-seen${value === 'в сети' ? ' on' : ''}`, value) : null; };
-    const person = row => put(el('li', `ncase-person${row.controller === 'npc' ? ' npc' : ''}`), portraitFrame(row.character_id, face(row.character_id)), el('span', 'nm', heroTitle(row.character_id)), plate(row),
+    // A portrait opens the card of its hero: only what the whole table may know, see heroSheet.
+    function opens(node, key, label, cls = '') {
+        const button_ = put(el('button', `ncase-open ${cls}`.trim()), node); button_.type = 'button';
+        button_.setAttribute('aria-haspopup', 'dialog'); button_.setAttribute('aria-label', label);
+        button_.addEventListener('click', () => openSheet(key));
+        return button_;
+    }
+    const heroOpens = (char, node, cls) => char ? opens(node, `hero:${char}`, `О герое: ${heroTitle(char)}`, cls) : node;
+    const person = row => put(el('li', `ncase-person${row.controller === 'npc' ? ' npc' : ''}`), heroOpens(row.character_id, portraitFrame(row.character_id, face(row.character_id))), el('span', 'nm', heroTitle(row.character_id)), plate(row),
         row.controller === 'npc' ? null : seenLine(row.character_id));
     const pressed = row => proposal?.selection_id && proposal.selection_id === row.quote.selection_id;
     // An action as a tile: the item or the speaker's portrait, else the verb's sign; the confirmation names the full action.
@@ -1816,7 +1845,10 @@ function open(options) {
     }
     // The sheet from below with one record in full (owner decision 2026-12-10: tiles, the full text on tap). Its actions
     // close it first: their confirmation is in the dock, which the sheet would cover.
-    function openSheet(key) { sheetKey = key; Q.nav.push?.({id: 'night-case-sheet', onBack: () => { closeSheet(); return true; }}); render(); }
+    function openSheet(key) {
+        if (sheetKey == null) Q.nav.push?.({id: 'night-case-sheet', onBack: () => { closeSheet(); return true; }});   // from one sheet to another: one step back closes it
+        sheetKey = key; render();
+    }
     function closeSheet(redraw = true) {
         if (sheetKey == null) return;
         sheetKey = null; Q.nav.pop?.('night-case-sheet');
@@ -1845,7 +1877,9 @@ function open(options) {
     const tileGrid = entries => put(el('div', 'ncase-evi-grid'), ...entries.map(evidenceTile));
     // Screen 10 «Улики»: the board of the case (what the table has published, signed «герой · игрок · окно») and the own
     // finds that are not on the board yet, both as tiles; the accusation and a new version below.
-    function board() {
+    const boardKey = row => row.observation_id ? `obs:${row.observation_id}` : `row:${row.id}`;
+    // Every record this player may read, by the key of its sheet: the board of the table and the own finds.
+    function records() {
         const all = [...arr(view.public.observations), ...arr(view.self.observations)], observations = new Map(all.map(item => [item.observation_id, item]));
         const signed = account => {
             const char = charOfAccount(account), seat = arr(view.public.players).find(row => row.account_id === account);
@@ -1876,7 +1910,7 @@ function open(options) {
         // One tile per published observation: a second publisher is a name on it, not a second copy.
         const groups = new Map();
         for (const row of arr(view.public.board)) {
-            const key = row.observation_id ? `obs:${row.observation_id}` : `row:${row.id}`;
+            const key = boardKey(row);
             if (!groups.has(key)) groups.set(key, {row, owners: []});
             const owner = signed(row.owner_account_id);
             if (owner && !groups.get(key).owners.includes(owner)) groups.get(key).owners.push(owner);
@@ -1899,6 +1933,26 @@ function open(options) {
             return {key: `mine:${item.observation_id}`, item, line: burnt ? 'пепел' : ownWhere(item), mark: burnt ? null : 'не на доске',
                 source: ownWhere(item), state: burnt ? 'Оригинала больше нет: от него остался пепел. Записанное тобой — всё, что от него осталось.' : '', actions: ownActions(item)};
         });
+        return {publicEntries, ownEntries};
+    }
+    const recordSheet = open => sheet(open.item.title || 'Улика', evidenceCard(open.item, [open.source, open.state].filter(Boolean).join(' · '), open.actions));
+    // The card of a hero: what everybody at the table may know. The sheet of the own hero sends to «Досье».
+    function heroSheet(char) {
+        const look = lookOf(char), seat = seatOf(char), own = char === view.self.character_id;
+        if (!look && !seat) return [];
+        const who = [text(look?.name), look?.age ? plural(Number(look.age), 'год', 'года', 'лет') : ''].filter(Boolean).join(', '), line = bodyText(look?.public) || text(look?.public);
+        const laid = seat ? records().publicEntries.filter(entry => arr(view.public.board).some(row => boardKey(row) === entry.key && row.owner_account_id === seat.account_id)) : [];
+        const reachable = hosted() && talk.can_write && company().includes(char);
+        return sheet(heroTitle(char), put(el('div', 'ncase-herocard'), put(el('div', 'ncase-me'), portraitFrame(char, face(char, 'ncase-face lg')),
+                put(el('div'), who ? el('strong', null, who) : null, plateFor(char), seenLine(char), removed(char) ? el('span', 'nc-muted', 'Выбыл из дела') : null)),
+            line ? p(line) : null,
+            own ? p('Полное досье, цель и тайна — на вкладке «Досье». Их видишь только ты.') : null,
+            laid.length ? el('p', 'nc-eyebrow ncase-who-head', 'Показано столу') : null, laid.length ? tileGrid(laid) : null,
+            reachable ? kit.stack(kit.button(living(char) ? 'Обратиться' : 'Спросить', () => { channel = 'square'; talkTo = char; talkNote = ''; closeSheet(); room_?.input?.focus?.(); }, {kind: 'primary'})) : null));
+    }
+    // Screen 10 «Улики»: the tiles of the board and of the own finds; the accusation and a new version below.
+    function board() {
+        const {publicEntries, ownEntries} = records();
         const alsoOnBoard = arr(view.self.observations).length - ownEntries.length;
         keptFinds().forEach(key => weighed.add(key));
         const open = [...publicEntries, ...ownEntries].find(entry => entry.key === sheetKey);
@@ -1922,7 +1976,7 @@ function open(options) {
                 ...accuseCards(),
                 claimForm ? card('story', 'Добавить версию', '', draft.input, left) : null,
                 ...testimony(), ...signsSeen()),
-            ...(open ? sheet(open.item.title || 'Улика', evidenceCard(open.item, [open.source, open.state].filter(Boolean).join(' · '), open.actions)) : [])];
+            ...(open ? recordSheet(open) : [])];
     }
     // Questions to removed players: public, answered «да» or «нет»; the answer is a claim, never evidence.
     function testimony() {
@@ -2097,7 +2151,7 @@ function open(options) {
         const where = row.channel === 'whisper' ? 'приватно' : row.channel === 'ghost' ? removedWord().toLowerCase() : '';
         const who = put(el('span', 'ncase-who'), el('span', 'nm', char ? heroTitle(char) : 'Участник'),
             own ? el('span', 'ncase-tag me', 'ты') : seat ? el('span', 'ncase-tag', seatName(seat)) : null, where ? el('span', 'ncase-tag game', where) : null);
-        return put(el('div', `nc-msg${own ? ' mine' : ''}`), own ? null : portraitFrame(char, face(char, 'ncase-face xs')), put(el('div', 'bub'), who, p(row.text)));
+        return put(el('div', `nc-msg${own ? ' mine' : ''}`), own ? null : heroOpens(char, portraitFrame(char, face(char, 'ncase-face xs')), 'xs'), put(el('div', 'bub'), who, p(row.text)));
     }
     const sysLine = (sign, value) => put(el('span', 'nc-sys'), icon(sign), value);
     // What the AI host made of an event (contract §9). It is signed as the host's and never passed off as the authored
@@ -2135,7 +2189,8 @@ function open(options) {
                 const claim = entry.kind === 'claim', obs = claim ? null : boardObservation(entry), art = assets.get(obs?.art?.asset_id);
                 const pic = art ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'ncase-pub-sign'), icon(claim ? 'story' : 'lens'));
                 const char = charOfAccount(entry.owner_account_id);
-                return put(el('article', 'ncase-pub'), pic, put(el('div'), char ? heroWho(char) : el('span', 'ncase-who', 'Участник'),
+                const title = claim ? text(entry.text) || 'версия' : obs?.title || 'Улика';
+                return put(opens(pic, boardKey(entry), `Открыть: ${title}`, 'ncase-pub'), put(el('span', 'words'), char ? heroWho(char) : el('span', 'ncase-who', 'Участник'),
                     el('span', 'nc-muted', claim ? 'выкладывает версию' : entry.kind === 'proof' ? 'показывает улику' : 'выкладывает показание'),
                     el('strong', null, claim ? text(entry.text) : obs?.title || 'Улика')));
             }
@@ -2173,7 +2228,8 @@ function open(options) {
         const pics = entries.slice(0, 4).map(entry => assets.get(boardObservation(entry)?.art?.asset_id)).map(art => art
             ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'ncase-pub-sign'), icon('lens')));
         return put(el('article', 'ncase-pub group'), put(el('span', 'pics'), ...pics), put(el('div'), char ? heroWho(char) : el('span', 'ncase-who', 'Участник'),
-            el('span', 'nc-muted', `публикует улики · ${titles.length}`), el('strong', null, titles.map(title => `«${title}»`).join(', '))));
+            el('span', 'nc-muted', `публикует улики · ${titles.length}`),
+            put(el('span', 'ncase-pub-list'), ...entries.map((entry, i) => opens(`«${titles[i]}»`, boardKey(entry), `Открыть: ${titles[i]}`, 'line')))));
     }
     function feed() {
         const clock = view.public.clock || {}, now = Number(clock.window_idx) || 1;
@@ -2308,11 +2364,12 @@ function open(options) {
         const at = talk.lines.indexOf(line), asked = lineOf(line.reply_to);
         // An answer names its question only when other lines stand between them.
         const quote = asked && talk.lines[at - 1] !== asked ? el('span', 'ncase-quote', `${asked.mine ? 'Тебе' : heroTitle(asked.character_id)}: «${brief(asked.text)}»`) : null;
-        const shown = line.shown ? put(el('span', 'ncase-shown'), icon('lens'), `Показывает: «${text(line.shown.title) || observationTitle(line.shown.id) || 'улика'}»`) : null;
+        const title = line.shown ? text(line.shown.title) || observationTitle(line.shown.id) || 'улика' : '', sign = line.shown ? put(el('span', 'ncase-shown'), icon('lens'), `Показывает: «${title}»`) : null;
+        const shown = sign && onBoard(line.shown.id) ? opens(sign, `obs:${line.shown.id}`, `Открыть: ${title}`, 'line') : sign;
         const words = line.state === 'waits' ? el('p', 'nc-muted ncase-thinks', host ? 'Ведущий отвечает…' : 'Думает…')
             : line.state === 'silent' ? el('p', 'nc-muted ncase-silent', text(line.text)) : p(text(line.text));
         const node = put(el('div', `nc-msg${line.mine ? ' mine' : ''}${host ? ' ncase-host-line' : ''}`),
-            line.mine ? null : host ? put(el('span', 'ncase-face xs blank'), icon('story')) : portraitFrame(char, face(char, 'ncase-face xs')),
+            line.mine ? null : host ? put(el('span', 'ncase-face xs blank'), icon('story')) : heroOpens(char, portraitFrame(char, face(char, 'ncase-face xs')), 'xs'),
             put(el('div', `bub${line.voice === 'player' ? '' : ' ncase-npc-say'}`), who, quote, shown, words, ...talkNext(line), talkOffers(line)));
         node.dataset.line = line.id;
         return node;
@@ -2381,6 +2438,7 @@ function open(options) {
             pickHero, ...(crowd ? lately(heroes) : heroes).map(char => chip(heroTitle(char), !aside && talkTo === char, speakTo(char), face(char, 'ncase-face to'))),
             secret ? chip('Приватно', aside, () => { channel = 'whisper'; recipients = []; render(); }, icon('lock')) : null);
         Q.edgeFade?.(row); Q.dragStrip?.(row);
+        row.addEventListener('scroll', () => { if (row.isConnected) stripAt = row.scrollLeft; }, {passive: true});
         if (room_) room_.targets = row;
         return row;
     }
@@ -2404,15 +2462,22 @@ function open(options) {
         return sheet('С кем поговорить', el('p', 'nc-eyebrow ncase-who-head', 'Игроки'), tiles(people()),
             ...(arr(talk.voices).length ? [el('p', 'nc-eyebrow ncase-who-head', 'Герои, которых ведёт игра'), tiles(arr(talk.voices))] : []));
     }
-    // The strip is drawn anew with every reading: it stays where the player left it, with the chosen one in sight.
+    // The strip is drawn anew with every reading: it stays where the player left it. The chosen one is brought in sight once, when chosen or when
+    // the width changes (a phone is turned, a window is drawn narrower).
+    let stripAt = 0, stripFor = null;
     function paintTop() {
-        if (!room_?.top) return;
-        const at = room_.targets?.scrollLeft || 0;
+        if (!room_?.top || room_.targets?.hasAttribute?.('data-dragging')) return;
         room_.top.replaceChildren(...roomTop());
-        room_.targets.scrollLeft = at; chosenInSight();
+        chosenInSight();
     }
+    root.addEventListener?.('resize', () => chosenInSight(), {signal: controller.signal, passive: true});
     function chosenInSight() {
-        const row = room_?.targets, chip = row && [...row.children].find(node => node.getAttribute?.('aria-pressed') === 'true');
+        if (!room_?.targets) return;
+        room_.targets.scrollLeft = stripAt;
+        const chosen = `${game}:${channel}:${talkTo}:${room_.targets.clientWidth}`;
+        if (stripFor === chosen) return;
+        stripFor = chosen;
+        const row = room_.targets, chip = row && [...row.children].find(node => node.getAttribute?.('aria-pressed') === 'true');
         if (!chip?.getBoundingClientRect) return;
         const edge = 36, strip = row.getBoundingClientRect(), box = chip.getBoundingClientRect();   // the faded edge hides nothing chosen
         if (box.left - edge < strip.left) row.scrollLeft += box.left - edge - strip.left;
@@ -2866,7 +2931,9 @@ function open(options) {
             // «Гостиная» opens on the newest lines, like a messenger; older ones are above.
             root.requestAnimationFrame?.(() => root.scrollTo?.(0, root.document?.documentElement?.scrollHeight || 0));
         }
-        const showing = tab !== 'feed' || !hosted() ? [] : sheetKey === 'talk:show' ? showSheet() : sheetKey === 'talk:who' ? whoSheet() : sheetKey === 'task' ? taskSheet() : [];
+        const onFeed = tab === 'feed' ? sheetKey || '' : '', record = /^(obs|row):/.test(onFeed) ? records().publicEntries.find(entry => entry.key === onFeed) : null;
+        if (/^(obs|row):/.test(onFeed) && !record) closeSheet(false);   // it has left the board
+        const showing = record ? recordSheet(record) : onFeed.startsWith('hero:') ? heroSheet(onFeed.slice(5)) : tab !== 'feed' || !hosted() ? [] : sheetKey === 'talk:show' ? showSheet() : sheetKey === 'talk:who' ? whoSheet() : sheetKey === 'task' ? taskSheet() : [];
         frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar(), ...showing].filter(Boolean),
             over ? caseTitle || 'Дело закрыто' : arr(pub.locations).find(item => item.id === own.location)?.name || 'Усадьба',
             over ? `Дело закрыто · окно ${clock.window_idx || '—'} из 14` : `Окно ${clock.window_idx || '—'} из 14 · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,

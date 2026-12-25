@@ -250,6 +250,33 @@ test('words said to this player are marked and answered in one press', async () 
     game.handle.close();
 });
 
+test('a portrait in the room opens the card of its hero: what everybody may know, and nothing of the dossier', async () => {
+    const data = state();
+    Object.assign(data.public.looks.maid, {name: 'Лиза Хонкала', age: 24, public: {text: 'Роняет подносы.'}});
+    data.self.secrets = [{text: 'МОЯ ТАЙНА'}]; data.self.goal = {body: {text: 'МОЯ ЦЕЛЬ'}};
+    const game = table({data, lines: [line('m', 1, {character_id: 'maid', text: 'Доброе утро'})]}); game.room.people = ['maid']; await settle(); await game.tick();
+    const dialog = () => find(game.host, node => node.attrs?.role === 'dialog');
+    await find(bubble(game.host, 'm'), node => node.attrs?.['aria-label'] === 'О герое: Горничная').click(); await settle();
+    assert.match(dialog().textContent, /Горничная[\s\S]*Лиза Хонкала, 24 года[\s\S]*Кира[\s\S]*Роняет подносы\.[\s\S]*Показано столу[\s\S]*Ключ от будки/);
+    assert.doesNotMatch(dialog().textContent, /МОЯ/);
+    await find(dialog(), node => node.attrs?.['aria-label'] === 'Открыть: Ключ от будки').click(); await settle();
+    assert.match(dialog().textContent, /Ключ от будки[\s\S]*Горничная · Кира/, 'from the card to the clue it has published');
+    await button(game.host, 'Закрыть').click(); await settle();
+    assert.equal(dialog(), undefined, 'one step back to the room');
+    await find(game.host, node => node.attrs?.['aria-label'] === 'О герое: Горничная').click(); await settle();
+    await button(dialog(), 'Обратиться').click(); await settle();
+    assert.equal(chip(game.host, 'Горничная').attrs['aria-pressed'], 'true');
+    game.handle.close();
+});
+
+test('a clue shown in a line opens in full, and one that is not on the board does not', async () => {
+    const game = table({lines: [line('k', 1, {character_id: 'maid', text: 'Гляди', shown: {id: 'key', title: 'Ключ от будки'}}), line('x', 2, {character_id: 'maid', text: 'И это', shown: {id: 'gone', title: 'Нечто'}})]}); await settle();
+    assert.equal(find(bubble(game.host, 'x'), node => node.attrs?.['aria-label'] === 'Открыть: Нечто'), undefined);
+    await find(bubble(game.host, 'k'), node => node.attrs?.['aria-label'] === 'Открыть: Ключ от будки').click(); await settle();
+    assert.match(find(game.host, node => node.attrs?.role === 'dialog').textContent, /Ключ от будки[\s\S]*Доказательство/);
+    game.handle.close();
+});
+
 test('lines read while the player types leave the box and its draft alone', async () => {
     const game = table(); await settle();
     await type(game.host, 'Недописанная мы');
@@ -486,7 +513,7 @@ test('a laid deed is offered only while this player can do it', async () => {
     assert.deepEqual((await shown(data => { data.self.ap = 0; data.menu = data.menu.filter(row => !row.quote); })).h, ['Спросить: Сторож'], 'talk is free');
     assert.deepEqual((await shown(without('move'))).h, ['Осмотреть полки · 1 ОД', 'Спросить: Сторож'], 'no way there from here');
     assert.deepEqual((await shown(data => { data.self.status = 'ghost'; })).h, []);
-    assert.deepEqual(await shown(() => {}, [host('old', 4, {offers: LAID}), host('h', 5, {offers: [LAID[2]]}), line('p', 6, {text: 'Ну, я пошёл'})]), {old: [], h: ['Спросить: Сторож'], p: []}, 'the newest word is the one to answer');
+    assert.deepEqual(await shown(() => {}, [host('old', 4, {offers: LAID}), host('h', 5, {offers: [LAID[2]]}), line('p', 6, {text: 'Ну, я пошёл'})]), {old: [], h: ['Спросить: Сторож'], p: ['']}, 'the newest word (the empty label is the portrait that opens the card of a hero) is the one to answer');
 });
 
 test('somebody else\'s deed is not offered to this player', async () => {

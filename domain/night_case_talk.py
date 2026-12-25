@@ -6,7 +6,6 @@ dodge it, the same under every solution, and its words are added only when a nam
 """
 from __future__ import annotations
 
-import hashlib
 import re
 import unicodedata
 from collections import Counter
@@ -14,6 +13,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from domain.night_case_tasks import check_tasks, on_board, open_deeds, question_of, shuffled
 from domain.night_case_text import Renderer, foreign_letters, invented_hours, premise
 
 SCHEMA = 'night-voices/1'
@@ -98,6 +98,8 @@ def check_voices(doc: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any
         for text in hero['silence']:
             _texts(text, cid + ' silence', 300)
             _need('{' not in text, cid + ' silence is shown as it is written')
+    if 'tasks' in doc:
+        check_tasks(doc['tasks'], case_doc, _need)
     return doc
 
 
@@ -171,13 +173,6 @@ _LOST = re.compile(
 def asks_how_to_play(text: str) -> bool:
     """Somebody at the table is lost: the host answers such a line even when it is said to nobody."""
     return bool(_LOST.search(_fold(text)))
-
-
-def on_board(doc: dict[str, Any]) -> tuple[str, ...]:
-    """Clues the whole table has seen, oldest first."""
-    public = doc['public']
-    ids = [row['observation_id'] for row in public['observations']] + [row['observation_id'] for row in public['board']]
-    return tuple(dict.fromkeys(oid for oid in ids if oid))
 
 
 def _applies(variants, variant) -> bool:
@@ -274,13 +269,15 @@ def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None) -> 
 _FINAL_ASK = {'missing': 'кто вывел и скрывал хозяина'}
 
 
-def how_to_play(case_doc: dict[str, Any], rules: dict[str, Any]) -> list[str]:
+def how_to_play(case_doc: dict[str, Any], rules: dict[str, Any], *, tasks: bool = False) -> list[str]:
     """The game in a few plain sentences, by the rules of this very party: the host explains from them."""
     ask = _FINAL_ASK.get(case_doc['meta'].get('crime_type'), 'кто виновен')
     return [
         f'Всё идёт к одному вопросу: {ask}. В конце стол ответит на него голосованием.',
         f"Игра идёт окнами: новое открывается утром и вечером. В каждом у человека дел: {rules['ap_per_window']}. Дело — это перейти в другую комнату, "
         'осмотреть вещь или расспросить героя. Делают их на вкладке «Место».',
+        *(['В каждом окне у стола один общий вопрос, а у каждого человека своё задание к нему. Задание видит только он сам: '
+           'в личных сообщениях от бота и здесь, над полем для слов. Чужих заданий ты не знаешь.'] if tasks else []),
         'Находку видит только тот, кто нашёл. Остальные узнают о ней, когда он покажет её столу: вкладка «Улики», кнопка «Показать столу». '
         'Дел это не тратит, показать можно и тогда, когда они кончились.',
         'Говорить за столом можно сколько угодно, дел это не тратит. Герои, за которых отвечает игра, отвечают прямо здесь.',
@@ -288,7 +285,7 @@ def how_to_play(case_doc: dict[str, Any], rules: dict[str, Any]) -> list[str]:
     ]
 
 
-def table_now(case_doc, doc, rules, renderer) -> list[str]:
+def table_now(case_doc, doc, rules, renderer, tasks=None) -> list[str]:
     """Where the party stands, as any player sees it. What one of them keeps to himself is not here."""
     clock, hearing, shown = doc['clock'], doc.get('hearing'), len(on_board(doc))
     last = clock['window_idx'] >= rules['window_count']
@@ -296,6 +293,9 @@ def table_now(case_doc, doc, rules, renderer) -> list[str]:
     rows = [f"Идёт окно {clock['window_idx']} из {rules['window_count']}."
             + (f" {'Дело закроется' if last else 'Следующее откроется'} в {closes:%H:%M} по часам живых людей." if closes else ''),
             f'Находок показали столу: {shown}.' if shown else 'Столу ещё не показали ни одной находки.']
+    question = question_of(case_doc, doc, tasks)
+    if question:
+        rows.append(f'Вопрос этого окна для всего стола: «{question}»')
     if hearing:
         rows.append(f"Идёт слушание, обвиняют героя: {renderer.looks[hearing['suspect']]['title']}. Каждый решает, поддержать ли обвинение.")
     elif clock['window_idx'] < rules['first_accusation_window']:
@@ -303,26 +303,9 @@ def table_now(case_doc, doc, rules, renderer) -> list[str]:
     return rows
 
 
-def open_deeds(case_doc, doc) -> list[dict[str, Any]]:
-    """Things anybody may look at that nobody has shown the table yet: ``action``, its room and what may be found by it.
-
-    Only the plain offers of the rooms, the same for every hero and under every solution; what is found there is not told."""
-    places, shown = {row['id']: row['name'] for row in case_doc['locations']}, set(on_board(doc))
-    rows = []
-    for action in case_doc['actions']:
-        gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
-        if action['kind'] == 'examine' and not action['available_when'] and not action.get('personal_step') and gives and not gives & shown:
-            rows.append({'action': action['id'], 'label': action['label'], 'location': action['location'], 'place': places[action['location']], 'gives': gives})
-    return rows
-
-
-def _shuffled(rows, seed: str, key) -> list:
-    return sorted(rows, key=lambda row: hashlib.sha256(f'{seed}:{key(row)}'.encode()).hexdigest())
-
-
 def leads(case_doc, doc, seed: str) -> list[str]:
     """A few of the open deeds with their rooms, others every time."""
-    return [f"{row['place']}: {row['label']}" for row in _shuffled(open_deeds(case_doc, doc), seed, lambda row: row['action'])[:LEADS]]
+    return [f"{row['place']}: {row['label']}" for row in shuffled(open_deeds(case_doc, doc), seed, lambda row: row['action'])[:LEADS]]
 
 
 def deal_offers(case_doc, doc, seed: str, *, heroes=(), dealt=()) -> list[dict[str, str]]:
@@ -331,11 +314,11 @@ def deal_offers(case_doc, doc, seed: str, *, heroes=(), dealt=()) -> list[dict[s
     One of the deeds is in the room where most of the heroes begin: many can play it on the spot, without a walk."""
     homes = Counter(row['home'] for row in case_doc['characters'])
     common = max(sorted(homes), key=homes.get)
-    deeds = sorted(_shuffled(open_deeds(case_doc, doc), seed, lambda row: row['action']), key=lambda row: row['action'] in dealt)
+    deeds = sorted(shuffled(open_deeds(case_doc, doc), seed, lambda row: row['action']), key=lambda row: row['action'] in dealt)
     here, away = ([row for row in deeds if (row['location'] == common) is near] for near in (True, False))
     laid = here[:1] + away[:1]
     laid += [row for row in away if row['location'] not in {taken['location'] for taken in laid}][:2 - len(laid)]
-    asked = sorted(_shuffled(heroes, seed, str), key=lambda who: who in dealt)[:1]
+    asked = sorted(shuffled(heroes, seed, str), key=lambda who: who in dealt)[:1]
     return [{'action': row['action']} for row in laid] + [{'hero': who} for who in asked]
 
 
@@ -364,7 +347,8 @@ def host_request(*, token: str, kind: str, case_doc, doc, voices, rules, line, t
     players = [renderer.looks[row['character_id']]['title'] for row in doc['players'] if row['status'] in {'active', 'fog'}]
     return {
         'request_token': token, 'kind': kind,
-        'manner': voices['host']['manner'], 'how': how_to_play(case_doc, rules), 'now': table_now(case_doc, doc, rules, renderer),
+        'manner': voices['host']['manner'], 'how': how_to_play(case_doc, rules, tasks=bool(voices.get('tasks'))),
+        'now': table_now(case_doc, doc, rules, renderer, voices.get('tasks')),
         'story': _story(case_doc, renderer),
         'happened': [_short(renderer.text(body['text'])) for body in scenes[-5:] if body],
         'board': board_notes(case_doc, doc, renderer), 'household': household(renderer), 'players': players,

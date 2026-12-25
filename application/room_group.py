@@ -17,10 +17,11 @@ from sqlalchemy import and_, delete, or_, select
 
 from application import room_limits
 from application.rooms import RoomApplicationService, night_case_table_summary
-from storage.models import Game, NightGameSealed, Room, RoomInvite, RoomTransport
+from storage.models import Game, GamePlayer, NightGameSealed, Room, RoomInvite, RoomMembership, RoomTransport
 
 KIND = 'telegram_group'
 COMPANIES_SHOWN = 6                 # buttons under «which company»
+PARTIES_SHOWN = 3                   # running cases of one player under «you are in the game already»
 CALL_SECONDS = 24 * 60 * 60         # the seat button in the group: a day, like the invitation of the app
 CALL_USES = 20                      # more than a full table: somebody opens it twice from another account
 
@@ -35,7 +36,8 @@ class GroupLinkRefused(LookupError):
 
 @dataclass(frozen=True)
 class Company:
-    """A company as a group may see it. ``case``: 'lobby', 'running' or None; the seats are of a lobby; ``chat_id``: its group."""
+    """A company as a group may see it. ``case``: 'lobby', 'running' or None; the seats are of a lobby, the window of a running
+    case; ``chat_id``: its group."""
     id: str
     title: str
     owner_account_id: object
@@ -43,11 +45,20 @@ class Company:
     seated: int = 0
     needs_from: int = 0
     chat_id: int | None = None
+    game_id: str | None = None
+    window: int = 0
+    windows: int = 0
+
+    @property
+    def waits(self) -> bool:
+        """Nobody plays, and at the table sits at most the one who gathers it: such a company does not hold a group."""
+        return self.case != 'running' and self.seated <= 1
 
 
 def _companies():
     """Standalone rooms with the case they are gathering or playing now; that case first, then the newest."""
-    return (select(Room, NightGameSealed.lifecycle, NightGameSealed.lobby, RoomTransport.external_id)
+    return (select(Room, NightGameSealed.lifecycle, NightGameSealed.lobby, RoomTransport.external_id, NightGameSealed.game_id,
+                   NightGameSealed.kernel['clock']['window_idx'].as_integer(), NightGameSealed.rules['window_count'].as_integer())
             .outerjoin(RoomTransport, and_(RoomTransport.room_id == Room.id, RoomTransport.kind == KIND))
             .outerjoin(Game, and_(Game.room_id == Room.id, Game.mode == 'night_case', Game.is_current.is_(True)))
             .outerjoin(NightGameSealed, and_(NightGameSealed.game_id == Game.id,
@@ -56,16 +67,31 @@ def _companies():
             .order_by(NightGameSealed.game_id.is_(None), Game.created_at.desc(), Room.created_at.desc(), Room.id))
 
 
-def _company(room, lifecycle, lobby, chat) -> Company:
+def _company(room, lifecycle, lobby, chat, game_id, window, windows) -> Company:
     table = night_case_table_summary(lobby) if lifecycle == 'lobby' and lobby else {}
     return Company(room.id, room.title, room.owner_account_id, lifecycle, table.get('seated', 0), table.get('needs_from', 0),
-                   None if chat is None else int(chat))
+                   None if chat is None else int(chat), game_id, (window or 0) if lifecycle == 'running' else 0, windows or 0)
 
 
 async def own_companies(session, account_id) -> list[Company]:
     """The companies this account owns, the ones with a case under way first."""
     rows = await session.execute(_companies().where(Room.owner_account_id == account_id).limit(COMPANIES_SHOWN))
     return [_company(*row) for row in rows]
+
+
+async def running_parties(session, account_id) -> list[Company]:
+    """The companies in whose running case this account sits at the table, the newest case first."""
+    from application.night_case import historical_aliases
+    seated = select(GamePlayer.game_id).where(GamePlayer.status != 'departed',
+                                              GamePlayer.account_id.in_(await historical_aliases(session, account_id)))
+    rows = await session.execute(_companies().where(NightGameSealed.lifecycle == 'running', NightGameSealed.game_id.in_(seated)).limit(PARTIES_SHOWN))
+    return [_company(*row) for row in rows]
+
+
+async def belongs(session, account_id, room_id: str) -> bool:
+    """Is this account a member of the company?"""
+    return await session.scalar(select(RoomMembership.status).where(
+        RoomMembership.room_id == room_id, RoomMembership.account_id == account_id)) == 'active'
 
 
 async def company_of(session, room_id: str) -> Company | None:
@@ -100,7 +126,8 @@ async def link_group(session, *, account_id, chat_id: int, chat_title: str, code
                      sender_is_admin: bool) -> Room:
     """Link the group to the company the invite code names. Only the company's owner may do it.
 
-    A group already serving another company is relinked only by that company's owner or a group admin.
+    A group already serving another company is relinked only by that company's owner or a group admin; a table nobody
+    has come to (``Company.waits``) gives way to a case that is running.
     The caller must COMMIT when it catches ``GroupLinkRefused`` after a wrong code: the failure is counted
     in the same ledger as codes typed in the app (``room_limits``), so the command cannot be used to guess.
     """
@@ -138,7 +165,8 @@ async def _link(session, room: Room, *, account_id, chat_id: int, chat_title: st
     if room.owner_account_id != account_id:
         raise GroupLinkRefused(f'Связать группу может только хозяин компании «{room.title}».')
     current = await group_room(session, chat_id)
-    if current is not None and current.id != room.id and current.owner_account_id != account_id and not sender_is_admin:
+    if (current is not None and current.id != room.id and current.owner_account_id != account_id and not sender_is_admin
+            and not ((await company_of(session, current.id)).waits and (await company_of(session, room.id)).case == 'running')):
         raise GroupLinkRefused(f'Группа уже получает сводки компании «{current.title}». '
                                'Перепривязать её может админ группы или хозяин той компании.')
     await session.execute(delete(RoomTransport).where(RoomTransport.kind == KIND, or_(

@@ -27,6 +27,7 @@ from domain.address import effective_address_form, parse_address_form
 from domain.night_case_engine import LATE_LAST_WINDOW, Transition, extend_window, free_heroes, open_counts, seat_late, start, start_open, step
 from domain.night_case_seats import late_accounts
 from domain.night_case_text import chosen_looks, looks_of, public_look
+from domain.night_case_tasks import task_of
 from domain.night_case_projection import CommandIntent, available_actions, project, quote_action
 from domain.night_case_state import (KernelState, PlayerActor, SystemActor, RulesSnapshot,
     decode_state, encode_state, engine_build_for, event_scope, parse_command, rules_snapshot)
@@ -34,6 +35,7 @@ from domain.frozen_json import freeze, thaw
 from application import night_art
 from application.night_case_director import talk_question
 from application.night_case_nudges import enqueue_case_nudges
+from config.night_case_voices import voices_of
 from domain.night_case_v2_format import CompiledCase, compile_v2, load_v2
 from domain.night_case_narrative import (ActionContext, ActionProposal, confirm_action, propose_action)
 from storage.admin_actions import operation_fence
@@ -945,7 +947,7 @@ class NightCaseApplicationService:
         # Private Telegram nudges: public facts only, deduped, delivered by the bot (MQB-012 stage 11).
         await enqueue_case_nudges(self.session,game=locked.game,case_doc=case.readonly(),rules_doc=rules.document(),
             before=before,after=doc,messages=transition.messages,events=transition.events,actor_key=actor_key,now=now,
-            dossier=lambda account:_projection(case,rules,state,account)['self'])
+            dossier=lambda account:_projection(case,rules,state,account)['self'],chapters=(voices_of(case) or {}).get('tasks'))
         if lifecycle=='finished':
             # An hour after the end the host asks each player how it was (application/night_case_survey.py).
             from application.night_case_survey import enqueue_surveys
@@ -1219,6 +1221,8 @@ class NightCaseApplicationService:
             view['self'].pop('receipts',None); opening=raw['premise']
             # The window in which this player came in: their first screens are shown then, not only in window 1.
             view['self']['joined_window']=late_accounts(state.document()).get(str(original),1)
+            # The errand of this window (domain/night_case_tasks.py): theirs alone, None when there is nothing to send them for.
+            view['self']['task']=task_of(case.readonly(),state.document(),(voices_of(case) or {}).get('tasks'),str(original)) if player['status'] in {'active','fog'} else None
             # «в сети / был недавно» beside each hero: when the player last had the case open, to the minute.
             seen=await self._presence_of(game_id)
             for row in view['public'].get('players',[]):

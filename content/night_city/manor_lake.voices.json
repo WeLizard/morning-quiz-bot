@@ -964,5 +964,79 @@
         "Следователь смотрит не мигая. Кажется, вопросы здесь задаёте не вы. Попробуй ещё раз."
       ]
     }
+  ],
+  "tasks": [
+    {
+      "question": "Как хозяин вышел из запертой библиотеки?",
+      "deeds": [
+        {"action": "inspect_locked_room_record", "text": "Дверь заперли изнутри, а комната пуста. С этой двери всё и началось. Что она помнит о той ночи?"},
+        {"action": "inspect_passage_key_spec", "text": "На доске в зале висит запасной ключ. От чего он? Дверь в библиотеку открывали не им."},
+        {"action": "inspect_passage_plan", "text": "Одна книга в библиотеке стоит не так, как остальные. Кто её брал и зачем?"},
+        {"action": "inspect_key_ledger", "about": ["housekeeper"], "text": "Служебные ключи в доме выдают под запись. Чьи имена стоят в этой книге?"},
+        {"action": "inspect_duty_roster", "about": ["watchman"], "text": "Ночью усадьбу обходят по листу. Где был тот, кто обходил дом, пока остальные спали?"},
+        {"action": "inspect_daughter_alibi", "about": ["daughter"], "text": "Часы в зале и часовые листы: говорят ли они одно и то же? Сверь, пока никто не подвёл стрелки."},
+        {"action": "inspect_undeveloped_plate", "about": ["photographer"], "text": "Фотограф снимает всё подряд. А вдруг в кадр попало то, чего никто не заметил?"},
+        {"action": "read_maid_testimony", "about": ["maid"], "text": "На кухне шепчутся и замолкают, стоит кому-то войти. Подойди тихо и послушай."}
+      ]
+    },
+    {
+      "question": "Где сейчас хозяин?",
+      "deeds": [
+        {"action": "inspect_meal_order", "about": ["cook", "housekeeper"], "text": "На кухне один прибор лишний. Для кого его поставили?"},
+        {"action": "read_cook_testimony", "about": ["cook"], "text": "Повар с утра не в духе и ворчит под нос. Послушай, что там за беда."},
+        {"action": "inspect_meal_receipt", "about": ["housekeeper"], "text": "В этом доме расписываются даже за порцию еды. Поищи такую расписку: чья на ней рука?"},
+        {"action": "inspect_scarf_receipt", "about": ["doctor"], "text": "В зимнем саду кто-то оставил тёмный шарф. Чья это вещь и как она сюда попала?"},
+        {"action": "read_claim_scarf_is_owner", "about": ["doctor"], "text": "О шарфе в зимнем саду уже пошли толки. Послушай, чьим его считают, и реши, верить ли."},
+        {"action": "read_claim_owner_crossed_lake", "text": "Говорят, хозяин ушёл по льду. В такую-то метель? Послушай, на чём это держится."},
+        {"action": "read_claim_light_proves_owner", "about": ["photographer"], "text": "Про свет в башне рассказывают разное. Послушай, кто что видел, и реши, можно ли этому верить."},
+        {"action": "inspect_owner_letter", "text": "В библиотеке лежит письмо, и на нём нет имени. Кому оно и почему осталось здесь?"}
+      ]
+    },
+    {
+      "question": "Кто и зачем трогал бумаги хозяина?",
+      "deeds": [
+        {"action": "inspect_draft_copy", "about": ["lawyer"], "text": "Завещание в доме есть, но это черновик. Прочитай копию: всё ли в ней на своём месте?"},
+        {"action": "inspect_official_will_copy", "about": ["lawyer"], "text": "На папке в библиотеке написано «официальное». Загляни внутрь: так ли это?"},
+        {"action": "read_official_will_claim", "about": ["lawyer"], "text": "Из-за одной папки в библиотеке спорят. Послушай обе стороны: кому этот спор выгоден?"},
+        {"action": "inspect_will_register_copy", "text": "Завещания записывают в реестр, и выписка из него лежит в зале. Что там значится на самом деле?"},
+        {"action": "inspect_lawyer_receipt", "about": ["lawyer"], "text": "Адвокат за что-то расписался. Посмотри, за что, и запомни эту подпись."},
+        {"action": "inspect_lawyer_seal", "about": ["lawyer"], "text": "Печатью адвоката закрывают важные бумаги. Запомни её оттиск: вдруг он встретится ещё раз."},
+        {"action": "inspect_daughter_rights_copy", "about": ["daughter"], "text": "Кому отойдёт дом, если хозяин не вернётся? В библиотеке лежит бумага о праве. Прочитай её."},
+        {"action": "inspect_owner_hand_sample", "about": ["owner"], "text": "Хозяин помечал дела в календаре. Запомни его руку: пригодится, когда заспорят о бумагах."},
+        {"action": "inspect_regimen_sample", "about": ["owner"], "text": "День хозяина был расписан по часам. Сам ли он так решил? Загляни в бумаги режима."},
+        {"action": "inspect_regimen_control", "about": ["housekeeper"], "text": "Экономка записывает каждую покупку. Прочитай её список и присмотрись к руке."},
+        {"action": "inspect_regimen_inquiry_card", "about": ["doctor"], "text": "На столе врача лежат бумаги. Загляни, пока никто не смотрит: чем врач занят на самом деле?"}
+      ]
+    },
+    {
+      "question": "Какие письма прячут в этом доме?",
+      "deeds": [
+        {"action": "inspect_anonymous_invitation", "about": ["investigator"], "text": "Кто-то звал сюда гостя письмом без подписи. Перечитай его: кому понадобился чужой человек в доме?"},
+        {"action": "inspect_invitation_order_copy", "text": "Переписчику заказали работу, а копия заказа осталась в зале. Что велели напечатать?"},
+        {"action": "inspect_typewriter", "text": "В зале стоит пишущая машинка. Напечатай пробу: у каждой машинки свой почерк."},
+        {"action": "inspect_knitting_carbon", "about": ["companion"], "text": "Корзинка с вязанием стоит в зимнем саду без присмотра. Есть ли в ней что-то, кроме клубков?"},
+        {"action": "inspect_intrigue_authorship_card", "about": ["companion"], "text": "Компаньонка всегда рядом и всё слышит. Понаблюдай, чем она занята, когда думает, что одна."},
+        {"action": "inspect_correspondence_opened", "about": ["butler"], "text": "Кто-то вскрыл конверты в зале. Присмотрись к ним: кому были письма и кто успел раньше?"},
+        {"action": "inspect_postbook", "about": ["butler"], "text": "Вся почта дома проходит через один журнал. Полистай: кто кому пишет?"},
+        {"action": "inspect_letter_salver", "about": ["butler"], "text": "Письма в зале кладут на поднос. Осмотри его: даже пустой поднос кое-что помнит."},
+        {"action": "read_butler_testimony", "about": ["butler"], "text": "О дворецком шепчутся у него за спиной. Послушай, что говорят."},
+        {"action": "inspect_heraldic_envelope", "about": ["governess"], "text": "На столе гувернантки лежит старый учебник. Полистай: в книгах хранят не только правила."}
+      ]
+    },
+    {
+      "question": "Что домашние скрывают друг от друга?",
+      "deeds": [
+        {"action": "inspect_cache_secret_card", "about": ["gardener"], "text": "Садовник возится с землёй даже теперь, в декабре. Понаблюдай, чем он занят."},
+        {"action": "inspect_tub_soil", "about": ["gardener"], "text": "Пальму в зимнем саду видят все, а на кадку не смотрит никто. Осмотри её."},
+        {"action": "inspect_yarn_ball", "about": ["companion"], "text": "Среди вязания лежит клубок серой пряжи. Возьми его в руки: всё ли с ним так?"},
+        {"action": "inspect_gambler_debt_card", "about": ["nephew_gambler"], "text": "Племянник не расстаётся с колодой. Присмотрись: на что он играет?"},
+        {"action": "inspect_cash_ledger", "text": "В доме есть касса, и на неё заведена книга. Полистай: что в ней записано последним?"},
+        {"action": "inspect_cash_location", "text": "Мимо конторки в зале ходят все. А смотрел ли кто-нибудь на её ящик? Осмотри его."},
+        {"action": "inspect_sitter_identity_card", "about": ["niece_artist", "housekeeper"], "text": "На мольберте в башне стоит портрет. Узнаешь, кого пишет художница?"},
+        {"action": "inspect_governess_blotter", "about": ["governess"], "text": "Гувернантка держит бювар у себя в комнате. Открой, пока там пусто: что она пишет?"},
+        {"action": "inspect_class_journal", "about": ["governess"], "text": "Почерк учителя не меняется годами. Полистай классный журнал и запомни эту руку."},
+        {"action": "inspect_horn_record", "about": ["hunter"], "text": "Охотничий рог висит на виду, и к нему все привыкли. Осмотри его так, будто видишь впервые."}
+      ]
+    }
   ]
 }

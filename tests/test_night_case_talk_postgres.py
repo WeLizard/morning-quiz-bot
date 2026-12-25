@@ -1,10 +1,11 @@
 """Live talk on a real database: the line, the reply job, the (fake) provider and what the table reads back."""
-from datetime import timedelta
+from datetime import timedelta, timezone
 import json
 import os
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -42,6 +43,9 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         voices.start()
         self.addCleanup(voices.stop)
         await base.asyncSetUp()
+        # The case opens at half past seven in the evening: the window is long, whatever hour the test itself runs at.
+        evening = base.now.astimezone(ZoneInfo('Europe/Berlin')).replace(hour=19, minute=30, second=0, microsecond=0)
+        base.now = (evening if evening > base.now else evening + timedelta(days=1)).astimezone(timezone.utc)
 
         def guard(sync):
             with Operations.context(MigrationContext.configure(sync)):

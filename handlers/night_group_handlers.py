@@ -1,5 +1,6 @@
 """«Ночной город» in the company's group: ``/delo`` links the group and calls people to the table, then they talk to the
-host and the heroes there.
+host and the heroes there. Whoever writes ``/delo`` while they are in a running case is shown the way back to it and gets their
+errand of the window in private messages (``?start=delo`` asks for it from there): in the group only its open question is told.
 
 A Telegram adapter only: whose company it is decides ``application/room_group.py``, what is for the game and who may speak —
 ``application/night_group_talk.py``. The answers come through the notification outbox (``MafiaHandlers._deliver_night_group``).
@@ -39,11 +40,18 @@ NO_ACCOUNT = 'Мы ещё не знакомы: открой приложение
 NO_COMPANY = ('У тебя пока нет своей компании. Собери её в «Ночном городе» и повтори /delo здесь. '
               'Если компанию собрал кто-то другой, /delo пишет он.')
 WHICH = 'С какой компанией играет эта группа?'
+WHICH_NEW = 'Какую компанию зовём за стол?'
 ABOUT = ('Сюда придут новые окна, слушания и итог дела. В партии с ИИ-ведущим здесь же говорят с ведущим и героями: /geroi. '
          'Роли, тайны и письма сюда не попадают. Отключить: <code>/delo стоп</code>.')
 CASE_NOTES = {'lobby': ' · идёт сбор', 'running': ' · дело идёт'}
 NO_PARTY = 'Сейчас дело не идёт. Когда партия начнётся, здесь можно будет говорить с ведущим и героями.'
 NO_HOST = 'Эта партия идёт без ИИ-ведущего: герои в ней не отвечают.'
+NEW_ELSEWHERE = 'Новую игру собирают в приложении: открой «Ночной город» и собери компанию. Потом повтори /delo здесь, и я позову всех за стол.'
+ERRAND_SENT = 'Твоё задание отправил тебе в личные сообщения.'
+ERRAND_WAITS = 'Твоё задание у меня в личных сообщениях. Нажми «Моё задание», а там «Старт»: первым я написать не могу.'
+NO_ERRAND = 'Твоего задания у меня сейчас нет. Загляни в дело: оно там, над полем для слов.'
+NOT_PLAYING = 'Сейчас ты ни в одном деле не участвуешь. Напиши /delo в группе или открой «Ночной город» в приложении.'
+ERRAND_LINK = 'delo'         # t.me/<bot>?start=delo: the private chat shows the errand
 
 
 def voice_key(voice: str) -> str:
@@ -65,11 +73,38 @@ def render_talk(payload: dict, *, url: str | None = None):
     return f'{speaker}\n' + (f'<i>{text}</i>' if payload.get('silent') else text), rows
 
 
-def render_company(company, *, username, invite: str | None = None, linked: bool = False, switch: bool = False, elsewhere: bool = False):
+def errand_lines(task: dict) -> list[str]:
+    """The errand of the window, for the private chat of the one it was given to."""
+    return ['<b>Твоё задание</b>', escape(str(task.get('text') or '')), f'📍 {escape(str(task.get("place") or ""))}', '',
+            f'Весь стол сейчас выясняет: <b>{escape(str(task.get("question") or ""))}</b>',
+            'Что найдёшь, увидишь только ты. Рассказать столу или промолчать, решать тебе.']
+
+
+def render_errand(payload: dict, *, url: str | None = None):
+    """The errand on its own, when the player asked for it."""
+    head = f'🌒 <b>{escape(str(payload.get("case_title") or "Ночной город"))}</b>'
+    if payload.get('room_title'):
+        head += ' · ' + escape(str(payload['room_title']))
+    return '\n'.join([head, '', *errand_lines(payload['task'])]), [[Button('Открыть дело', url=url)]] if url else []
+
+
+def errand_url(username: str | None) -> str | None:
+    """Opens the private chat with the bot; «Старт» there asks for the errand."""
+    return f'https://t.me/{username}?start={ERRAND_LINK}' if username else None
+
+
+def under_way(company) -> str:
+    """«компания «Наши», окно 2 из 14»."""
+    return f'компания «{escape(company.title)}»' + (f', окно {company.window} из {company.windows}' if company.window and company.windows else '')
+
+
+def render_company(company, *, username, invite: str | None = None, linked: bool = False, switch: bool = False, elsewhere: bool = False,
+                   beside: bool = False):
     """The company and what goes on there, with the button that leads to it. ``elsewhere``: another group plays with it, this one
-    may only come to the table."""
+    may only come to the table. ``beside``: this group follows another case that is running, and stays with it."""
     title = escape(company.title)
-    lines = [f'🌒 Компания «{title}» играет с другой группой: сводки и разговор с героями идут туда.' if elsewhere else
+    lines = [f'🌒 Собираем ещё одну игру: компания «{title}». Сводки в этой группе остаются у дела, которое уже идёт.' if beside else
+             f'🌒 Компания «{title}» играет с другой группой: сводки и разговор с героями идут туда.' if elsewhere else
              f'🌒 Эта группа играет с компанией «{title}».' if linked else f'🌒 Готово: эта группа играет с компанией «{title}».']
     url, label = room_url(username, company.id), 'Открыть компанию'
     if company.case == 'lobby':
@@ -80,11 +115,13 @@ def render_company(company, *, username, invite: str | None = None, linked: bool
             lines[-1] += ' Жми «Сесть за стол» и выбирай героя.'
             url, label = startapp_url(username, room_invite_param(invite), short_name_from_env()), 'Сесть за стол'
     elif company.case == 'running':
-        lines.append('Дело уже идёт.')
+        lines.append('Дело уже идёт' + (f': окно {company.window} из {company.windows}.' if company.window and company.windows else '.'))
         label = 'Открыть дело'
     else:
         lines.append('Дела пока нет: его собирают в приложении. Соберёшь — напиши /delo ещё раз, и я позову всех за стол.')
     rows = [[Button(label, url=url)]] if url else []
+    if beside:
+        return '\n\n'.join(lines), rows
     if elsewhere:
         rows.append([Button('Перенести игру сюда', callback_data=f'{COMPANY}:move:{company.id}')])
         return '\n\n'.join(lines), rows
@@ -160,10 +197,13 @@ class NightGroupHandlers:
             await message.reply_text(ONLY_GROUP)
             return
         word = ' '.join(getattr(context, 'args', None) or [])
-        admin, rows = await self._is_admin(context, chat.id, user.id), []
+        admin, rows, errands = await self._is_admin(context, chat.id, user.id), [], None
         async with self.database.transaction() as session:
             account = await self._account(session, user.id)
-            if account is None:
+            table = None if word else await self._table(session, context, user, account, chat, admin)
+            if table is not None:
+                text, rows, errands = table
+            elif account is None:
                 text, rows = NO_ACCOUNT, self._app(context)
             else:
                 # A refusal is answered from inside the transaction: a wrong code is counted (room_limits).
@@ -171,7 +211,8 @@ class NightGroupHandlers:
                     if word.lower() in STOP_WORDS:
                         room = await unlink_group(session, account_id=account, chat_id=chat.id, sender_is_admin=admin)
                         text = ('Эта группа и так не подключена к делу.' if room is None else
-                                f'Группа больше не подключена к компании «{escape(room.title)}».')
+                                f'Группа больше не подключена к компании «{escape(room.title)}». Из игры никто не вышел: '
+                                'места, роли и ходы остались, играть можно в приложении.')
                     elif word:
                         room = await link_group(session, account_id=account, chat_id=chat.id, chat_title=chat.title or '', code=word,
                                                 now=datetime.now(timezone.utc), sender_is_admin=admin)
@@ -180,7 +221,88 @@ class NightGroupHandlers:
                         text, rows = await self._find_company(session, context, account, chat, admin)
                 except GroupLinkRefused as refused:
                     text = escape(refused.message)
+        if errands:
+            text += '\n\n' + (ERRAND_SENT if await self._send_errands(context, user.id, errands) else ERRAND_WAITS)
         await message.reply_text(text, parse_mode='HTML', reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+
+    async def _table(self, session, context, user, account, chat, admin):
+        """The case that is running already: for one of its players the way back, for the rest of its group what goes on here.
+
+        None: there is none, ``/delo`` gathers a new one. Otherwise the text, the buttons and the errands to send in private."""
+        from application.night_case_nudges import current_errand
+        from application.room_group import GroupLinkRefused, belongs, company_of, group_room, link_company, running_parties
+        username, room = getattr(context.bot, 'username', None), await group_room(session, chat.id)
+        here = await company_of(session, room.id) if room is not None else None
+        mine = await running_parties(session, account) if account is not None else []
+        mine.sort(key=lambda company: here is None or company.id != here.id)      # the case of this very group comes first
+        if not mine:
+            if here is None or here.case != 'running':
+                return None
+            return self._stranger(username, here, member=account is not None and await belongs(session, account, here.id))
+        lines, rows, party = [f'{user.mention_html()}, ты уже в игре: {under_way(mine[0])}.'], [], mine[0]
+        for company in mine:
+            url = room_url(username, company.id)
+            rows += [[Button('Вернуться в игру' if len(mine) == 1 else f'Вернуться: {company.title}'[:60], url=url)]] if url else []
+        if party.owner_account_id == account and (here is None or here.id != party.id):
+            if party.chat_id is None and (here is None or here.waits):
+                try:
+                    await link_company(session, account_id=account, chat_id=chat.id, chat_title=chat.title or '', room_id=party.id, sender_is_admin=admin)
+                    lines.append('Теперь эта группа играет с твоей компанией. ' + ABOUT)
+                except GroupLinkRefused:
+                    logger.info('The group stays with its company')
+            elif here is None or here.case != 'running':
+                rows.append([Button('Перенести игру сюда', callback_data=f'{COMPANY}:move:{party.id}')])
+        errands = [payload for company in mine if (payload := await current_errand(session, game_id=company.game_id, user_id=user.id))]
+        if errands and username:
+            rows.append([Button('Моё задание', url=errand_url(username))])
+        rows.append([Button('Собрать ещё одну', callback_data=f'{COMPANY}:new')])
+        return '\n\n'.join(lines), rows, errands
+
+    @staticmethod
+    def _stranger(username, company, *, member: bool):
+        """For whoever is not at the table of the case this group plays."""
+        from domain.night_case_engine import LATE_LAST_WINDOW
+        lines, rows, url = [f'🌒 Здесь уже идёт дело: {under_way(company)}. Тебя за столом нет.'], [], room_url(username, company.id)
+        if company.window > LATE_LAST_WINDOW:
+            lines.append('Подсесть уже нельзя: дело зашло далеко. Можно собрать ещё одну игру.')
+        elif member:
+            lines.append('Ещё можно подключиться и взять свободного героя. Или собрать ещё одну игру.')
+            rows += [[Button('Подключиться', url=url)]] if url else []
+        else:
+            lines.append('Чтобы подключиться, попроси приглашение у того, кто собрал компанию. Или собери ещё одну игру.')
+        return '\n\n'.join(lines), [*rows, [Button('Собрать ещё одну', callback_data=f'{COMPANY}:new')]], None
+
+    @staticmethod
+    async def _send_errands(context, user_id, errands) -> bool:
+        """An errand is the player's own: only the private chat. False when the bot may not write there first."""
+        for payload in errands:
+            text, rows = render_errand(payload, url=room_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
+            try:
+                await context.bot.send_message(user_id, text, parse_mode='HTML', reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+            except TelegramError as error:
+                logger.info('An errand was not taken in private: %s', type(error).__name__)
+                return False
+        return True
+
+    async def errand(self, update: Update, context):
+        """``/start delo`` in the private chat, from the button «Моё задание» of the group."""
+        from application.night_case_nudges import current_errand
+        from application.room_group import running_parties
+        message, user = update.effective_message, update.effective_user
+        if not message or not user:
+            return
+        username = getattr(context.bot, 'username', None)
+        async with self.database.transaction() as session:
+            account = await self._account(session, user.id)
+            mine = await running_parties(session, account) if account is not None else []
+            errands = [payload for company in mine if (payload := await current_errand(session, game_id=company.game_id, user_id=user.id))]
+        if errands:
+            await self._send_errands(context, user.id, errands)
+        else:
+            url = room_url(username, mine[0].id) if mine else None
+            rows = [[Button('Открыть дело', url=url)]] if url else self._app(context)
+            await message.reply_text(NO_ERRAND if mine else NOT_PLAYING, reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+        raise ApplicationHandlerStop
 
     async def _find_company(self, session, context, account, chat, admin):
         """No code: the group's own company, the only one of the caller, or a choice of theirs."""
@@ -210,21 +332,29 @@ class NightGroupHandlers:
 
     async def choose_company(self, update: Update, context):
         """A pressed company. Anybody may press; only its owner links it."""
-        from application.room_group import GroupLinkRefused, link_company, own_companies
+        from application.room_group import GroupLinkRefused, company_of, group_room, link_company, own_companies
         query, user = update.callback_query, update.effective_user
         chat = query.message.chat if query and query.message else None
         if not query or not user or chat is None:
             return
         key, refusal, text, rows = str(query.data).partition(':')[2], None, None, []
-        move, key = key.startswith('move:'), key.removeprefix('move:')
+        said, move, key = None, key.startswith('move:'), key.removeprefix('move:')
         admin = await self._is_admin(context, chat.id, user.id)
         async with self.database.transaction() as session:
             account = await self._account(session, user.id)
             own = await own_companies(session, account) if account is not None else []
-            if not own:
+            room = await group_room(session, chat.id)
+            here = await company_of(session, room.id) if room is not None else None
+            if key == 'new':
+                # Its own message: the one with the button is about the case under way and stays.
+                free = [company for company in own if company.case != 'running']
+                said = (NO_ACCOUNT, self._app(context)) if account is None else (WHICH_NEW, self._choice(free)) if free else (NEW_ELSEWHERE, self._app(context))
+            elif not own:
                 refusal = 'Компанию подключает тот, кто её собрал.'
             elif key == 'list':
                 text, rows = WHICH, self._choice(own)
+            elif not move and here is not None and here.case == 'running' and here.id != key and any(company.id == key for company in own):
+                text, rows = await self._linked(session, context, account, key, beside=True)     # a running case keeps its group
             elif not move and any(company.id == key and company.chat_id not in (None, chat.id) for company in own):
                 text, rows = await self._linked(session, context, account, key, elsewhere=True)
             else:
@@ -234,6 +364,9 @@ class NightGroupHandlers:
                 except GroupLinkRefused as refused:
                     refusal = refused.message
         await acknowledge(query, refusal, alert=refusal is not None)
+        if said is not None:
+            await context.bot.send_message(chat.id, f'{user.mention_html()}, {said[0][0].lower()}{said[0][1:]}', parse_mode='HTML',
+                                           reply_markup=InlineKeyboardMarkup(said[1]) if said[1] else None)
         if text is not None:
             await query.edit_message_text(text, parse_mode='HTML', reply_markup=InlineKeyboardMarkup(rows) if rows else None)
 
@@ -327,6 +460,10 @@ class NightGroupHandlers:
             parse_mode='HTML', reply_markup=ForceReply(selective=True, input_field_placeholder=f'{voice["title"]}: что скажешь?'[:64]))
         async with self.database.transaction() as session:
             await sent(session, chat_id=chat.id, message_id=asked.message_id, game_id=table.game_id, voice=voice['id'], now=datetime.now(timezone.utc))
+
+    def get_errand_link(self):
+        """Stands before the ordinary /start (``LISTENER_GROUP``)."""
+        return CommandHandler('start', self.errand, filters=filters.ChatType.PRIVATE & filters.Regex(rf'^/start(?:@\w+)?\s+{ERRAND_LINK}$'))
 
     def get_listener(self):
         return MessageHandler(filters.ChatType.GROUPS & filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND, self.listen)

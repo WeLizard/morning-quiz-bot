@@ -2,21 +2,23 @@
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from application.night_case_nudges import GROUP_KIND, KIND, nudge_is_current, summary_is_current
-from application.room_group import GroupLinkRefused, link_company, link_group, room_group_chat, unlink_group
+from application.night_case_nudges import GROUP_KIND, KIND, current_errand, nudge_is_current, summary_is_current
+from application.room_group import (GroupLinkRefused, belongs, link_company, link_group, room_group_chat, running_parties,
+    unlink_group)
 from domain.night_case_engine import _due
+from domain.night_case_tasks import open_deeds
 from storage.models import Account, AccountIdentity, NightGameSealed, NotificationOutbox, Room, RoomJoinAttempt, RoomMembership, User
 from tests import test_night_case_application as base
 
 # Everything a nudge may carry. Anything else (a clue, a message text) is a leak; the start nudge alone carries
 # the player's own dossier, checked against their own projection.
 PUBLIC_PAYLOAD = {'game_id', 'room_id', 'room_title', 'case_title', 'window_count', 'event', 'account_id',
-                  'window_idx', 'window_seq', 'final_hearing', 'hearing_id', 'suspect'}
+                  'window_idx', 'window_seq', 'final_hearing', 'hearing_id', 'suspect', 'actions', 'closes_at', 'timezone'}
 
 
 class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
@@ -30,6 +32,11 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         await base.NightApplicationPostgresTests.asyncSetUp(self)
+        chapters = [{'question': 'Где хозяин?', 'deeds': [{'action': row['action'], 'text': f'Дело {i}'} for i, row in enumerate(
+            open_deeds(self.doc, {'public': {'board': [], 'observations': []}}))]}]
+        voices = patch('application.night_case.voices_of', lambda case: {'tasks': chapters})
+        voices.start()
+        self.addCleanup(voices.stop)
         # Three of the four seated players opened the bot; the fourth plays only in the browser.
         self.telegram = {}
         async with self.db.transaction() as session:
@@ -77,10 +84,20 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(r.available_at == self.now for r in windows), 'a 09:00/19:00 window is not quiet time')
         # Nobody opened the first window: each is told, about their own seat only, what the next miss costs.
         self.assertEqual({r.payload.get('absence') for r in windows}, {'fog'})
-        own = {'start': {'dossier'}, 'window': {'absence'}}
+        own = {'start': {'dossier', 'task'}, 'window': {'absence', 'task'}}
         for row in await self.nudges(game):
             self.assertLessEqual(set(row.payload), PUBLIC_PAYLOAD | own.get(row.payload['event'], set()))
             self.assertEqual(row.chat_id, row.user_id)
+        # Each carries the errand its addressee sees in the app, and nobody else's.
+        for row in windows:
+            async with self.db.transaction() as session:
+                own_view = (await self.service(session).get_view(account_id=UUID(row.payload['account_id']), game_id=game))['self']
+                kept = await current_errand(session, game_id=game, user_id=row.user_id)
+            task = row.payload.get('task')
+            self.assertEqual(task, own_view['task'] and {key: own_view['task'][key] for key in ('question', 'text', 'place')})
+            self.assertEqual(kept and (kept['task'], kept['window_seq']), task and (task, 2), '«Моё задание» shows the running window')
+        given = [row.payload['task']['text'] for row in windows if 'task' in row.payload]
+        self.assertEqual(sorted(given), ['Дело 0', 'Дело 1'], 'the synthetic case has two things to look at')
         # A replayed tick is the same transition: nothing new is queued.
         async with self.db.transaction() as session:
             await self.service(session).advance_due(game_id=game, command=command)
@@ -149,16 +166,31 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(room.id, self.room)
 
         game, *_ = await self.running()
-        self.assertEqual(await self.nudges(game, GROUP_KIND), [], 'the start (and who is who) stays private')
-        command = await self.tick(game, 'group-tick-1')
         rows = await self.nudges(game, GROUP_KIND)
+        self.assertEqual({r.payload['event'] for r in rows} - {'reminder'}, {'start'})
+        self.assertFalse([r for r in rows if {'dossier', 'task', 'account_id'} & set(r.payload)], 'who is who and the errands stay private')
+        command = await self.tick(game, 'group-tick-1')
+        second = [r for r in await self.nudges(game, GROUP_KIND) if r.payload['window_seq'] == 2]
+        rows, reminders = ([r for r in second if (r.payload['event'] == 'reminder') is late] for late in (False, True))
         self.assertEqual([(r.payload['event'], r.payload['window_idx'], r.chat_id, r.user_id) for r in rows],
                          [('window', 2, chat, None)])
-        self.assertLessEqual(set(rows[0].payload), PUBLIC_PAYLOAD - {'account_id'})
+        self.assertLessEqual(set(rows[0].payload), PUBLIC_PAYLOAD - {'account_id'} | {'question'})
+        # The group is told once more where the errands are: later, and only while somebody still has a move.
+        self.assertEqual(len(reminders), 1)
+        self.assertGreater(reminders[0].available_at, rows[0].available_at)
+        self.assertEqual(reminders[0].payload['question'], rows[0].payload['question'])
+        async with self.db.transaction() as session:
+            self.assertTrue(await summary_is_current(session, reminders[0].payload, chat))
+            tried = await session.begin_nested()
+            sealed = await session.get(NightGameSealed, game)
+            sealed.kernel = {**sealed.kernel, 'players': [{**row, 'ap': 0} for row in sealed.kernel['players']]}
+            self.assertFalse(await summary_is_current(session, reminders[0].payload, chat), 'every move is spent')
+            await tried.rollback()
+        before = len(await self.nudges(game, GROUP_KIND))
         async with self.db.transaction() as session:
             await self.service(session).advance_due(game_id=game, command=command)
             self.assertTrue(await summary_is_current(session, rows[0].payload, chat))
-        self.assertEqual(len(await self.nudges(game, GROUP_KIND)), 1, 'a replayed tick posts nothing new')
+        self.assertEqual(len(await self.nudges(game, GROUP_KIND)), before, 'a replayed tick posts nothing new')
 
         # A stranger cannot switch it off; the owner can, and a queued summary is then dropped.
         async with self.db.transaction() as session:
@@ -192,8 +224,9 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
     async def delo(self, account, *, chat, press=None):
         """``/delo`` from the menu (no code), or a pressed company, through the bot's own handler."""
         from handlers.night_group_handlers import COMPANY, NightGroupHandlers
-        bot = SimpleNamespace(username='QuizzyBot', get_chat_member=AsyncMock(return_value=SimpleNamespace(status='member')))
-        here, user = SimpleNamespace(id=chat, type='supergroup', title='Наши'), SimpleNamespace(id=self.telegram[account])
+        self.bot = bot = SimpleNamespace(username='QuizzyBot', get_chat_member=AsyncMock(return_value=SimpleNamespace(status='member')), send_message=AsyncMock())
+        here = SimpleNamespace(id=chat, type='supergroup', title='Наши')
+        user = SimpleNamespace(id=self.telegram[account], mention_html=lambda: 'Игрок')
         message = SimpleNamespace(reply_text=AsyncMock(), chat=here)
         query = SimpleNamespace(data=f'{COMPANY}:{press}', answer=AsyncMock(), edit_message_text=AsyncMock(), message=message)
         update = SimpleNamespace(effective_message=message, effective_user=user, effective_chat=here, callback_query=query)
@@ -243,19 +276,50 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
             session.add(Room(id=quiet, kind='standalone', title='Новее, но без дела', owner_account_id=self.owner))
             await session.flush()
             session.add(RoomMembership(room_id=quiet, account_id=self.owner, role='owner'))
-        await self.running()
+        await self.lobby()
         _, buttons = await self.delo(self.owner, chat=chat)
-        self.assertEqual([button.text for button in buttons], ['Идёт · дело идёт', 'Новее, но без дела'], 'the case under way comes first')
+        self.assertEqual([button.text for button in buttons], ['Идёт · идёт сбор', 'Новее, но без дела'], 'the case under way comes first')
         async with self.db.transaction() as session:
             self.assertIsNone(await room_group_chat(session, self.room), 'nothing is linked before the choice')
         self.assertEqual((await self.delo(self.accounts[1], chat=chat, press=self.room))[0], 'Компанию подключает тот, кто её собрал.')
         text, buttons = await self.delo(self.owner, chat=chat, press=self.room)
-        self.assertIn('Дело уже идёт', text)
-        self.assertEqual([button.text for button in buttons], ['Открыть дело'], 'a running case takes no newcomers')
+        self.assertIn('Идёт сбор', text)
         async with self.db.transaction() as session:
             with self.assertRaises(GroupLinkRefused):
                 await link_company(session, account_id=self.accounts[1], chat_id=chat, chat_title='', room_id=quiet, sender_is_admin=True)
             self.assertEqual(await room_group_chat(session, self.room), chat)
+
+    async def test_delo_leads_the_players_of_a_running_case_back_to_it(self):
+        """The first family party (2026-12-25): the group was linked to an empty table while everybody played elsewhere."""
+        chat, stranger, empty = -1_000_000_000_000 - uuid4().int % 1_000_000, uuid4(), uuid4().hex
+        async with self.db.transaction() as session:
+            (await session.get(Room, self.room)).title = 'Семейная'
+            session.add(Account(id=stranger, display_name='Stranger'))
+            await session.flush()
+            session.add(Room(id=empty, kind='standalone', title='Пустой стол', owner_account_id=stranger))
+            await session.flush()
+            await link_company(session, account_id=stranger, chat_id=chat, chat_title='', room_id=empty, sender_is_admin=False)
+        await self.running()
+        text, buttons = await self.delo(self.accounts[1], chat=chat)
+        self.assertIn('ты уже в игре: компания «Семейная», окно 1 из 14', text)
+        self.assertIn('Твоё задание отправил тебе в личные сообщения', text)
+        self.assertEqual([button.text for button in buttons], ['Вернуться в игру', 'Моё задание', 'Собрать ещё одну'])
+        self.assertIn(f'roomid_{self.room}', buttons[0].url)
+        self.assertEqual(self.bot.send_message.await_args.args[0], self.telegram[self.accounts[1]], 'the errand is read in private')
+        async with self.db.transaction() as session:
+            self.assertIsNone(await room_group_chat(session, self.room), 'a player who is not the owner moves nothing')
+        self.assertIn('Теперь эта группа играет с твоей компанией', (await self.delo(self.owner, chat=chat))[0])
+        async with self.db.transaction() as session:
+            self.assertEqual(await room_group_chat(session, self.room), chat, 'the empty table gave way')
+        # Nobody takes the group from a case that is running, and whoever is not at the table is told about it.
+        async with self.db.transaction() as session:
+            with self.assertRaises(GroupLinkRefused):
+                await link_company(session, account_id=stranger, chat_id=chat, chat_title='', room_id=empty, sender_is_admin=False)
+            self.assertEqual(await running_parties(session, stranger), [])
+            mine, = await running_parties(session, self.owner)
+            self.assertEqual((mine.id, mine.window, mine.windows, mine.waits), (self.room, 1, 14, False))
+            self.assertTrue(await belongs(session, self.owner, self.room))
+            self.assertFalse(await belongs(session, stranger, self.room))
 
 
 if __name__ == '__main__':

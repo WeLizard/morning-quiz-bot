@@ -200,7 +200,7 @@ def test_every_event_renders_with_the_open_button_and_unknown_ones_are_dropped()
     assert 'Арчибальд' in render_night_nudge({**base, 'event': 'hearing'})[0]
     assert render_night_nudge({**base, 'event': 'role'}) is None
     # The lines only use public placeholders.
-    assert all(set(__import__('re').findall(r'{(\w+)}', line)) <= {'window_idx', 'window_count', 'suspect'}
+    assert all(set(__import__('re').findall(r'{(\w+)}', line)) <= {'window_idx', 'window_count', 'suspect', 'actions', 'next'}
                for line in NIGHT_NUDGE_LINES.values())
 
 
@@ -242,9 +242,11 @@ def test_the_bot_sends_a_current_nudge_with_the_open_button_and_skips_a_stale_on
             queue.skipped.assert_awaited_once()
 
 
-def test_the_group_hears_windows_hearings_and_the_end_but_not_the_start_or_private_mail():
+def test_the_group_hears_the_start_windows_hearings_and_the_end_but_no_private_mail():
     from application.night_case_nudges import group_summaries
-    assert group_summaries(CASE, None, state()) == []
+    assert group_summaries(CASE, None, state()) == [('start', 'start', {'window_idx': 1, 'window_seq': 1})], 'and nothing of who is who'
+    letter = {'event_id': 'e1', 'kind': 'story_offer', 'audience': {'kind': 'accounts', 'ids': ['a1']}}
+    assert case_nudges(CASE, state(), state(), [], [letter]) and group_summaries(CASE, state(), state()) == []
     window = group_summaries(CASE, state(window_seq=1), state(window_seq=2))
     assert window == [('window', 'window:2', {'window_idx': 2, 'window_seq': 2, 'final_hearing': False})]
     hearing = {'id': 'h1', 'suspect': 'butler', 'eligible_accounts': ['a1', 'a2']}
@@ -263,7 +265,7 @@ def test_group_lines_are_public_and_the_end_never_quotes_the_ending():
     base = {'case_title': 'Тайна <усадьбы>', 'room_title': 'Наши', 'window_idx': 3, 'window_count': 14,
             'suspect': 'Арчибальд'}
     url = 'https://t.me/bot/app?startapp=roomid_x'
-    for event in ('window', 'hearing', 'final'):
+    for event in ('start', 'window', 'reminder', 'hearing', 'final'):
         text, rows = render_night_group({**base, 'event': event, 'final_code': 'solved'}, url=url)
         assert text.startswith('🌒 <b>Тайна &lt;усадьбы&gt;</b> · Наши\n') and rows[0][0].url == url
     assert 'Открылось окно 3 из 14' in render_night_group({**base, 'event': 'window'})[0]
@@ -271,15 +273,73 @@ def test_group_lines_are_public_and_the_end_never_quotes_the_ending():
     assert 'обвиняют: Арчибальд' in render_night_group({**base, 'event': 'hearing'})[0]
     assert 'дело раскрыто' in render_night_group({**base, 'event': 'final', 'final_code': 'solved'})[0]
     assert 'итог — в деле' in render_night_group({**base, 'event': 'final', 'final_code': 'new_code'})[0]
-    assert render_night_group({**base, 'event': 'start'}) is None
     assert render_night_group({**base, 'event': 'whisper'}) is None
-    assert all(set(re.findall(r'{(\w+)}', line)) <= {'window_idx', 'window_count', 'suspect', 'result'}
+    assert all(set(re.findall(r'{(\w+)}', line)) <= {'window_idx', 'window_count', 'suspect', 'result', 'each', 'next'}
                for line in NIGHT_GROUP_LINES.values())
     import json
     from pathlib import Path
     endings = json.loads(Path('content/night_city/manor_lake.case.json').read_text(encoding='utf-8'))['endings']
     assert set(endings) <= set(NIGHT_GROUP_RESULTS), 'every ending of the case has its own short group line'
     assert not {e['text'] for e in endings.values()} & set(NIGHT_GROUP_RESULTS.values())
+
+
+TASK = {'question': 'Где <хозяин>?', 'text': 'Чей это <шарф>?', 'place': 'Зимний сад'}
+
+
+def test_a_new_window_says_how_much_it_gives_and_when_the_next_one_comes():
+    from handlers.mafia_handlers import render_night_group
+    payload = {'event': 'window', 'window_idx': 2, 'window_count': 14, 'actions': 3, 'closes_at': '2026-12-26T06:00:00Z', 'timezone': 'Europe/Moscow'}
+    assert 'открылось окно 2 из 14: у тебя снова 3 действия. Следующее откроется в 09:00 по Москве.' in render_night_nudge(payload)[0]
+    assert 'Открылось окно 2 из 14: у каждого снова 3 действия. Следующее откроется в 09:00 по Москве.' in render_night_group(payload)[0]
+    assert 'Следующее' not in render_night_nudge({**payload, 'window_idx': 14})[0], 'there is none after the last'
+    old = {key: payload[key] for key in ('event', 'window_idx', 'window_count')}      # queued before the texts knew it
+    assert render_night_nudge(old)[0].endswith('открылось окно 2 из 14: у тебя снова есть действия.')
+    start = {**payload, 'event': 'start', 'window_idx': 1, 'dossier': dossier_card(OWN)}
+    assert 'На одно окно даётся действий: 3. Следующее окно откроется в 09:00 по Москве, я напишу сюда.' in render_night_nudge(start, item_id='i')[0]
+
+
+def test_the_errand_is_read_in_private_and_the_group_hears_only_where_it_is():
+    from handlers.mafia_handlers import render_night_group
+    base = {'case_title': 'Тайна', 'room_title': 'Наши', 'window_idx': 2, 'window_count': 14}
+    text, _ = render_night_nudge({**base, 'event': 'window', 'task': TASK, 'absence': 'fog'})
+    assert 'Чей это &lt;шарф&gt;?' in text and '📍 Зимний сад' in text and 'Где &lt;хозяин&gt;?' in text
+    assert text.endswith(NIGHT_ABSENCE_LINES['fog']), 'the warning stays the last word'
+    dossier = {**base, 'event': 'start', 'task': TASK, 'dossier': dossier_card(OWN)}
+    assert 'Чей это &lt;шарф&gt;?' in render_night_nudge(dossier, item_id='i')[0]
+    assert 'шарф' not in render_night_dossier(dossier, 's', url=None, item_id='i')[0]
+    url, private = 'https://t.me/bot/app?startapp=roomid_x', 'https://t.me/bot?start=delo'
+    for event in ('start', 'window'):
+        text, rows = render_night_group({**base, 'event': event, 'question': TASK['question']}, url=url, errands=private)
+        assert 'Выясняем: <b>Где &lt;хозяин&gt;?</b>' in text and 'в личные сообщения' in text and '«Моё задание»' in text
+        assert [(row[0].text, row[0].url) for row in rows] == [('Моё задание', private), ('Открыть дело', url)]
+    closes = {'closes_at': '2026-12-25T16:00:00Z', 'timezone': 'Europe/Moscow'}
+    text, rows = render_night_group({**base, 'event': 'reminder', 'question': TASK['question'], **closes}, url=url, errands=private)
+    assert 'Напоминаю' in text and 'в личных сообщениях' in text and 'закроется в 19:00' in text and rows[0][0].url == private
+    # A case without errands promises none, and neither does the final hearing.
+    for payload in ({**base, 'event': 'window'}, {**base, 'event': 'window', 'final_hearing': True}):
+        text, rows = render_night_group(payload, url=url, errands=private)
+        assert 'задание' not in text and len(rows) == 1
+
+
+@pytest.mark.parametrize('opened, closes, expected', [
+    ('09:00', '19:00', '16:00'),        # three hours before the end of the day window
+    ('19:00', '09:00+1', '21:30'),      # the night window: before people go to bed
+    ('15:10', '19:00', None),           # given late: no second message right after the first
+    ('22:00', '09:00+1', None),
+])
+def test_the_group_is_reminded_of_the_errands_before_the_window_closes_and_before_the_night(opened, closes, expected):
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    from application.night_case_nudges import reminder_at
+    moscow = ZoneInfo('Europe/Moscow')
+
+    def at(text):
+        clock, _, days = text.partition('+')
+        return datetime.fromisoformat(f'2026-12-25T{clock}:00').replace(tzinfo=moscow) + timedelta(days=int(days or 0))
+    remind = reminder_at(at(opened).astimezone(timezone.utc), at(closes).astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
+                         {**RULES, 'timezone': 'Europe/Moscow'})
+    assert remind == (at(expected) if expected else None)
+    assert reminder_at(at(opened), None, RULES) is None, 'a window without an end'
 
 
 def test_a_group_the_bot_was_removed_from_is_unlinked_and_the_summary_skipped(monkeypatch):

@@ -6,8 +6,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from telegram.error import Forbidden
 from telegram.ext import ApplicationHandlerStop
 
+import application.night_case_nudges as nudges
 import application.night_group_talk as service
 import application.room_group as room_group
 from application.night_group_talk import Heard, Table
@@ -176,7 +178,6 @@ def test_the_look_of_an_answer():
 
 
 def test_the_answer_goes_under_the_question_and_is_remembered(monkeypatch):
-    import application.night_case_nudges as nudges
     from handlers.mafia_handlers import MafiaHandlers
     remembered = AsyncMock()
     monkeypatch.setattr(nudges, 'summary_is_current', AsyncMock(return_value=True))
@@ -226,13 +227,15 @@ def test_the_bot_listens_before_every_other_text_handler():
 
 OWNER, OTHER = 'owner', 'other'
 FAMILY = Company('0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e01', 'Семейная <компашка>', OWNER, 'lobby', 1, 3)
+PLAYS = Company('0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e03', 'Наша <игра>', OWNER, 'running', game_id='g1', window=2, windows=14)
+ERRAND = {'case_title': 'Тайна', 'room_title': 'Наша', 'room_id': PLAYS.id, 'task': {'question': 'Где хозяин?', 'text': 'Чей <шарф>?', 'place': 'Сад'}}
 OLD = Company('0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e02', 'Старый стол', OWNER)
 TOKEN = 'T' * 43
 
 
-def companies(monkeypatch, *, account=OWNER, own=(FAMILY,), linked=None, refusal=None):
+def companies(monkeypatch, *, account=OWNER, own=(FAMILY,), linked=None, refusal=None, parties=(), errand=None, member=False):
     """The service of the group's company, faked: what the handler asks of it is returned as a list."""
-    asked, rooms = [], {company.id: company for company in (*own, *([linked] if linked else ()), OLD, FAMILY)}
+    asked, rooms = [], {company.id: company for company in (OLD, FAMILY, *own, *parties, *([linked] if linked else ()))}
 
     async def link_company(session, *, account_id, chat_id, chat_title, room_id, sender_is_admin):
         asked.append(('link', room_id, sender_is_admin))
@@ -252,15 +255,17 @@ def companies(monkeypatch, *, account=OWNER, own=(FAMILY,), linked=None, refusal
     async def call_to_table(session, *, account_id, company, now):
         return TOKEN if company.case == 'lobby' and company.owner_account_id == account_id else None
     for name, fake in {'link_company': link_company, 'link_group': link_group, 'unlink_group': unlink_group, 'call_to_table': call_to_table,
+                       'running_parties': AsyncMock(return_value=list(parties)), 'belongs': AsyncMock(return_value=member),
                        'own_companies': AsyncMock(return_value=list(own)), 'group_room': AsyncMock(return_value=linked),
                        'company_of': AsyncMock(side_effect=lambda session, room_id: rooms[room_id])}.items():
         monkeypatch.setattr(room_group, name, fake)
     monkeypatch.setattr(NightGroupHandlers, '_account', AsyncMock(return_value=account))
+    monkeypatch.setattr(nudges, 'current_errand', AsyncMock(return_value=errand))
     return asked
 
 
-def delo(*words, chat_type='supergroup', status='member'):
-    update, api = group_message('/delo', chat_type=chat_type), bot()
+def delo(*words, chat_type='supergroup', status='member', api=None):
+    update, api = group_message('/delo', chat_type=chat_type), api or bot()
     update.effective_chat.title = 'Наши'
     api.get_chat_member.return_value = SimpleNamespace(status=status)
     asyncio.run(NightGroupHandlers(Database()).delo(update, SimpleNamespace(bot=api, args=list(words))))
@@ -323,7 +328,8 @@ def test_delo_tells_a_newcomer_what_to_do(monkeypatch):
 def test_delo_still_takes_a_code_and_the_stop_word(monkeypatch):
     asked = companies(monkeypatch, linked=FAMILY)
     assert delo('K7Q4-MD2X')[1][0].text == 'Сесть за стол'
-    assert 'больше не подключена' in delo('Стоп')[0]
+    stopped = delo('Стоп')[0]
+    assert 'больше не подключена' in stopped and 'Из игры никто не вышел' in stopped
     assert asked == [('code', 'K7Q4-MD2X'), ('stop',)]
     companies(monkeypatch, refusal='Код <не> подходит.')
     assert delo('AAAA-AAAA') == ('Код &lt;не&gt; подходит.', [])
@@ -337,11 +343,11 @@ def test_the_company_without_a_case_says_so_and_a_running_one_calls_nobody():
     assert 'можно начинать' in render_company(Company(OLD.id, 'Стол', OWNER, 'lobby', 3, 3), username='QuizzyBot')[0]
 
 
-def picked(key):
+def picked(key, *, api=None):
     query = SimpleNamespace(data=f'{handlers.COMPANY}:{key}', answer=AsyncMock(), edit_message_text=AsyncMock(),
                             message=SimpleNamespace(chat=SimpleNamespace(id=-100, title='Наши')))
     update = SimpleNamespace(callback_query=query, effective_user=group_message('').effective_user)
-    asyncio.run(NightGroupHandlers(Database()).choose_company(update, SimpleNamespace(bot=bot())))
+    asyncio.run(NightGroupHandlers(Database()).choose_company(update, SimpleNamespace(bot=api or bot())))
     return query
 
 
@@ -359,6 +365,119 @@ def test_somebody_elses_press_changes_nothing(monkeypatch):
         query = picked(FAMILY.id)
         query.edit_message_text.assert_not_awaited()
         assert query.answer.await_args.kwargs['show_alert'] is True
+
+
+# --- the case is running already: the way back, the errand in private, one more game -----------------------------------
+
+def test_a_player_of_a_running_case_is_led_back_and_the_errand_goes_to_private(monkeypatch):
+    asked, api = companies(monkeypatch, account=OTHER, own=(), linked=PLAYS, parties=(PLAYS,), errand=ERRAND), bot()
+    text, buttons = delo(api=api)
+    assert asked == [] and 'ты уже в игре: компания «Наша &lt;игра&gt;», окно 2 из 14' in text and handlers.ERRAND_SENT in text
+    assert 'шарф' not in text and 'Сад' not in text, 'an errand is not read out in the group'
+    assert [button.text for button in buttons] == ['Вернуться в игру', 'Моё задание', 'Собрать ещё одну']
+    assert f'roomid_{PLAYS.id}' in buttons[0].url and buttons[1].url == 'https://t.me/QuizzyBot?start=delo' and buttons[2].callback_data == 'ngd:new'
+    sent = api.send_message.await_args
+    assert sent.args[0] == 42 and 'Чей &lt;шарф&gt;?' in sent.args[1] and 'Где хозяин?' in sent.args[1]
+    # The bot may not write first: the group says where the errand is and what to press.
+    api.send_message.side_effect = Forbidden('bot was blocked by the user')
+    assert handlers.ERRAND_WAITS in delo(api=api)[0]
+    # A window without errands promises none.
+    companies(monkeypatch, account=OTHER, own=(), linked=PLAYS, parties=(PLAYS,))
+    text, buttons = delo()
+    assert 'задание' not in text.lower() and [button.text for button in buttons] == ['Вернуться в игру', 'Собрать ещё одну']
+
+
+def test_the_owner_brings_the_running_case_to_a_free_group_only(monkeypatch):
+    def owner(linked=None, party=PLAYS, **more):
+        asked = companies(monkeypatch, own=(party,), linked=linked, parties=(party,), **more)
+        text, buttons = delo()
+        return asked, text, [button.text for button in buttons]
+    link = [('link', PLAYS.id, False)]
+    asked, text, buttons = owner()
+    assert asked == link and 'Теперь эта группа играет с твоей компанией' in text and '/geroi' in text
+    assert owner(replace(OLD, owner_account_id=OTHER))[0] == link, 'an empty table gives way to a running case'
+    asked, text, _ = owner(refusal='Нельзя.')
+    assert asked == link and 'ты уже в игре' in text and 'Теперь эта группа' not in text and 'Нельзя' not in text
+    assert owner(replace(FAMILY, owner_account_id=OTHER))[0] == link, 'and so does a table where only the one who gathers it sits'
+    # People sit at the other table, or this case follows another group: only a press moves anything.
+    for linked, party in ((replace(FAMILY, seated=2), PLAYS), (None, replace(PLAYS, chat_id=-200))):
+        asked, text, buttons = owner(linked, party)
+        assert asked == [] and 'Перенести игру сюда' in buttons and 'Теперь' not in text
+    asked, _, buttons = owner(replace(PLAYS, id='0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e04', owner_account_id=OTHER))
+    assert asked == [] and 'Перенести игру сюда' not in buttons, 'a running case is never pushed out'
+
+
+def test_the_case_of_this_group_comes_first_among_several(monkeypatch):
+    second = replace(PLAYS, id=OLD.id, title='Вторая', game_id='g2')
+    companies(monkeypatch, account=OTHER, own=(), linked=second, parties=(PLAYS, second))
+    text, buttons = delo()
+    assert '«Вторая»' in text and [button.text for button in buttons][:2] == ['Вернуться: Вторая', 'Вернуться: Наша <игра>']
+
+
+def test_whoever_is_not_at_the_table_hears_that_a_case_is_under_way(monkeypatch):
+    def outsider(window=2, **more):
+        companies(monkeypatch, own=(), linked=replace(PLAYS, window=window), **more)
+        text, buttons = delo()
+        return text, [button.text for button in buttons]
+    text, buttons = outsider(account=None)
+    assert 'уже идёт дело' in text and 'попроси приглашение' in text and buttons == ['Собрать ещё одну']
+    text, buttons = outsider(account=OTHER, member=True)
+    assert 'подключиться' in text and buttons == ['Подключиться', 'Собрать ещё одну']
+    text, buttons = outsider(account=OTHER, member=True, window=5)
+    assert 'уже нельзя' in text and buttons == ['Собрать ещё одну'], 'the late seat closes with the fourth window'
+
+
+def test_one_more_game_is_asked_about_in_its_own_message(monkeypatch):
+    def more(**setup):
+        companies(monkeypatch, linked=PLAYS, **setup)
+        api = bot()
+        query = picked('new', api=api)
+        query.edit_message_text.assert_not_awaited()
+        call = api.send_message.await_args
+        return call.args[1], [button.text for row in call.kwargs['reply_markup'].inline_keyboard for button in row]
+    text, buttons = more(own=(PLAYS, OLD, FAMILY))
+    assert 'какую компанию' in text and buttons == ['Старый стол', 'Семейная <компашка> · идёт сбор']
+    assert more(own=(PLAYS,))[1] == ['Открыть приложение'] and 'собери компанию' in more(own=(PLAYS,))[0]
+    assert more(own=(), account=None)[1] == ['Открыть приложение']
+
+
+def test_a_second_game_gathers_beside_the_running_one_and_takes_nothing_from_it(monkeypatch):
+    asked = companies(monkeypatch, own=(PLAYS, FAMILY), linked=PLAYS)
+    shown = picked(FAMILY.id).edit_message_text.await_args
+    assert asked == [] and 'ещё одну игру' in shown.args[0] and 'остаются у дела' in shown.args[0]
+    assert [button.text for row in shown.kwargs['reply_markup'].inline_keyboard for button in row] == ['Сесть за стол']
+
+
+def private(monkeypatch, **setup):
+    companies(monkeypatch, own=(), **setup)
+    update, api = group_message('/start delo', chat_type='private'), bot()
+    with pytest.raises(ApplicationHandlerStop):
+        asyncio.run(NightGroupHandlers(Database()).errand(update, SimpleNamespace(bot=api)))
+    return update.effective_message.reply_text, api.send_message
+
+
+def test_the_button_of_the_group_opens_the_errand_in_private(monkeypatch):
+    replied, sent = private(monkeypatch, parties=(PLAYS,), errand=ERRAND)
+    replied.assert_not_awaited()
+    assert 'Чей &lt;шарф&gt;?' in sent.await_args.args[1] and '📍 Сад' in sent.await_args.args[1]
+    assert private(monkeypatch, parties=(PLAYS,))[0].await_args.args[0] == handlers.NO_ERRAND
+    assert private(monkeypatch, account=None)[0].await_args.args[0] == handlers.NOT_PLAYING
+
+
+def test_the_errand_link_is_not_the_ordinary_start():
+    from telegram import Update
+    link = NightGroupHandlers(Database()).get_errand_link()
+
+    def caught(text, chat='private'):
+        body = {'message_id': 5, 'date': 1766500000, 'chat': {'id': 42, 'type': chat, 'title': 'Наши'}, 'from': {'id': 42, 'is_bot': False, 'first_name': 'И'},
+                'text': text, 'entities': [{'type': 'bot_command', 'offset': 0, 'length': 6}]}
+        made = Update.de_json({'update_id': 1, 'message': body}, SimpleNamespace(username='QuizzyBot', defaults=None))
+        made.message.set_bot(SimpleNamespace(username='QuizzyBot'))
+        return bool(link.check_update(made))
+    assert caught('/start delo')
+    assert not caught('/start') and not caught('/start farm') and not caught('/start delo', chat='supergroup')
+    from pathlib import Path
+    assert 'night_group.get_errand_link(), group=LISTENER_GROUP' in Path('bot.py').read_text(encoding='utf-8')
 
 
 def test_the_words_of_a_group_do_not_reach_the_log():

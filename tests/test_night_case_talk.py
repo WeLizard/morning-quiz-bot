@@ -25,9 +25,9 @@ RULES = {**RULE_DEFAULTS, 'timezone': 'Europe/Moscow'}
 
 def party(variant='variant_a', board=(), looks=None):
     return {'sealed': {'variant_id': variant, 'looks': looks or {}}, 'npcs': [], 'hearing': None,
-            'clock': {'window_idx': 1, 'closes_at': '2026-12-25T16:00:00Z'},
+            'clock': {'window_idx': 1, 'phase': 'investigation', 'closes_at': '2026-12-25T16:00:00Z'}, 'game_id': 'g', 'final': None,
             'players': [{'character_id': 'lawyer', 'name': 'Гость', 'status': 'active', 'account_id': 'a'}],
-            'public': {'observations': [], 'chronicle': [], 'board': [{'observation_id': oid} for oid in board]}}
+            'public': {'observations': [], 'chronicle': [], 'board': [{'id': oid, 'observation_id': oid} for oid in board]}}
 
 
 def request(cid='watchman', **kwargs):
@@ -156,13 +156,15 @@ class Secrets(unittest.TestCase):
     def test_host_knows_where_the_party_stands(self):
         doc = party()
         self.assertEqual(host(doc=doc)['now'], ['Идёт окно 1 из 14. Следующее откроется в 19:00 по часам живых людей.',
-                                                'Столу ещё не показали ни одной находки.', 'Обвинять ещё рано.'])
+                                                'Столу ещё не показали ни одной находки.', f"Вопрос этого окна для всего стола: «{VOICES['tasks'][0]['question']}»",
+                                                'Обвинять ещё рано.'])
         doc = party(board=('duty_roster',))
-        doc['clock'] = {'window_idx': 14, 'closes_at': None}
+        doc['clock'] = {'window_idx': 14, 'phase': 'final_hearing', 'closes_at': None}
         doc['hearing'] = {'suspect': 'lawyer'}
         now = ' '.join(host(doc=doc)['now'])
         self.assertIn('Находок показали столу: 1.', now)
         self.assertIn('обвиняют героя: Адвокат', now)
+        self.assertNotIn('Вопрос этого окна', now, 'the final hearing has one question of its own')
 
     def test_leads_are_open_to_everybody_and_leave_once_they_are_shown(self):
         offers = {f"{place['name']}: {action['label']}": action for place in RAW['locations'] for action in RAW['actions'] if action['location'] == place['id']}

@@ -7,7 +7,7 @@ Needs the stand app and worker with NC_LIVE_NARRATOR=1 and a provider: narrator_
 stand's admin screen (admin.py). Checks on the way: the party opens in the common room, the second phone hears the first
 without a reload, a hero answers in place, a clue from the board can be shown, the host's answer leads to the game's own
 action that is spent only after «Подтвердить»; a newcomer asks how to play and gets from the walk to a find shown to the
-table by the buttons under the host's words, never leaving the room. Shots and issues.json go to .local/night-case-live/runs/<run>/talk/.
+table by the buttons under the host's words, never leaving the room; the errand of the window is walked to and done. Shots and issues.json go to .local/night-case-live/runs/<run>/talk/.
 --more says one line in the party of an earlier run, prints the answer and takes the shots more_* (more_house: the sheet of heroes).
 """
 from __future__ import annotations
@@ -177,6 +177,43 @@ def newcomer(game, room, shot):
     shot(room, 't8_found')
 
 
+def errand(game, room, shot):
+    """The errand of the window, from the line over the text field to a find: every step by its own button."""
+    page, task = room.page, lambda: game.view(room.pl)['self']['task']
+    line = page.locator('.ncase-move')
+    given = task()
+    print('errand:', given['question'], '|', given['text'], '|', given['place'])
+    assert given['state'] == 'open' and given['text'] in line.inner_text(), line.inner_text()
+    shot(room, 'e1_line')
+    for step in range(1, 5):
+        line.get_by_role('button', name='Открыть').click()
+        page.locator('.nc-sheet').wait_for()
+        assert given['text'] in page.locator('.nc-sheet').inner_text() and given['question'] in page.locator('.nc-sheet').inner_text()
+        if step == 1:
+            shot(room, 'e2_sheet', full=False)
+        go, left = page.locator('.nc-sheet .ncase-offers button'), game.view(room.pl)['self']['ap']
+        print('step:', go.inner_text())
+        go.click()
+        page.locator('.nc-dock button', has_text=re.compile('^(Подтвердить|Перейти)$')).click(timeout=15000)
+        room.until(lambda: game.view(room.pl)['self']['ap'] < left, 'the action paid for')
+        if task()['state'] == 'found':
+            break
+        assert given['text'] in line.inner_text(), 'the errand stays until it is done'
+        page.wait_for_timeout(1500)      # the page reads the new place before the next step is asked for
+        if step == 1:      # the other way to it: the card at the top of «Место»
+            room.pl.click('Место')
+            page.get_by_text('Твоё задание').first.wait_for()
+            shot(room, 'e3_place')
+            room.pl.click('Гостиная')
+            line.wait_for()
+    assert task()['state'] == 'found', task()
+    room.until(lambda: 'Твоё задание' not in line.inner_text(), 'the line lets the errand go once its find is known')
+    shot(room, 'e4_found')
+    room.pl.click('Место')
+    page.get_by_text('Задание выполнено').first.wait_for()
+    shot(room, 'e5_done')
+
+
 def play(game):
     issues, shots = {}, game.run / 'talk'
 
@@ -184,9 +221,9 @@ def play(game):
         issues.update(snap(room.page, shots, name, **kw))
     game.begin()
     first, second = Room(game, game.players[0]), Room(game, game.players[1])
-    if game.args.newcomer:
+    if game.args.newcomer or game.args.errand:
         second.enter()
-        newcomer(game, second, shot)
+        (newcomer if game.args.newcomer else errand)(game, second, shot)
         print('issues', {name: rows for name, rows in issues.items() if rows})
         return
     first.enter()
@@ -221,6 +258,9 @@ def play(game):
     assert game.view(game.players[0])['self']['ap'] < left, 'the deed is spent once it is confirmed'
     shot(first, 't6_talk')
     newcomer(game, second, shot)
+    third = Room(game, game.players[2])
+    third.enter()
+    errand(game, third, shot)
     (shots / 'issues.json').write_text(json.dumps(issues, ensure_ascii=False, indent=1), encoding='utf-8')
     print('issues', {name: rows for name, rows in issues.items() if rows})
     print('run', shots)
@@ -231,6 +271,7 @@ def main():
     parser.add_argument('--run', required=True)
     parser.add_argument('--heroes', default='gardener,maid,investigator', help='everybody else stays with the game and answers')
     parser.add_argument('--newcomer', action='store_true', help='only the way of a newcomer by the buttons under the host\'s words')
+    parser.add_argument('--errand', action='store_true', help='only the errand of the window: from its line over the text field to the find')
     parser.add_argument('--more', help='one more line in the party of this run')
     parser.add_argument('--to', default='Всем')
     parser.add_argument('--player', default='p01')

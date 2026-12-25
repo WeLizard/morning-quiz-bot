@@ -24,7 +24,7 @@ function playerView(value) {
     // The window in which each board record was published (screen 10 signs it «герой · игрок · окно N»).
     safe.public.board_windows = Object.fromEntries(arr(value?.public?.chronicle).filter(entry => entry?.kind === 'board' && entry.payload?.board_id)
         .map(entry => [entry.payload.board_id, entry.window_idx]));
-    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window']) : null;
+    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window', 'task']) : null;
     // Who sat down at the running case is told what the table knew before them: the public events up to their own arrival.
     const events = arr(value?.public?.chronicle), came = safe.self ? events.findIndex(event => event?.kind === 'player_joined' && event.payload?.character_id === safe.self.character_id) : -1;
     safe.public.before = came < 0 ? null : events.slice(0, came).map(event => pick(event, ['event_id', 'kind', 'window_idx', 'payload']));
@@ -257,15 +257,52 @@ function open(options) {
     const weighed = new Set();
     const keptFinds = () => arr(view?.self?.observations).map(item => item.observation_id).filter(key => showRow(key));
     const findsWord = count => count === 1 ? 'о твоей находке' : `о твоих находках: ${count}`;
-    /* What this player can do now, in one line with one button: show a find, act, or wait for the next window. */
+    /* What this player can do now, in one line with one button: the errand, a find to show, an act, or the wait for the next window. */
     function nextMove() {
         const own = view.self, clock = view.public.clock || {}, ap = Number(own.ap) || 0;
         if (own.status !== 'active' || view.public.final || clock.phase !== 'investigation') return null;
+        if (taskOpen() && taskWay()) return {words: `Твоё задание. ${own.task.text}`, label: 'Открыть', run: () => openSheet('task'), long: true};
         const kept = keptFinds().filter(key => !weighed.has(key));
         if (kept.length) return {words: `Стол не знает ${findsWord(kept.length)}`, label: 'Показать', run: () => showTab('board')};
         if (ap > 0 && !own.finished_window) return {words: `У тебя ${plural(ap, 'действие', 'действия', 'действий')}`, label: 'На «Место»', run: () => showTab('place')};
         const at = new Date(clock.closes_at || NaN);
         return {words: Number.isNaN(at.getTime()) ? 'Твои действия кончились' : `Новые действия в ${at.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})}, а говорить можно сейчас`};
+    }
+    /* The errand of the window (domain/night_case_tasks.py): one own thing to look into, open until its find is known. */
+    const taskOpen = () => Boolean(view?.self?.task?.state === 'open' && view.self.status === 'active' && !view.self.finished_window && !view.public.final);
+    // The rooms to walk through to get there from here, the last one is the place itself; null when it is behind a closed way.
+    function pathTo(target) {
+        const rooms = new Map(arr(view.public.locations).map(row => [row.id, arr(row.connects)])), from = new Map([[view.self.location, null]]);
+        for (const at of from.keys()) {
+            if (at === target) { const path = []; for (let step = at; from.get(step) !== null; step = from.get(step)) path.unshift(step); return path; }
+            for (const next of rooms.get(at) || []) if (!from.has(next)) from.set(next, at);
+        }
+        return null;
+    }
+    /* The next step of the errand as one button: do it here, or walk to the next room on the way. Null when the actions left do not reach. */
+    function taskWay() {
+        const task = view.self.task, here = offerButton(task);
+        if (here) return here;
+        const path = pathTo(task.location), first = path?.length > 1 && choiceList().find(row => row.quote.kind === 'move' && row.quote.params.location === path[0]);
+        if (!first || (Number(first.quote.cost) || 0) * path.length >= (Number(view.self.ap) || 0)) return null;
+        const place = placeName(path[0]);
+        return kit.button(put(el('span', null, `Идти: ${place} `), el('small', null, `по пути: ${placeName(task.location)} · ${costLine([first])}`)),
+            () => Promise.resolve(selectAction(first, `Перейти: ${place}`)).catch(fail), {kind: 'secondary', compact: true, disabled: busy()});
+    }
+    const taskWords = () => { const task = view.self.task; return [el('p', 'ncase-tale', task.text), p(`Где: ${task.place}. Весь стол сейчас выясняет: «${task.question}»`)]; };
+    function taskCard() {
+        const task = view.self.task;
+        if (!task || view.public.final || view.self.status !== 'active') return null;
+        if (task.state !== 'open') return card('check', 'Задание выполнено', '', p(`${task.state === 'shown' ? 'Находка на доске, её видит весь стол.' : 'Находку видишь только ты. Рассказать столу или промолчать, решать тебе.'} Новое задание будет в следующем окне.`));
+        const way = taskOpen() ? taskWay() : null;
+        return card('lens', 'Твоё задание', 'видишь только ты', ...taskWords(),
+            way ? put(el('div', 'ncase-offers'), way) : p('На это окно действий уже не хватит. В следующем будет новое задание.'));
+    }
+    // From the talk: the same errand over the conversation; the chosen step closes it (selectAction).
+    function taskSheet() {
+        const way = taskOpen() ? taskWay() : null;
+        if (!way) { closeSheet(false); return []; }   // done or out of reach meanwhile: nothing is left open behind «Назад»
+        return sheet('Твоё задание', ...taskWords(), put(el('div', 'ncase-offers'), way), p('Что найдёшь, увидишь только ты. Рассказать столу или промолчать, решать тебе.'));
     }
     const actionButton = (row, label = deed(row)) => button(`${label}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => selectAction(row, label));
     const female = () => view?.self?.role?.gender === 'f';
@@ -455,6 +492,7 @@ function open(options) {
     }
     async function selectAction(row, label = row.label) {
         if (row.quote.kind === 'forfeit') return confirmForfeit();
+        if (sheetKey === 'task') closeSheet(false);
         sending = label; info = '';
         try {
             const value = await mutate(api('intent'), {request_id: id(), selection_id: row.quote.selection_id, text: null});
@@ -1377,6 +1415,7 @@ function open(options) {
     function firstSteps() {
         const step = (lead, words) => put(el('li'), el('b', null, lead), ` ${words}`);
         return card('story', 'Что делать', '', put(el('ol', 'ncase-next'),
+            view.self?.task ? step('Начни с задания.', 'В каждом окне у тебя своё: что проверить и где. Другие его не видят.') : null,
             step('Ищи.', 'На вкладке «Место» переходи из комнаты в комнату, осматривай вещи, расспрашивай людей. На одно окно у тебя три действия.'),
             step('Говори.', hosted() ? 'В «Гостиной» сидят все игроки, ведущий и герои дома. Спрашивай и спорь сколько хочешь: действий это не тратит.' : 'В «Гостиной» собираются все игроки. Спрашивай, спорь, договаривайся.'),
             step('Показывай.', 'Находку видишь только ты, пока не нажмёшь «Показать столу». Это бесплатно, даже если действия кончились.'),
@@ -1628,7 +1667,7 @@ function open(options) {
         const free = hostListens() ? field('Что ты хочешь сделать?', freeText, true) : null;
         free?.input.addEventListener('input', () => { freeText = free.input.value; freeNote = ''; });
         const go = moves.length ? card('door', 'Куда пойти', costLine(moves), put(el('div', 'ncase-map'), ...moves.map(placeTile))) : null;
-        return [scene, shared, recap(), found, letterCard(), people,
+        return [scene, taskCard(), shared, recap(), found, letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
             archiveEntry(acts.filter(row => row.quote.kind === 'archive_request')),
             talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talkTiles(talks))) : null,
@@ -2373,7 +2412,7 @@ function open(options) {
         const reads = toHero ? `${voiceName(talkTo)} ответит при всех` : talkTo === HOST_VOICE ? 'Ведущий ответит при всех'
             : 'Слышат все за столом';
         const move = talkNote || notice || toHero ? null : nextMove();
-        const hint = move ? put(el('div', 'ncase-move'), el('span', null, move.words), move.run ? kit.button(move.label, move.run, {kind: 'text', compact: true}) : null)
+        const hint = move ? put(el('div', move.long ? 'ncase-move long' : 'ncase-move'), el('span', null, move.words), move.run ? kit.button(move.label, move.run, {kind: 'text', compact: true}) : null)
             : el('p', 'nc-dock-hint', talkNote || notice || reads);
         if (talkNote || notice) hint.setAttribute('role', 'status');
         const shown = talkShown ? put(el('div', 'ncase-showing'), icon('lens'), el('span', null, `Показываешь: «${observationTitle(talkShown) || 'улика'}»`),
@@ -2815,7 +2854,7 @@ function open(options) {
             // «Гостиная» opens on the newest lines, like a messenger; older ones are above.
             root.requestAnimationFrame?.(() => root.scrollTo?.(0, root.document?.documentElement?.scrollHeight || 0));
         }
-        const showing = tab !== 'feed' || !hosted() ? [] : sheetKey === 'talk:show' ? showSheet() : sheetKey === 'talk:who' ? whoSheet() : [];
+        const showing = tab !== 'feed' || !hosted() ? [] : sheetKey === 'talk:show' ? showSheet() : sheetKey === 'talk:who' ? whoSheet() : sheetKey === 'task' ? taskSheet() : [];
         frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar(), ...showing].filter(Boolean),
             over ? caseTitle || 'Дело закрыто' : arr(pub.locations).find(item => item.id === own.location)?.name || 'Усадьба',
             over ? `Дело закрыто · окно ${clock.window_idx || '—'} из 14` : `Окно ${clock.window_idx || '—'} из 14 · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,

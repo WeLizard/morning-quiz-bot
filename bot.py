@@ -555,6 +555,7 @@ async def main() -> None:
             night_group = NightGroupHandlers(data_manager.postgres_storage.database)
             application_instance.add_handlers(night_group.get_handlers())
             application_instance.add_handler(night_group.get_listener(), group=LISTENER_GROUP)
+            application_instance.add_handler(night_group.get_errand_link(), group=LISTENER_GROUP)
             from handlers.night_survey_handlers import NightSurveyHandlers
             night_survey = NightSurveyHandlers(data_manager.postgres_storage.database)
             application_instance.add_handlers(night_survey.get_handlers())

@@ -102,9 +102,9 @@ TALK_SAMPLES = (
 def talk_request(case_doc, voices, token, who, board, words, shown, talk):
     """The request of the game for one line: ``who`` is a hero or the kind of the host's line."""
     doc = {'sealed': {'variant_id': case_doc['variants'][0]['id'], 'looks': {}}, 'npcs': [], 'hearing': None,
-           'clock': {'window_idx': 1, 'closes_at': '2026-01-01T16:00:00Z'},
+           'clock': {'window_idx': 1, 'phase': 'investigation', 'closes_at': '2026-01-01T16:00:00Z'}, 'game_id': 'probe', 'final': None,
            'players': [{'character_id': cid, 'name': 'Гость', 'status': 'active', 'account_id': cid} for cid in ('lawyer', 'maid')],
-           'public': {'observations': [], 'chronicle': [], 'board': [{'observation_id': oid} for oid in board]}}
+           'public': {'observations': [], 'chronicle': [], 'board': [{'id': oid, 'observation_id': oid} for oid in board]}}
     asks = ('Горничная', 'женщина') if who == 'lawyer' else ('Адвокат', 'мужчина')   # nobody asks oneself
     line = words and {'who': asks[0], 'sex': asks[1], 'text': words}
     note = shown and board_notes(case_doc, doc, Renderer(case_doc, doc), [shown])[0]

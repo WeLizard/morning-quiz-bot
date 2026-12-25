@@ -325,6 +325,76 @@ test('a deed done before the page was opened is not asked for again', async () =
     open.handle.close();
 });
 
+const errand = (data, extra = {}) => { data.self.task = {question: 'Где сейчас хозяин?', text: 'В саду лежит шарф. Чья это вещь?', action_id: 'scarf', label: 'Осмотреть шарф', location: 'garden', place: 'Зимний сад', state: 'open', ...extra}; return data; };
+const stepLine = game => find(game.host, node => /^ncase-move/.test(node.className || ''))?.textContent || '';
+const dialog = game => find(game.host, node => node.attrs?.role === 'dialog');
+
+test('the errand of the window stands over the talk, opens in full and leads to its place', async () => {
+    const intents = [], data = errand(garden(state()));
+    const game = table({data, hook: (url, init) => {
+        if (url.endsWith('/intent')) { intents.push(init.body); return {kind: 'proposal', proposal: {proposal_id: 'prop', selection_id: init.body.selection_id, cost: 1}}; }
+    }});
+    await settle();
+    assert.match(stepLine(game), /Твоё задание\. В саду лежит шарф\. Чья это вещь\?\s*Открыть/);
+    await button(game.host, 'Открыть').click(); await settle();
+    assert.match(dialog(game).textContent, /Чья это вещь\?[\s\S]*Где: Зимний сад\.[\s\S]*«Где сейчас хозяин\?»[\s\S]*увидишь только ты/);
+    await button(dialog(game), 'Осмотреть шарф Зимний сад · 1 ОД до места').click(); await settle();
+    assert.equal(intents[0].selection_id, 'sel-garden');
+    assert.equal(dialog(game), undefined, 'the sheet does not cover the question «Перейти»');
+    assert.ok(button(game.host, 'Перейти'));
+    game.handle.close();
+});
+
+test('an errand done while its sheet is open leaves neither the sheet nor its step of «Назад»', async () => {
+    const data = errand(garden(state())), game = table({data}); await settle();
+    await button(game.host, 'Открыть').click(); await settle();
+    assert.ok(dialog(game));
+    data.self.task.state = 'found';
+    await game.handle.refresh(); await settle();
+    assert.equal(dialog(game), undefined);
+    data.self.task.state = 'open';       // the next window's one does not jump open by itself
+    await game.handle.refresh(); await settle();
+    assert.equal(dialog(game), undefined);
+    game.handle.close();
+});
+
+test('the errand is walked to room by room, and only while the actions left reach it', async () => {
+    const far = ap => {
+        const data = errand(state()); data.self.ap = ap;
+        data.public.locations = [{id: 'library', name: 'Библиотека', body: {text: ''}, connects: ['hall']}, {id: 'hall', name: 'Большой зал', body: {text: ''}, connects: ['garden', 'library']}, {id: 'garden', name: 'Зимний сад', body: {text: ''}, connects: ['hall']}];
+        data.menu.push({kind: 'choice', label: 'Большой зал', quote: {kind: 'move', params: {location: 'hall'}, selection_id: 'sel-hall', cost: 1}});
+        return data;
+    };
+    let game = table({data: far(3)}); await settle();
+    await button(game.host, 'Открыть').click(); await settle();
+    assert.ok(button(dialog(game), 'Идти: Большой зал по пути: Зимний сад · 1 действие'));
+    game.handle.close();
+    game = table({data: far(2)}); await settle();
+    assert.doesNotMatch(stepLine(game), /задание/, 'two walks and a look do not fit into two actions');
+    await button(game.host, 'Место').click(); await settle();
+    assert.match(game.host.textContent, /Твоё задание[\s\S]*действий уже не хватит/);
+    game.handle.close();
+});
+
+test('the place shows the errand first, then what came of it', async () => {
+    const seen = async extra => {
+        const data = errand(garden(state()), extra), game = table({data}); await settle();
+        const line = stepLine(game);
+        await button(game.host, 'Место').click(); await settle();
+        const text = game.host.textContent; game.handle.close();
+        return [line, text];
+    };
+    let [line, text] = await seen({});
+    assert.match(text, /Твоё задание\s*видишь только ты[\s\S]*Осмотреть шарф/);
+    [line, text] = await seen({state: 'found'});
+    assert.doesNotMatch(line, /задание/); assert.match(text, /Задание выполнено[\s\S]*Находку видишь только ты/);
+    [, text] = await seen({state: 'shown'});
+    assert.match(text, /Задание выполнено[\s\S]*видит весь стол/);
+    const none = table(); await settle(); await button(none.host, 'Место').click(); await settle();
+    assert.doesNotMatch(none.host.textContent, /адание/, 'a case without errands does not speak of them');
+    none.handle.close();
+});
+
 const LAID = [{action_id: 'shelves', label: 'Осмотреть полки', location: 'library'}, {action_id: 'tub', label: 'Осмотреть кадку', location: 'garden'}, {character_id: 'watchman'}];
 const host = (id, minute, extra) => line(id, minute, {voice: 'host', character_id: null, text: 'Свет мигнул. Кто возьмётся?', ...extra});
 const inBubble = (game, id) => { const found = []; const walk = node => { if (node.tagName === 'button') found.push(node.textContent.trim()); for (const child of node.children || []) walk(child); }; walk(bubble(game.host, id)); return found; };

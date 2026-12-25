@@ -9,6 +9,10 @@ the one who pressed «Начать» included, so the dossier is at hand in Tele
 also told in the next window's nudge that the hero is about to drop out of sight, or already has and waits for them:
 the one it concerns is by definition not looking at the app.
 
+A nudge that gives the player new moves also carries their errand of the window (domain/night_case_tasks.py), and only
+theirs. The group hears the open question of the window and that the errands went to private messages; not everybody
+guesses to look there, so it hears that once more before the window closes (owner's word of 2026-12-25).
+
 Nudges are written into the shared notification outbox in the same transaction as the move that caused
 them. Dedupe is per game, event and Telegram user, so a replayed command or a racing deadline never sends
 twice. The bot delivers them (handlers/mafia_handlers.py) and drops the stale ones at sending time.
@@ -19,16 +23,22 @@ from datetime import datetime, timedelta, time, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
+
 from application.room_group import room_group_chat
 from application.room_telegram import telegram_members
 from domain.night_case_text import chosen_looks, public_look
-from storage.models import Account, NightGameSealed, Room
+from domain.night_case_tasks import question_of, tasks_of
+from storage.models import Account, NightGameSealed, NotificationOutbox, Room
 from storage.notifications import NotificationQueue
 
 KIND = 'night_case.nudge'
 GROUP_KIND = 'night_case.group'
 EVENTS = frozenset({'start', 'window', 'hearing', 'whisper', 'letter', 'final'})
-GROUP_EVENTS = frozenset({'window', 'hearing', 'final'})
+GROUP_EVENTS = frozenset({'start', 'window', 'reminder', 'hearing', 'final'})
+REMINDER_BEFORE = timedelta(hours=3)      # the group is reminded of the errands so long before the window closes
+REMINDER_EVENING = timedelta(hours=1, minutes=30)   # or so long before the quiet hours, if the window closes in or after them
+REMINDER_AFTER = timedelta(hours=1)       # and not sooner than so long after they were given
 TALK_EVENTS = frozenset({'say', 'notice'})   # the live talk in the group (application/night_group_talk.py)
 # Account-wide switch in «Профиль → Настройки игр» (domain/account_game_preferences.py); absent means on.
 PREFERENCE = 'night_case_notifications'
@@ -50,7 +60,7 @@ def _public_facts(case_doc, before, after):
     playing = [p['account_id'] for p in after['players'] if p['status'] in _PLAYING]
     facts = []
     if before is None:
-        facts.append(('start', 'start', {}, playing))
+        facts.append(('start', 'start', {'window_idx': clock['window_idx'], 'window_seq': clock['window_seq']}, playing))
     elif after['final'] is not None:
         if before['final'] is None:
             facts.append(('final', 'final', {'final_code': after['final'].get('code')},
@@ -115,10 +125,15 @@ def case_nudges(case_doc, before, after, messages, events, *, actor_account=None
 def group_summaries(case_doc, before, after):
     """The open summaries of one transition for the company's group (owner decision В11): [(event, part, extra)].
 
-    A new window, a hearing and the end of the case; never who is who, a secret, a clue or a message.
+    The start, a new window, a hearing and the end of the case; never who is who, a secret, a clue or a message.
     """
     return [(event, part, extra) for event, part, extra, _ in _public_facts(case_doc, before, after)
             if event in GROUP_EVENTS]
+
+
+def errand(task) -> dict | None:
+    """The errand as a private message carries it."""
+    return task and {key: task[key] for key in ('question', 'text', 'place')}
 
 
 SIDES = {'investigation': 'Твоя сторона — следствие', 'shadow': 'Твоя сторона — Тень'}
@@ -162,12 +177,26 @@ def after_quiet_hours(now: datetime, rules_doc) -> datetime:
     return datetime.combine(day, end, zone).astimezone(now.tzinfo)
 
 
+def reminder_at(given: datetime, closes_at: str | None, rules_doc) -> datetime | None:
+    """When the group is reminded of the errands ``given`` then: before the window closes and before people go to bed."""
+    if not closes_at:
+        return None
+    at = datetime.fromisoformat(closes_at.replace('Z', '+00:00')) - REMINDER_BEFORE
+    if after_quiet_hours(at, rules_doc) != at:
+        zone, start = ZoneInfo(rules_doc['timezone']), time.fromisoformat(rules_doc['quiet_start'])
+        local = at.astimezone(zone)
+        day = local.date() if local.time() >= start else local.date() - timedelta(days=1)
+        at = datetime.combine(day, start, zone) - REMINDER_EVENING
+    return at.astimezone(given.tzinfo) if at >= given + REMINDER_AFTER else None
+
+
 async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, after, messages, events, actor_key, now,
-                              dossier=None) -> int:
+                              dossier=None, chapters=None) -> int:
     """Queue the nudges and the group summaries of one transition, inside the caller's transaction.
 
     Returns how many were new. ``dossier(account_id)`` gives the player's own projection; the start nudge then
-    carries the «Досье» card. The company's group (``application/room_group.py``) gets one summary per fact.
+    carries the «Досье» card. ``chapters`` are the authored errands of the case, if it has any. The company's group
+    (``application/room_group.py``) gets one summary per fact.
     """
     if not game.room_id:
         return 0
@@ -183,25 +212,56 @@ async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, aft
             'case_title': str(case_doc['meta']['title'])[:80], 'window_count': rules_doc['window_count']}
     due = after_quiet_hours(now, rules_doc)
     queued = 0
+    opened = {'start', 'window'} & ({event for _, event, *_ in planned} | {event for event, *_ in summaries})
+    tasks = tasks_of(case_doc, after, chapters) if opened else {}
+    # What the new window gives and when the next one comes: people asked each other whether it is once a day (2026-12-25).
+    window = {'actions': rules_doc['ap_per_window'], 'closes_at': after['clock']['closes_at'], 'timezone': rules_doc['timezone']} if opened else {}
     for account, event, part, extra in planned:
         user_id = members.get(_uuid(account))
         if user_id is None:
             continue
         if event == 'start' and dossier is not None:
             extra = {**extra, 'dossier': dossier_card(dossier(str(account)))}
+        if event in opened:
+            extra = {**extra, **window}
+        if event in opened and str(account) in tasks:
+            extra = {**extra, 'window_seq': after['clock']['window_seq'], 'task': errand(tasks[str(account)])}
         queued += await NotificationQueue.enqueue_in(
             session, kind=KIND, dedupe_key=f'night:{game.id}:{part}:{user_id}',
             payload={**base, 'event': event, 'account_id': str(account), **extra},
             game_id=game.id, chat_id=user_id, user_id=user_id, available_at=due)
-    for event, part, extra in summaries if group is not None else ():
+    if group is None:
+        return queued
+    question = question_of(case_doc, after, chapters) if tasks else None
+    posts = []
+    for event, part, extra in summaries:
+        remind = None
+        if event in opened:
+            extra = {**extra, **window, **({'question': question} if question else {})}
+            remind = reminder_at(due, window['closes_at'], rules_doc) if question else None
+        posts.append((event, part, extra, due))
+        if remind is not None:
+            posts.append(('reminder', 'reminder:' + part, extra, remind))
+    for event, part, extra, at in posts:
         queued += await NotificationQueue.enqueue_in(
             session, kind=GROUP_KIND, dedupe_key=f'night:{game.id}:group:{part}',
-            payload={**base, 'event': event, **extra}, game_id=game.id, chat_id=group, user_id=None, available_at=due)
+            payload={**base, 'event': event, **extra}, game_id=game.id, chat_id=group, user_id=None, available_at=at)
     return queued
 
 
 def _uuid(value):
     return UUID(str(value))
+
+
+async def current_errand(session, *, game_id: str, user_id: int) -> dict | None:
+    """The errand of the running window as it was sent to this Telegram user, or None. The bot itself cannot read a case."""
+    window = NightGameSealed.kernel['clock']['window_seq'].as_integer()
+    payload = await session.scalar(select(NotificationOutbox.payload)
+        .join(NightGameSealed, NightGameSealed.game_id == NotificationOutbox.game_id)
+        .where(NotificationOutbox.game_id == game_id, NotificationOutbox.user_id == user_id, NotificationOutbox.kind == KIND,
+               NightGameSealed.lifecycle == 'running', NotificationOutbox.payload['window_seq'].as_integer() == window,
+               NotificationOutbox.payload['task']['text'].as_string().is_not(None)).limit(1))
+    return payload
 
 
 async def nudge_is_current(session, payload) -> bool:
@@ -232,8 +292,11 @@ async def _fact_is_current(session, payload) -> bool:
     if sealed.lifecycle != 'running':
         return False
     kernel = sealed.kernel or {}
-    if payload['event'] == 'window':
-        return (kernel.get('clock') or {}).get('window_seq') == payload.get('window_seq')
+    if payload['event'] in {'window', 'reminder'}:
+        if (kernel.get('clock') or {}).get('window_seq') != payload.get('window_seq'):
+            return False
+        # Nobody has a move left: there is nothing to remind of.
+        return payload['event'] == 'window' or any(p['status'] in {'active', 'fog'} and p['ap'] > 0 and not p['finished_window'] for p in kernel['players'])
     if payload['event'] == 'hearing':
         return (kernel.get('hearing') or {}).get('id') == payload.get('hearing_id')
     return True

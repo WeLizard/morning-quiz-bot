@@ -1,0 +1,118 @@
+"""The errand of a window: one question for the whole table, and for every player an own thing to look into.
+
+Pure functions, nothing is stored. The errand of a window follows from the kernel alone: from what the table had been shown and what
+every player had known when the window opened, so it stands still until the next one. It is the same under every solution.
+
+The words are the author's and stand beside the case (``content/night_city/*.voices.json``, ``tasks``).
+"""
+from __future__ import annotations
+
+import hashlib
+from typing import Any
+
+from domain.night_case_text import Renderer
+
+QUESTION_LIMIT = 90
+TEXT_LIMIT = 150
+
+
+def on_board(doc: dict[str, Any]) -> tuple[str, ...]:
+    """Clues the whole table has seen, oldest first."""
+    public = doc['public']
+    ids = [row['observation_id'] for row in public['observations']] + [row['observation_id'] for row in public['board']]
+    return tuple(dict.fromkeys(oid for oid in ids if oid))
+
+
+def open_deeds(case_doc, doc) -> list[dict[str, Any]]:
+    """Things anybody may look at that nobody has shown the table yet: ``action``, its room and what may be found by it.
+
+    Only the plain offers of the rooms, the same for every hero and under every solution; what is found there is not told."""
+    places, shown = {row['id']: row['name'] for row in case_doc['locations']}, set(on_board(doc))
+    rows = []
+    for action in case_doc['actions']:
+        gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
+        if action['kind'] == 'examine' and not action['available_when'] and not action.get('personal_step') and gives and not gives & shown:
+            rows.append({'action': action['id'], 'label': action['label'], 'location': action['location'], 'place': places[action['location']], 'gives': gives})
+    return rows
+
+
+def shuffled(rows, seed: str, key) -> list:
+    return sorted(rows, key=lambda row: hashlib.sha256(f'{seed}:{key(row)}'.encode()).hexdigest())
+
+
+def check_tasks(chapters, case_doc: dict[str, Any], need) -> None:
+    """``need(condition, what)`` refuses the file: an errand is one of the plain offers of the rooms, and named once."""
+    deeds = {row['action'] for row in open_deeds(case_doc, {'public': {'board': [], 'observations': []}})}
+    characters, seen = {row['id'] for row in case_doc['characters']}, set()
+    need(type(chapters) is list and chapters, 'tasks')
+    for chapter in chapters:
+        question = chapter['question']
+        need(type(question) is str and 0 < len(question.strip()) <= QUESTION_LIMIT and '{' not in question, 'task question')
+        need(type(chapter['deeds']) is list and chapter['deeds'], 'task deeds')
+        for row in chapter['deeds']:
+            action = row['action']
+            need(action in deeds and action not in seen, f'task {action}')
+            seen.add(action)
+            need(type(row['text']) is str and 0 < len(row['text'].strip()) <= TEXT_LIMIT, f'task {action} text')
+            need(set(row.get('about', ())) <= characters, f'task {action} about')
+
+
+def _board_before(doc, window: int) -> set[str]:
+    """What the whole table had seen when the window opened."""
+    public = doc['public']
+    late = {event['payload'].get('board_id') for event in public['chronicle'] if event['kind'] == 'board' and event['window_idx'] >= window}
+    return ({row['observation_id'] for row in public['observations'] if row['source']['window_idx'] < window or row['source']['kind'] == 'initial'}
+            | {row['observation_id'] for row in public['board'] if row['observation_id'] and row['id'] not in late})
+
+
+def _table(case_doc, doc, chapters):
+    """(question, deeds in the order they are given out) of the running window, or None: before the case, at the final hearing."""
+    clock = doc['clock']
+    if not chapters or doc['final'] is not None or clock['phase'] != 'investigation':
+        return None
+    window, words = clock['window_idx'], {row['action']: row for chapter in chapters for row in chapter['deeds']}
+    laid = [{'observation_id': key} for key in _board_before(doc, window)]
+    deeds = {row['action']: row for row in open_deeds(case_doc, {'public': {'board': laid, 'observations': []}})}
+    turned = [chapters[(window - 1 + i) % len(chapters)] for i in range(len(chapters))]
+    left = [(chapter, [deeds[row['action']] for row in chapter['deeds'] if row['action'] in deeds]) for chapter in turned]
+    left = [(chapter, rows) for chapter, rows in left if rows]
+    if not left:
+        return None
+    order = [{**row, 'text': words[row['action']]['text'], 'about': words[row['action']].get('about', ())} for _, rows in left
+             for row in shuffled(rows, f"{doc['game_id']}:{window}", lambda row: row['action'])]
+    return left[0][0]['question'], order
+
+
+def question_of(case_doc, doc, chapters) -> str | None:
+    """What the table finds out in this window: open to everybody."""
+    table = _table(case_doc, doc, chapters)
+    return table and table[0]
+
+
+def tasks_of(case_doc, doc, chapters) -> dict[str, dict[str, Any]]:
+    """Account -> its errand; ``state``: 'open', 'found' by this player alone, 'shown' to the whole table by anybody.
+
+    Nobody gets what somebody else was given, what they had found before, or a thing about their own hero.
+    The seats go in the order they were taken: whoever sits down later comes last and moves nobody's errand."""
+    table = _table(case_doc, doc, chapters)
+    if table is None:
+        return {}
+    question, order = table
+    window, renderer, shown, taken, result = doc['clock']['window_idx'], Renderer(case_doc, doc), set(on_board(doc)), set(), {}
+    for player in doc['players']:
+        account = player['account_id']
+        mine = [row for row in doc['knowledge'] if row['account_id'] == account]
+        before = {row['observation_id'] for row in mine if row['source']['window_idx'] < window or row['source']['kind'] == 'initial'}
+        given = next((row for row in order if row['action'] not in taken and player['character_id'] not in row['about'] and not row['gives'] & before), None)
+        if given is None:
+            continue
+        taken.add(given['action'])
+        known = given['gives'] & {row['observation_id'] for row in mine}
+        result[account] = {'question': question, 'text': renderer.text(given['text']), 'action_id': given['action'], 'label': given['label'],
+                           'location': given['location'], 'place': given['place'],
+                           'state': 'shown' if given['gives'] & shown else 'found' if known else 'open'}
+    return result
+
+
+def task_of(case_doc, doc, chapters, account_id: str) -> dict[str, Any] | None:
+    return tasks_of(case_doc, doc, chapters).get(account_id)

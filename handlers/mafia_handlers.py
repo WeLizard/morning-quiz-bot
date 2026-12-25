@@ -1,17 +1,19 @@
 """Telegram presentation adapter for the shared Night City application service."""
 
+from datetime import datetime, timezone
 from html import escape
 import logging
 import math
 import os
 import time
+from zoneinfo import ZoneInfo
 
 from telegram import InputPollOption, InlineKeyboardButton as Button, InlineKeyboardMarkup, Poll, ReplyParameters, Update
 from telegram.error import BadRequest, ChatMigrated, Forbidden, RetryAfter, TelegramError
 from telegram.ext import CallbackQueryHandler, CommandHandler
 
 from application.mafia import MafiaApplicationService
-from handlers.night_group_handlers import render_talk
+from handlers.night_group_handlers import errand_lines, errand_url, render_talk
 from handlers.night_survey_handlers import render_invitation
 from modules.mini_app_launch import direct_mafia_link, direct_photo_link, room_url
 from modules.telegram_menu import acknowledge, card
@@ -36,7 +38,7 @@ ROOM_PHASE_LINES = {
 # «Ночной город» case nudges (application/night_case_nudges.py): public facts only.
 NIGHT_NUDGE_LINES = {
     'start': 'дело началось. Переверни карту — узнай свою роль.',
-    'window': 'открылось окно {window_idx} из {window_count} — ходы снова есть.',
+    'window': 'открылось окно {window_idx} из {window_count}: {actions}.{next}',
     'final_hearing': 'итоговое слушание, окно {window_idx} из {window_count}: назови виновного.',
     'hearing': 'у камина слушание, обвиняют: {suspect}. Голосовать можно до конца следующего окна.',
     'whisper': 'тебе шепнули. Прочитать можно в деле.',
@@ -55,7 +57,9 @@ NIGHT_ABSENCE_LINES = {
 # Open summaries in the company's group (owner decision В11): no names of roles, no secrets, no ending text
 # (the ending of a case gives its answer away to anyone in the group who has not played it yet).
 NIGHT_GROUP_LINES = {
-    'window': 'Открылось окно {window_idx} из {window_count} — у всех снова есть ходы.',
+    'start': 'Дело началось: первое окно из {window_count}. Роль каждого у меня в личных сообщениях.',
+    'reminder': 'Напоминаю про задания: у каждого своё, и все они в личных сообщениях со мной, а не здесь.',
+    'window': 'Открылось окно {window_idx} из {window_count}: {each}.{next}',
     'final_hearing': 'Итоговое слушание, окно {window_idx} из {window_count}: пора назвать виновного.',
     'hearing': 'У камина слушание, обвиняют: {suspect}. Голосовать можно до конца следующего окна.',
     'final': 'Дело закрыто: {result}. Кто был кем — в деле.',
@@ -78,6 +82,24 @@ def _night_title(payload: dict) -> str:
     return title
 
 
+def _closing(payload: dict) -> str:
+    """«19:00 по Москве»: when the window closes and the next one opens; '' in a message queued before 2026-12-25."""
+    try:
+        at = datetime.fromisoformat(str(payload['closes_at']).replace('Z', '+00:00')).astimezone(ZoneInfo(payload['timezone']))
+    except (KeyError, ValueError):
+        return ''
+    return f'{at:%H:%M}' + (' по Москве' if payload['timezone'] == 'Europe/Moscow' else '')
+
+
+def _line_values(payload: dict) -> dict:
+    """What the lines of the messages are filled with."""
+    values = {key: escape(str(payload.get(key, ''))) for key in ('window_idx', 'window_count', 'suspect')}
+    count, closing = payload.get('actions'), _closing(payload)
+    count = f'снова {count} {"действие" if count == 1 else "действия" if count in (2, 3, 4) else "действий"}' if type(count) is int else 'снова есть действия'
+    last = payload.get('window_idx') == payload.get('window_count')
+    return {**values, 'actions': f'у тебя {count}', 'each': f'у каждого {count}', 'next': f' Следующее откроется в {closing}.' if closing and not last else ''}
+
+
 def render_night_nudge(payload: dict, *, url: str | None = None, item_id: str | None = None):
     """Private nudge about a «Ночной город» case. Never a clue or the text of a message.
 
@@ -90,22 +112,34 @@ def render_night_nudge(payload: dict, *, url: str | None = None, item_id: str | 
         return None
     if event == 'start' and item_id and isinstance(payload.get('dossier'), dict):
         return render_night_dossier(payload, 'r', url=url, item_id=item_id)
-    values = {key: escape(str(payload.get(key, ''))) for key in ('window_idx', 'window_count', 'suspect')}
+    values = _line_values(payload)
     rows = [[Button('Открыть дело', url=url)]] if url else []
     warning = NIGHT_ABSENCE_LINES.get(payload.get('absence')) if event == 'window' else None
-    return f'{_night_title(payload)}\n{line.format(**values)}' + (f'\n\n{warning}' if warning else ''), rows
+    parts = [f'{_night_title(payload)}\n{line.format(**values)}']
+    if event == 'window' and isinstance(payload.get('task'), dict):
+        parts.append('\n'.join(errand_lines(payload['task'])))
+    return '\n\n'.join([*parts, *([warning] if warning else [])]), rows
 
 
-def render_night_group(payload: dict, *, url: str | None = None):
-    """An open summary for the company's group. Public facts only, the same ones the case shows everyone."""
+def render_night_group(payload: dict, *, url: str | None = None, errands: str | None = None):
+    """An open summary for the company's group. Public facts only, the same ones the case shows everyone.
+
+    ``errands`` opens the private chat with the bot: the errands of the window are there, here is only its open question."""
     event = payload.get('event')
     line = NIGHT_GROUP_LINES.get('final_hearing' if event == 'window' and payload.get('final_hearing') else event)
     if line is None:
         return None
-    values = {key: escape(str(payload.get(key, ''))) for key in ('window_idx', 'window_count', 'suspect')}
+    values = _line_values(payload)
     values['result'] = NIGHT_GROUP_RESULTS.get(payload.get('final_code'), 'итог — в деле')
     rows = [[Button('Открыть дело', url=url)]] if url else []
-    return f'{_night_title(payload)}\n{line.format(**values)}', rows
+    text = f'{_night_title(payload)}\n{line.format(**values)}' + (f' Окно закроется в {_closing(payload)}.' if event == 'reminder' and _closing(payload) else '')
+    if payload.get('question'):
+        text += f'\n\n🔎 Выясняем: <b>{escape(str(payload["question"]))}</b>'
+        text += '' if event == 'reminder' else '\nЗадания разослал в личные сообщения: у каждого своё.'
+        if errands:
+            text += '\nПрочитать своё можно по кнопке «Моё задание».'
+            rows.insert(0, [Button('Моё задание', url=errands)])
+    return text, rows
 
 
 def render_night_dossier(payload: dict, page: str, *, url: str | None, item_id: str):
@@ -132,6 +166,10 @@ def render_night_dossier(payload: dict, page: str, *, url: str | None, item_id: 
         lines.extend([head, escape(card.get('side') or '')])
         if card.get('bio'):
             lines.extend(['', escape(card['bio'])])
+        if isinstance(payload.get('task'), dict):
+            lines.extend(['', *errand_lines(payload['task'])])
+        if type(payload.get('actions')) is int and _closing(payload):
+            lines.extend(['', f'На одно окно даётся действий: {payload["actions"]}. Следующее окно откроется в {_closing(payload)}, я напишу сюда.'])
     tabs = [Button(('· ' + name + ' ·') if key == page else name, callback_data=f'{DOSSIER_CALLBACK}:{item_id}:{key}')
             for key, name in DOSSIER_PAGES.items()]
     rows = [tabs] + ([[Button('Открыть дело', url=url)]] if url else [])
@@ -668,11 +706,11 @@ class MafiaHandlers:
         from application.room_group import forget_group, move_group
         payload, chat_id = item['payload'], item['chat_id']
         render = render_talk if payload.get('event') in TALK_EVENTS else render_night_group
-        rendered = render(payload, url=room_url(getattr(context.bot, 'username', None), payload.get('room_id', '')))
+        username = getattr(context.bot, 'username', None)
+        rendered = render(payload, url=room_url(username, payload.get('room_id', '')), **({'errands': errand_url(username)} if render is render_night_group else {}))
 
         async def remember(message):
             # An answer to this message is a word to the one who speaks in it (application/night_group_talk.py).
-            from datetime import datetime, timezone
             from application.night_group_talk import sent
             async with self.database.transaction() as session:
                 await sent(session, chat_id=message.chat_id, message_id=message.message_id, game_id=item['game_id'],
@@ -695,7 +733,6 @@ class MafiaHandlers:
 
     async def _deliver_night_survey(self, context, queue, worker_id, item):
         """The host's question to one player of a closed case, or the one reminder about it."""
-        from datetime import datetime, timezone
         from application.night_case_survey import asked, prepare
         payload = item['payload']
         async with self.database.transaction() as session:

@@ -227,7 +227,7 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         code, chat = await self.invite_code(), -1_000_000_000_000 - uuid4().int % 1_000_000
         refused = await self.link(self.accounts[1], code, chat, admin=True)
         self.assertIsInstance(refused, GroupLinkRefused)
-        self.assertIn('хозяин компании', refused.message)
+        self.assertIn('только хозяин', refused.message)
         wrong = await self.link(self.owner, 'AAAA-AAAA', chat)
         self.assertEqual(wrong.message, 'Код не подходит. Проверь буквы и цифры.')
         async with self.db.transaction() as session:
@@ -375,20 +375,15 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         text, buttons = await self.delo(asker, chat=chat)
         self.assertIn('ты уже в игре: компания «Семейная», окно 1 из 14', text)
         self.assertIn('Твоё задание отправил тебе в личные сообщения', text)
-        self.assertIn('Теперь ведущий пишет и сюда', text, 'a player links the chat he came from')
         self.assertEqual([button.text for button in buttons], ['Вернуться в игру', 'Моё задание', 'Собрать ещё одну'])
         self.assertIn(f'roomid_{self.room}', buttons[0].url)
         self.assertEqual(self.bot.send_message.await_args.args[0], self.telegram[asker], 'the errand is read in private')
         async with self.db.transaction() as session:
-            self.assertEqual(await room_group_chats(session, self.room), [chat], 'the empty table gave way')
+            self.assertEqual(await room_group_chats(session, self.room), [], 'a player who is not the owner moves nothing')
+        self.assertIn('Теперь ведущий пишет и сюда', (await self.delo(self.owner, chat=chat))[0])
         await self.delo(self.owner, chat=chat - 1)
         async with self.db.transaction() as session:
-            self.assertEqual(await room_group_chats(session, self.room), [chat, chat - 1])
-            with self.assertRaises(GroupLinkRefused):
-                await unlink_group(session, account_id=asker, chat_id=chat - 1, sender_is_admin=False)
-            await unlink_group(session, account_id=asker, chat_id=chat, sender_is_admin=False)
-            self.assertEqual(await room_group_chats(session, self.room), [chat - 1], 'whoever linked a chat may take it away, the others stay')
-            await link_company(session, account_id=asker, chat_id=chat, chat_title='', room_id=self.room, sender_is_admin=False)
+            self.assertEqual(await room_group_chats(session, self.room), [chat, chat - 1], 'the empty table gave way, and both chats stay')
         # Nobody takes the group from a case that is running, and whoever is not at the table is told about it.
         async with self.db.transaction() as session:
             with self.assertRaises(GroupLinkRefused):

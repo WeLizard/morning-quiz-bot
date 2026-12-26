@@ -2,11 +2,12 @@
 
 Owner decision В11 (2026-12-10): the owner of the company adds the bot to the group and links it with ``/delo``.
 The bot finds the caller's companies itself (2026-12-24); ``/delo <invite code>`` names one directly. A code or a
-pressed button only names the company; the link is made for its owner or for a player of its running case.
+pressed button only names the company; the link is made for its owner alone.
 The group then gets public summaries (a new window, a hearing, the end of the case) and never a role,
 a secret, a clue or a message. The company (``Room``), not the chat, owns its cases: the link is a
 delivery address kept in ``room_transports`` as kind ``telegram_group``. A party gathers people of different
-chats, so a company has as many groups as its players link (2026-12-26); one group serves at most one company.
+chats, so its owner may link several groups (2026-12-26); one group serves at most one company. The players need
+no group at all: the bot knows their case in the private chat.
 """
 from __future__ import annotations
 
@@ -169,9 +170,8 @@ async def link_company(session, *, account_id, chat_id: int, chat_title: str, ro
 
 
 async def _link(session, room: Room, *, account_id, chat_id: int, chat_title: str, sender_is_admin: bool) -> Room:
-    """The owner links a group, and so does whoever plays the running case: each brings the chat he came from."""
-    if room.owner_account_id != account_id and all(party.id != room.id for party in await running_parties(session, account_id)):
-        raise GroupLinkRefused(f'Связать группу может хозяин компании «{room.title}» или игрок её дела, когда оно уже идёт.')
+    if room.owner_account_id != account_id:
+        raise GroupLinkRefused(f'Связать группу может только хозяин компании «{room.title}».')
     current = await group_room(session, chat_id)
     if (current is not None and current.id != room.id and current.owner_account_id != account_id and not sender_is_admin
             and not ((await company_of(session, current.id)).waits and (await company_of(session, room.id)).case == 'running')):
@@ -185,14 +185,12 @@ async def _link(session, room: Room, *, account_id, chat_id: int, chat_title: st
 
 
 async def unlink_group(session, *, account_id, chat_id: int, sender_is_admin: bool) -> Room | None:
-    """Stop the summaries in this group: the company's owner, whoever linked it or a group admin. None if nothing was linked."""
+    """Stop the summaries in this group: the company's owner or a group admin. None if nothing was linked."""
     room = await group_room(session, chat_id)
     if room is None:
         return None
-    linked_by = await session.scalar(select(RoomTransport.metadata_json['linked_by'].as_string()).where(
-        RoomTransport.kind == KIND, RoomTransport.external_id == str(chat_id)))
-    if room.owner_account_id != account_id and linked_by != str(account_id) and not sender_is_admin:
-        raise GroupLinkRefused(f'Отключить сводки может хозяин компании «{room.title}», тот, кто подключил группу, или её админ.')
+    if room.owner_account_id != account_id and not sender_is_admin:
+        raise GroupLinkRefused(f'Отключить сводки может хозяин компании «{room.title}» или админ группы.')
     await forget_group(session, chat_id)
     return room
 

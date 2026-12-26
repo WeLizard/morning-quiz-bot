@@ -241,7 +241,7 @@ class NightGroupHandlers:
         for company in mine:
             url = room_url(username, company.id)
             rows += [[Button('Вернуться в игру' if len(mine) == 1 else f'Вернуться: {company.title}'[:60], url=url)]] if url else []
-        if here is None or here.id != party.id:      # the chat this player came from joins the others of the party
+        if party.owner_account_id == account and (here is None or here.id != party.id):      # one more chat of the party
             if here is None or here.waits:
                 try:
                     await link_company(session, account_id=account, chat_id=chat.id, chat_title=chat.title or '', room_id=party.id, sender_is_admin=admin)
@@ -327,8 +327,8 @@ class NightGroupHandlers:
         return render_company(company, username=getattr(context.bot, 'username', None), invite=invite, **more)
 
     async def choose_company(self, update: Update, context):
-        """A pressed company. Anybody may press; its owner or a player of its running case links it."""
-        from application.room_group import GroupLinkRefused, company_of, group_room, link_company, own_companies, running_parties
+        """A pressed company. Anybody may press; only its owner links it."""
+        from application.room_group import GroupLinkRefused, company_of, group_room, link_company, own_companies
         query, user = update.callback_query, update.effective_user
         chat = query.message.chat if query and query.message else None
         if not query or not user or chat is None:
@@ -345,7 +345,7 @@ class NightGroupHandlers:
                 # Its own message: the one with the button is about the case under way and stays.
                 free = [company for company in own if company.case != 'running']
                 said = (NO_ACCOUNT, self._app(context)) if account is None else (WHICH_NEW, self._choice(free)) if free else (NEW_ELSEWHERE, self._app(context))
-            elif not own and not (move and account is not None and any(party.id == key for party in await running_parties(session, account))):
+            elif not own:
                 refusal = 'Компанию подключает тот, кто её собрал.'
             elif key == 'list':
                 text, rows = WHICH, self._choice(own)
@@ -470,26 +470,31 @@ class NightGroupHandlers:
         if chat.type != ChatType.PRIVATE:
             context.args = []
             return await self.delo(update, context)
+        back = [Button('‹ Главное меню', callback_data='nav:home')]
+        lines, rows = await self.where(user.id, getattr(context.bot, 'username', None))
+        if not lines:
+            return await card(update, context, MENU_EMPTY, [*self._app(context), back])
+        await card(update, context, '\n\n'.join(['🌒 <b>Ночной город</b>', *lines]), [*rows, back])
+
+    async def where(self, user_id, username):
+        """What goes on with this player: a line and the buttons for every case he plays or waits for. Both empty: nothing does."""
         from application.night_case_nudges import current_errand
         from application.room_group import gathering_tables, running_parties
-        username, back = getattr(context.bot, 'username', None), [Button('‹ Главное меню', callback_data='nav:home')]
         async with self.database.transaction() as session:
-            account = await self._account(session, user.id)
+            account = await self._account(session, user_id)
             playing = await running_parties(session, account) if account is not None else []
             waiting = await gathering_tables(session, account) if account is not None else []
-            busy = [company for company in playing if await current_errand(session, game_id=company.game_id, user_id=user.id)]
-        if not playing and not waiting:
-            return await card(update, context, MENU_EMPTY, [*self._app(context), back])
-        lines, rows = ['🌒 <b>Ночной город</b>'], []
+            busy = [company for company in playing if await current_errand(session, game_id=company.game_id, user_id=user_id)]
+        lines, rows = [], []
         for company in playing:
-            lines.append(f'Дело идёт: {under_way(company)}.')
+            lines.append(f'Ты в игре: {under_way(company)}.')
             rows.append([Button('Вернуться в игру' if len(playing) == 1 else f'Вернуться: {company.title}'[:60], url=room_url(username, company.id))])
         if busy and username:
             rows.append([Button('Моё задание', url=errand_url(username))])
         for company in waiting:
             lines.append(f'Идёт сбор: компания «{escape(company.title)}», за столом {company.seated}.')
             rows.append([Button(f'Открыть сбор: {company.title}'[:60], url=room_url(username, company.id))])
-        await card(update, context, '\n\n'.join(lines), [*(row for row in rows if row[0].url), back])
+        return lines, [row for row in rows if row[0].url]
 
     def get_listener(self):
         return MessageHandler(filters.ChatType.GROUPS & filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND, self.listen)

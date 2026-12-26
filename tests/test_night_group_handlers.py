@@ -383,25 +383,31 @@ def test_a_player_of_a_running_case_is_led_back_and_the_errand_goes_to_private(m
     assert 'задание' not in text.lower() and [button.text for button in buttons] == ['Вернуться в игру', 'Собрать ещё одну']
 
 
-def test_a_player_brings_his_chat_to_the_running_case_and_takes_none_from_another(monkeypatch):
-    def player(linked=None, party=PLAYS, **more):
-        asked = companies(monkeypatch, account=OTHER, own=(), linked=linked, parties=(party,), **more)
+def test_only_the_owner_brings_a_chat_to_the_running_case(monkeypatch):
+    def owner(linked=None, party=PLAYS, **more):
+        asked = companies(monkeypatch, own=(party,), linked=linked, parties=(party,), **more)
         text, buttons = delo()
         return asked, text, [button.text for button in buttons]
     link = [('link', PLAYS.id, False)]
-    asked, text, buttons = player()
+    asked, text, buttons = owner()
     assert asked == link and 'Теперь ведущий пишет и сюда' in text and '/geroi' in text
-    assert player(party=replace(PLAYS, chats=(-200,)))[0] == link, 'the chats of one party stand side by side'
-    assert player(OLD)[0] == link, 'an empty table gives way to a running case'
-    asked, text, _ = player(refusal='Нельзя.')
+    assert owner(party=replace(PLAYS, chats=(-200,)))[0] == link, 'the chats of one party stand side by side'
+    assert owner(replace(OLD, owner_account_id=OTHER))[0] == link, 'an empty table gives way to a running case'
+    asked, text, _ = owner(refusal='Нельзя.')
     assert asked == link and 'ты уже в игре' in text and 'Теперь' not in text and 'Нельзя' not in text
-    assert player(FAMILY)[0] == link, 'and so does a table where only the one who gathers it sits'
-    # People sit at the other table: only a press moves anything, and the player who is no owner may press.
-    asked, text, buttons = player(replace(FAMILY, seated=2))
+    assert owner(replace(FAMILY, owner_account_id=OTHER))[0] == link, 'and so does a table where only the one who gathers it sits'
+    # People sit at the other table: only a press moves anything.
+    asked, text, buttons = owner(replace(FAMILY, seated=2))
     assert asked == [] and 'Подключить этот чат' in buttons and 'Теперь' not in text
     assert 'Дело уже идёт' in picked(f'move:{PLAYS.id}').edit_message_text.await_args.args[0] and asked == link
-    asked, _, buttons = player(replace(PLAYS, id='0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e04'))
+    asked, _, buttons = owner(replace(PLAYS, id='0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e04', owner_account_id=OTHER))
     assert asked == [] and 'Подключить этот чат' not in buttons, 'a running case is never pushed out'
+    # A player who is not the owner only hears that he is in the game already.
+    for linked in (None, OLD, replace(FAMILY, seated=2)):
+        asked = companies(monkeypatch, account=OTHER, own=(), linked=linked, parties=(PLAYS,))
+        text, buttons = delo()
+        assert asked == [] and 'ты уже в игре' in text and 'Теперь' not in text
+        assert [button.text for button in buttons] == ['Вернуться в игру', 'Собрать ещё одну']
 
 
 def test_the_case_of_this_group_comes_first_among_several(monkeypatch):
@@ -526,3 +532,34 @@ def test_the_menu_of_the_bot_leads_to_the_answer():
     from modules.telegram_menu import NIGHT_MENU
     patterns = [handler.pattern for handler in NightGroupHandlers(Database()).get_handlers() if hasattr(handler, 'pattern')]
     assert any(pattern.match(NIGHT_MENU) for pattern in patterns)
+
+
+def started(monkeypatch, *, chat_type='private', **setup):
+    """The first screen of the bot after /start."""
+    import modules.telegram_menu as menu_module
+    import storage.repositories as repositories
+    import utils
+    companies(monkeypatch, own=(), **setup)
+    monkeypatch.setattr(room_group, 'gathering_tables', AsyncMock(return_value=[]))
+    monkeypatch.setattr(repositories, 'OperationalRepository', lambda session: AsyncMock())
+    monkeypatch.setattr(utils, 'is_user_admin_in_update', AsyncMock(return_value=False))
+    monkeypatch.delenv('MINI_APP_URL', raising=False)
+    api = bot()
+    data = SimpleNamespace(postgres_storage=SimpleNamespace(database=Database()))
+    user = SimpleNamespace(id=42, first_name='Павел', full_name='Павел')
+    update = SimpleNamespace(callback_query=None, effective_user=user, effective_chat=SimpleNamespace(id=42, type=chat_type, title=None))
+    asyncio.run(menu_module.home(update, SimpleNamespace(bot=api, bot_data={'app_config': None, 'data_manager': data})))
+    call = api.send_message.await_args
+    return call.args[1], [button.text for row in call.kwargs['reply_markup'].inline_keyboard for button in row]
+
+
+def test_start_knows_the_case_of_the_player(monkeypatch):
+    text, buttons = started(monkeypatch, account=OTHER, parties=(PLAYS,), errand=ERRAND)
+    assert 'Ты в игре' in text and 'окно 2 из 14' in text and buttons[:2] == ['Вернуться в игру', 'Моё задание'] and '🌒 Ночной город' in buttons
+    text, buttons = started(monkeypatch, account=OTHER)
+    assert 'Выбери игру' in text and 'Вернуться в игру' not in buttons
+    text, buttons = started(monkeypatch, account=OTHER, parties=(PLAYS,), chat_type='supergroup')
+    assert 'Ты в игре' not in text, 'the case of one person is not told to a group'
+    monkeypatch.setattr(NightGroupHandlers, 'where', AsyncMock(side_effect=RuntimeError('synthetic')))
+    text, buttons = started(monkeypatch, account=OTHER, parties=(PLAYS,))
+    assert '🌒 Ночной город' in buttons, 'the menu opens even when the cases cannot be read'

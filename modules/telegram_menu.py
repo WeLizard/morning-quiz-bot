@@ -101,11 +101,32 @@ async def home(update, context):
     if await is_user_admin_in_update(update, context):
         rows.append([Button('⚙️ Настройки', callback_data='nav:settings')])
     name = escape(update.effective_user.first_name[:80])
-    text = f'🦉 <b>Morning Quiz</b>\n\nПривет, {name}!\nВыбери игру — Филиныч уже приготовил вопросы.\n\n<i>Классика и фото — в чате. Прогресс и рейтинги — всегда под рукой.</i>'
+    playing = await night_table(update, context) if dm and dm.postgres_storage else None
+    if playing:
+        # Whoever plays a case is met by it: the way back stands first, the other games below.
+        lines, buttons = playing
+        rows = [*buttons, *rows]
+        text = f'🦉 <b>Morning Quiz</b>\n\nПривет, {name}!\n\n🌒 <b>Ночной город</b>\n' + '\n'.join(lines)
+    else:
+        text = f'🦉 <b>Morning Quiz</b>\n\nПривет, {name}!\nВыбери игру — Филиныч уже приготовил вопросы.\n\n<i>Классика и фото — в чате. Прогресс и рейтинги — всегда под рукой.</i>'
     if context.bot_data.get('telegram_private_test'):
         text += '\n\n<code>DEV · личный тест · расписания выключены</code>'
     await card(update, context, text, rows)
     return ConversationHandler.END
+
+
+async def night_table(update, context):
+    """The cases this player is in, for the first screen of the private chat; None when there are none or they cannot be read."""
+    if update.effective_chat.type != 'private':
+        return None
+    from handlers.night_group_handlers import NightGroupHandlers
+    try:
+        lines, rows = await NightGroupHandlers(context.bot_data['data_manager'].postgres_storage.database).where(
+            update.effective_user.id, getattr(context.bot, 'username', None))
+    except Exception:
+        logger.exception('The cases of a player are not read; the menu goes without them')
+        return None
+    return (lines, rows) if lines else None
 
 
 ADDRESS_ACTIONS = {'addr:m', 'addr:f', 'addr:n'}

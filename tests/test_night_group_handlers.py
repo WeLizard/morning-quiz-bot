@@ -546,7 +546,7 @@ def started(monkeypatch, *, chat_type='private', **setup):
     monkeypatch.delenv('MINI_APP_URL', raising=False)
     api = bot()
     data = SimpleNamespace(postgres_storage=SimpleNamespace(database=Database()))
-    user = SimpleNamespace(id=42, first_name='Павел', full_name='Павел')
+    user = SimpleNamespace(id=42, first_name='Игрок', full_name='Игрок')
     update = SimpleNamespace(callback_query=None, effective_user=user, effective_chat=SimpleNamespace(id=42, type=chat_type, title=None))
     asyncio.run(menu_module.home(update, SimpleNamespace(bot=api, bot_data={'app_config': None, 'data_manager': data})))
     call = api.send_message.await_args

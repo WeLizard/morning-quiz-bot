@@ -8,7 +8,7 @@ from config.night_case_voices import voices_of
 from domain.night_case_v2_format import compile_v2, load_v2
 from domain.night_case_state import RULE_DEFAULTS
 from domain.night_case_talk import (LEADS, VoicesError, addressed, addressee_of, asks_how_to_play, call_words, check_reply, check_voices, confesses,
-    answering, buttons_of, deal_offers, find_marks, free_answers, laid_offers, hero_request, host_request, leads, offers_for, on_board, open_deeds, open_secrets, refusal_of, talk_note, told_offers, trim_request)
+    answering, buttons_of, deal_offers, diary, find_marks, forgotten, free_answers, laid_offers, hero_request, host_request, leads, offers_for, on_board, open_deeds, open_secrets, refusal_of, talk_note, told_offers, trim_request)
 from domain.night_case_text import Renderer, chosen_looks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -230,6 +230,75 @@ class Secrets(unittest.TestCase):
         self.assertEqual(cut['talk'][-1], payload['talk'][-1])
         self.assertEqual(cut['line'], payload['line'])
         self.assertEqual(len(payload['talk']), 20)
+
+
+class Diary(unittest.TestCase):
+    """How the case has gone so far, told to the host and to every hero the same."""
+
+    def party(self):
+        doc = party(board=('meal_order', 'anonymous_invitation'))
+        rows = {row['observation_id']: row for row in doc['public']['board']}
+        # A stored party keeps the board sorted by id, not by time.
+        rows['meal_order'].update(id='board:1', owner_account_id='a')
+        rows['anonymous_invitation'].update(id='board:3', owner_account_id='gone')
+        doc['public']['board'].insert(1, {'id': 'board:2', 'owner_account_id': 'a', 'kind': 'claim', 'observation_id': None, 'text': 'Это всё <повар>.'})
+        doc['clock']['window_idx'] = 2
+        doc['knowledge'] = [{'account_id': 'a', 'observation_id': 'draft_copy'}]
+        doc['public']['chronicle'] = [{'window_idx': window, 'kind': kind, 'payload': payload} for window, kind, payload in (
+            (1, 'window', {}), (1, 'board', {'board_id': 'board:3'}), (2, 'scene', {'body': {'text': 'Генератор заглох.', 'mentions': []}}),
+            (2, 'board', {'board_id': 'board:1'}), (2, 'board', {'board_id': 'board:2'}),
+            (2, 'hearing', {'suspect': 'doctor', 'stage': 'opened', 'resolution': None}))]
+        return doc
+
+    def rows(self, doc):
+        return diary(RAW, doc, Renderer(RAW, doc), VOICES['tasks'])
+
+    def test_it_tells_window_by_window_who_did_what_before_everybody(self):
+        first, second = self.rows(self.party())
+        self.assertRegex(first, r'^Окно 1\. Вопрос стола: «.+\?» показали столу: Кто-то за столом — «.+»$')
+        self.assertRegex(second, r'^Окно 2\. Вопрос стола: «.+\?» Генератор заглох; догадка, Адвокат: «Это всё <повар>\.»; слушание, обвиняют: Домашний врач; показали столу: Адвокат — «.+»$')
+
+    def test_the_board_goes_in_the_order_it_was_filled(self):
+        self.assertEqual(on_board(self.party()), ('anonymous_invitation', 'meal_order'))
+
+    def test_what_a_player_keeps_and_how_near_the_truth_was_are_not_told(self):
+        doc = self.party()
+        title = next(row['title'] for row in RAW['observations'] if row['id'] == 'draft_copy')
+        self.assertNotIn(title, ' '.join(self.rows(doc)))
+        closed = {}
+        for resolution in ('not_proven', 'not_supported', 'wrong'):
+            doc['public']['chronicle'][-1]['payload'] = {'suspect': 'doctor', 'stage': 'closed', 'resolution': resolution}
+            closed[resolution] = self.rows(doc)
+        self.assertEqual(closed['not_proven'], closed['not_supported'], 'a right guess without proof must not be given away')
+        self.assertNotEqual(closed['wrong'], closed['not_supported'])
+
+    def test_the_host_and_a_hero_get_the_same(self):
+        """Nobody at the table knows more of the past than the others."""
+        doc = self.party()
+        hero = hero_request(token='t', case_doc=RAW, doc=doc, hero=HEROES['watchman'], talk=[], line={'who': 'Адвокат', 'text': 'Что видел?'}, tasks=VOICES['tasks'])
+        self.assertEqual(hero['diary'], self.rows(doc))
+        self.assertEqual(host(doc=doc)['diary'], hero['diary'])
+
+    def test_a_long_party_keeps_the_last_lines_and_the_running_window(self):
+        """A party of two weeks still fits the request."""
+        payload = {**host(), 'talk': [f'Повар: {i}' + 'а' * 200 for i in range(16)], 'diary': [f'Окно {i}. ' + 'б' * 300 for i in range(1, 15)]}
+        size = lambda value: len(json.dumps(value, ensure_ascii=False).encode())
+        cut = trim_request(payload, size, size(payload) - 6000)
+        self.assertEqual((len(cut['talk']), cut['diary'][-1]), (8, payload['diary'][-1]))
+        self.assertLess(len(cut['diary']), 14)
+
+
+    def test_the_host_starts_from_what_the_table_has_forgotten(self):
+        doc = self.party()
+        title = next(row['title'] for row in RAW['observations'] if row['id'] == 'meal_order')
+        self.assertIsNone(host('host_remark', doc=doc)['start_from'], 'one who has left is not called, and the running window is not the past')
+        doc['clock']['window_idx'] = 3
+        told = {host(kind, doc=doc, token=str(i))['start_from'] for kind in ('host_remark', 'host_call') for i in range(40)}
+        self.assertEqual({'Это всё' in row for row in told}, {True, False}, 'a guess and a find, another every time')
+        self.assertTrue(all(row.startswith('Адвокат раньше ') for row in told))
+        renderer = Renderer(RAW, doc)
+        self.assertNotIn(title, forgotten(RAW, doc, renderer, [f'Повар: {title}, говорите?'], 't') or '')
+        self.assertIsNone(host('host_clue', doc=doc, news='Новое.')['start_from'], 'a fresh find speaks for itself')
 
 
 class Addressing(unittest.TestCase):

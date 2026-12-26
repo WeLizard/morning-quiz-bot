@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from domain.night_case_tasks import check_tasks, on_board, open_deeds, question_of, shuffled
+from domain.night_case_tasks import board_in_order, check_tasks, on_board, open_deeds, question_of, shuffled
 from domain.night_case_text import Renderer, foreign_letters, invented_hours, premise
 
 SCHEMA = 'night-voices/1'
@@ -22,6 +22,7 @@ EVERYONE = 'all'
 MAX_REPLY = 700
 REPEAT_FROM = 60         # «Не знаю» may be said twice, a whole speech may not
 TALK_LINES = 16          # the last lines a model sees
+TALK_KEPT = 8            # so many of them stay when a long party has to be cut to fit
 BOARD_LINES = 14
 LINE_LIMIT = 320         # one line or one board note inside a request
 MAX_LINE = 500           # what a player may write at once
@@ -356,7 +357,7 @@ def _said_of_it(clause: str, trait: str, how) -> bool:
     return bool(how or re.search(r'машинопис|печатн', clause, re.I)) if trait == 'машинопись' else True
 
 
-def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None) -> dict[str, Any]:
+def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tasks=None) -> dict[str, Any]:
     """Everything a model learns to speak for one hero. Nothing closed is here: see ``open_secrets``.
 
     ``shown`` — the id of the find held out to him, see ``shown_find``."""
@@ -377,7 +378,7 @@ def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None) -> 
                 'wants': renderer.text(hero['wants']), 'life': renderer.text(hero['life'][look['id']]),
                 'people': [f"{renderer.looks[cid]['title']} ({renderer.looks[cid].get('name') or 'без имени'}): {renderer.text(text)}"
                            for cid, text in hero['ties']]},
-        'story': _story(case_doc, renderer),
+        'story': _story(case_doc, renderer), 'diary': diary(case_doc, doc, renderer, tasks),
         'household': household(renderer),
         'you_know': [{'id': f'{mark}{i:02d}', 'text': text} for i, (mark, text) in enumerate(knows, 1)],
         'you_keep': [renderer.text(f"{row['topic']}. {row['cover']}") for row in kept],
@@ -422,6 +423,60 @@ def table_now(case_doc, doc, rules, renderer, tasks=None) -> list[str]:
     elif clock['window_idx'] < rules['first_accusation_window']:
         rows.append('Обвинять ещё рано.')
     return rows
+
+
+# A hearing that came to nothing sounds the same whatever the reason: the game does not tell the table that it was near the truth.
+_VERDICTS = {'solved': 'обвинение доказано', 'wrong': 'обвинение оказалось неверным', 'cancelled': 'не состоялось'}
+
+
+def diary(case_doc, doc, renderer, tasks=None) -> list[str]:
+    """How the case has gone, one row for every window: the question of the table, what happened in the house, who laid what before
+    everybody, whose guess it was, whom the table accused. Read from the public chronicle alone, so it holds nothing a player keeps
+    to himself; the text of a find is on the board."""
+    who = {row['account_id']: renderer.looks[row['character_id']]['title'] for row in doc['players']}
+    titles, laid = {row['id']: _title_of(row) for row in case_doc['observations']}, {row['id']: row for row in doc['public']['board']}
+    windows: dict[int, list[str]] = {}
+    finds: dict[int, dict[str, list[str]]] = {}
+    for event in doc['public']['chronicle']:
+        kind, said, rows = event['kind'], event['payload'], windows.setdefault(event['window_idx'], [])
+        if kind == 'scene' and said.get('body'):
+            rows.append(_short(renderer.text(said['body']['text']), 160).rstrip('.'))
+        elif kind == 'board' and said['board_id'] in laid:
+            row = laid.pop(said['board_id'])
+            owner = who.get(row['owner_account_id'], 'Кто-то за столом')
+            if row['observation_id'] is None:
+                rows.append(f"догадка, {owner}: «{_short(row['text'] or '', 160)}»")
+            else:
+                finds.setdefault(event['window_idx'], {}).setdefault(owner, []).append(f"«{titles.get(row['observation_id'], 'Находка')}»")
+        elif kind == 'hearing':
+            suspect = renderer.looks[said['suspect']]['title']
+            rows.append(f'слушание, обвиняют: {suspect}' if said['stage'] == 'opened'
+                        else f"слушание закрыто, {suspect}: {_VERDICTS.get(said['resolution'], 'обвинение не прошло')}")
+    result = []
+    for window, rows in sorted(windows.items()):
+        rows += [f"показали столу: {'; '.join(f'{owner} — ' + ', '.join(shown) for owner, shown in finds[window].items())}"] if window in finds else []
+        question = question_of(case_doc, {**doc, 'final': None, 'clock': {**doc['clock'], 'window_idx': window, 'phase': 'investigation'}}, tasks)
+        if question or rows:
+            result.append(f'Окно {window}. ' + (f'Вопрос стола: «{question}» ' if question else '') + '; '.join(rows))
+    return result
+
+
+def forgotten(case_doc, doc, renderer, talk, seed: str) -> str | None:
+    """A find or a guess of an earlier window that the talk going on does not mention, for the host to start from: left to himself
+    he goes on with his own last words. Another one every time; None when there is nothing to recall."""
+    who = {row['account_id']: renderer.looks[row['character_id']]['title'] for row in doc['players']}
+    titles, laid = {row['id']: _title_of(row) for row in case_doc['observations']}, {row['id']: row for row in doc['public']['board']}
+    heard, rows = {_stem(word) for line in talk for word in _WORD.findall(line)}, []
+    for event in doc['public']['chronicle']:
+        row = laid.pop(event['payload']['board_id'], None) if event['kind'] == 'board' else None
+        if row is None or event['window_idx'] >= doc['clock']['window_idx'] or row['owner_account_id'] not in who:
+            continue
+        said = titles.get(row['observation_id']) if row['observation_id'] else row['text']
+        words = {_stem(word) for word in _WORD.findall(said or '') if len(word) > 4}
+        if words and len(words & heard) * 2 < len(words):
+            rows.append(f"{who[row['owner_account_id']]} раньше " + (f'показывает столу находку «{said}»' if row['observation_id']
+                        else f'высказывает догадку: «{_short(said, 160)}»') + '. Сейчас за столом о ней не вспоминают.')
+    return shuffled(rows, seed, str)[0] if rows else None
 
 
 def leads(case_doc, doc, seed: str) -> list[str]:
@@ -520,15 +575,15 @@ def host_request(*, token: str, kind: str, case_doc, doc, voices, rules, line, t
     ``why`` — what made the game give him the word; ``move`` — an authored way to stir the table;
     ``offers`` — the deeds he may put as buttons under his words, see ``deal_offers`` and ``buttons_of``."""
     renderer = Renderer(case_doc, doc)
-    scenes = [event['payload'].get('body') for event in doc['public']['chronicle'] if event['kind'] == 'scene']
     players = [renderer.looks[row['character_id']]['title'] for row in doc['players'] if row['status'] in {'active', 'fog'}]
+    if opener is None and kind in {'host_remark', 'host_call'}:
+        opener = forgotten(case_doc, doc, renderer, talk, token)
     answers = answering(renderer.looks, voices, heroes, here)
     return {
         'request_token': token, 'kind': kind,
         'manner': voices['host']['manner'], 'how': how_to_play(case_doc, rules, tasks=bool(voices.get('tasks'))),
         'now': table_now(case_doc, doc, rules, renderer, voices.get('tasks')),
-        'story': _story(case_doc, renderer),
-        'happened': [_short(renderer.text(body['text'])) for body in scenes[-5:] if body],
+        'story': _story(case_doc, renderer), 'diary': diary(case_doc, doc, renderer, voices.get('tasks')),
         'board': board_notes(case_doc, doc, renderer), 'household': household(renderer), 'players': players,
         'silent': list(silent), 'answers': answers,
         'places': [row['name'] for row in case_doc['locations']], 'leads': leads(case_doc, doc, token),
@@ -537,12 +592,11 @@ def host_request(*, token: str, kind: str, case_doc, doc, voices, rules, line, t
 
 
 def trim_request(payload: dict[str, Any], size, limit: int) -> dict[str, Any]:
-    """Drop the oldest lines, then the oldest notes, until the request fits; the asked line always stays."""
-    payload = dict(payload, talk=list(payload['talk']), board=list(payload['board']))
-    while size(payload) > limit and payload['talk']:
-        payload['talk'].pop(0)
-    while size(payload) > limit and payload['board']:
-        payload['board'].pop(0)
+    """Drop the oldest lines, then the oldest windows of the diary, then the rest until the request fits; the asked line always stays."""
+    payload = dict(payload, talk=list(payload['talk']), board=list(payload['board']), diary=list(payload['diary']))
+    for name, kept in (('talk', TALK_KEPT), ('diary', 1), ('talk', 0), ('board', 0), ('diary', 0)):
+        while size(payload) > limit and len(payload[name]) > kept:
+            payload[name].pop(0)
     return payload
 
 

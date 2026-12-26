@@ -16,10 +16,19 @@ QUESTION_LIMIT = 90
 TEXT_LIMIT = 150
 
 
+def board_in_order(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """The board as it was filled, oldest first. A stored party keeps its rows sorted by id, so the order is read from the chronicle."""
+    public, laid = doc['public'], {}
+    for event in public['chronicle']:
+        if event['kind'] == 'board':
+            laid.setdefault(event['payload']['board_id'], len(laid))
+    return sorted(public['board'], key=lambda row: laid.get(row['id'], -1))
+
+
 def on_board(doc: dict[str, Any]) -> tuple[str, ...]:
     """Clues the whole table has seen, oldest first."""
     public = doc['public']
-    ids = [row['observation_id'] for row in public['observations']] + [row['observation_id'] for row in public['board']]
+    ids = [row['observation_id'] for row in public['observations']] + [row['observation_id'] for row in board_in_order(doc)]
     return tuple(dict.fromkeys(oid for oid in ids if oid))
 
 
@@ -27,7 +36,8 @@ def open_deeds(case_doc, doc) -> list[dict[str, Any]]:
     """Things anybody may look at that nobody has shown the table yet: ``action``, its room and what may be found by it.
 
     Only the plain offers of the rooms, the same for every hero and under every solution; what is found there is not told."""
-    places, shown = {row['id']: row['name'] for row in case_doc['locations']}, set(on_board(doc))
+    public = doc['public']
+    places, shown = {row['id']: row['name'] for row in case_doc['locations']}, {row['observation_id'] for row in (*public['observations'], *public['board'])}
     rows = []
     for action in case_doc['actions']:
         gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}

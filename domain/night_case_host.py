@@ -13,6 +13,8 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
+from domain.night_case_tasks import board_in_order
+
 RESTS = timedelta(minutes=2)                 # between two words of the host that nobody asked for
 FAILED_RESTS = timedelta(minutes=10)         # after a word the model did not give; longer with every failure in a row
 IN_FLOW = 6                                  # lines of the players in a row: he joins a lively talk
@@ -64,7 +66,7 @@ def _events(doc, title, spoken, marks) -> Iterable[Turn]:
     now = [row for row in public['chronicle'] if row['window_idx'] == window]
     laid = {row['payload']['board_id'] for row in now if row['kind'] == 'board'}
     known, clues, guesses = {row['observation_id'] for row in public['observations']}, [], []
-    for row in public['board']:
+    for row in board_in_order(doc):
         oid, fresh = row['observation_id'], row['id'] in laid and 'board:' + row['id'] not in marks
         if oid is None:
             guesses += [row] if fresh and row['kind'] == 'claim' else []

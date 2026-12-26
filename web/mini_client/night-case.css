@@ -323,6 +323,19 @@
 :root.nc .ncase-open{appearance:none;box-sizing:border-box;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:inherit;cursor:pointer;border-radius:50%}
 :root.nc .ncase-open:focus-visible{outline:2px solid var(--nc-accent);outline-offset:3px}
 @media(hover:hover){:root.nc .ncase-open:hover{filter:brightness(1.15)}}
+/* A picture that opens over the whole screen, see lookAt() in night-case-ui.js. */
+:root.nc .ncase-open.pic{display:block;align-self:center;cursor:zoom-in;border-radius:8px}
+:root.nc .ncase-me .ncase-open.pic{border-radius:50%}
+:root.nc .ncase-open.pic.corner{position:absolute;z-index:1;top:var(--qw-s-3);right:var(--qw-s-3);display:grid;place-items:center;width:var(--qw-tap);height:var(--qw-tap);border:1px solid var(--nc-edge);border-radius:50%;background:rgb(var(--nc-page-rgb)/.72);color:var(--nc-accent-text)}
+.ncase-picture{position:fixed;inset:0;z-index:60;display:grid;grid-template-rows:minmax(0,1fr) auto;background:#08090b;color:#efe4d0}
+.ncase-picture .glass{appearance:none;display:grid;place-items:center;min-width:0;min-height:0;margin:0;padding:calc(var(--qw-safe-top) + var(--qw-s-2)) 0 0;border:0;background:none;overflow:hidden;cursor:zoom-in}
+.ncase-picture .glass:focus-visible{outline:2px solid var(--nc-accent);outline-offset:-4px}
+.ncase-picture .glass img{display:block;max-width:100%;max-height:100%;min-height:0;object-fit:contain}
+.ncase-picture.near .glass{display:block;padding:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;cursor:zoom-out}
+.ncase-picture.near .glass img{width:clamp(1000px,200vw,1400px);margin:0 auto;max-width:none;max-height:none}
+.ncase-picture .bar{display:flex;align-items:center;justify-content:space-between;gap:var(--qw-s-3);padding:var(--qw-s-3) calc(var(--qw-gutter) + var(--qw-safe-right)) calc(var(--qw-s-3) + var(--qw-safe-bottom)) calc(var(--qw-gutter) + var(--qw-safe-left));border-top:1px solid var(--nc-edge-soft);background:var(--nc-surface)}
+.ncase-picture .bar strong{min-width:0;font:650 var(--qw-fs-body)/1.3 var(--qw-font);overflow-wrap:anywhere}
+.ncase-picture .bar .qw-btn{flex:none}
 :root.nc .ncase-open.xs{position:relative;width:32px;height:32px}
 .ncase-open.xs::after{content:"";position:absolute;inset:-6px}
 :root.nc .ncase-open.line{display:block;min-height:var(--qw-tap);width:100%;border-radius:8px;text-align:left;text-decoration:underline;text-decoration-color:var(--nc-edge);text-underline-offset:3px}

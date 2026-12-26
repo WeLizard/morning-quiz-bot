@@ -82,7 +82,7 @@ function controller(view, requestHook, options = {}) {
         ...options.page};   // what the browser page can do beside that: frames, scrolling, its height
     const host = new Node('div');
     const listeners = new Map();
-    const doc = {createElement: make, documentElement: new Node('html'), hidden: false,
+    const doc = {createElement: make, documentElement: new Node('html'), body: new Node('body'), hidden: false,
         addEventListener(kind, listener, {signal} = {}) { listeners.set(kind, listener); signal?.addEventListener('abort', () => listeners.delete(kind)); }};
     runInNewContext(source, {window: win, document: doc, AbortController, setTimeout, clearTimeout, TextEncoder, Intl: options.Intl || Intl,
         setInterval(fn) { intervals.add(fn); return fn; }, clearInterval(fn) { intervals.delete(fn); }});

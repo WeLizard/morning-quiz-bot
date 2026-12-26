@@ -554,8 +554,8 @@ kit.picker = ({items = [], selected = null, disabled = false, onSelect, label = 
 
 /* --- records of a case: evidence (proof vs claim) and dossier --- */
 /** {kind: 'proof' | 'claim', title, image (url), icon (a sign on the plate when there is no picture), meta, text,
- *  children (extra nodes under the text: buttons, a picker)} — proof: found by the server; claim: words, may be false. */
-kit.evidence = ({kind = 'proof', title, image = null, icon = null, meta = '', text = '', children = []} = {}) => {
+ *  children (extra nodes under the text: buttons, a picker), onPicture (the picture is a button: called with it)} — proof: found by the server; claim: words, may be false. */
+kit.evidence = ({kind = 'proof', title, image = null, icon = null, meta = '', text = '', children = [], onPicture = null} = {}) => {
     const plate = el('div', `nc-evidence-plate${image ? '' : ' sign'}`);
     if (image) { const img = el('img', 'pic'); img.src = image; img.alt = ''; plate.append(img); }
     else if (icon) plate.append(kit.icon(icon));
@@ -565,6 +565,10 @@ kit.evidence = ({kind = 'proof', title, image = null, icon = null, meta = '', te
         el('strong', null, title), meta ? rich(meta, 'span', 'meta') : null, text ? rich(text, 'p') : null, ...children);
     const art = put(el('div', `nc-evidence-art${frame ? '' : ' plain'}`), plate, frame);
     if (frame) frameVars(art, 'evidence');
+    if (image && onPicture) {
+        const open = attr(el('button', 'nc-evidence-open'), {type: 'button', 'aria-haspopup': 'dialog', 'aria-label': `Рассмотреть: ${title}`});
+        open.addEventListener('click', () => onPicture(open)); art.append(open);
+    }
     return put(el('figure', `nc-evidence ${kind}`), art, caption);
 };
 /** {eyebrow, title, portrait, facts: [[term, value]], text} */

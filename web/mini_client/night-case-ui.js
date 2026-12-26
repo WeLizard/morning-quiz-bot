@@ -1485,13 +1485,49 @@ function open(options) {
     function sceneArt(art, fallback) {
         const artwork = assets.get(art?.asset_id);
         if (!artwork) return null;
-        return sceneImage(artwork.url, text(art?.alt).slice(0, 300) || artwork.alt || fallback);
+        const title = text(art?.alt).slice(0, 300) || artwork.alt || fallback;
+        return looks(sceneImage(artwork.url, title), artwork.url, title);
     }
     function sceneImage(url, alt) {
         const image = el('img', 'ncase-scene-art');
         image.src = url; image.alt = alt;
         image.loading = 'lazy';
         return image;
+    }
+    /* A picture to look at up close (owner, 2026-12-26): one tap opens it over the whole screen, one more brings it nearer, and it is moved
+       by a finger. It lies outside the page of the case, so a fresh view redraws nothing under the player's eyes. */
+    let looking = null;
+    function stopLooking() {
+        if (!looking) return;
+        const {box, from} = looking; looking = null;
+        Q.nav.pop?.('night-case-picture'); box.remove?.(); from?.focus?.({preventScroll: true});
+    }
+    function lookAt(url, title, from = null) {
+        stopLooking();
+        const box = el('section', 'ncase-picture'), image = Object.assign(el('img'), {src: url, alt: title}), glass = put(el('button', 'glass'), image);
+        const shut = kit.button('Закрыть', stopLooking, {kind: 'secondary', compact: true});
+        let near = false;
+        glass.type = 'button'; glass.setAttribute('aria-label', 'Приблизить');
+        glass.addEventListener('click', event => {
+            const was = image.getBoundingClientRect?.();
+            const at = was?.width && event?.detail ? [(event.clientX - was.left) / was.width, (event.clientY - was.top) / was.height] : [.5, .5];
+            near = !near; glass.setAttribute('aria-label', near ? 'Отдалить' : 'Приблизить'); box.classList.toggle?.('near', near);
+            if (near && glass.scrollTo) glass.scrollTo(image.offsetWidth * at[0] - glass.clientWidth / 2, image.offsetHeight * at[1] - glass.clientHeight / 2);
+        });
+        box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', title);
+        box.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); stopLooking(); } });
+        put(box, glass, put(el('div', 'bar'), el('strong', null, title), shut));
+        looking = {box, from}; document.body.append(box);
+        Q.nav.push?.({id: 'night-case-picture', onBack: () => { stopLooking(); return true; }});
+        shut.focus?.({preventScroll: true});
+    }
+    // ``node`` — the small picture as it stands on the page; without a drawing it stays what it was.
+    function looks(node, url, title, cls = '') {
+        if (!node || !url) return node;
+        const button_ = put(el('button', `ncase-open pic ${cls}`.trim()), node); button_.type = 'button';
+        button_.setAttribute('aria-haspopup', 'dialog'); button_.setAttribute('aria-label', `Рассмотреть: ${title}`);
+        button_.addEventListener('click', () => lookAt(url, title, button_));
+        return button_;
     }
     const sceneOf = eventId => arr(view?.public?.scenes).find(entry => entry.event_id === eventId);
     // A picture hero as on mockups 12-23: a world scene or a place behind, a case-state object over it.
@@ -1687,7 +1723,9 @@ function open(options) {
             el('span', 'nc-eyebrow', departed ? TIME_WORDS[time] : `${TIME_WORDS[time]} · ты здесь`), el('h2', null, location?.name || 'Усадьба'), p(bodyText(location?.body)),
             over || ghost || departed ? null : put(el('div', 'ncase-hero-row'), apMeter(own.ap)), over || departed ? null : narratorLine()));
         const artwork = assets.get(location?.art?.asset_id);
-        scene.style?.setProperty('--img', artwork ? `url(${artwork.variants?.[time] || artwork.url})` : 'none');
+        const placeArt = artwork && (artwork.variants?.[time] || artwork.url);
+        scene.style?.setProperty('--img', placeArt ? `url(${placeArt})` : 'none');
+        if (placeArt) scene.append(looks(icon('full'), placeArt, location?.name || 'Усадьба', 'corner'));
         if (over) return [scene];
         const window_ = view.public.clock?.window_idx;
         const current = arr(view.public.scenes).filter(entry => entry.window_idx === window_).at(-1);
@@ -1851,8 +1889,9 @@ function open(options) {
     // The item's picture when the pack has it, otherwise a sign on the plate.
     function evidenceCard(item, source, actions = [], extra = null) {
         const claim = item.kind === 'claim', art = assets.get(item.art?.asset_id);
-        const record = kit.evidence({kind: claim ? 'claim' : 'proof', title: item.title || (claim ? 'Утверждение' : 'Доказательство'),
-            image: art?.url || (claim ? assets.get(lookOf(item.speaker)?.art?.asset_id)?.url : null) || null, icon: claim ? 'story' : 'papers', meta: source || '', text: bodyText(item.body) || text(item.text),
+        const picture = art?.url || (claim ? assets.get(lookOf(item.speaker)?.art?.asset_id)?.url : null) || null;
+        const record = kit.evidence({onPicture: picture ? from => lookAt(picture, item.title || (claim ? 'Утверждение' : 'Улика'), from) : null, kind: claim ? 'claim' : 'proof', title: item.title || (claim ? 'Утверждение' : 'Доказательство'),
+            image: picture, icon: claim ? 'story' : 'papers', meta: source || '', text: bodyText(item.body) || text(item.text),
             children: [extra, actions.length ? kit.row(...actions) : null]});
         record.className += ` ncase-evi${claim ? ' claim-card' : ''}`;
         return record;
@@ -1962,7 +2001,7 @@ function open(options) {
         const who = [text(look?.name), look?.age ? plural(Number(look.age), 'год', 'года', 'лет') : ''].filter(Boolean).join(', '), line = bodyText(look?.public) || text(look?.public);
         const laid = seat ? records().publicEntries.filter(entry => arr(view.public.board).some(row => boardKey(row) === entry.key && row.owner_account_id === seat.account_id)) : [];
         const reachable = hosted() && talk.can_write && company().includes(char);
-        return sheet(heroTitle(char), put(el('div', 'ncase-herocard'), put(el('div', 'ncase-me'), portraitFrame(char, face(char, 'ncase-face lg')),
+        return sheet(heroTitle(char), put(el('div', 'ncase-herocard'), put(el('div', 'ncase-me'), looks(portraitFrame(char, face(char, 'ncase-face lg')), assets.get(look?.art?.asset_id)?.url, heroTitle(char)),
                 put(el('div'), who ? el('strong', null, who) : null, plateFor(char), seenLine(char), removed(char) ? el('span', 'nc-muted', 'Выбыл из дела') : null)),
             line ? p(line) : null,
             own ? p('Полное досье, цель и тайна — на вкладке «Досье». Их видишь только ты.') : null,
@@ -2966,7 +3005,7 @@ function open(options) {
     }
     function close() {
         if (!alive) return;
-        alive = false; epoch++; controller.abort(); clearInterval(poll); timer?.stop();
+        stopLooking(); alive = false; epoch++; controller.abort(); clearInterval(poll); timer?.stop();
         view = proposal = room = game = boot = invitation = fresh = null; ownDraft = ''; recipients = []; forgetTalk(); forgetSurvey();
         outbox.clear(); cursors.clear(); for (const page of Object.values(pages)) page.items.length = 0;
         assets.clear(); assetWorld = null; worldPack = null;

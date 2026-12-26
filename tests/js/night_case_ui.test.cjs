@@ -777,7 +777,14 @@ test('shared scenes come from the verified pack, the played finale only from its
     const scene = images(live.host).find(node => node.className === 'ncase-scene-art');
     assert.equal(scene.src, `/app/night/packs/${digest}/assets/scene_ev_blizzard.webp`);
     assert.equal(scene.alt, 'Метель над озером');
-    live.handle.close();
+    // The small picture opens over the whole screen, comes nearer by one more tap and goes away with the case (owner, 2026-12-26).
+    find(live.host, node => node.tagName === 'button' && node.attrs['aria-label'] === 'Рассмотреть: Метель над озером').click();
+    const look = live.doc.body.children.at(-1), glass = look.children[0];
+    assert.deepEqual([look.attrs.role, look.attrs['aria-label'], glass.children[0].src], ['dialog', 'Метель над озером', scene.src]);
+    glass.click(); assert.equal(glass.attrs['aria-label'], 'Отдалить');
+    glass.click(); assert.equal(glass.attrs['aria-label'], 'Приблизить');
+    let gone = false; look.remove = () => { gone = true; };
+    live.handle.close(); assert.ok(gone);
 
     const over = view();
     Object.assign(over.public, {world: 'manor_lake', art: {manifest_sha256: digest, manifest_url: pointer}, final: {code: 'unresolved', at: '2026-11-20T10:00:00Z'}});

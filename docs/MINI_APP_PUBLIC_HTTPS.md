@@ -192,13 +192,17 @@ MINI_APP_BOT_TOKEN=... ./venv/bin/python scripts/smoke_mini_app.py \
 
 ```nginx
 gzip on;
-gzip_types text/html text/css application/javascript image/svg+xml;
+gzip_types text/css text/javascript application/javascript image/svg+xml;
+gzip_vary on;
 gzip_min_length 1024;
 gzip_comp_level 6;
 ```
 
 Замерено на живом домене: `GET /app/alchemy` — 799 257 байт без сжатия и
 **182 826 байт** с `Accept-Encoding: gzip`.
+
+Приложение отдаёт скрипты как `text/javascript`. До 2026-12-26 этого типа в `gzip_types` не было, и скрипты шли без сжатия:
+первый вход весил 943 КБ вместо 281 КБ. После правки проверяй `Content-Encoding: gzip` у `/app/app.js`.
 
 ## Обязательно: реальный адрес клиента за прокси
 

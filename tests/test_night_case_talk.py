@@ -232,6 +232,28 @@ class Secrets(unittest.TestCase):
         self.assertEqual(len(payload['talk']), 20)
 
 
+class Claims(unittest.TestCase):
+    """The board on the screen tells words from things and shows who spoke; on 2026-12-26 a hero did not know his own words."""
+    OWN = 'claim_official_will_is_final'      # said by the lawyer
+
+    def ask(self, cid):
+        doc = party(board=(self.OWN, 'official_will_copy'))
+        doc['players'][0]['character_id'] = 'doctor'
+        return hero_request(token='t', case_doc=RAW, doc=doc, hero=HEROES[cid], talk=[], shown=self.OWN, line={'who': 'Домашний врач', 'text': 'Что скажете?'})
+
+    def test_a_hero_knows_his_own_words_and_others_know_whose_they_are(self):
+        self.assertEqual(self.ask('lawyer')['shown']['whose'], 'твои собственные слова')
+        self.assertEqual(self.ask('watchman')['shown']['whose'], 'слова, говорит Адвокат')
+        words, paper = self.ask('watchman')['board']
+        self.assertTrue(words.endswith('[слова, говорит Адвокат, это не доказательство]'))
+        self.assertNotIn('[', paper)
+        self.assertIn('[слова, говорит Адвокат', host(doc=party(board=(self.OWN,)))['board'][0])
+
+    def test_a_long_line_reaches_the_talk_whole(self):
+        speech = 'Слово за слово. ' * 40
+        self.assertEqual(talk_note('Повар', speech), 'Повар: ' + speech.strip())
+
+
 class Diary(unittest.TestCase):
     """How the case has gone so far, told to the host and to every hero the same."""
 

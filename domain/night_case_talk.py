@@ -24,7 +24,7 @@ REPEAT_FROM = 60         # «Не знаю» may be said twice, a whole speech m
 TALK_LINES = 16          # the last lines a model sees
 TALK_KEPT = 8            # so many of them stay when a long party has to be cut to fit
 BOARD_LINES = 14
-LINE_LIMIT = 320         # one line or one board note inside a request
+LINE_LIMIT = 320         # one board note inside a request; a line of the talk goes whole
 MAX_LINE = 500           # what a player may write at once
 SHOWN_LIMIT = 900        # the find a hero is looking at is told whole
 LEADS = 6                # things the host may point at in one request
@@ -228,7 +228,7 @@ def household(renderer) -> list[str]:
 def talk_note(who: str, text: str, to: str | None = None, about: str | None = None) -> str:
     """One line of the conversation as a model reads it. ``about`` — the find it was said of, see ``find_marks``."""
     marks = '; '.join([*([f'к кому: {to}'] if to else []), *([f'о находке {about}'] if about else [])])
-    return f"{who}{f' ({marks})' if marks else ''}: {_short(text)}"
+    return f"{who}{f' ({marks})' if marks else ''}: {_short(text, MAX_REPLY)}"
 
 
 def _title_of(row) -> str:
@@ -242,14 +242,24 @@ def find_marks(case_doc, doc, *, numbered: bool = True) -> dict[str, str]:
     return {oid: (f'b{i:02d} ' if numbered else '') + f'«{titles[oid]}»' for i, oid in enumerate(on_board(doc), 1) if oid in titles}
 
 
-def board_notes(case_doc, doc, renderer, ids=None, *, numbered: bool = False) -> list[str]:
+def whose_words(row, renderer, hero=None) -> str | None:
+    """A claim is somebody's words and may be false: the board on the screen shows it, so a model is told too. None for a proof."""
+    if row['kind'] != 'claim':
+        return None
+    speaker = row.get('speaker')
+    return 'твои собственные слова' if speaker and speaker == hero else f"слова, говорит {renderer.looks[speaker]['title']}" if speaker else 'чья-то версия'
+
+
+def board_notes(case_doc, doc, renderer, ids=None, *, numbered: bool = False, hero=None) -> list[str]:
     observations = {row['id']: row for row in case_doc['observations']}
     marks = find_marks(case_doc, doc) if numbered else {}
     notes = []
     for oid in on_board(doc)[-BOARD_LINES:] if ids is None else ids:
         row = observations.get(oid)
         if row is not None:
-            notes.append(_short((marks[oid].split()[0] + ' ' if numbered else '') + _title_of(row) + ': ' + renderer.text(row['body']['text'])))
+            whose = whose_words(row, renderer, hero)
+            notes.append(_short((marks[oid].split()[0] + ' ' if numbered else '') + _title_of(row) + ': ' + renderer.text(row['body']['text']))
+                         + (f' [{whose}, это не доказательство]' if whose else ''))
     return notes
 
 
@@ -286,7 +296,7 @@ def traits_of(text: str, *, found: bool = False) -> set[str]:
     return named | {'почерк'} if found and re.search(r'\b(?:рукой|рукою|исписан\w*)\b', text, re.I) else named
 
 
-def shown_find(case_doc, doc, renderer, oid, talk=()) -> dict[str, Any] | None:
+def shown_find(case_doc, doc, renderer, oid, talk=(), hero=None) -> dict[str, Any] | None:
     """The find a player holds out to a hero, by its number. ``not_seen`` — marks that other finds or the talk have and this
     one does not: the likeliest to be carried over to it by mistake."""
     row = next((row for row in case_doc['observations'] if row['id'] == oid), None)
@@ -294,7 +304,7 @@ def shown_find(case_doc, doc, renderer, oid, talk=()) -> dict[str, Any] | None:
         return None
     title, text = _title_of(row), _short(renderer.text(row['body']['text']), SHOWN_LIMIT)
     others = ' '.join([*board_notes(case_doc, doc, renderer, [other for other in on_board(doc) if other != oid]), *talk])
-    return {'id': find_marks(case_doc, doc)[oid].split()[0], 'title': title, 'text': text,
+    return {'id': find_marks(case_doc, doc)[oid].split()[0], 'title': title, 'text': text, 'whose': whose_words(row, renderer, hero),
             'not_seen': sorted(traits_of(others, found=True) - traits_of(f'{title}: {text}', found=True))}
 
 
@@ -382,8 +392,8 @@ def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tas
         'household': household(renderer),
         'you_know': [{'id': f'{mark}{i:02d}', 'text': text} for i, (mark, text) in enumerate(knows, 1)],
         'you_keep': [renderer.text(f"{row['topic']}. {row['cover']}") for row in kept],
-        'board': board_notes(case_doc, doc, renderer, numbered=True),
-        'shown': shown_find(case_doc, doc, renderer, shown, talk), 'talk': talk, 'line': line,
+        'board': board_notes(case_doc, doc, renderer, numbered=True, hero=hero['character']),
+        'shown': shown_find(case_doc, doc, renderer, shown, talk, hero['character']), 'talk': talk, 'line': line,
     }
 
 
@@ -676,7 +686,7 @@ def refusal_of(payload: dict[str, Any], answer: Any) -> str | None:
         return 'length'
     if _MARKUP.search(text):
         return 'markup'
-    if len(text) >= REPEAT_FROM and any(line.endswith(': ' + _short(text)) for line in payload.get('talk', ())):
+    if len(text) >= REPEAT_FROM and any(line.endswith(': ' + _short(text, MAX_REPLY)) for line in payload.get('talk', ())):
         return 'repeat'
     if _speaks_of_machine(payload, text):
         return 'machine'

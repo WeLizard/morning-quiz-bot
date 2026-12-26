@@ -354,7 +354,7 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         await self.say('А это что?', to=self.hero, shown='proof_common')
         await self.worker.run_once()
         shown = self.sent()['shown']
-        self.assertEqual(set(shown), {'id', 'title', 'text', 'not_seen'})
+        self.assertEqual(set(shown), {'id', 'title', 'text', 'whose', 'not_seen'})
         self.assertTrue(any(row.startswith(shown['id'] + ' ') for row in self.sent()['board']))
         await self.say('А вообще как дела?', to=self.hero)
         await self.worker.run_once()

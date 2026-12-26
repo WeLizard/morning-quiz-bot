@@ -23,6 +23,12 @@ class MiniAppError(Exception):
         super().__init__(detail)
 
 
+# As long as a guest's (storage/guest_accounts.py). A phone stops the page of a hidden app, so a session of 15 minutes could not be
+# renewed in time, and Telegram's signed data is good for 5 minutes only: the player had to open the app anew (2026-12-26).
+SESSION_LIFETIME = timedelta(days=30)
+LOGIN_WINDOW = timedelta(minutes=15)      # so many logins of one player are allowed within it, whatever their sessions live
+
+
 def token_digest(token):
     if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
         raise MiniAppError(401, 'Требуется вход через Telegram')
@@ -47,7 +53,7 @@ class MiniAppStore:
             raise MiniAppError(403, 'Этот тестовый Mini App доступен только приглашённому игроку')
         now = self.now()
         raw_token = secrets.token_urlsafe(32)
-        expires = now + timedelta(minutes=15)
+        expires = now + SESSION_LIFETIME
         async with self.database.transaction() as session:
             await operation_fence(session)
             # Serialize first provisioning, replay and per-user login quotas.
@@ -81,7 +87,7 @@ class MiniAppStore:
                 raise MiniAppError(409, 'Этот вход уже использован. Откройте Mini App заново.')
             count = await session.scalar(select(func.count()).select_from(MiniAppSession).where(
                 MiniAppSession.user_id == user.id, MiniAppSession.bot_key_id == self.bot_key_id,
-                MiniAppSession.expires_at > now))
+                MiniAppSession.created_at > now - LOGIN_WINDOW))
             if session_limit is not None and count >= session_limit:
                 raise MiniAppError(429, 'Слишком много входов. Повторите позже.')
             created = await session.scalar(insert(MiniAppSession).values(
@@ -92,14 +98,12 @@ class MiniAppStore:
             ).on_conflict_do_nothing().returning(MiniAppSession.token_hash))
             if not created:
                 raise MiniAppError(409, 'Этот вход уже использован. Откройте Mini App заново.')
-        return {'access_token': raw_token, 'token_type': 'Bearer', 'expires_in': 900,
+        return {'access_token': raw_token, 'token_type': 'Bearer', 'expires_in': int(SESSION_LIFETIME.total_seconds()),
                 'expires_at': expires.isoformat()}
 
-    async def renew_session(self, token, *, minutes=15):
+    async def renew_session(self, token):
         """Продлевает текущую сессию тем же токеном, не создавая новый вход.
 
-        Сессия живёт 15 минут, а входов на пользователя разрешено не больше пяти за
-        тот же интервал, поэтому без продления активный игрок упирался бы в отказ.
         Продление не считается новым входом и не расходует квоту.
         """
         digest = token_digest(token)
@@ -122,9 +126,9 @@ class MiniAppStore:
                 raise MiniAppError(401, 'Сессия завершена. Откройте Mini App заново.') from None
             if self.allowed_user_ids is not None and user.id not in self.allowed_user_ids:
                 raise MiniAppError(403, 'Доступ к тестовому Mini App закрыт')
-            row.expires_at = now + timedelta(minutes=minutes)
+            row.expires_at = now + SESSION_LIFETIME
             expires = row.expires_at
-        return {'expires_in': minutes * 60, 'expires_at': expires.isoformat()}
+        return {'expires_in': int(SESSION_LIFETIME.total_seconds()), 'expires_at': expires.isoformat()}
 
     @asynccontextmanager
     async def authorized(self, token, *, write=False):

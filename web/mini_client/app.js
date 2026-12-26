@@ -1155,7 +1155,7 @@
         if (page === 'chats') return guestStub(page);
         return guestHome();
     }
-    const RENEW_AFTER_MS = 10 * 60 * 1000;   // сессия живёт 15 минут, продлеваем заранее
+    const RENEW_AFTER_MS = 10 * 60 * 1000;   // сессия живёт 30 дней с последнего продления (storage/mini_app.py)
     let renewTimer = null;
     function scheduleRenewal() {
         clearTimeout(renewTimer);

@@ -391,7 +391,7 @@ def test_replay_logout_expiry_and_token_rotation(pg_env):
             with pytest.raises(MiniAppError) as error:
                 await rotated.profile(fresh['Authorization'][7:])
             assert error.value.status == 401
-            env.now[0] += 900
+            env.now[0] += 30 * 86400
             assert (await env.client.get('/api/mini/me', headers=fresh)).status_code == 401
     asyncio.run(run())
 
@@ -404,11 +404,11 @@ def test_session_renewal_extends_the_same_token_without_new_login(pg_env):
                 before = await session.scalar(select(MiniAppSession).where(MiniAppSession.user_id == USER))
                 rows_before = await session.scalar(select(func.count()).select_from(MiniAppSession).where(
                     MiniAppSession.user_id == USER))
-            env.now[0] += 700                     # 11+ минут: сессия ещё жива, но близко к границе
+            env.now[0] += 6 * 3600                # телефон лежал в кармане: страница не могла продлить сессию
             assert (await env.client.get('/api/mini/me', headers=headers)).status_code == 200
             renewed = await env.client.post('/api/mini/session/renew', headers=headers)
             assert renewed.status_code == 200
-            assert renewed.json()['expires_in'] == 900
+            assert renewed.json()['expires_in'] == 30 * 86400
             assert (await env.client.get('/api/mini/me', headers=headers)).status_code == 200
             async with env.db.transaction() as session:
                 after = await session.scalar(select(MiniAppSession).where(MiniAppSession.user_id == USER))
@@ -416,6 +416,19 @@ def test_session_renewal_extends_the_same_token_without_new_login(pg_env):
                     MiniAppSession.user_id == USER))
             assert rows_after == rows_before       # продление не создаёт новый вход
             assert after.expires_at > before.expires_at and after.created_at == before.created_at
+    asyncio.run(run())
+
+
+def test_the_login_quota_counts_logins_not_living_sessions(pg_env):
+    """Sessions live 30 days: five of them must not lock the player out for a month."""
+    async def run():
+        async with environment(pg_env) as env:
+            for index in range(5):
+                await login(env, query_id=str(index))
+            assert (await env.client.post('/api/mini/session', json={'init_data': signed(query_id='six')})).status_code == 429
+            env.now[0] += 15 * 60 + 1
+            later = signed(date=int(env.now[0]), query_id='later')
+            assert (await env.client.post('/api/mini/session', json={'init_data': later})).status_code == 200
     asyncio.run(run())
 
 
@@ -427,7 +440,7 @@ def test_session_renewal_rejects_revoked_and_expired_tokens(pg_env):
             assert (await env.client.delete('/api/mini/session', headers=headers)).status_code == 204
             assert (await env.client.post('/api/mini/session/renew', headers=headers)).status_code == 401
             fresh = await login(env, signature='expiry-case')
-            env.now[0] += 16 * 60
+            env.now[0] += 30 * 86400 + 120
             assert (await env.client.post('/api/mini/session/renew', headers=fresh)).status_code == 401
             assert (await env.client.get('/api/mini/me', headers=fresh)).status_code == 401
     asyncio.run(run())

@@ -9,13 +9,14 @@ const {runInNewContext} = require('node:vm');
 // server state, Telegram SDK or audio are substituted into the routing decision.
 function entry({authenticated = false, enabled = true} = {}) {
     const text = readFileSync(join(__dirname, '../../web/mini_client/app.js'), 'utf8');
-    const start = text.indexOf('    async function openNightCity(');
+    const start = text.indexOf('    const nightDownloads =');
     const end = text.indexOf('    // Chat page:', start);
     assert.ok(start >= 0 && end > start);
     const calls = [], requests = [], nodes = [];
     const content = {dataset: {}, replaceChildren(...children) { nodes.splice(0, nodes.length, ...children); }, append(...children) { nodes.push(...children); }};
     const node = (label, children = []) => ({label, children});
-    const scope = {content, nav: {}, feedback: {}, generation: 0, tg: null, gm() {}, document: {documentElement: {classList: {add() {}}}},
+    const scope = {content, nav: {}, feedback: {}, generation: 0, tg: null, gm() {}, setTimeout, clearTimeout,
+        document: {getElementById() { return null; }, documentElement: {classList: {add() {}}}},
         state: {authenticated, chats: [{chat_id: '-123', type: 'supergroup', title: 'Старый стол'}]},
         stopRoomClassic() {}, consumeNightLaunch() {}, shell() {}, navigate() {}, guestHome() {}, saveContrast() {},
         note(host, label) { host.append({label}); },
@@ -30,9 +31,72 @@ function entry({authenticated = false, enabled = true} = {}) {
             NightCase: {close() { calls.push({closed: 'night_case'}); }, open(options) { calls.push({mode: 'night_case', options}); }}},
     };
     runInNewContext(text.slice(start, end) + '\nthis.open = openNightCity;', scope);
-    return {...scope, calls, requests, nodes};
+    return Object.assign(scope, {calls, requests, nodes});
 }
 function buttons(nodes) { return nodes.flatMap(node => [node, ...buttons(node.children || [])]).filter(node => node.click); }
+
+function lazyEntry(append) {
+    const app = entry();
+    const asset = (tagName, url) => ({tagName, getAttribute: () => url});
+    const scripts = ['kit','quick','case'].map(url => asset('SCRIPT', url));
+    app.document = {
+        getElementById: () => ({content: {querySelectorAll: tag => tag === 'link' ? [asset('LINK', 'style')] : scripts}}),
+        createElement: () => ({remove() {}}),
+        head: {append(node) { queueMicrotask(() => append(node.src || node.href, node)); }},
+    };
+    return app;
+}
+
+test('failed download preserves invitation, retries only the missing file and opens the right table once', async () => {
+    const files = [];
+    const app = lazyEntry((url, node) => {
+        if (url === 'case' && !files.includes(url)) node.onerror();
+        else node.onload();
+        files.push(url);
+    });
+    const target = app.state.nightTarget = {roomId: 'invited-room'};
+    await app.open(target);
+    assert.equal(app.state.nightTarget, target);
+    assert.deepEqual(app.requests, []);
+    assert.deepEqual(app.calls, []);
+    const retry = buttons(app.nodes)[0];
+    assert.equal(retry.label, 'Повторить');
+    retry.click(); retry.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(files, ['kit', 'style', 'quick', 'case', 'case']);
+    assert.equal(app.calls.length, 1);
+    assert.equal(app.calls[0].options.target, target);
+    assert.equal(app.state.nightTarget, null);
+});
+
+test('a late download cannot enter the game after leaving the screen', async () => {
+    let finish;
+    const app = lazyEntry((url, node) => { if (url === 'case') finish = node.onload; else node.onload(); });
+    const target = app.state.nightTarget = {roomId: 'invited-room'};
+    let home;
+    app.shell = options => { home = options.onHome; };
+    app.guestHome = () => { app.generation++; };
+    const pending = app.open(target);
+    await new Promise(resolve => setImmediate(resolve));
+    home();
+    assert.equal(app.state.nightTarget, null);
+    finish();
+    await pending;
+    assert.deepEqual(app.calls, []);
+    assert.deepEqual(app.requests, []);
+});
+
+test('a broken game controller never consumes an invitation or opens a substitute game', async () => {
+    for (const enabled of [true, false]) {
+        const app = entry({enabled});
+        const target = app.state.nightTarget = {code: 'ABCD-EFGH'};
+        (enabled ? app.window.NightCase : app.window.NightCity).open = () => { throw new Error('startup failed'); };
+        await app.open(target);
+        assert.equal(app.state.nightTarget, target);
+        assert.ok(!app.calls.some(call => call.mode));
+        assert.equal(buttons(app.nodes)[0].label, 'Перезагрузить приложение');
+    }
+});
 
 test('enabled Case preserves direct Telegram legacy table target without a Case bootstrap', async () => {
     const app = entry({authenticated: true});

@@ -55,9 +55,9 @@
             } catch {}
         }
     }
-    const launch = launchTarget();
-    const state = {authenticated: false, guest: null, demo: false, page: launch?.page || 'home', selected: launch?.chatId || '', nightTarget: launch?.night || null, launchLost: false, me: null, progress: null, chats: [], chatOffset: 0, moreChats: false, botUsername: '', gameModes: []};
-    let generation = 0, playCommand = launch?.photo ? '/photo_quiz' : null, photoLaunchTarget = launch?.photo || null, runtimeEnabled = false, guestAllowed = true, roomClassicEnabled = false, roomPhotoEnabled = false;
+    let launch = null;
+    const state = {authenticated: false, guest: null, demo: false, page: 'home', selected: '', nightTarget: null, launchLost: false, me: null, progress: null, chats: [], chatOffset: 0, moreChats: false, botUsername: '', gameModes: []};
+    let generation = 0, playCommand = null, photoLaunchTarget = null, runtimeEnabled = false, guestAllowed = true, roomClassicEnabled = false, roomPhotoEnabled = false;
     let roomPhotoDispose = null, roomPhotoPending = null;
     const stopRoomPhoto = () => { const dispose = roomPhotoDispose; roomPhotoDispose = null; dispose?.(); };
     let roomClassicTimer = null;
@@ -232,6 +232,7 @@
             try { sessionStorage.setItem('mqb-auth-choice', 'guest'); } catch {}
             guestHome();
         } else {
+            if (telegramLoggedOut()) { loginScreen(); return; }
             state.authenticated = true;
             try { sessionStorage.setItem('mqb-auth-choice', 'telegram'); } catch {}
             scheduleRenewal();
@@ -261,75 +262,113 @@
         choose(`Telegram · ${savedTelegram?.display_name || 'Игрок'}`, 'telegram');
         content.append(box);
     }
+    function telegramLoggedOut() {
+        try { return localStorage.getItem('mqb-telegram-logged-out') === '1'; } catch { return false; }
+    }
+    function telegramLaunchUserId() {
+        try {
+            const user = JSON.parse(new URLSearchParams(tg?.initData || '').get('user'));
+            return telegramUserId(user?.id);
+        } catch { return ''; }
+    }
+    function telegramUserId(value) {
+        if (typeof value !== 'string' && !Number.isSafeInteger(value)) return '';
+        const id = String(value);
+        return /^[1-9][0-9]*$/.test(id) ? id : '';
+    }
+    async function readTelegramProfile(expectedId) {
+        const profile = await request('/api/mini/me', {cache: 'no-store'});
+        if (expectedId && telegramUserId(profile?.user_id) !== expectedId) {
+            const error = new Error('В этом окне открыт другой профиль Telegram. Войди снова через Telegram.');
+            error.code = 'telegram_profile_mismatch';
+            throw error;
+        }
+        return profile;
+    }
+    async function resumeTelegramProfile(expectedId) {
+        if (telegramLoggedOut()) return null;
+        try {
+            await createTelegramSession(false, true);
+        } catch (error) {
+            if (error.status === 404) return null;
+            if (error.status !== 409 || !expectedId) throw error;
+            // A concurrent resume may have set the cookie. Only retry reading it, and only while it is missing.
+            for (const delay of [0, 120]) {
+                if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+                if (telegramLoggedOut()) return null;
+                try { return await readTelegramProfile(expectedId); }
+                catch (probeError) { if (probeError.status !== 401) throw probeError; }
+            }
+            throw error;
+        }
+        return telegramLoggedOut() ? null : readTelegramProfile(expectedId);
+    }
     async function bootstrapFarmInvite() {
-        try { if (localStorage.getItem('mqb-telegram-logged-out') === '1') { loginScreen(); return; } } catch {}
+        if (telegramLoggedOut()) { loginScreen(); return; }
+        const expectedId = telegramLaunchUserId();
         const [guest, telegram] = await Promise.allSettled([
             guestAllowed ? guestRequest('/api/guest/me') : Promise.resolve(null),
-            request('/api/mini/me'),
+            readTelegramProfile(expectedId),
         ]);
         for (const result of [guest, telegram]) {
             if (result.status === 'rejected' && result.reason.status !== 401) throw result.reason;
         }
         const savedGuest = guest.status === 'fulfilled' && guest.value?.authentication === 'guest' ? guest.value : null;
         let savedTelegram = telegram.status === 'fulfilled' ? telegram.value : null;
-        let loggedOut = false;
-        try { loggedOut = localStorage.getItem('mqb-telegram-logged-out') === '1'; } catch {}
-        if (!savedTelegram && tg?.initData && !loggedOut) {
-            try {
-                await createTelegramSession(false, true);
-                savedTelegram = await request('/api/mini/me');
-            } catch (error) { if (error.status !== 404) throw error; }
-        }
+        if (!savedTelegram && tg?.initData) savedTelegram = await resumeTelegramProfile(expectedId);
+        if (telegramLoggedOut()) { loginScreen(); return; }
         if (savedGuest && savedTelegram && savedGuest.account_id !== savedTelegram.account_id) {
             farmSessionChoice(savedGuest, savedTelegram); return;
         }
         if (savedGuest) { await continueFarmInvite('guest'); return; }
         if (savedTelegram) { await continueFarmInvite('telegram'); return; }
-        if (tg?.initData && !loggedOut) { telegramFirstStart(); return; }
+        if (tg?.initData) { telegramFirstStart(); return; }
         loginScreen();
     }
     function bootstrapError(error, retry) {
+        if (error.code === 'telegram_profile_mismatch') {
+            loginScreen(error.message);
+            return;
+        }
         generation++; nav.hidden = true; feedback.textContent = ''; content.replaceChildren(); shell();
         const box = el('section', undefined, 'login');
-        box.append(el('h1', 'Не удалось проверить профили'));
+        box.append(el('h1', retry === startHub ? 'Не удалось открыть приложение' : 'Не удалось проверить профили'));
         note(box, error.message, 'error');
-        box.append(button('Повторить', () => retry().catch(failed => bootstrapError(failed, retry)), 'primary'));
+        const retryButton = button('Повторить', async () => {
+            if (retryButton.disabled) return;
+            retryButton.disabled = true;
+            try { await retry(); }
+            catch (failed) { bootstrapError(failed, retry); }
+        }, 'primary');
+        box.append(retryButton);
         content.append(box);
     }
     async function bootstrapEntry() {
         const requested = openSettingsOnLoad ? new URLSearchParams(location.search).get('identity') : null;
-        try { if (requested !== 'guest' && localStorage.getItem('mqb-telegram-logged-out') === '1') { loginScreen(); return; } } catch {}
+        if (requested !== 'guest' && telegramLoggedOut()) { loginScreen(); return; }
         let choice = ''; try { choice = sessionStorage.getItem('mqb-auth-choice') || ''; } catch {}
         const saved = guestAllowed && requested !== 'telegram' ? await guestRequest('/api/guest/me').catch(error => {
             if (error.status === 401) return null;
             throw error;
         }) : null;
+        if (requested !== 'guest' && telegramLoggedOut()) { loginScreen(); return; }
         if (saved?.authentication === 'guest' && (requested === 'guest' || (requested !== 'telegram' && choice !== 'telegram'))) {
             state.guest = await guestRequest('/api/guest/resume', 'POST');
             guestHome(); return;
         }
         if (requested === 'guest') { loginScreen('Войди в гостевой профиль, чтобы открыть его настройки.'); return; }
+        const expectedId = state.demo ? '' : telegramLaunchUserId();
         let telegramProfile;
-        try { telegramProfile = await request('/api/mini/me'); }
+        try { telegramProfile = await readTelegramProfile(expectedId); }
         catch (error) { if (error.status !== 401) throw error; }
-        if (!telegramProfile && tg?.initData && !state.demo) {
-            let loggedOut = false;
-            try { loggedOut = localStorage.getItem('mqb-telegram-logged-out') === '1'; } catch {}
-            if (!loggedOut) {
-                try { await createTelegramSession(false, true); telegramProfile = await request('/api/mini/me'); }
-                catch (error) { if (error.status !== 404) throw error; }
-            }
-        }
+        if (!telegramProfile && tg?.initData && !state.demo) telegramProfile = await resumeTelegramProfile(expectedId);
+        if (telegramLoggedOut()) { loginScreen(); return; }
         if (!telegramProfile) {
             if (requested !== 'telegram' && saved?.authentication === 'guest') {
                 state.guest = await guestRequest('/api/guest/resume', 'POST');
                 guestHome(); return;
             }
-            if (tg?.initData && !state.demo) {
-                let loggedOut = false;
-                try { loggedOut = localStorage.getItem('mqb-telegram-logged-out') === '1'; } catch {}
-                if (!loggedOut) { telegramFirstStart(); return; }
-            }
+            if (tg?.initData && !state.demo) { telegramFirstStart(); return; }
             loginScreen(); return;
         }
         state.authenticated = true;
@@ -1178,7 +1217,10 @@
     }
     function configureTelegram() {
         // BackButton is owned by QW.nav (shell() sets the root handler per screen); ⚙ → «Профиль и настройки» lands here.
-        window.QuizTelegram.configure(null, openAccountSettings, () => { if (state.authenticated) load(); });
+        window.QuizTelegram.configure(null, openAccountSettings, () => {
+            // Night City already polls on visibility changes. Remounting it here loses the open table.
+            if (state.authenticated && content.dataset.page !== 'night') load();
+        });
     }
     // Chat game settings (admin form, read-only for members) are a segment of the chat page, not part of the account settings.
     function openChatSettings() {
@@ -1287,7 +1329,12 @@
         const version = ++generation; window.QuizPlay?.stop();
         content.replaceChildren(el('p', 'Получаем твои данные…', 'muted'));
         try {
-            const [me, progress, chats, achievements] = await Promise.all([request('/api/mini/me'), request('/api/mini/progress'), request('/api/mini/chats?limit=50'), request('/api/mini/achievements')]);
+            if (telegramLoggedOut()) throw new Error('Войди снова через Telegram.');
+            const expectedId = state.demo ? '' : telegramLaunchUserId();
+            const [me, progress, chats, achievements] = await Promise.all([
+                readTelegramProfile(expectedId), request('/api/mini/progress'), request('/api/mini/chats?limit=50'), request('/api/mini/achievements'),
+            ]);
+            if (telegramLoggedOut()) throw new Error('Войди снова через Telegram.');
             if (version !== generation || !state.authenticated) return;
             Object.assign(state, {me, progress, chats: chats.items, moreChats: chats.has_more, chatOffset: chats.items.length, achievements});
             window.QW?.prefs?.applyAccount(me); // the Account's «Контрастный режим» wins over this device's cache
@@ -1303,7 +1350,12 @@
             nav.hidden = false; await navigate(state.page);
         } catch (error) {
             if (version !== generation) return;
-            if (!state.authenticated) loginScreen(error.message);
+            if (telegramLoggedOut() || error.code === 'telegram_profile_mismatch') state.authenticated = false;
+            if (!state.authenticated) {
+                clearTimeout(renewTimer);
+                state.me = null;
+                loginScreen(error.message);
+            }
             else { content.replaceChildren(el('p', error.message, 'error'), button('Повторить', load, 'primary')); }
         }
     }
@@ -1882,19 +1934,81 @@
         return controls;
     }
 
+    // Keep game resources out of the hub's critical path. A retry reuses everything that did load.
+    const nightDownloads = new Map();
+    function downloadNightAsset(source) {
+        const script = source.tagName === 'SCRIPT';
+        const url = source.getAttribute(script ? 'src' : 'href');
+        if (!nightDownloads.has(url)) {
+            const node = document.createElement(script ? 'script' : 'link');
+            if (script) { node.async = false; node.src = url; }
+            else { node.rel = 'stylesheet'; node.href = url; }
+            nightDownloads.set(url, new Promise((resolve, reject) => {
+                node.onload = resolve;
+                node.onerror = () => {
+                    node.remove(); nightDownloads.delete(url);
+                    reject(new Error('Не удалось загрузить Ночной город.'));
+                };
+                document.head.append(node);
+            }));
+        }
+        return nightDownloads.get(url);
+    }
+    async function loadNightAssets(template) {
+        const styles = [...template.content.querySelectorAll('link')];
+        const [kit, ...controllers] = template.content.querySelectorAll('script');
+        // Both controllers use the kit. Do not execute them if the kit request failed.
+        const scripts = downloadNightAsset(kit).then(() => Promise.all(controllers.map(downloadNightAsset)));
+        await Promise.all([scripts, ...styles.map(downloadNightAsset)]);
+        return Boolean(window.NightCity?.open && window.NightCase?.open);
+    }
     // «Ночной город» (night-city-ui.js): one entry for Telegram and browser players. The rooms API serves both channels;
     // with both cookies the channel is explicit (?identity=). Telegram groups with /mafia stay a secondary path.
     async function openNightCity(target = null) {
         stopRoomClassic(); window.QuizPlay?.stop();
         const version = ++generation;
-        if (target && target === state.nightTarget) { consumeNightLaunch(target); state.nightTarget = null; }
         state.page = 'mafia'; nav.hidden = true; feedback.textContent = ''; content.replaceChildren(); content.dataset.page = 'night';
+        window.scrollTo?.(0, 0);
         const identity = state.authenticated ? 'telegram' : 'guest';
         // «Быстрая партия» (the short mafia game, owner's answer В14 2026-12-10) opens from the case entry; ‹ on its
         // first screen leads back there. A Telegram group's /mafia link (chatId) opens it directly.
         const quick = target?.mode === 'legacy_mafia';
-        shell({game: true, onHome: () => { if (state.authenticated) navigate('home'); else guestHome(); }});
-        if (!window.NightCity) { note(content, 'Ночной город не загрузился. Обнови приложение.', 'error'); return; }
+        const onHome = () => {
+            state.nightTarget = null;
+            if (state.authenticated) navigate('home'); else guestHome();
+        };
+        shell({game: true, onHome});
+        const retry = (message, reload = false) => {
+            if (version !== generation) return;
+            const box = el('section', undefined, 'hub-start hub-start-failed');
+            box.append(el('p', message), button(reload ? 'Перезагрузить приложение' : 'Повторить', () => {
+                if (version !== generation) return;
+                if (reload) location.reload();
+                else openNightCity(target);
+            }, 'primary'), button('Главное меню', onHome, 'secondary'));
+            content.replaceChildren(box);
+        };
+        const assets = document.getElementById('night-assets');
+        if (assets) {
+            const status = el('section', undefined, 'hub-start');
+            status.append(el('p', 'Открываем Ночной город…'));
+            content.append(status);
+            // A stalled script may still execute. Do not inject a second copy into this document.
+            const slow = setTimeout(() => retry('Загрузка затянулась. Проверь подключение к интернету.', true), 9000);
+            try {
+                if (!await loadNightAssets(assets)) { retry('Не удалось запустить Ночной город.', true); return; }
+            }
+            catch { retry('Не удалось загрузить Ночной город. Проверь подключение к интернету.'); return; }
+            finally { clearTimeout(slow); }
+            if (version !== generation) return;
+            content.replaceChildren(status);
+        }
+        if (!window.NightCity?.open) { retry('Ночной город не загрузился.', true); return; }
+        function mount(controller, options) {
+            try { controller.open(options); }
+            catch { retry('Не удалось запустить Ночной город.', true); return; }
+            if (target && target === state.nightTarget) { consumeNightLaunch(target); state.nightTarget = null; }
+        }
         // With the weekly case enabled every room and invite opens the case; only an explicit chat id or the
         // quick-game mode reaches the short game.
         const legacy = target?.chatId || quick;
@@ -1904,14 +2018,14 @@
                 if (version !== generation) return;
                 if (bootstrap.enabled === true) {
                     window.NightCity.close();
-                    window.NightCase.open({host: content, target, identity, bootstrap, isCurrent: () => version === generation,
+                    mount(window.NightCase, {host: content, target, identity, bootstrap, isCurrent: () => version === generation,
                         telegram: () => (tg?.initData ? tg : null),
                         quick: room => openNightCity({mode: 'legacy_mafia', ...(room?.id ? {room} : {})})});
                     return;
                 }
                 window.NightCase.close();
             } catch {
-                if (version === generation) note(content, 'Не удалось открыть дело. Проверь связь и открой Ночной город снова.', 'error');
+                retry('Не удалось открыть дело. Проверь связь и попробуй снова.');
                 return;
             }
         }
@@ -1919,11 +2033,12 @@
         // Deep links use `code` for both formats. Legacy's launch boundary uses
         // `code` only for the 43-character token; Room short codes are eight
         // symbols from room_limits.SHORT_CODE_ALPHABET (optionally 4-4).
+        let quickTarget = target;
         if (/^(?:[ABCDEFGHJKMNPQRSTVWXYZ23456789]{8}|[ABCDEFGHJKMNPQRSTVWXYZ23456789]{4}-[ABCDEFGHJKMNPQRSTVWXYZ23456789]{4})$/i.test(target?.code || '')) {
             const {code, ...rest} = target;
-            target = {...rest, short: code};
+            quickTarget = {...rest, short: code};
         }
-        window.NightCity.open({host: content, target, identity, gm, botUsername: state.botUsername,
+        mount(window.NightCity, {host: content, target: quickTarget, identity, gm, botUsername: state.botUsername,
             exit: quick && window.NightCase ? () => openNightCity() : null,
             isCurrent: () => version === generation,
             groups: state.authenticated ? state.chats.filter(chat => ['group', 'supergroup'].includes(chat.type)) : [],
@@ -2534,7 +2649,8 @@
     nav.querySelectorAll('button').forEach(node => node.addEventListener('click', () => navigate(node.dataset.page)));
     brandLink?.addEventListener('click', event => { if (state.authenticated) { event.preventDefault(); navigate('home'); } });
     configureTelegram();
-    request('/api/mini/config').catch(() => null).then(config => {
+    async function startHub() {
+        const config = await request('/api/mini/config');
         state.botUsername = config?.bot_username || '';
         state.telegramOidc = config?.telegram_oidc?.client_id ? config.telegram_oidc : null;
         state.gameModes = Array.isArray(config?.game_modes) ? config.game_modes : [];
@@ -2542,9 +2658,20 @@
         roomClassicEnabled = config?.room_classic_enabled === true;
         roomPhotoEnabled = config?.room_photo_enabled === true;
         guestAllowed = config?.guest_enabled ?? config?.private_test !== true;
-        return config?.offline ? request('/api/dev/info').catch(() => null) : null;
-    }).then(async info => {
+        const info = config?.offline ? await request('/api/dev/info') : null;
         await telegramReady;
+        if (!tg && ['failed', 'timeout'].includes(QW.sdkState)) {
+            bootstrapError(new Error('Не удалось подключиться к Telegram. Проверь связь и повтори вход.'), () => location.reload());
+            return;
+        }
+        window.QuizTelegram.beginEntry?.();
+        // The SDK can arrive after app.js. Resolve start_param only once it has supplied launch data.
+        launch = launchTarget();
+        state.page = launch?.page || 'home';
+        state.selected = launch?.chatId || '';
+        state.nightTarget = launch?.night || null;
+        photoLaunchTarget = launch?.photo || null;
+        playCommand = photoLaunchTarget ? '/photo_quiz' : null;
         state.demo = info?.demo === true;
         if (state.demo) { const banner = document.getElementById('environment'); banner.hidden = false; banner.textContent = info?.synthetic_player ? 'DEV · Тестовый игрок. Без отправки сообщений в Telegram.' : 'DEV · Просмотр твоего профиля из локальной БД.'; }
         if (!openSettingsOnLoad && (state.gameModes || []).some(mode => mode.id === 'farm' && mode.status === 'development') && farmLaunchHint()) {
@@ -2552,5 +2679,6 @@
             return;
         }
         await bootstrapEntry().catch(error => bootstrapError(error, bootstrapEntry));
-    });
+    }
+    startHub().catch(error => bootstrapError(error, startHub));
 })();

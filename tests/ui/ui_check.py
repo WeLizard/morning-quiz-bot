@@ -545,6 +545,30 @@ def run_startup(pw_browser, base):
     page.wait_for_timeout(300)
     c.ok(page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--qw-tg-safe-bottom').trim()") == '48px', 'Telegram launch: Android bottom fallback applied')
     c.ok(page.evaluate('Telegram.WebApp.BackButton.isVisible') is True, 'Telegram launch: BackButton wired (game root → main menu)')
+    # A missing application script must not strand the player behind Telegram's own splash.
+    hub = context.new_page()
+    hub.add_init_script("""window.readyCount = 0;
+        window.TelegramWebviewProxy = {postEvent(event) { if (event === 'web_app_ready') window.readyCount++; }};""")
+    resources = []
+    hub.on('request', lambda request: resources.append(urlsplit(request.url).path))
+    hub.route('**/app/app.js*', lambda route: route.abort())
+    hub.goto(base + '/app' + tg_hash.replace('android', 'ios'), wait_until='load')
+    c.ok(hub.evaluate('window.readyCount') == 1, 'Telegram sees the hub even when app.js is unavailable')
+    c.ok(hub.locator('#hub-start').is_visible(), 'the hub shows its own loading state')
+    c.ok(not any(path.startswith('/app/night-') for path in resources), 'no game download during hub startup')
+    retry = hub.locator('#hub-start button')
+    retry.wait_for(state='visible', timeout=12000)
+    c.ok(retry.bounding_box()['height'] >= MIN_TAP, 'the slow startup offers a tappable retry')
+    hub.unroute('**/app/app.js*')
+    # This synthetic launch never signs in or creates an account, even on a connected stand.
+    hub.route('**/api/mini/session/resume', lambda route: route.fulfill(status=404, json={}))
+    retry.click()
+    hub.locator('#hub-start').wait_for(state='detached', timeout=5000)
+    hub.wait_for_load_state('load')
+    c.ok(hub.evaluate('window.readyCount') == 1, 'successful retry sends exactly one Telegram ready event')
+    c.ok('/api/mini/config' in resources, 'retry starts the application')
+    c.ok(not any(path.startswith('/app/night-') for path in resources), 'unused game files stay unloaded')
+    hub.close()
     c.ok(not external, f'no request leaves the origin in Telegram mode either: {external[:5]}')
     context.close()
     return c

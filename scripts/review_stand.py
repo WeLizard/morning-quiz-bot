@@ -33,10 +33,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / '.local' / 'review-stand'
-# One stand per checkout: the main checkout keeps «mqb-review»; a worktree (.claude/worktrees/<name>) gets its own compose
+# One stand per checkout: the main checkout keeps «mqb-review»; a linked worktree has a .git file and gets its own compose
 # project, so two sessions never share or tear down each other's containers and database (2026-12-12: a worktree's
 # «up» would have taken over the main checkout's running stand). Each still needs its own --port/--proxy.
-PROJECT = 'mqb-review' if ROOT.parent.name != 'worktrees' else 'mqb-review-' + ''.join(c for c in ROOT.name.lower() if c.isalnum())[:24]
+PROJECT = 'mqb-review'
+if (ROOT / '.git').is_file() or ROOT.parent.name == 'worktrees':
+    PROJECT += '-' + ''.join(c for c in ROOT.name.lower() if c.isalnum())[:24]
 CONTAINER = f'{PROJECT}-mini-app-1'
 DSN = 'postgresql://mqb_dev:local-development-only@postgres:5432/morning_quiz_dev'
 APP_ORIGIN = '127.0.0.1:4185'

@@ -4,10 +4,35 @@
 (() => {
     'use strict';
     const QW = window.QW;
+    // This adapter runs before the hub and game scripts. The shell attaches Telegram only once.
+    const startup = document.getElementById('hub-start');
+    let slowStart;
+    if (startup) {
+        const retry = startup.querySelector('button');
+        retry.addEventListener('click', () => {
+            if (!startup.isConnected || retry.hidden || retry.disabled) return;
+            retry.disabled = true;
+            location.reload();
+        });
+        slowStart = setTimeout(() => {
+            // The first real screen replaces this node. Never reload or cover a running game.
+            if (!startup.isConnected) return;
+            startup.querySelector('p').textContent = 'Загрузка затянулась. Проверь подключение к интернету.';
+            retry.hidden = false;
+        }, 9000);
+        QW?.boot({mode: 'hub'});
+    }
     // The SDK may arrive after this file runs (the shell loads it asynchronously for Telegram launches only).
     const webApp = () => window.Telegram?.WebApp;
     const FALLBACK_PREFS = {haptics: true, theme: 'system'};
     window.QuizTelegram = {
+        // Never interrupt a one-use Telegram login while the server may be setting its cookie.
+        beginEntry() {
+            clearTimeout(slowStart);
+            if (!startup?.isConnected) return;
+            startup.querySelector('button').hidden = true;
+            startup.querySelector('p').textContent = 'Проверяем профиль…';
+        },
         // onBack is kept for the old call signature: BackButton is wired by QW.nav (app.js sets the root handler).
         // onSettings opens «Профиль → Настройки» from the ⚙ menu and from Telegram SettingsButton.
         configure(onBack, onSettings, onResume) {

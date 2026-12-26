@@ -9,24 +9,24 @@
   <title>QuizzyWizzy · Игры и прогресс</title>
   <link rel="stylesheet" href="/app/shell/qw-tokens.css">
   <link rel="stylesheet" href="/app/shell/qw-shell.css?v=20261213-ask">
-  <link rel="stylesheet" href="/app/styles.css?v=20261211-farm-mirror3">
-  <link rel="stylesheet" href="/app/night-city.css">
-  <link rel="stylesheet" href="/app/night-case.css?v=20261126-death-ash">
+  <link rel="stylesheet" href="/app/styles.css?v=20261226-start">
   <script defer src="/app/shell/qw-shell.js?v=20261212-edge-fade"></script>
+  <script defer src="/app/telegram-ui.js?v=20261226-start"></script>
   <script defer src="/app/address.js"></script>
-  <script defer src="/app/telegram-ui.js"></script>
   <script defer src="/app/play-ui.js?v=20261211-points-result"></script>
   <script defer src="/app/rating-ui.js"></script>
-  <script defer src="/app/night-city-kit.js?v=20261210-kit"></script>
-  <script defer src="/app/night-city-ui.js?v=20261210-quick-panel"></script>
-  <script defer src="/app/night-case-ui.js?v=20261210-quick-panel"></script>
-  <script defer src="/app/app.js?v=20261211-farm-mirror"></script>
+  <script defer src="/app/app.js?v=20261226-start"></script>
 </head>
 <body>
   <div class="shell">
     <header class="topbar" id="hubbar"><a class="brand" href="/app" aria-label="QuizzyWizzy — главная"><span class="mark" aria-hidden="true"><i></i></span><strong>QuizzyWizzy</strong></a><strong class="hub-title" id="hubTitle" hidden></strong></header>
     <p id="environment" class="environment" hidden></p>
-    <main id="content" tabindex="-1" aria-live="polite"><p class="muted">Открываем QuizzyWizzy…</p></main>
+    <main id="content" tabindex="-1" aria-live="polite">
+      <section id="hub-start" class="hub-start" role="status">
+        <p>Открываем QuizzyWizzy…</p>
+        <button type="button" class="qw-btn primary" hidden>Повторить</button>
+      </section>
+    </main>
     <p id="feedback" role="status"></p>
     <nav id="navigation" class="tabbar" aria-label="Разделы приложения" hidden>
       <button type="button" data-page="home" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg><span>Игры</span></button>
@@ -35,6 +35,13 @@
       <button type="button" data-page="profile"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Профиль</span></button>
     </nav>
   </div>
+  <template id="night-assets">
+    <link rel="stylesheet" href="/app/night-city.css">
+    <link rel="stylesheet" href="/app/night-case.css?v=20261126-death-ash">
+    <script src="/app/night-city-kit.js?v=20261210-kit"></script>
+    <script src="/app/night-city-ui.js?v=20261210-quick-panel"></script>
+    <script src="/app/night-case-ui.js?v=20261210-quick-panel"></script>
+  </template>
   <noscript>Для Mini App необходимо включить JavaScript. Обычный квиз по-прежнему доступен командами бота в чате.</noscript>
 </body>
 </html>

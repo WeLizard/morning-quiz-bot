@@ -50,12 +50,12 @@ const findButton = (root, label) => {
 };
 const openGuestSettings = async app => { await openGuestProfile(app); await findButton(app.content, 'Настройки').click(); await flush(); await flush(); };
 async function application(runtime = true, startParam = '', {overrides = {}, manualTimers = false, guestMode = false, savedGuest = false,
-    farmEnabled = false, locationSearch = '', sessionValues = {}, miniCookie = false, autoLogin = true,
+    farmEnabled = false, locationSearch = '', sessionValues = {}, miniCookie = false, autoLogin = true, telegramReady,
     historyThrows = false, replaceAvailable = true, initData = '', offline = true, assignFailures = 0, locationHash = '', nightCaseEnabled = false} = {}) {
     const ids = Object.fromEntries(['content', 'navigation', 'feedback', 'environment'].map(id => [id, new Element('div')]));
     for (const page of ['home', 'chats', 'rating', 'profile']) { const b = new Element('button'); b.dataset.page = page; ids.navigation.append(b); }
     // Shell core double: records what app.js asks of QW (back target, mode, menu account) without a real DOM.
-    const qw = {rootBack: null, items: [], account: null, configs: [], mode: 'hub',
+    const qw = {telegramReady, rootBack: null, items: [], account: null, configs: [], mode: 'hub',
         prefs: {timezone: null, get() { return {contrast: false, timezone: this.timezone}; }, applyAccount(profile) { if (Object.hasOwn(profile || {}, 'timezone')) this.timezone = profile.timezone; },
             setContrast() {}, formatDate(value, locales, options = {}) { return new Date(value).toLocaleString(locales, {...options, timeZone: this.timezone || 'UTC'}); },
             timezonePicker({zones, selected, label, searchLabel, allowAuto}) {
@@ -68,7 +68,7 @@ async function application(runtime = true, startParam = '', {overrides = {}, man
         header: {mountBack() {}, mountGear() {}}, configure(options) { qw.configs.push(options); if (options.mode) qw.mode = options.mode; qw.onHome = options.onHome; }};
     qw.menu = {register(items, title) { qw.items = items; qw.menuTitle = title; }, setAccount(value) { qw.account = value; }};
     const brand = new Element('a'), mounts = [], ratingCalls = [], timers = [], ui = {prefs: {theme: 'system', haptics: true}, canFullscreen: true,
-        configure(back, settings) { this.settings = settings; }, back: () => qw.rootBack ? qw.rootBack() : qw.mode === 'game' ? qw.onHome?.() : undefined, selection() {},
+        configure(back, settings, resume) { this.settings = settings; this.resume = resume; }, back: () => qw.rootBack ? qw.rootBack() : qw.mode === 'game' ? qw.onHome?.() : undefined, selection() {},
         openBot(username, action) { this.openedBot = [username, action]; return Boolean(username); },
         setTheme(value) { this.prefs.theme = value; }, toggleHaptics() { return this.prefs.haptics = !this.prefs.haptics; }, fullscreen() {}};
     // Управляемые таймеры нужны там, где проверяется продление сессии: иначе
@@ -134,13 +134,13 @@ async function application(runtime = true, startParam = '', {overrides = {}, man
         document,
         fetch: async (path, options = {}) => { requests.push({path, options}); assert.ok(path in fixtures || path in overrides || `${path}:${options.method || 'GET'}` in overrides, path);
             if (path === '/api/dev/session') authCookie = true;
-            if (path === '/api/mini/me' && !authCookie && !miniCookie) return {ok: false, status: 401, json: async () => ({detail: 'Нет сессии'})};
             const candidate = overrides[`${path}:${options.method || 'GET'}`] || overrides[path];
             const override = typeof candidate === 'function' ? await candidate(options) : candidate;
             if (override) {
                 if (path === '/api/mini/session/resume' && override.status < 400) authCookie = true;
                 return {ok: override.status < 400, status: override.status, json: async () => override.body ?? {detail: 'Отказ'}};
             }
+            if (path === '/api/mini/me' && !authCookie && !miniCookie) return {ok: false, status: 401, json: async () => ({detail: 'Нет сессии'})};
             if (path === '/api/mini/session/resume' && !('/api/mini/session/resume' in overrides) && !('/api/mini/session/resume:POST' in overrides))
                 return {ok: false, status: 404, json: async () => ({detail: 'Профиль Telegram ещё не создан.'})};
             if (path === '/api/mini/session/resume' && options.method === 'POST') authCookie = true;
@@ -151,7 +151,7 @@ async function application(runtime = true, startParam = '', {overrides = {}, man
         AbortController, crypto: {randomUUID: (() => { let id = 0; return () => `00000000-0000-4000-8000-${String(++id).padStart(12, '0')}`; })()},
         setTimeout: schedule, clearTimeout: cancel, queueMicrotask, Intl, console,
     });
-    // index.html loads the Night City kit and its room app before app.js; they share window.
+    // Keep the game modules ready here. The entry and browser tests exercise downloads separately.
     runInContext(source('night-city-kit.js'), sandbox);
     runInContext(source('night-city-ui.js'), sandbox);
     const nightCaseMounts = [];
@@ -471,6 +471,27 @@ const ncOverrides = (lobby, extra = {}, room = ncRoom()) => ({
 const ncWrites = (app, suffix) => app.requests.filter(r => r.path === ncq(`${NCB}/mafia${suffix}`) && r.options.method === 'POST');
 async function ncEntry(app) { await findButton(app.content, 'Открыть дело').click(); await flush(); await flush(); }
 async function ncTable(app) { await ncEntry(app); await findButton(app.content, 'Открыть').click(); await flush(); await flush(); await flush(); }
+
+test('a late Telegram SDK supplies the room link and activating the WebView does not remount its game', async () => {
+    let ready;
+    const roomId = '00000000-0000-4000-8000-000000000057';
+    const app = await application(true, '', {
+        offline: false, manualTimers: true, miniCookie: true, nightCaseEnabled: true,
+        telegramReady: new Promise(resolve => { ready = resolve; }),
+        overrides: {'/api/night-case/bootstrap?identity=telegram': {status: 200, body: {enabled: true}}},
+    });
+    assert.equal(app.requests.filter(r => r.path === '/api/mini/me').length, 0);
+    ready({initData: 'user=%7B%22id%22%3A42%7D', initDataUnsafe: {start_param: 'roomid_' + roomId}});
+    await flush();
+    assert.equal(app.nightCaseMounts.length, 1);
+    assert.equal(app.nightCaseMounts[0].target.roomId, roomId);
+    const count = app.requests.length;
+    app.ui.resume();
+    await flush();
+    assert.equal(app.requests.length, count);
+    assert.equal(app.nightCaseMounts.length, 1);
+    assert.equal(app.nightCaseMounts[0].isCurrent(), true);
+});
 
 test('Case enabled opens the weekly case first; «Быстрая партия» opens the short game and leads back to the case', async () => {
     const overrides = ncOverrides(ncLobby(), {
@@ -1257,7 +1278,7 @@ test('fresh Farm invite uses the only valid cookie, including Telegram without i
 
 test('Farm invite with guest cookie and fresh Telegram initData waits for either explicit choice', async () => {
     const invite = '11111111-2222-4333-8444-555555555555';
-    const initData = 'auth_date=123&user=%7B%22id%22%3A99%7D&hash=signed-test-data';
+    const initData = 'auth_date=123&user=%7B%22id%22%3A42%7D&hash=signed-test-data';
     for (const identity of ['guest', 'telegram']) {
         const app = await application(true, `farm_${invite}`, {farmEnabled: true, savedGuest: true,
             autoLogin: false, initData, offline: false, overrides: {
@@ -1318,6 +1339,140 @@ test('known Telegram identity resumes automatically without provisioning', async
     assert.equal(app.content.dataset.page, 'home');
     assert.equal(app.requests.filter(r => r.path === '/api/mini/session/resume').length, 1);
     assert.equal(app.requests.filter(r => r.path === '/api/mini/session').length, 0);
+});
+
+const resumeEndpoint = '/api/mini/session/resume';
+const miniProfileEndpoint = '/api/mini/me';
+const telegramLaunchData = 'auth_date=123&user=%7B%22id%22%3A42%7D&hash=signed-test-data';
+const telegramProfile = {user_id: '42', account_id: 'telegram-account', display_name: 'Игрок'};
+const noMiniSession = {status: 401, body: {detail: 'Нет сессии'}};
+const replayedInitData = {status: 409, body: {detail: 'Данные Telegram уже использованы'}};
+const requestsFor = (app, path) => app.requests.filter(request => request.path === path);
+
+test('Telegram resume conflict verifies the cookie against initData before opening the hub', async () => {
+    let reads = 0;
+    const app = await application(true, '', {initData: telegramLaunchData, offline: false, autoLogin: false, overrides: {
+        [resumeEndpoint]: replayedInitData,
+        [miniProfileEndpoint]: () => ++reads === 1 ? noMiniSession : {status: 200, body: telegramProfile},
+    }});
+    assert.equal(app.content.dataset.page, 'home');
+    assert.equal(requestsFor(app, resumeEndpoint).length, 1);
+    assert.equal(requestsFor(app, '/api/mini/session').length, 0);
+    const profileReads = requestsFor(app, miniProfileEndpoint);
+    assert.equal(profileReads.length, 3);
+    for (const {options} of profileReads) {
+        assert.equal(options.method, 'GET');
+        assert.equal(options.cache, 'no-store');
+        assert.equal(options.credentials, 'same-origin');
+        assert.equal(Object.keys(options.headers).some(key => key.toLowerCase() === 'authorization'), false);
+    }
+});
+
+test('Telegram resume conflict waits once for a late cookie and preserves the Farm invitation and profile choice', async () => {
+    const invite = '11111111-2222-4333-8444-555555555555';
+    let reads = 0;
+    const app = await application(true, `farm_${invite}`, {initData: telegramLaunchData, offline: false, autoLogin: false,
+        farmEnabled: true, savedGuest: true, manualTimers: true, overrides: {
+            [resumeEndpoint]: replayedInitData,
+            [miniProfileEndpoint]: () => ++reads < 3 ? noMiniSession : {status: 200, body: telegramProfile},
+        }});
+    assert.equal(reads, 2);
+    assert.equal(app.assigned.length, 0);
+    const retry = app.timers.find(timer => timer.delay < 1000);
+    assert.ok(retry);
+    retry.callback(); await flush();
+    assert.equal(reads, 3);
+    assert.match(app.content.textContent, /С какой фермы войти/);
+    assert.equal(app.assigned.length, 0);
+    await findButton(app.content, 'Telegram ·').click();
+    assert.deepEqual(app.assigned, [`/app/farm?identity=telegram&invite=${invite}`]);
+    assert.equal(requestsFor(app, resumeEndpoint).length, 1);
+    assert.equal(requestsFor(app, '/api/mini/session').length, 0);
+});
+
+test('Telegram resume conflict keeps the login closed when no matching cookie can be confirmed', async () => {
+    for (const [label, conflictProbe, initData, readsAfterResume] of [
+        ['missing cookie', noMiniSession, telegramLaunchData, 2],
+        ['different player', {status: 200, body: {...telegramProfile, user_id: '99'}}, telegramLaunchData, 1],
+        ['empty player id', {status: 200, body: {...telegramProfile, user_id: ''}}, telegramLaunchData, 1],
+        ['unavailable launch id', {status: 200, body: telegramProfile}, 'signed-return', 0],
+        ['cookie check denied', {status: 403, body: {detail: 'Вход запрещён'}}, telegramLaunchData, 1],
+        ['cookie check rate limited', {status: 429, body: {detail: 'Слишком много запросов'}}, telegramLaunchData, 1],
+    ]) {
+        let reads = 0;
+        const app = await application(true, '', {initData, offline: false, autoLogin: false, manualTimers: true, overrides: {
+            [resumeEndpoint]: replayedInitData,
+            [miniProfileEndpoint]: () => ++reads === 1 ? noMiniSession : conflictProbe,
+        }});
+        for (const timer of app.timers.filter(timer => timer.delay < 1000)) timer.callback();
+        await flush();
+        if (label === 'different player' || label === 'empty player id') {
+            assert.match(app.content.textContent, /открыт другой профиль Telegram/, label);
+            assert.ok(findButton(app.content, 'Продолжить через Telegram'));
+        } else assert.match(app.content.textContent, /Не удалось проверить профили/, label);
+        assert.equal(app.qw.account, null, label);
+        assert.equal(reads, 1 + readsAfterResume, label);
+        assert.equal(requestsFor(app, resumeEndpoint).length, 1, label);
+        assert.equal(requestsFor(app, '/api/mini/session').length, 0, label);
+    }
+});
+
+test('Telegram 403 and 429 from resume do not probe a new cookie or provision an account', async () => {
+    for (const status of [403, 429]) {
+        const app = await application(true, '', {initData: telegramLaunchData, offline: false, autoLogin: false,
+            overrides: {[resumeEndpoint]: {status}}});
+        assert.match(app.content.textContent, /Не удалось проверить профили/);
+        assert.equal(app.qw.account, null);
+        assert.equal(requestsFor(app, miniProfileEndpoint).length, 1);
+        assert.equal(requestsFor(app, resumeEndpoint).length, 1);
+        assert.equal(requestsFor(app, '/api/mini/session').length, 0);
+    }
+});
+
+test('Telegram launch rejects a cookie for another player on initial and repeated profile checks', async () => {
+    for (const mismatchRead of [1, 2]) {
+        let reads = 0;
+        const app = await application(true, '', {miniCookie: true, initData: telegramLaunchData, offline: false, autoLogin: false,
+            overrides: {[miniProfileEndpoint]: () => ({status: 200, body: ++reads === mismatchRead
+                ? {...telegramProfile, user_id: '99', display_name: 'Чужой профиль'} : telegramProfile})}});
+        assert.match(app.content.textContent, /открыт другой профиль Telegram/);
+        assert.doesNotMatch(app.content.textContent, /Чужой профиль/);
+        assert.equal(app.qw.account, null);
+        assert.equal(reads, mismatchRead);
+        assert.equal(requestsFor(app, resumeEndpoint).length, 0);
+        assert.equal(requestsFor(app, '/api/mini/session').length, 0);
+    }
+});
+
+test('Telegram logout during resume recovery stops the second cookie check', async () => {
+    const app = await application(true, '', {initData: telegramLaunchData, offline: false, autoLogin: false, manualTimers: true,
+        overrides: {[resumeEndpoint]: replayedInitData}});
+    const retry = app.timers.find(timer => timer.delay < 1000);
+    assert.ok(retry);
+    app.storage.set('mqb-telegram-logged-out', '1');
+    retry.callback(); await flush();
+    assert.equal(app.content.dataset.page, 'login');
+    assert.equal(app.qw.account, null);
+    assert.equal(requestsFor(app, miniProfileEndpoint).length, 2);
+    assert.equal(requestsFor(app, resumeEndpoint).length, 1);
+    assert.equal(requestsFor(app, '/api/mini/session').length, 0);
+});
+
+test('Telegram bootstrap retry starts only one attempt when activated twice', async () => {
+    let attempts = 0, completed;
+    const app = await application(true, '', {initData: telegramLaunchData, offline: false, autoLogin: false, overrides: {
+        [resumeEndpoint]: () => ++attempts === 1 ? {status: 503} : new Promise(resolve => { completed = resolve; }),
+    }});
+    const retry = findButton(app.content, 'Повторить');
+    const first = retry.click();
+    assert.equal(retry.disabled, true);
+    await retry.events.click();
+    await flush();
+    assert.equal(attempts, 2);
+    completed({status: 200});
+    await first;
+    assert.equal(app.content.dataset.page, 'home');
+    assert.equal(requestsFor(app, '/api/mini/session').length, 0);
 });
 
 test('unknown Telegram identity provisions only after Start is pressed', async () => {

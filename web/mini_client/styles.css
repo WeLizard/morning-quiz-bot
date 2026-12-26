@@ -347,3 +347,13 @@ select,input:not([type=checkbox]):not([type=radio]),textarea,.guest-rooms input,
 /* Larger captions must never be clipped by the 16:9 game cards: the card grows instead. */
 :root[data-qw-contrast="1"] .card.game-mode-card{aspect-ratio:auto}
 :root[data-qw-contrast="1"] :is(.game-mode-card p,.featured-game p,.photo-choice p){color:#fff}
+
+.hub-start{display:grid;justify-items:center;gap:var(--s-4);margin:clamp(48px,20vh,170px) auto 0;max-width:320px;text-align:center}
+.hub-start p{margin:0;color:var(--qw-text);font-size:var(--qw-fs-h3);line-height:1.45}
+.hub-start::before{content:"";width:30px;height:30px;border:3px solid var(--qw-line);border-top-color:var(--qw-accent);border-radius:50%}
+.hub-start button[hidden]{display:none}
+.hub-start-failed::before{display:none}
+#content[data-page=night] .hub-start{box-sizing:border-box;margin:0 auto;padding:calc(var(--qw-safe-top,0px) + clamp(48px,20vh,170px)) 16px 24px}
+#content[data-page=night] .hub-start p{color:var(--text);text-align:center}
+@media(prefers-reduced-motion:no-preference){.hub-start::before{animation:hub-start-turn .9s linear infinite}}
+@keyframes hub-start-turn{to{transform:rotate(360deg)}}

@@ -1,8 +1,11 @@
 """deploy_rehearsal refuses to deploy over sandbox commits that HEAD lacks, but takes a commit replayed on a newer main;
 and everything the services import is in the set it deploys."""
 import ast
+import io
+import json
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,6 +51,75 @@ class Contained(unittest.TestCase):
         git(self.repo, 'checkout', '-q', '--detach', root)
         self.commit('other2.txt', 'w')
         self.assertFalse(deploy_rehearsal.contained(lost, self.repo))
+
+
+class ClientOnly(unittest.TestCase):
+    @staticmethod
+    def archive(files):
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode='w:gz') as archive:
+            for name, body in files.items():
+                member = tarfile.TarInfo(name)
+                member.size = len(body)
+                archive.addfile(member, io.BytesIO(body))
+        return data.getvalue()
+
+    def test_only_client_updates_with_html_last(self):
+        js, css, html = ('web/mini_client/' + f for f in ('app.js', 'styles.css', 'index.html'))
+        self.assertEqual(deploy_rehearsal.client_plan([html, js, css], [], []), [js, css, html])
+        for copy, delete, late in [([js], [css], []), ([js], [], ['web/mini_app.py']),
+                                   (['web/mini_app.py'], [], []), (['web/mini_client/../other.js'], [], [])]:
+            with self.assertRaises(SystemExit):
+                deploy_rehearsal.client_plan(copy, delete, late)
+
+    def test_client_install_validates_all_files_before_replacing_any(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            client = root / 'web/mini_client'
+            client.mkdir(parents=True)
+            names = ['web/mini_client/app.js', 'web/mini_client/index.html']
+            new = {name: name.encode() for name in names}
+            payload = self.archive(new)
+            expected = {name: stamp_build.digest(b'old') for name in names}
+            command = [sys.executable, '-B', '-c', deploy_rehearsal.CLIENT_INSTALL, json.dumps(expected)]
+            (root / names[0]).write_bytes(b'old')
+            (root / names[1]).write_bytes(b'edited')
+            result = subprocess.run(command, cwd=root, input=payload, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'changed since baseline', result.stderr)
+            self.assertEqual((root / names[0]).read_bytes(), b'old')
+            self.assertEqual((root / names[1]).read_bytes(), b'edited')
+            (root / names[1]).write_bytes(b'old')
+            subprocess.run(command, cwd=root, input=payload, check=True)
+            self.assertEqual(len(list(client.iterdir())), 2)
+            for name in names:
+                self.assertEqual((root / name).read_bytes(), new[name])
+
+            # At the cache barrier HTML is old, scripts are still new. No real wait in the test.
+            stamp = root / 'build_info.json'
+            stamp.write_bytes(b'{"commit":"unrelated"}')
+            old = {name: b'old' for name in names}
+            old['build_info.json'] = b'{"commit":"base"}'
+            probe = """import time
+def check_order(seconds):
+    assert seconds >= 60
+    assert Path('web/mini_client/index.html').read_bytes() == b'old'
+    assert Path('web/mini_client/app.js').read_bytes() != b'old'
+    Path('waited').touch()
+time.sleep = check_order
+"""
+            restore = [sys.executable, '-B', '-c', probe + deploy_rehearsal.CLIENT_INSTALL,
+                       json.dumps({k: stamp_build.digest(v) for k, v in new.items()}), 'base', 'candidate']
+            result = subprocess.run(restore, cwd=root, input=self.archive(old), capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'Another version', result.stderr)
+            for html in (new[names[1]], b'old'):  # normal rollback, then retry after an interrupted wait
+                stamp.write_bytes(b'{"commit":"candidate"}')
+                (root / names[0]).write_bytes(new[names[0]])
+                (root / names[1]).write_bytes(html)
+                subprocess.run(restore, cwd=root, input=self.archive(old), check=True)
+                (root / 'waited').unlink()
+                self.assertEqual({name: (root / name).read_bytes() for name in old}, old)
 
 
 class RuntimeSet(unittest.TestCase):

@@ -553,13 +553,11 @@ def started(monkeypatch, *, chat_type='private', **setup):
     return call.args[1], [button.text for row in call.kwargs['reply_markup'].inline_keyboard for button in row]
 
 
-def test_start_knows_the_case_of_the_player(monkeypatch):
-    text, buttons = started(monkeypatch, account=OTHER, parties=(PLAYS,), errand=ERRAND)
-    assert 'Ты в игре' in text and 'окно 2 из 14' in text and buttons[:2] == ['Вернуться в игру', 'Моё задание'] and '🌒 Ночной город' in buttons
-    text, buttons = started(monkeypatch, account=OTHER)
-    assert 'Выбери игру' in text and 'Вернуться в игру' not in buttons
-    text, buttons = started(monkeypatch, account=OTHER, parties=(PLAYS,), chat_type='supergroup')
-    assert 'Ты в игре' not in text, 'the case of one person is not told to a group'
-    monkeypatch.setattr(NightGroupHandlers, 'where', AsyncMock(side_effect=RuntimeError('synthetic')))
-    text, buttons = started(monkeypatch, account=OTHER, parties=(PLAYS,))
-    assert '🌒 Ночной город' in buttons, 'the menu opens even when the cases cannot be read'
+def test_start_belongs_to_all_the_games_and_the_button_tells_of_the_case(monkeypatch):
+    usual, buttons = started(monkeypatch, account=OTHER)
+    assert 'Выбери игру' in usual and '🌒 Ночной город' in buttons
+    text, busy = started(monkeypatch, account=OTHER, parties=(PLAYS,), errand=ERRAND)
+    assert text == usual and busy == [name + ' · ты в игре' if name == '🌒 Ночной город' else name for name in buttons]
+    assert started(monkeypatch, account=OTHER, parties=(PLAYS,), chat_type='supergroup')[1] == buttons, 'the case of one person is not told to a group'
+    monkeypatch.setattr(NightGroupHandlers, 'plays', AsyncMock(side_effect=RuntimeError('synthetic')))
+    assert started(monkeypatch, account=OTHER, parties=(PLAYS,))[1] == buttons, 'the menu opens even when the cases cannot be read'

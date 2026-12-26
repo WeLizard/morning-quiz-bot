@@ -499,6 +499,13 @@ class NightGroupHandlers:
     def get_listener(self):
         return MessageHandler(filters.ChatType.GROUPS & filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND, self.listen)
 
+    async def plays(self, user_id) -> bool:
+        """Is this person at the table of a running case?"""
+        from application.room_group import running_parties
+        async with self.database.transaction() as session:
+            account = await self._account(session, user_id)
+            return account is not None and bool(await running_parties(session, account))
+
     def get_handlers(self):
         return [CommandHandler('geroi', self.heroes), CallbackQueryHandler(self.choose, pattern=rf'^{CALLBACK}:'),
                 CommandHandler('delo', self.delo), CallbackQueryHandler(self.choose_company, pattern=rf'^{COMPANY}:'),

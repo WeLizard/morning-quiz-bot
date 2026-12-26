@@ -9,13 +9,17 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import re
 from typing import Iterable
 from zoneinfo import ZoneInfo
 
 PER_VOICE = 5                                # answers of one hero (or of the host) to one player a day
 PER_DAY = 20                                 # of all of them together; a hero not yet asked today answers once more even then
 FLOOD, FLOOD_WINDOW = 3, timedelta(minutes=5)
-OWN_WORDS_PER_DAY = 12                       # of the host unasked, besides the openings of the windows
+# The host leads the game: a find, a hearing, a guess, a newcomer and the last hour always get his word. Only what he adds to
+# the talk of people and says into a silence is counted. (2026-12-26: he had spent all twelve on finds and fell silent at two.)
+CHATTER = frozenset({'host_remark', 'host_call'})
+OWN_WORDS_PER_DAY = 12                       # of that chatter
 
 _CLOSED = {
     'voice': ('На сегодня мне больше нечего тебе сказать. Поговори с другими.', 'Мы с тобой сегодня уже наговорились. Расспроси кого-нибудь ещё.',
@@ -58,3 +62,10 @@ def closed_words(closed: Closed, title: str, seed: int, *, woman: bool) -> str:
              'day': f'{title} до полуночи тебе больше не ответит. Ответят только те, с кем ты сегодня ещё не говорил{"а" if woman else ""}.',
              'flood': f'Вопросы идут слишком часто. Спроси снова через {closed.minutes} мин.'}[closed.reason]
     return f'{said} ({truth})'
+
+
+def words_and_note(text: str) -> tuple[str, str | None]:
+    """A phrase of ``closed_words`` taken apart: what the hero says, and the plain truth, which is the game's own word and is
+    shown in a wrapper of its own. Kept lines cannot be rewritten, so they are taken apart when they are read."""
+    match = re.fullmatch(r'(.+?) \(([^()]+)\)', text, re.S)
+    return (match[1], match[2]) if match else (text, None)

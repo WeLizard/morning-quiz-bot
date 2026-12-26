@@ -281,6 +281,16 @@ test('words on the board wear the face of the speaker, a record without a drawin
     game.handle.close();
 });
 
+test('the game\'s own remark stands in a wrapper of its own, apart from the words of the hero', async () => {
+    const note = 'Сторож до полуночи тебе больше не ответит. Другие герои ответят.';
+    const game = table({lines: [line('n', 1, {voice: 'hero', character_id: 'watchman', text: 'Довольно на сегодня.', note}), line('m', 2, {voice: 'hero', character_id: 'watchman', text: 'Ну.', note: null})]}); await settle();
+    const wrapper = id => find(bubble(game.host, id), node => node.className === 'ncase-tag game note');
+    assert.equal(wrapper('n').textContent, note);
+    assert.ok(find(bubble(game.host, 'n'), node => node.tagName === 'p' && node.textContent === 'Довольно на сегодня.'));
+    assert.equal(wrapper('m'), undefined);
+    game.handle.close();
+});
+
 test('a clue shown in a line opens in full, and one that is not on the board does not', async () => {
     const game = table({lines: [line('k', 1, {character_id: 'maid', text: 'Гляди', shown: {id: 'key', title: 'Ключ от будки'}}), line('x', 2, {character_id: 'maid', text: 'И это', shown: {id: 'gone', title: 'Нечто'}})]}); await settle();
     assert.equal(find(bubble(game.host, 'x'), node => node.attrs?.['aria-label'] === 'Открыть: Нечто'), undefined);

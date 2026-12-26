@@ -300,6 +300,14 @@ class Answers(unittest.TestCase):
         self.assertEqual((refusal_of(payload, None), refusal_of(payload, answer(payload, 'Ну.', ['k99']))), ('shape', 'used'))
         self.assertIsNone(refusal_of(payload, answer(payload, 'Ну.')))
 
+    def test_a_speech_is_not_said_twice_word_for_word(self):
+        speech = 'Ну, я считаю петли, и то не всегда сходится. А вы что считаете, если не секрет?'
+        for payload in (request(), host(line={'who': 'Адвокат', 'text': 'Что делать?'})):
+            more = {} if payload['kind'] == 'hero_reply' else {'wants_action': False}
+            payload['talk'] = [*payload['talk'], talk_note('Компаньонка', speech, 'Дворецкий'), talk_note('Компаньонка', 'Ну.')]
+            self.assertEqual(refusal_of(payload, answer(payload, speech, **more)), 'repeat')
+            self.assertIsNone(refusal_of(payload, answer(payload, 'Ну.', **more)), 'a short word may come back')
+
     def test_the_host_may_name_a_thing_to_look_at_and_the_hour_of_the_next_window(self):
         payload = host(line={'who': 'Адвокат', 'text': 'Что делать?'})
         lead = payload['leads'][0]

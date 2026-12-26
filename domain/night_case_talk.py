@@ -20,6 +20,7 @@ SCHEMA = 'night-voices/1'
 HOST = 'host'
 EVERYONE = 'all'
 MAX_REPLY = 700
+REPEAT_FROM = 60         # «Не знаю» may be said twice, a whole speech may not
 TALK_LINES = 16          # the last lines a model sees
 BOARD_LINES = 14
 LINE_LIMIT = 320         # one line or one board note inside a request
@@ -603,8 +604,8 @@ def refusal_of(payload: dict[str, Any], answer: Any) -> str | None:
     """Why an answer cannot be shown, or None. The word goes to the log: it names the rule, never what was said.
 
     Refused: a foreign shape, markup, letters of another language, talk about the machine, a confession nobody gave
-    the hero, a mark of another find given to the one shown, a number or a name that is not in the request. A player would
-    take such a detail for a clue."""
+    the hero, a mark of another find given to the one shown, a number or a name that is not in the request (a player would
+    take such a detail for a clue), and a long line said word for word before."""
     host = payload['kind'] != 'hero_reply'
     fields = {'request_token', 'kind', 'text', 'used'} | ({'wants_action', 'buttons'} if host else set())
     if (type(answer) is not dict or set(answer) != fields or answer['request_token'] != payload['request_token']
@@ -621,6 +622,8 @@ def refusal_of(payload: dict[str, Any], answer: Any) -> str | None:
         return 'length'
     if _MARKUP.search(text):
         return 'markup'
+    if len(text) >= REPEAT_FROM and any(line.endswith(': ' + _short(text)) for line in payload.get('talk', ())):
+        return 'repeat'
     if _speaks_of_machine(payload, text):
         return 'machine'
     if not host and not admitted and confesses(text):

@@ -7,6 +7,7 @@ from telegram.error import BadRequest, TelegramError
 from telegram.ext import CallbackQueryHandler, CommandHandler, ConversationHandler, TypeHandler, ApplicationHandlerStop
 
 logger = logging.getLogger(__name__)
+NIGHT_MENU = 'night:menu'    # answered by handlers/night_group_handlers.py
 
 
 async def acknowledge(query, text=None, *, alert=False):
@@ -86,7 +87,7 @@ async def home(update, context):
     from utils import is_user_admin_in_update
     rows = [[Button('🎮 Классический квиз', callback_data='nav:quiz', style='primary')],
             [Button('🖼 Фото-квиз', callback_data='nav:photo')],
-            [Button('🌒 Ночной город', callback_data='mafia:open')],
+            [Button('🌒 Ночной город', callback_data=NIGHT_MENU)],
             [Button('📊 Мой прогресс', callback_data='nav:profile'), Button('🏆 Рейтинг', callback_data='nav:rating')],
             [Button('📚 Категории', callback_data='nav:categories'), Button('❔ Как играть', callback_data='nav:help')]]
     if dm and dm.postgres_storage:
@@ -152,7 +153,8 @@ async def navigate(update, context):
         text = ('❔ <b>Два способа играть</b>\n\n'
                 '<b>Классический квиз</b>\nВыбери количество вопросов, время и темы. Отвечай кнопками в опросе.\n\n'
                 '<b>Фото-квиз</b>\nУгадывай изображение и пиши ответ в чат. Подсказки можно включить перед стартом.\n\n'
-                '<b>Ночной город</b>\nСоздай групповое лобби командой /mafia. Стол и роли общие с Mini App.\n\n'
+                '<b>Ночной город</b>\nКомпанию собирают и играют в приложении. Чтобы ведущий писал и в твой чат, отправь там /delo. '
+                'Быстрая партия в группе — /mafia.\n\n'
                 '<b>Управление</b>\n/start — главное меню\n/cancel — выйти из настройки\n'
                 '/stopquiz — остановить классический квиз\n/stop_photo_quiz — остановить фото-квиз\n\n'
                 '<i>Очки и правила классики не изменены. Mini App не заменяет игру в чате.</i>')

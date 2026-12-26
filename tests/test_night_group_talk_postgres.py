@@ -174,6 +174,24 @@ class NightGroupTalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.group.tell(), 0)
         self.assertNotIn('PRIVATE_CANARY_', json.dumps(words, ensure_ascii=False))
 
+    async def test_every_chat_of_the_party_hears_the_host_and_an_answer_goes_where_it_was_asked(self):
+        self.base.now = self.base.now.replace(hour=9, minute=0)
+        other = self.chat - 1
+        async with self.base.db.transaction() as s:
+            s.add(RoomTransport(room_id=self.base.room, kind='telegram_group', external_id=str(other), metadata_json={}))
+        await self.open_hours()
+        await self.write('Станционный, что ты видел?', message_id=501)
+        await self.group.listen()
+        while (await self.worker.run_once()).get('completed'):
+            pass
+        await self.group.tell()
+        self.assertEqual(await self.group.tell(), 0, 'each chat hears it once')
+        words = [(r.chat_id, r.payload['opens'], r.payload['reply_to']) for r in await self.outbox()]
+        self.assertEqual(sorted(words, key=str), sorted([(self.chat, True, None), (other, True, None), (self.chat, False, 501)], key=str))
+        async with self.base.db.transaction() as s:
+            for chat in (self.chat, other):
+                self.assertEqual((await table_of(s, chat)).game_id, self.game)
+
     async def test_the_group_hears_the_call_to_a_quiet_table(self):
         self.base.now = self.base.now.replace(hour=9, minute=0)
         await self.open_hours()

@@ -27,7 +27,7 @@ from domain.night_case_host import Said, next_turn
 from domain.night_case_projection import npc_visible
 from domain.night_case_talk import (EVERYONE, HOST, MAX_LINE, TALK_LINES, addressed, addressee_of, answering, asks_how_to_play, board_notes, call_words,
     find_marks, hero_request, host_request, how_to_play, laid_offers, on_board, talk_note, trim_request, deal_offers, offers_for)
-from domain.night_case_talk_limits import FLOOD_WINDOW, OWN_WORDS_PER_DAY, closed_to, closed_words, day_start
+from domain.night_case_talk_limits import CHATTER, FLOOD_WINDOW, OWN_WORDS_PER_DAY, closed_to, closed_words, day_start, words_and_note
 from domain.night_case_text import Renderer, chosen_looks
 from storage.admin_actions import operation_fence
 from storage.models import GamePlayer, NightGameSealed, NightRenderJob, NightRendering, NightTalkLine, NightTalkTable
@@ -38,6 +38,9 @@ logger = logging.getLogger(__name__)
 
 # A word the host adds on its own: nobody asked for it and it does not open the hours of the game.
 ADDED = and_(NightTalkLine.voice == HOST, NightTalkLine.reply_to.is_(None), NightRenderJob.frozen_view['opens'].as_boolean().is_(False))
+
+# Heard or still being thought of. A word the model did not give is not held against anybody's share.
+GIVEN = or_(NightRendering.source.is_(None), NightRendering.source == 'ai')
 
 # Written by the game itself because the player's share of answers is spent: no model was asked, nothing was paid.
 UNPAID = NightRenderJob.frozen_view['closed'].as_string().is_not(None)
@@ -329,7 +332,8 @@ class NightCaseTalk:
         rows = (await self.session.execute(select(NightTalkLine.created_at, NightTalkLine.character_id)
             .join(asked, and_(asked.game_id == NightTalkLine.game_id, asked.id == NightTalkLine.reply_to))
             .join(NightRenderJob, NightRenderJob.job_id == NightTalkLine.job_id)
-            .where(NightTalkLine.game_id == game_id, asked.sender_account_id.in_(aliases), not_(UNPAID),
+            .outerjoin(NightRendering, NightRendering.job_id == NightTalkLine.job_id)
+            .where(NightTalkLine.game_id == game_id, asked.sender_account_id.in_(aliases), not_(UNPAID), GIVEN,
                    NightTalkLine.created_at >= min(day_start(now, zone), now - FLOOD_WINDOW)))).all()
         return closed_to([(at, who or HOST) for at, who in rows], voice, now, zone)
 
@@ -366,9 +370,10 @@ class NightCaseTalk:
                          night=after_quiet_hours(now, rules.document()) != now)
         if turn is None:
             return False
-        own = await self.session.scalar(select(func.count()).select_from(NightTalkLine).join(NightRenderJob, NightRenderJob.job_id == NightTalkLine.job_id)
-            .where(NightTalkLine.game_id == game_id, ADDED, NightTalkLine.created_at >= day_start(now, rules.document()['timezone'])))
-        if own >= OWN_WORDS_PER_DAY:
+        if turn.kind in CHATTER and await self.session.scalar(select(func.count()).select_from(NightTalkLine)
+                .join(NightRenderJob, NightRenderJob.job_id == NightTalkLine.job_id).outerjoin(NightRendering, NightRendering.job_id == NightTalkLine.job_id)
+                .where(NightTalkLine.game_id == game_id, ADDED, GIVEN, NightRenderJob.frozen_view['kind'].as_string().in_(CHATTER),
+                       NightTalkLine.created_at >= day_start(now, rules.document()['timezone']))) >= OWN_WORDS_PER_DAY:
             return False
         move = None
         if turn.kind == 'host_call' and voices['host'].get('moves'):
@@ -534,11 +539,12 @@ class NightCaseTalk:
 
     @staticmethod
     def _line(row, rendering, job, aliases, titles, now) -> dict:
-        """state: said; waits — the hero is thinking; silent — the model gave nothing fit to say, the authored words show it."""
+        """state: said; waits — the hero is thinking; silent — the model gave nothing fit to say, the authored words show it.
+        ``note`` is the game's own remark on the line, never the hero's words."""
         line = {'id': row.id, 'voice': row.voice, 'character_id': row.character_id, 'to': row.addressee, 'reply_to': row.reply_to,
                 'window_idx': row.window_idx, 'at': _stamp(row.created_at), 'mine': row.sender_account_id in aliases, 'state': 'said', 'text': row.text,
                 'shown': None if row.shown_observation is None else {'id': row.shown_observation, 'title': titles.get(row.shown_observation)},
-                'act': False, 'offers': []}
+                'act': False, 'offers': [], 'note': None}
         if row.job_id is None:
             return line
         whole = stands_alone(job)
@@ -549,6 +555,8 @@ class NightCaseTalk:
             line.update(text=job.fallback, state='said' if whole else 'silent')
         else:
             line.update(text=None, state='waits')
+        if job.frozen_view.get('closed'):
+            line['text'], line['note'] = words_and_note(line['text'])
         return line
 
 

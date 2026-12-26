@@ -175,6 +175,7 @@ def test_the_look_of_an_answer():
     opened = render_talk({**host, 'opens': True}, url=url)
     assert opened[0].startswith('🌒 ') and [row[0].text for row in opened[1]] == ['Поговорить с героем', 'Открыть дело']
     assert render_talk({'event': 'notice', 'text': 'Спроси <ещё>'}, url=url) == ('<i>Спроси &lt;ещё&gt;</i>', [])
+    assert render_talk({**base, 'note': 'До полуночи <молчит>.'}, url=url)[0].endswith('.\n\n<blockquote>До полуночи &lt;молчит&gt;.</blockquote>')
 
 
 def test_the_answer_goes_under_the_question_and_is_remembered(monkeypatch):
@@ -300,18 +301,13 @@ def test_delo_in_a_linked_group_calls_again_and_only_its_owner_calls(monkeypatch
     assert only.text == 'Открыть сбор' and f'roomid_{FAMILY.id}' in only.url and 'Сесть за стол' not in text
 
 
-def test_a_second_group_is_called_to_the_table_and_the_first_one_keeps_the_game(monkeypatch):
-    asked = companies(monkeypatch, own=(replace(FAMILY, chat_id=-200),))
+def test_a_second_group_joins_the_first_one(monkeypatch):
+    asked = companies(monkeypatch, own=(replace(FAMILY, chats=(-200,)),))
     text, buttons = delo()
-    assert asked == [], 'nothing moves without a word of the owner'
-    assert 'играет с другой группой' in text and 'За столом: 1' in text and '/geroi' not in text
-    assert [button.text for button in buttons] == ['Сесть за стол', 'Перенести игру сюда']
-    assert buttons[1].callback_data == f'{handlers.COMPANY}:move:{FAMILY.id}'
-    # The same when the company was picked from several; only «Перенести» moves the game.
-    asked = companies(monkeypatch, own=(replace(FAMILY, chat_id=-200), OLD))
-    shown = picked(FAMILY.id).edit_message_text.await_args
-    assert asked == [] and 'играет с другой группой' in shown.args[0]
-    assert 'Готово' in picked(f'move:{FAMILY.id}').edit_message_text.await_args.args[0]
+    assert asked == [('link', FAMILY.id, False)] and 'Готово' in text and '/geroi' in text
+    assert [button.text for button in buttons] == ['Сесть за стол']
+    asked = companies(monkeypatch, own=(replace(FAMILY, chats=(-200,)), OLD))
+    assert 'Готово' in picked(FAMILY.id).edit_message_text.await_args.args[0]
     assert asked == [('link', FAMILY.id, False)]
 
 
@@ -387,24 +383,25 @@ def test_a_player_of_a_running_case_is_led_back_and_the_errand_goes_to_private(m
     assert 'задание' not in text.lower() and [button.text for button in buttons] == ['Вернуться в игру', 'Собрать ещё одну']
 
 
-def test_the_owner_brings_the_running_case_to_a_free_group_only(monkeypatch):
-    def owner(linked=None, party=PLAYS, **more):
-        asked = companies(monkeypatch, own=(party,), linked=linked, parties=(party,), **more)
+def test_a_player_brings_his_chat_to_the_running_case_and_takes_none_from_another(monkeypatch):
+    def player(linked=None, party=PLAYS, **more):
+        asked = companies(monkeypatch, account=OTHER, own=(), linked=linked, parties=(party,), **more)
         text, buttons = delo()
         return asked, text, [button.text for button in buttons]
     link = [('link', PLAYS.id, False)]
-    asked, text, buttons = owner()
-    assert asked == link and 'Теперь эта группа играет с твоей компанией' in text and '/geroi' in text
-    assert owner(replace(OLD, owner_account_id=OTHER))[0] == link, 'an empty table gives way to a running case'
-    asked, text, _ = owner(refusal='Нельзя.')
-    assert asked == link and 'ты уже в игре' in text and 'Теперь эта группа' not in text and 'Нельзя' not in text
-    assert owner(replace(FAMILY, owner_account_id=OTHER))[0] == link, 'and so does a table where only the one who gathers it sits'
-    # People sit at the other table, or this case follows another group: only a press moves anything.
-    for linked, party in ((replace(FAMILY, seated=2), PLAYS), (None, replace(PLAYS, chat_id=-200))):
-        asked, text, buttons = owner(linked, party)
-        assert asked == [] and 'Перенести игру сюда' in buttons and 'Теперь' not in text
-    asked, _, buttons = owner(replace(PLAYS, id='0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e04', owner_account_id=OTHER))
-    assert asked == [] and 'Перенести игру сюда' not in buttons, 'a running case is never pushed out'
+    asked, text, buttons = player()
+    assert asked == link and 'Теперь ведущий пишет и сюда' in text and '/geroi' in text
+    assert player(party=replace(PLAYS, chats=(-200,)))[0] == link, 'the chats of one party stand side by side'
+    assert player(OLD)[0] == link, 'an empty table gives way to a running case'
+    asked, text, _ = player(refusal='Нельзя.')
+    assert asked == link and 'ты уже в игре' in text and 'Теперь' not in text and 'Нельзя' not in text
+    assert player(FAMILY)[0] == link, 'and so does a table where only the one who gathers it sits'
+    # People sit at the other table: only a press moves anything, and the player who is no owner may press.
+    asked, text, buttons = player(replace(FAMILY, seated=2))
+    assert asked == [] and 'Подключить этот чат' in buttons and 'Теперь' not in text
+    assert 'Дело уже идёт' in picked(f'move:{PLAYS.id}').edit_message_text.await_args.args[0] and asked == link
+    asked, _, buttons = player(replace(PLAYS, id='0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e04'))
+    assert asked == [] and 'Подключить этот чат' not in buttons, 'a running case is never pushed out'
 
 
 def test_the_case_of_this_group_comes_first_among_several(monkeypatch):
@@ -490,3 +487,42 @@ def test_the_words_of_a_group_do_not_reach_the_log():
             assert not logging.getLogger(name).isEnabledFor(logging.DEBUG), name
     finally:
         entry.update_logging_level(SimpleNamespace(log_level_str='INFO', debug_mode=False))
+
+
+# --- «Ночной город» in the menu of the bot ------------------------------------------------------------------------------
+
+def menu(monkeypatch, *, waiting=(), through=None, **setup):
+    companies(monkeypatch, own=(), **setup)
+    monkeypatch.setattr(room_group, 'gathering_tables', AsyncMock(return_value=list(waiting)))
+    api, query = bot(edit_message_text=AsyncMock()), SimpleNamespace(answer=AsyncMock(), data=through or 'night:menu',
+                                                                     message=SimpleNamespace(chat=SimpleNamespace(id=42), message_id=9))
+    update = SimpleNamespace(callback_query=query, effective_user=group_message('').effective_user, effective_chat=SimpleNamespace(id=42, type='private'))
+    from handlers.mafia_handlers import MafiaHandlers
+    run = MafiaHandlers(Database()).callback if through else NightGroupHandlers(Database()).menu
+    asyncio.run(run(update, SimpleNamespace(bot=api, args=[])))
+    assert query.answer.await_args.args == (None,), 'a way in, not a refusal in a window'
+    call = api.edit_message_text.await_args.kwargs
+    return call['text'], [button for row in call['reply_markup'].inline_keyboard for button in row]
+
+
+def test_the_menu_lets_a_player_back_into_his_running_case(monkeypatch):
+    """2026-12-26: a player of a running party pressed «Ночной город» and was told to add the bot to a group and send /mafia."""
+    for through in (None, 'mafia:open'):      # the second is the button of the menus sent before
+        text, buttons = menu(monkeypatch, parties=(PLAYS,), errand=ERRAND, through=through)
+        assert 'окно 2 из 14' in text and '/mafia' not in text and 'шарф' not in text
+        assert [button.text for button in buttons] == ['Вернуться в игру', 'Моё задание', '‹ Главное меню']
+        assert f'roomid_{PLAYS.id}' in buttons[0].url
+
+
+def test_the_menu_shows_a_gathering_and_tells_the_rest_where_to_begin(monkeypatch):
+    text, buttons = menu(monkeypatch, waiting=(FAMILY,))
+    assert 'Идёт сбор' in text and 'Семейная &lt;компашка&gt;' in text and f'roomid_{FAMILY.id}' in buttons[0].url
+    for account in (None, OTHER):
+        text, buttons = menu(monkeypatch, account=account)
+        assert text == handlers.MENU_EMPTY and [button.text for button in buttons] == ['Открыть приложение', '‹ Главное меню']
+
+
+def test_the_menu_of_the_bot_leads_to_the_answer():
+    from modules.telegram_menu import NIGHT_MENU
+    patterns = [handler.pattern for handler in NightGroupHandlers(Database()).get_handlers() if hasattr(handler, 'pattern')]
+    assert any(pattern.match(NIGHT_MENU) for pattern in patterns)

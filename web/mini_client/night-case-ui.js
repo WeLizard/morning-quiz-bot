@@ -2389,7 +2389,8 @@ function open(options) {
             : line.state === 'silent' ? el('p', 'nc-muted ncase-silent', text(line.text)) : p(text(line.text));
         const node = put(el('div', `nc-msg${line.mine ? ' mine' : ''}${host ? ' ncase-host-line' : ''}`),
             line.mine ? null : host ? put(el('span', 'ncase-face xs blank'), icon('story')) : heroOpens(char, portraitFrame(char, face(char, 'ncase-face xs')), 'xs'),
-            put(el('div', `bub${line.voice === 'player' ? '' : ' ncase-npc-say'}`), who, quote, shown, words, ...talkNext(line), talkOffers(line)));
+            put(el('div', `bub${line.voice === 'player' ? '' : ' ncase-npc-say'}`), who, quote, shown, words,
+                line.note ? el('span', 'ncase-tag game note', text(line.note)) : null, ...talkNext(line), talkOffers(line)));
         node.dataset.line = line.id;
         return node;
     }

@@ -390,26 +390,9 @@ class MafiaHandlers:
         if not user or not update.effective_chat:
             return
         if chat is None:
-            await acknowledge(
-                update.callback_query,
-                '«Ночной город» создаётся в группе. Добавь туда бота и отправь /mafia.',
-                alert=True,
-            )
-            if update.effective_message and not update.callback_query:
-                markup = None
-                from modules.mini_app_launch import launch_button
-                try:
-                    mini = launch_button(update.effective_chat.type)
-                    if mini:
-                        markup = InlineKeyboardMarkup([[mini]])
-                except ValueError:
-                    pass
-                await update.effective_message.reply_text(
-                    '🌒 «Ночной город» — групповая игра. Добавь бота в группу и отправь /mafia.\n\n'
-                    'В Mini App можно заранее посмотреть состав ролей.',
-                    reply_markup=markup,
-                    parse_mode=None,
-                )
+            # /mafia in private and the menus sent before 2026-12-26: the same place as «Ночной город» of the menu today.
+            from handlers.night_group_handlers import NightGroupHandlers
+            await NightGroupHandlers(self.database).menu(update, context)
             return
         async with self.database.transaction() as session:
             await self._remember(session, chat, user)

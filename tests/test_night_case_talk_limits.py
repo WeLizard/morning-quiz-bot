@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import unittest
 
-from domain.night_case_talk_limits import FLOOD, FLOOD_WINDOW, PER_DAY, PER_VOICE, Closed, closed_to, closed_words
+from domain.night_case_talk_limits import FLOOD, FLOOD_WINDOW, PER_DAY, PER_VOICE, Closed, closed_to, closed_words, words_and_note
 
 NOON, ZONE = datetime(2026, 12, 25, 12, tzinfo=timezone.utc), 'Europe/Moscow'
 
@@ -41,6 +41,14 @@ class Limits(unittest.TestCase):
             self.assertIn('ещё не говорила', closed_words(Closed('day'), 'Повар', seed, woman=True))
             self.assertIn('через 3 мин', closed_words(Closed('flood', 3), 'Повар', seed, woman=False))
             self.assertNotIn('{', closed_words(Closed('day'), 'Повар', seed, woman=False))
+
+    def test_the_truth_is_taken_apart_from_the_words_of_the_hero(self):
+        for closed in (Closed('voice'), Closed('day'), Closed('flood', 3)):
+            for seed in range(3):
+                words, note = words_and_note(closed_words(closed, 'Повар', seed, woman=True))
+                self.assertNotIn('(', words + note)
+                self.assertTrue(words.endswith('.') and note.endswith('.'))
+        self.assertEqual(words_and_note('Правила. Просто слова.'), ('Правила. Просто слова.', None))
 
 
 if __name__ == '__main__':

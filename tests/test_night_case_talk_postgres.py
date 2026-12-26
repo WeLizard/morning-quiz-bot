@@ -468,7 +468,8 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         page = await self.say('И ещё вопрос', to=self.hero)
         line = page['lines'][-1]
         self.assertEqual((line['voice'], line['character_id'], line['state'], line['offers']), ('hero', self.hero, 'said', []))
-        self.assertIn('до полуночи тебе больше не ответит', line['text'])
+        self.assertIn('до полуночи тебе больше не ответит', line['note'], 'the plain truth is told by the game, beside the words')
+        self.assertNotIn('полуночи', line['text'])
         self.assertFalse(await self.worker.someone_waits())
         self.assertEqual(await self.worker.run_once(), {})
         self.assertEqual(len(self.base.backend.payloads), paid, 'the model was not asked')
@@ -487,7 +488,7 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
             await self.say(f'Вопрос {i}', to=self.hero)
         await self.answered()
         paid = len(self.base.backend.payloads)
-        self.assertIn('слишком часто', (await self.say('И ещё', to=self.hero))['lines'][-1]['text'])
+        self.assertIn('слишком часто', (await self.say('И ещё', to=self.hero))['lines'][-1]['note'])
         self.assertIn('«Показать столу»', (await self.say('Как тут играть?'))['lines'][-1]['text'])
         self.assertEqual((await self.worker.run_once(), len(self.base.backend.payloads)), ({}, paid))
         self.base.now += FLOOD_WINDOW
@@ -503,6 +504,42 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
             await self.say('Ведущий, вы тут?')
             await self.answered()
             self.assertEqual(self.sent()['kind'], 'host_reply', 'asked, he answers')
+
+    async def test_a_find_gets_his_word_when_the_chatter_of_the_day_is_spent(self):
+        """The live party of 2026-12-26: twelve words by two in the afternoon, and the finds after them met silence."""
+        self.hosting = True
+        with patch('application.night_case_talk.OWN_WORDS_PER_DAY', 0):
+            await self.base.open_route(self.game)
+            await self.answered()
+        self.assertIn('host_clue', [row['kind'] for row in self.base.backend.payloads])
+
+    async def test_an_unfit_answer_is_asked_for_again_while_the_clock_runs(self):
+        """The clock never stands still between two looks at it: a pause counted from the first of them must not fail."""
+        def running():
+            self.base.now += timedelta(milliseconds=5)
+            return self.base.now
+        self.answer = {'text': 'Это был Аполлинарий, ровно в 23:15.', 'used': []}
+        await self.say('Кто это был?', to=self.hero)
+        with patch.object(self.base.dispatcher, 'clock', running):
+            self.assertEqual(await self.worker.run_once(), {'deferred': 1})
+        self.base.now += timedelta(seconds=2)
+        self.answer = {'text': 'Не скажу.', 'used': []}
+        await self.worker.run_once()
+        self.assertEqual((await self.read())['lines'][-1]['text'], 'Не скажу.')
+
+    async def test_a_word_the_model_did_not_give_is_not_held_against_the_player(self):
+        self.answer = {'text': '<b>Нет</b>', 'used': []}
+        await self.say('Вопрос', to=self.hero)
+        for _ in range(2):
+            await self.worker.run_once()
+            self.base.now += timedelta(seconds=2)
+        self.assertEqual((await self.read())['lines'][-1]['state'], 'silent')
+        self.answer = {'text': 'Не знаю.', 'used': []}
+        for i in range(PER_VOICE):
+            self.base.now += FLOOD_WINDOW
+            await self.say(f'Вопрос {i}', to=self.hero)
+            await self.answered()
+            self.assertIsNone((await self.read())['lines'][-1]['note'])
 
     async def test_flood_and_strangers_are_refused(self):
         for i in range(8):

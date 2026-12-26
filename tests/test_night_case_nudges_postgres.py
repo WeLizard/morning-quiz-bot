@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 
 from application.night_case_nudges import GROUP_KIND, KIND, current_errand, nudge_is_current, summary_is_current
-from application.room_group import (GroupLinkRefused, belongs, link_company, link_group, room_group_chat, running_parties,
+from application.room_group import (GroupLinkRefused, belongs, link_company, link_group, room_group_chats, running_parties,
     unlink_group)
 from application.night_case import NightCaseError
 from application.night_case_nudges import AWAY_AFTER
@@ -227,7 +227,7 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         code, chat = await self.invite_code(), -1_000_000_000_000 - uuid4().int % 1_000_000
         refused = await self.link(self.accounts[1], code, chat, admin=True)
         self.assertIsInstance(refused, GroupLinkRefused)
-        self.assertIn('только хозяин', refused.message)
+        self.assertIn('хозяин компании', refused.message)
         wrong = await self.link(self.owner, 'AAAA-AAAA', chat)
         self.assertEqual(wrong.message, 'Код не подходит. Проверь буквы и цифры.')
         async with self.db.transaction() as session:
@@ -271,16 +271,16 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         async with self.db.transaction() as session:
             self.assertEqual((await unlink_group(session, account_id=self.owner, chat_id=chat,
                                                  sender_is_admin=False)).id, self.room)
-            self.assertIsNone(await room_group_chat(session, self.room))
+            self.assertEqual(await room_group_chats(session, self.room), [])
             self.assertFalse(await summary_is_current(session, rows[0].payload, chat))
 
-    async def test_a_new_link_moves_the_company_and_the_end_is_summed_up_without_the_ending_text(self):
+    async def test_a_new_link_joins_the_others_and_the_end_is_summed_up_without_the_ending_text(self):
         code = await self.invite_code()
         first, second = (-1_000_000_000_000 - uuid4().int % 1_000_000 for _ in range(2))
         await self.link(self.owner, code, first)
         await self.link(self.owner, code, second)
         async with self.db.transaction() as session:
-            self.assertEqual(await room_group_chat(session, self.room), second, 'one group per company')
+            self.assertEqual(await room_group_chats(session, self.room), [first, second], 'a party has people of different chats')
         game, *_ = await self.running()
         for i in range(40):
             async with self.db.transaction() as session:
@@ -288,8 +288,7 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
                     break
             await self.tick(game, f'group-end-{i:03d}')
         finals = [r for r in await self.nudges(game, GROUP_KIND) if r.payload['event'] == 'final']
-        self.assertEqual(len(finals), 1)
-        self.assertEqual(finals[0].chat_id, second)
+        self.assertEqual(sorted(row.chat_id for row in finals), sorted([first, second]))
         self.assertLessEqual(set(finals[0].payload), (PUBLIC_PAYLOAD - {'account_id'}) | {'final_code'})
         self.assertTrue(finals[0].payload['final_code'])
 
@@ -322,20 +321,16 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Готово', text)
         self.assertRegex(text, r'За столом: 1, нужно от \d')
         async with self.db.transaction() as session:
-            self.assertEqual(await room_group_chat(session, self.room), chat)
+            self.assertEqual(await room_group_chats(session, self.room), [chat])
             joined = await RoomApplicationService(session).join_by_invite(
                 account_id=newcomer, invite_code=seat.url.partition('startapp=room_')[2])
         self.assertEqual((joined['id'], joined['joined']), (self.room, True), 'the button in the group lets a newcomer in')
-        # A second group is called to the same table; the first one keeps the game until the owner moves it.
+        # A second group is called to the same table, and both stay with it.
         second = chat - 1
         text, buttons = await self.delo(self.owner, chat=second)
-        self.assertEqual([button.text for button in buttons], ['Сесть за стол', 'Перенести игру сюда'])
+        self.assertEqual([button.text for button in buttons], ['Сесть за стол'])
         async with self.db.transaction() as session:
-            self.assertEqual(await room_group_chat(session, self.room), chat)
-        await self.delo(self.owner, chat=second, press=f'move:{self.room}')
-        async with self.db.transaction() as session:
-            self.assertEqual(await room_group_chat(session, self.room), second)
-        await self.delo(self.owner, chat=chat, press=f'move:{self.room}')
+            self.assertEqual(await room_group_chats(session, self.room), [chat, second])
         # A member who is not the owner sees the state, and gives nobody a way in.
         text, (look,) = await self.delo(self.accounts[1], chat=chat)
         self.assertEqual((look.text, 'startapp=roomid_' in look.url), ('Открыть сбор', True))
@@ -352,14 +347,14 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         _, buttons = await self.delo(self.owner, chat=chat)
         self.assertEqual([button.text for button in buttons], ['Идёт · идёт сбор', 'Новее, но без дела'], 'the case under way comes first')
         async with self.db.transaction() as session:
-            self.assertIsNone(await room_group_chat(session, self.room), 'nothing is linked before the choice')
+            self.assertEqual(await room_group_chats(session, self.room), [], 'nothing is linked before the choice')
         self.assertEqual((await self.delo(self.accounts[1], chat=chat, press=self.room))[0], 'Компанию подключает тот, кто её собрал.')
         text, buttons = await self.delo(self.owner, chat=chat, press=self.room)
         self.assertIn('Идёт сбор', text)
         async with self.db.transaction() as session:
             with self.assertRaises(GroupLinkRefused):
                 await link_company(session, account_id=self.accounts[1], chat_id=chat, chat_title='', room_id=quiet, sender_is_admin=True)
-            self.assertEqual(await room_group_chat(session, self.room), chat)
+            self.assertEqual(await room_group_chats(session, self.room), [chat])
 
     async def test_delo_leads_the_players_of_a_running_case_back_to_it(self):
         """The first family party (2026-12-25): the group was linked to an empty table while everybody played elsewhere."""
@@ -372,7 +367,7 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
             await session.flush()
             await link_company(session, account_id=stranger, chat_id=chat, chat_title='', room_id=empty, sender_is_admin=False)
         game, *_ = await self.running()
-        # Two errands for four players: ask as one of those who have got one, not the owner (he links the group below).
+        # Two errands for four players: ask as one of those who have got one, not the owner.
         busy = [UUID(row.payload['account_id']) for row in await self.nudges(game) if row.payload.get('task')]
         asker = next((account for account in busy if account != self.owner), None)
         if asker is None:
@@ -380,14 +375,20 @@ class NightCaseNudgePostgresTests(unittest.IsolatedAsyncioTestCase):
         text, buttons = await self.delo(asker, chat=chat)
         self.assertIn('ты уже в игре: компания «Семейная», окно 1 из 14', text)
         self.assertIn('Твоё задание отправил тебе в личные сообщения', text)
+        self.assertIn('Теперь ведущий пишет и сюда', text, 'a player links the chat he came from')
         self.assertEqual([button.text for button in buttons], ['Вернуться в игру', 'Моё задание', 'Собрать ещё одну'])
         self.assertIn(f'roomid_{self.room}', buttons[0].url)
         self.assertEqual(self.bot.send_message.await_args.args[0], self.telegram[asker], 'the errand is read in private')
         async with self.db.transaction() as session:
-            self.assertIsNone(await room_group_chat(session, self.room), 'a player who is not the owner moves nothing')
-        self.assertIn('Теперь эта группа играет с твоей компанией', (await self.delo(self.owner, chat=chat))[0])
+            self.assertEqual(await room_group_chats(session, self.room), [chat], 'the empty table gave way')
+        await self.delo(self.owner, chat=chat - 1)
         async with self.db.transaction() as session:
-            self.assertEqual(await room_group_chat(session, self.room), chat, 'the empty table gave way')
+            self.assertEqual(await room_group_chats(session, self.room), [chat, chat - 1])
+            with self.assertRaises(GroupLinkRefused):
+                await unlink_group(session, account_id=asker, chat_id=chat - 1, sender_is_admin=False)
+            await unlink_group(session, account_id=asker, chat_id=chat, sender_is_admin=False)
+            self.assertEqual(await room_group_chats(session, self.room), [chat - 1], 'whoever linked a chat may take it away, the others stay')
+            await link_company(session, account_id=asker, chat_id=chat, chat_title='', room_id=self.room, sender_is_admin=False)
         # Nobody takes the group from a case that is running, and whoever is not at the table is told about it.
         async with self.db.transaction() as session:
             with self.assertRaises(GroupLinkRefused):

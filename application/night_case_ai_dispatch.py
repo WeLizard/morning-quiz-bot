@@ -581,13 +581,15 @@ class NightCaseAIDispatcher:
             except AdapterError as error:return Denied(error.code)
         return ticket
 
-    async def _finish(self,s,permit,*,status,error=None,response_hash=None,usage=None,retry_after=None):
+    async def _finish(self,s,permit,*,status,error=None,response_hash=None,usage=None,retry_after=None,now=None):
+        # A pause before the next try is counted from the caller's ``now``: a clock read again here has moved on, and the
+        # repository would find a pause of one second too short.
         attempt=await s.get(NightAIDispatchAttempt,permit.id,populate_existing=True)
         ai=self.ai_factory(s);await self._config_lock(s,ai)
         await ai.repo.lock_game(attempt.game_id);await ai.repo.binding(attempt.binding_id)
         await s.scalar(select(NightAIIntentRequest if attempt.source_kind=='intent' else NightRenderJob)
             .where((NightAIIntentRequest.id==attempt.intent_id) if attempt.source_kind=='intent' else (NightRenderJob.job_id==attempt.job_id)).with_for_update())
-        return await NightAIDispatchRepository(s).finish(attempt.id,permit.lease_nonce,now=self.clock(),status=status,
+        return await NightAIDispatchRepository(s).finish(attempt.id,permit.lease_nonce,now=now or self.clock(),status=status,
             error_code=error,response_hash=response_hash,usage=usage,retry_after=retry_after)
 
     async def _health(self,ctx,attempt,outcome,*,will_retry=False):
@@ -632,7 +634,7 @@ class NightCaseAIDispatcher:
                     pause=min(30,max(1,outcome.retry_after_seconds if type(outcome.retry_after_seconds) is int else 2))
                     retry=now+timedelta(seconds=pause) if retryable and attempt.attempt_no==1 and now+timedelta(seconds=pause+12)<=ctx.row.expires_at else None
                     await self._health(ctx,attempt,outcome,will_retry=retry is not None)
-                    await self._finish(s,permit,status='failed',error=outcome.code,retry_after=retry)
+                    await self._finish(s,permit,status='failed',error=outcome.code,retry_after=retry,now=now)
                     if retry is not None:return DispatchResult(copy.deepcopy(PENDING),'deferred',retry)
                     return await self._fallback(s,permit.source)
                 if attempt.status!='sending' or attempt.sent_at is None:raise _Unavailable('stale')
@@ -649,7 +651,7 @@ class NightCaseAIDispatcher:
                         if again is not None:
                             await self._health(ctx,attempt,outcome)
                             await self._finish(s,permit,status='failed',error='provider_error',usage=outcome.usage,retry_after=again,
-                                response_hash=hashlib.sha256(outcome.text.encode('utf8')).hexdigest())
+                                response_hash=hashlib.sha256(outcome.text.encode('utf8')).hexdigest(),now=now)
                             return DispatchResult(copy.deepcopy(PENDING),'deferred',again)
                     said=check_reply(ctx.payload,parsed)
                     text,used,acts=said if said is not None else (ctx.row.fallback,(),False)

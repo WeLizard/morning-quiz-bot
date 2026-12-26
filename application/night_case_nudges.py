@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from application.room_group import room_group_chat
+from application.room_group import room_group_chats
 from application.room_telegram import telegram_members
 from domain.night_case_text import chosen_looks, public_look
 from domain.night_case_tasks import question_of, tasks_of
@@ -196,7 +196,7 @@ async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, aft
     """Queue the nudges and the group summaries of one transition, inside the caller's transaction.
 
     Returns how many were new. ``dossier(account_id)`` gives the player's own projection; the start nudge then
-    carries the «Досье» card. ``chapters`` are the authored errands of the case, if it has any. The company's group
+    carries the «Досье» card. ``chapters`` are the authored errands of the case, if it has any. Each group of the company
     (``application/room_group.py``) gets one summary per fact.
     """
     if not game.room_id:
@@ -205,8 +205,8 @@ async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, aft
     planned = case_nudges(case_doc, before, after, messages, events, actor_account=actor, rules_doc=rules_doc)
     summaries = group_summaries(case_doc, before, after)
     members = dict(await telegram_members(session, game.room_id, {a for a, *_ in planned})) if planned else {}
-    group = await room_group_chat(session, game.room_id) if summaries else None
-    if not members and group is None:
+    groups = await room_group_chats(session, game.room_id) if summaries else []
+    if not members and not groups:
         return 0
     room = await session.get(Room, game.room_id)
     base = {'game_id': game.id, 'room_id': game.room_id, 'room_title': (room.title if room else '')[:80],
@@ -231,7 +231,7 @@ async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, aft
             session, kind=KIND, dedupe_key=f'night:{game.id}:{part}:{user_id}',
             payload={**base, 'event': event, 'account_id': str(account), **extra},
             game_id=game.id, chat_id=user_id, user_id=user_id, available_at=due)
-    if group is None:
+    if not groups:
         return queued
     question = question_of(case_doc, after, chapters) if tasks else None
     posts = []
@@ -243,10 +243,11 @@ async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, aft
         posts.append((event, part, extra, due))
         if remind is not None:
             posts.append(('reminder', 'reminder:' + part, extra, remind))
-    for event, part, extra, at in posts:
-        queued += await NotificationQueue.enqueue_in(
-            session, kind=GROUP_KIND, dedupe_key=f'night:{game.id}:group:{part}',
-            payload={**base, 'event': event, **extra}, game_id=game.id, chat_id=group, user_id=None, available_at=at)
+    for group in groups:
+        for event, part, extra, at in posts:
+            queued += await NotificationQueue.enqueue_in(
+                session, kind=GROUP_KIND, dedupe_key=f'night:{game.id}:group:{part}:{group}',
+                payload={**base, 'event': event, **extra}, game_id=game.id, chat_id=group, user_id=None, available_at=at)
     return queued
 
 
@@ -299,7 +300,7 @@ async def summary_is_current(session, payload, chat_id) -> bool:
     """Delivery-time check of a group message: the group still serves this company and the fact still stands.
 
     A word of the talk is worth hearing only for a while: ``until`` is written when it is queued."""
-    if await room_group_chat(session, payload.get('room_id')) != chat_id:
+    if chat_id not in await room_group_chats(session, payload.get('room_id')):
         return False
     if payload.get('event') in TALK_EVENTS:
         return datetime.fromisoformat(payload['until']) > datetime.now(timezone.utc)

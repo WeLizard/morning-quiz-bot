@@ -1,19 +1,19 @@
-"""A company's Telegram group: where the bot posts the open summaries of its «Ночной город» cases.
+"""The Telegram groups of a company: where the bot posts the open summaries of its «Ночной город» cases.
 
 Owner decision В11 (2026-12-10): the owner of the company adds the bot to the group and links it with ``/delo``.
 The bot finds the caller's companies itself (2026-12-24); ``/delo <invite code>`` names one directly. A code or a
-pressed button only names the company; the link is made for its owner alone.
+pressed button only names the company; the link is made for its owner or for a player of its running case.
 The group then gets public summaries (a new window, a hearing, the end of the case) and never a role,
 a secret, a clue or a message. The company (``Room``), not the chat, owns its cases: the link is a
-delivery address kept in ``room_transports`` as kind ``telegram_group``. One company has at most one
-group and one group serves at most one company; a new link replaces the old one.
+delivery address kept in ``room_transports`` as kind ``telegram_group``. A party gathers people of different
+chats, so a company has as many groups as its players link (2026-12-26); one group serves at most one company.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, func, select
 
 from application import room_limits
 from application.rooms import RoomApplicationService, night_case_table_summary
@@ -37,14 +37,14 @@ class GroupLinkRefused(LookupError):
 @dataclass(frozen=True)
 class Company:
     """A company as a group may see it. ``case``: 'lobby', 'running' or None; the seats are of a lobby, the window of a running
-    case; ``chat_id``: its group."""
+    case; ``chats``: its groups."""
     id: str
     title: str
     owner_account_id: object
     case: str | None = None
     seated: int = 0
     needs_from: int = 0
-    chat_id: int | None = None
+    chats: tuple[int, ...] = ()
     game_id: str | None = None
     window: int = 0
     windows: int = 0
@@ -57,9 +57,10 @@ class Company:
 
 def _companies():
     """Standalone rooms with the case they are gathering or playing now; that case first, then the newest."""
-    return (select(Room, NightGameSealed.lifecycle, NightGameSealed.lobby, RoomTransport.external_id, NightGameSealed.game_id,
+    chats = (select(func.array_agg(RoomTransport.external_id)).where(RoomTransport.room_id == Room.id, RoomTransport.kind == KIND)
+             .correlate(Room).scalar_subquery())
+    return (select(Room, NightGameSealed.lifecycle, NightGameSealed.lobby, chats, NightGameSealed.game_id,
                    NightGameSealed.kernel['clock']['window_idx'].as_integer(), NightGameSealed.rules['window_count'].as_integer())
-            .outerjoin(RoomTransport, and_(RoomTransport.room_id == Room.id, RoomTransport.kind == KIND))
             .outerjoin(Game, and_(Game.room_id == Room.id, Game.mode == 'night_case', Game.is_current.is_(True)))
             .outerjoin(NightGameSealed, and_(NightGameSealed.game_id == Game.id,
                                              NightGameSealed.lifecycle.in_(('lobby', 'running'))))
@@ -67,10 +68,10 @@ def _companies():
             .order_by(NightGameSealed.game_id.is_(None), Game.created_at.desc(), Room.created_at.desc(), Room.id))
 
 
-def _company(room, lifecycle, lobby, chat, game_id, window, windows) -> Company:
+def _company(room, lifecycle, lobby, chats, game_id, window, windows) -> Company:
     table = night_case_table_summary(lobby) if lifecycle == 'lobby' and lobby else {}
     return Company(room.id, room.title, room.owner_account_id, lifecycle, table.get('seated', 0), table.get('needs_from', 0),
-                   None if chat is None else int(chat), game_id, (window or 0) if lifecycle == 'running' else 0, windows or 0)
+                   tuple(sorted(map(int, chats or ()))), game_id, (window or 0) if lifecycle == 'running' else 0, windows or 0)
 
 
 async def own_companies(session, account_id) -> list[Company]:
@@ -94,6 +95,13 @@ async def belongs(session, account_id, room_id: str) -> bool:
         RoomMembership.room_id == room_id, RoomMembership.account_id == account_id)) == 'active'
 
 
+async def gathering_tables(session, account_id) -> list[Company]:
+    """The companies of this account, own or joined, where a case is being gathered."""
+    joined = select(RoomMembership.room_id).where(RoomMembership.account_id == account_id, RoomMembership.status == 'active')
+    rows = await session.execute(_companies().where(NightGameSealed.lifecycle == 'lobby', Room.id.in_(joined)).limit(PARTIES_SHOWN))
+    return [_company(*row) for row in rows]
+
+
 async def company_of(session, room_id: str) -> Company | None:
     row = (await session.execute(_companies().where(Room.id == room_id).limit(1))).first()
     return None if row is None else _company(*row)
@@ -115,16 +123,15 @@ async def group_room(session, chat_id: int) -> Room | None:
     return None if link is None else await session.get(Room, link.room_id)
 
 
-async def room_group_chat(session, room_id: str) -> int | None:
-    """The Telegram group of a company, or None."""
-    external = await session.scalar(select(RoomTransport.external_id).where(
-        RoomTransport.kind == KIND, RoomTransport.room_id == room_id).limit(1))
-    return None if external is None else int(external)
+async def room_group_chats(session, room_id: str) -> list[int]:
+    """The Telegram groups of a company, in the order they were linked."""
+    return [int(external) for external in await session.scalars(select(RoomTransport.external_id).where(
+        RoomTransport.kind == KIND, RoomTransport.room_id == room_id).order_by(RoomTransport.id))]
 
 
 async def link_group(session, *, account_id, chat_id: int, chat_title: str, code: object, now: datetime,
                      sender_is_admin: bool) -> Room:
-    """Link the group to the company the invite code names. Only the company's owner may do it.
+    """Link the group to the company the invite code names. Who may do it: ``_link``.
 
     A group already serving another company is relinked only by that company's owner or a group admin; a table nobody
     has come to (``Company.waits``) gives way to a case that is running.
@@ -162,15 +169,15 @@ async def link_company(session, *, account_id, chat_id: int, chat_title: str, ro
 
 
 async def _link(session, room: Room, *, account_id, chat_id: int, chat_title: str, sender_is_admin: bool) -> Room:
-    if room.owner_account_id != account_id:
-        raise GroupLinkRefused(f'Связать группу может только хозяин компании «{room.title}».')
+    """The owner links a group, and so does whoever plays the running case: each brings the chat he came from."""
+    if room.owner_account_id != account_id and all(party.id != room.id for party in await running_parties(session, account_id)):
+        raise GroupLinkRefused(f'Связать группу может хозяин компании «{room.title}» или игрок её дела, когда оно уже идёт.')
     current = await group_room(session, chat_id)
     if (current is not None and current.id != room.id and current.owner_account_id != account_id and not sender_is_admin
             and not ((await company_of(session, current.id)).waits and (await company_of(session, room.id)).case == 'running')):
         raise GroupLinkRefused(f'Группа уже получает сводки компании «{current.title}». '
                                'Перепривязать её может админ группы или хозяин той компании.')
-    await session.execute(delete(RoomTransport).where(RoomTransport.kind == KIND, or_(
-        RoomTransport.room_id == room.id, RoomTransport.external_id == str(chat_id))))
+    await forget_group(session, chat_id)   # the other groups of the company stay
     session.add(RoomTransport(room_id=room.id, kind=KIND, external_id=str(chat_id),
                               metadata_json={'title': str(chat_title or '')[:120], 'linked_by': str(account_id)}))
     await session.flush()
@@ -178,12 +185,14 @@ async def _link(session, room: Room, *, account_id, chat_id: int, chat_title: st
 
 
 async def unlink_group(session, *, account_id, chat_id: int, sender_is_admin: bool) -> Room | None:
-    """Stop the summaries in this group: the company's owner or a group admin. None if nothing was linked."""
+    """Stop the summaries in this group: the company's owner, whoever linked it or a group admin. None if nothing was linked."""
     room = await group_room(session, chat_id)
     if room is None:
         return None
-    if room.owner_account_id != account_id and not sender_is_admin:
-        raise GroupLinkRefused(f'Отключить сводки может хозяин компании «{room.title}» или админ группы.')
+    linked_by = await session.scalar(select(RoomTransport.metadata_json['linked_by'].as_string()).where(
+        RoomTransport.kind == KIND, RoomTransport.external_id == str(chat_id)))
+    if room.owner_account_id != account_id and linked_by != str(account_id) and not sender_is_admin:
+        raise GroupLinkRefused(f'Отключить сводки может хозяин компании «{room.title}», тот, кто подключил группу, или её админ.')
     await forget_group(session, chat_id)
     return room
 

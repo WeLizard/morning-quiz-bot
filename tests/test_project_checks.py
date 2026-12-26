@@ -107,6 +107,22 @@ class ProjectChecksTests(unittest.TestCase):
         self.write("scripts/new_governance.py", "bad (\n")
         self.assertTrue(checks.check_worktree(self.root))
 
+    def test_worktree_only_reads_history_for_existing_runtime_bridge_candidates(self):
+        self.write("domain/model.py", "import telegram\n")
+        self.write("web/legacy.js", "MiniBridge();\n")
+        self.write("web/other.js", "const value = 2;\n")
+        self.write("tests/example.py", "MiniBridge()\n")
+        self.commit()
+        self.write("web/other.js", "const value = 3;\n")
+        self.write("web/new.js", "process_update();\n")
+        with patch.object(checks, "blob", wraps=checks.blob) as read:
+            errors = checks.check_worktree(self.root)
+        read.assert_called_once_with(self.root, "HEAD", "web/legacy.js")
+        self.assertEqual(errors, ["domain/model.py: forbidden domain dependency at line 1",
+                                  "web/new.js: new legacy bridge code is prohibited"])
+        self.write("web/legacy.js", "MiniBridge();\nUpdate.de_json();\n")
+        self.assertIn("web/legacy.js: new legacy bridge code is prohibited", checks.check_worktree(self.root))
+
     def test_range_and_deleted_python(self):
         self.write("legacy.py", "bad (\n")
         base = self.commit()

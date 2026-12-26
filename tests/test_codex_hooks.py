@@ -49,6 +49,24 @@ class CodexHookTests(unittest.TestCase):
             with patch.object(HOOK.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 5)):
                 result = HOOK.response({"hook_event_name": "Stop", "cwd": temp}, Path(temp))
             self.assertIn("unverified", result["systemMessage"])
+            self.assertIn("git", result["systemMessage"])
+            self.assertIn("5s", result["systemMessage"])
+
+    def test_stop_reports_the_failed_stage_without_command_or_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            found = subprocess.CompletedProcess([], 0, temp)
+            for error, expected in [
+                (subprocess.TimeoutExpired("private command", 20, stderr=b"private text"), "20s"),
+                (OSError("private path"), "unavailable"),
+            ]:
+                with self.subTest(error=type(error)), patch.object(HOOK.subprocess, "run", side_effect=[found, error]):
+                    result = HOOK.response({"hook_event_name": "Stop", "cwd": temp}, Path(temp))
+                self.assertEqual(set(result), {"systemMessage"})
+                message = result["systemMessage"]
+                self.assertIn("project_checks.py --worktree", message)
+                self.assertIn(expected, message)
+                self.assertIn("unverified", message)
+                self.assertNotIn("private", message)
 
     def test_malformed_input_is_valid_json_response(self):
         result = subprocess.run([sys.executable, str(Path(HOOK.__file__))], input=b"not json", capture_output=True)

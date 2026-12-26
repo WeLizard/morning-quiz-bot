@@ -15,6 +15,7 @@ def response(event, root=ROOT):
     cwd = event.get("cwd")
     if not isinstance(cwd, str) or not Path(cwd).is_dir():
         return {"systemMessage": "MQB hook: no valid workspace; checks not run."}
+    stage = "git rev-parse"
     try:
         located = subprocess.run(
             ["git", "-C", cwd, "rev-parse", "--show-toplevel"],
@@ -34,6 +35,7 @@ def response(event, root=ROOT):
                     "These hooks grant no permissions and do not establish product readiness."
                 ),
             }}
+        stage = "project_checks.py --worktree"
         result = subprocess.run(
             [sys.executable, str(root / "scripts" / "project_checks.py"), "--worktree"],
             cwd=root, capture_output=True, timeout=20,
@@ -46,8 +48,10 @@ def response(event, root=ROOT):
                 "to the user. Report unresolved results accurately. No automatic continuation.\n" + detail
             )}
         return {}  # Static success is not a release claim.
+    except subprocess.TimeoutExpired as exc:
+        return {"systemMessage": f"MQB hook: {stage} timed out after {exc.timeout}s. Validation is unverified."}
     except (OSError, subprocess.SubprocessError):
-        return {"systemMessage": "MQB hook: fast checks unavailable or timed out; validation is unverified."}
+        return {"systemMessage": f"MQB hook: {stage} unavailable. Validation is unverified."}
 
 
 def main():

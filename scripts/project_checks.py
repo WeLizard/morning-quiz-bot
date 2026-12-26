@@ -5,6 +5,7 @@ import ast
 import difflib
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 ZERO = "0" * 40
@@ -47,15 +48,17 @@ def additions(old, new):
 
 
 def check_file(path, old, new, is_new):
+    """Only the bridge rule needs old bytes. Worktree scans can supply a lazy reader."""
     errors = []
     if is_new and operational(path):
         errors.append(path + ": prohibited operational data/secret path")
         return errors  # Do not even decode operational data.
     parts = PurePosixPath(path).parts
     runtime = parts[0] not in ("tests", "scripts", "docs", ".codex", ".agents") and "fixtures" not in parts
-    if path.endswith(SOURCE_SUFFIXES) and runtime and any(
-            token.encode() in line for line in additions(old, new) for token in BRIDGE):
-        errors.append(path + ": new legacy bridge code is prohibited")
+    if path.endswith(SOURCE_SUFFIXES) and runtime and any(token.encode() in new for token in BRIDGE):
+        baseline = old() if callable(old) else old
+        if any(token.encode() in line for line in additions(baseline, new) for token in BRIDGE):
+            errors.append(path + ": new legacy bridge code is prohibited")
     if not path.endswith(".py"):
         return errors
     try:
@@ -111,12 +114,16 @@ def check_worktree(root):
     existing = set(paths(git(root, "ls-tree", "-r", "--name-only", "-z", "HEAD", ok=True)))
     errors = []
     for path in sorted(tracked | untracked):
+        is_new = path not in existing
+        prohibited = is_new and operational(path)
+        if not prohibited and not path.endswith(SOURCE_SUFFIXES):
+            continue
         file = root / path
-        if file.is_file():
-            if path not in existing and operational(path) or not path.endswith(SOURCE_SUFFIXES):
-                errors.extend(check_file(path, b"", b"", path not in existing))
-                continue
-            errors.extend(check_file(path, blob(root, "HEAD", path), file.read_bytes(), path not in existing))
+        if not file.is_file():
+            continue
+        # Keep full syntax and layer checks without launching git show for every source file.
+        old = b"" if is_new else partial(blob, root, "HEAD", path)
+        errors.extend(check_file(path, old, b"" if prohibited else file.read_bytes(), is_new))
     return errors
 
 

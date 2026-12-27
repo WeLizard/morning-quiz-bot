@@ -263,6 +263,14 @@ def board_notes(case_doc, doc, renderer, ids=None, *, numbered: bool = False, he
     return notes
 
 
+def news_of(case_doc, doc, renderer, oid) -> str | None:
+    """The find just laid before everybody and who laid it: told only of the find, the host gave it to whoever it speaks of."""
+    note = next(iter(board_notes(case_doc, doc, renderer, (oid,))), None) if oid in on_board(doc) else None
+    row = next((row for row in reversed(board_in_order(doc)) if row['observation_id'] == oid), None)
+    who = row and next((renderer.looks[p['character_id']]['title'] for p in doc['players'] if p['account_id'] == row.get('owner_account_id')), None)
+    return note and (f'Показывает столу: {who}. {note}' if who else note)
+
+
 # What a thing is made with or what has happened to it. A player takes such a detail for a clue, so a hero may say it of
 # the find in front of him only when that very find has it. The words are of the language, not of any one case.
 _WRITING = ('машинопись', 'почерк')

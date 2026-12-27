@@ -8,7 +8,7 @@ from config.night_case_voices import voices_of
 from domain.night_case_v2_format import compile_v2, load_v2
 from domain.night_case_state import RULE_DEFAULTS
 from domain.night_case_talk import (LEADS, VoicesError, addressed, addressee_of, asks_how_to_play, call_words, check_reply, check_voices, confesses,
-    answering, buttons_of, deal_offers, diary, find_marks, forgotten, free_answers, laid_offers, hero_request, host_request, leads, offers_for, on_board, open_deeds, open_secrets, refusal_of, talk_note, told_offers, trim_request)
+    answering, buttons_of, deal_offers, diary, find_marks, forgotten, free_answers, laid_offers, hero_request, host_request, leads, news_of, offers_for, on_board, open_deeds, open_secrets, refusal_of, talk_note, told_offers, trim_request)
 from domain.night_case_text import Renderer, chosen_looks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -279,6 +279,12 @@ class Diary(unittest.TestCase):
         first, second = self.rows(self.party())
         self.assertRegex(first, r'^Окно 1\. Вопрос стола: «.+\?» показали столу: Кто-то за столом — «.+»$')
         self.assertRegex(second, r'^Окно 2\. Вопрос стола: «.+\?» Генератор заглох; догадка, Адвокат: «Это всё <повар>\.»; слушание, обвиняют: Домашний врач; показали столу: Адвокат — «.+»$')
+
+    def test_the_news_name_who_laid_the_find(self):
+        doc = self.party()
+        self.assertRegex(news_of(RAW, doc, Renderer(RAW, doc), 'meal_order'), r'^Показывает столу: Адвокат\. Лишний прибор: ')
+        self.assertFalse(news_of(RAW, doc, Renderer(RAW, doc), 'anonymous_invitation').startswith('Показывает'), 'the one who laid it has left')
+        self.assertIsNone(news_of(RAW, doc, Renderer(RAW, doc), 'draft_copy'))
 
     def test_the_board_goes_in_the_order_it_was_filled(self):
         self.assertEqual(on_board(self.party()), ('anonymous_invitation', 'meal_order'))

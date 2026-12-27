@@ -420,7 +420,7 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
             pass
         clue = next(row for row in self.base.backend.payloads if row['kind'] == 'host_clue')
         self.assertTrue(clue['news'])
-        self.assertIn(clue['news'], clue['board'])
+        self.assertTrue(any(clue['news'].endswith(row) for row in clue['board']))
         self.assertNotIn('PRIVATE_CANARY_', json.dumps(clue, ensure_ascii=False))
         page = await self.read()
         self.assertEqual([(line['voice'], line['text'], line['act']) for line in page['lines']], [('host', self.answer['text'], False)] * 2)

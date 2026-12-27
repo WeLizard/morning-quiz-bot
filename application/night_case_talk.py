@@ -25,8 +25,8 @@ from config.night_case_voices import voices_of
 from domain.night_case_delivery_state import normalize_say_text
 from domain.night_case_host import Said, next_turn
 from domain.night_case_projection import npc_visible
-from domain.night_case_talk import (EVERYONE, HOST, MAX_LINE, TALK_LINES, addressed, addressee_of, answering, asks_how_to_play, board_notes, call_words,
-    find_marks, hero_request, host_request, how_to_play, laid_offers, on_board, talk_note, trim_request, deal_offers, offers_for)
+from domain.night_case_talk import (EVERYONE, HOST, MAX_LINE, TALK_LINES, addressed, addressee_of, answering, asks_how_to_play, call_words,
+    find_marks, hero_request, host_request, how_to_play, news_of, laid_offers, on_board, talk_note, trim_request, deal_offers, offers_for)
 from domain.night_case_talk_limits import CHATTER, FLOOD_WINDOW, OWN_WORDS_PER_DAY, closed_to, closed_words, day_start, words_and_note
 from domain.night_case_text import Renderer, chosen_looks
 from storage.admin_actions import operation_fence
@@ -90,7 +90,7 @@ offers — дела, которые можно предложить кнопко
 story — что случилось. diary — как шло дело, по окнам от первого к нынешнему: какой был вопрос стола, что произошло у всех на глазах, кто какую находку показал, кто что предположил, кого обвиняли. board — что нашли и показали столу, от старого к новому. Пометка в квадратных скобках значит, что это не вещь, а чьи-то слова: они могут быть неверны.
 household — кто есть в доме. players — герои, за которых играют люди. silent — кто из них в этом окне ещё ничего не сказал за столом. answers — герои, за которых отвечает игра: такого можно расспросить прямо за столом, и он ответит. id — номер героя, name и called — как его назвать.
 places — комнаты дома. leads — что можно осмотреть и в какой комнате; этого столу ещё никто не показал.
-news — находка, которую только что показали столу; null, если не показывали.
+news — находка, которую только что показали столу, и кто её показал; null, если не показывали. Выложил её только он, о ком бы в ней ни говорилось.
 talk — что говорили за столом. line — что написали тебе сейчас; null, если ты заговариваешь сам. start_from — мысль, от которой оттолкнуться; может быть null.
 
 Из чего складывается реплика:
@@ -224,7 +224,7 @@ async def build_request(session, *, case, rules, doc, job) -> dict:
         payload = hero_request(token=token, case_doc=case_doc, doc=doc, hero=hero, line=said, talk=talk, shown=asked.shown_observation, tasks=voices.get('tasks'))
     else:
         clue = job.frozen_view.get('clue')
-        news = next(iter(board_notes(case_doc, doc, Renderer(case_doc, doc), (clue,))), None) if clue in on_board(doc) else None
+        news = news_of(case_doc, doc, Renderer(case_doc, doc), clue)
         view = job.frozen_view
         kind = 'host_reply' if said is not None else 'host_opening' if view.get('opens') else view.get('kind') or 'host_remark'
         if kind == 'host_clue' and news is None:

@@ -675,3 +675,5 @@ span.emb{box-sizing:border-box;padding:12px!important;color:var(--nc-invest)}
 .nc-bar{background:var(--nc-page)}
 /* role card face: a soft halo of the world's edge colour under the emblem, so a dark emblem (Усадьба: the moth) still reads on the dark face */
 :root.nc .nc-rolecard img.emb{border-radius:50%;background:radial-gradient(closest-side,var(--nc-edge-soft),transparent 78%)}
+/* The hub outlines what is in focus with its own lime; here it is the gold of the world (styles.css reads --qw-focus). */
+:root.nc{--qw-focus:var(--nc-accent)}

@@ -1570,7 +1570,7 @@ function open(options) {
         put(box, glass, put(el('div', 'bar'), el('strong', null, title), shut));
         looking = {box, from}; document.body.append(box);
         Q.nav.push?.({id: 'night-case-picture', onBack: () => { stopLooking(); return true; }});
-        shut.focus?.({preventScroll: true});
+        box.tabIndex = -1; box.focus?.({preventScroll: true});
     }
     // ``node`` — the small picture as it stands on the page; without a drawing it stays what it was.
     function looks(node, url, title, cls = '') {
@@ -1969,7 +1969,8 @@ function open(options) {
         const shut = kit.button('Закрыть', () => closeSheet(), {kind: 'text', compact: true});
         const box = put(el('section', 'nc-sheet'), put(el('div', 'nc-sheet-head'), el('strong', null, title), shut), ...children);
         box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', title);
-        root.setTimeout?.(() => { if (box.isConnected) shut.focus?.(); }, 0);
+        box.tabIndex = -1;
+        root.setTimeout?.(() => { if (box.isConnected && !box.contains?.(document.activeElement)) box.focus?.({preventScroll: true}); }, 0);
         return [scrim, box];
     }
     // The picture of a record: the item, the one whose words these are, or a sign of a record without a drawing. The lens is not

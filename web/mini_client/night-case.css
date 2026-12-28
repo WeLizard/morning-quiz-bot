@@ -583,3 +583,5 @@
 .nc-guide footer{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--qw-s-3);padding-top:var(--qw-s-3);padding-bottom:calc(var(--qw-s-3) + var(--qw-safe-bottom));border-top:1px solid var(--nc-line);background:var(--nc-surface)}
 .nc-guide footer .count{color:var(--qw-game-muted);font-size:var(--qw-fs-small);white-space:nowrap}
 @media(min-width:768px){.nc-guide .page{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:var(--qw-s-6);align-items:start}.nc-guide figure{margin:0;width:100%}}
+/* A sheet takes the focus itself, not its «Закрыть»: opened by a finger it must not outline a button nobody has chosen. */
+:root.nc :is(.nc-sheet,.ncase-picture,.nc-guide):is(:focus,:focus-visible){outline:none}

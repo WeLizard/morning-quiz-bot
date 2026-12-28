@@ -91,7 +91,7 @@
         box.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } });
         box.append(head, strip, page, bar); shown = {box, from, nav}; document.body.append(box);
         nav?.push?.({id: 'night-guide', onBack: () => { close(); return true; }});
-        show(chapter); shut.focus?.({preventScroll: true});
+        show(chapter); box.tabIndex = -1; box.focus?.({preventScroll: true});
     }
     root.NightGuide = {open, close, CHAPTERS};
 })();

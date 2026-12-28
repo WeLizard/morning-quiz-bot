@@ -279,7 +279,7 @@ def test_profile_uses_stored_values_and_session_survives_app_restart(pg_env):
             assert profile.json() == {'user_id': str(USER), 'account_id': profile.json()['account_id'],
                                       'display_name': f'Player {USER}', 'score': '12.250', 'answered_count': 0,
                                       'address_form': 'n', 'address_form_chosen': False,
-                                      'contrast_mode': False, 'timezone': None, 'game_preferences': {}}
+                                      'contrast_mode': False, 'timezone': None, 'game_order': [], 'game_preferences': {}}
             assert 'PRIVATE_METADATA' not in profile.text
             assert profile.headers['cache-control'] == 'no-store'
             assert not profile.cookies and 'set-cookie' not in profile.headers
@@ -686,6 +686,39 @@ def test_mafia_start_and_private_role_api_share_application_state(pg_env):
             assert own.status_code == other.status_code == 200, (own.text, other.text)
             assert own.json()['role'] in {'mafia', 'citizen'}
             assert other.json()['role'] in {'mafia', 'citizen'}
+    asyncio.run(run())
+
+
+def test_the_hub_remembers_what_the_player_opens(pg_env):
+    async def run():
+        async with environment(pg_env) as env:
+            headers = await login(env)
+            proof = {'Origin': ORIGIN, 'X-Guest-CSRF': '1'}
+            opened = lambda game: env.client.post('/api/account/game-opened?identity=telegram', json={'game': game},
+                                                  headers={**proof, 'Cookie': 'mqb_mini=' + headers['Authorization'][7:]})
+            assert (await opened('farm')).json() == {'game_order': ['farm']}
+            env.now[0] += 3600
+            for _ in range(2):
+                assert (await opened('night')).status_code == 200
+            assert (await env.client.get('/api/mini/me', headers=headers)).json()['game_order'] == ['night', 'farm']
+            assert (await opened('chess')).status_code == 400
+            assert (await env.client.post('/api/account/game-opened?identity=telegram', json={'game': 'farm'},
+                                          headers=proof)).status_code == 401
+    asyncio.run(run())
+
+
+def test_the_site_can_be_installed(pg_env):
+    async def run():
+        async with environment(pg_env) as env:
+            page = await env.client.get('/app')
+            assert '/app/app.webmanifest' in page.text and "manifest-src 'self'" in page.headers['content-security-policy']
+            manifest = await env.client.get('/app/app.webmanifest')
+            assert manifest.headers['content-type'].startswith('application/manifest+json')
+            value = manifest.json()
+            assert (value['start_url'], value['scope'], value['display']) == ('/app', '/app', 'standalone')
+            for icon in value['icons']:
+                assert (await env.client.get(icon['src'])).headers['content-type'] == 'image/png'
+            assert (await env.client.get('/app/app-icon-180.png')).status_code == 200
     asyncio.run(run())
 
 

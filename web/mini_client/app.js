@@ -855,7 +855,7 @@
         guestLayout.append(guestMain, guestSide); content.append(guestLayout);
         const guestCards = el('section', undefined, 'play-choices game-mode-list');
         const farmLive = (state.gameModes || []).some(mode => mode.id === 'farm' && mode.status === 'development');
-        HOME_GAME_CARDS.forEach(spec => guestCards.append(homeGameCard(guestCardSpec(spec, {farmLive}))));
+        guestCards.append(...dealtCards(HOME_GAME_CARDS.map(spec => guestCardSpec(spec, {farmLive})), state.guest).map(homeGameCard));
         const guestAddressPrompt = addressPrompt('guest', state.guest);
         if (guestAddressPrompt) guestMain.append(guestAddressPrompt);
         guestMain.append(guestCards);
@@ -1160,7 +1160,7 @@
             } catch (error) { feedback.textContent = error.message; event.currentTarget.disabled = false; }
         }, 'danger'));
         box.append(guestExit);
-        guestMain.append(box, timezoneSetting('guest'), appearanceCard('guest'), gamePreferencesCard('guest'), nightCaseNotificationsCard('guest'), farmRequestNotificationsCard('guest'));
+        guestMain.append(box, timezoneSetting('guest'), installAppCard(), appearanceCard('guest'), gamePreferencesCard('guest'), nightCaseNotificationsCard('guest'), farmRequestNotificationsCard('guest'));
         if (focusLink) { linkAnchor.scrollIntoView?.({block: 'center'}); linkAnchor.nextElementSibling?.focus?.(); }
     }
     // Guest «Чаты» / «Рейтинг»: both depend on Telegram chats, so a guest sees one clear step instead of an empty list.
@@ -1406,11 +1406,11 @@
         if (active) actions.append(button('Команда остановки', () => command(cmd === '/quiz' ? '/stopquiz' : '/stop_photo_quiz'), 'danger'));
         item.append(actions); parent.append(item);
     }
-    function play(command) { playCommand = command; navigate('play'); }
+    function play(command) { if (command) noteGameOpened(command === '/photo_quiz' ? 'photo' : 'classic'); playCommand = command; navigate('play'); }
     const HOME_GAME_CARDS = [
         // The farm leads the list with its owl on the right, mirrored art (owner request 2026-12-11).
         {
-            id: 'farm', side: 'right', illustration: '🌱',
+            id: 'farm', side: 'right', drawn: 'left', illustration: '🌱',
             alt: 'Саженец для будущего режима Филиныча', eyebrow: 'ТИХО РАСТЁТ · СКОРО',
             title: 'Весёлый фермер',
             description: 'Свой маленький участок, урожай и заказы. Готовим игру — пока без фальшивой кнопки запуска.',
@@ -1443,6 +1443,7 @@
             title: 'Атлас маленьких чудес',
             description: 'Смешивай стихии, открывай цепочки и заполняй свой атлас.',
             label: 'Открыть атлас', action: () => {
+                noteGameOpened('atlas');
                 window.location.assign('/app/alchemy?mode=telegram');
             }, position: '72% 50%'
         },
@@ -1453,7 +1454,7 @@
         if (spec.id === 'classic') return roomClassicEnabled ? {...spec, runtime: false, action: () => openSoloGame('classic')} : soon;
         if (spec.id === 'photo') return roomPhotoEnabled ? {...spec, runtime: false, action: () => openSoloGame('photo')} : soon;
         if (spec.id === 'night') return {...spec, action: () => openNightCity()};
-        if (spec.id === 'atlas') return {...spec, action: () => window.location.assign('/app/alchemy?mode=guest')};
+        if (spec.id === 'atlas') return {...spec, action: () => { noteGameOpened('atlas'); window.location.assign('/app/alchemy?mode=guest'); }};
         if (spec.id === 'farm') return ctx.farmLive
             ? {...spec, image: '/app/farm-card-v2.webp', alt: 'Филиныч с урожаем на своей ферме', palette: 'green', position: '45% center',
                eyebrow: 'НОВЫЙ РЕЖИМ · АЛЬФА', label: 'На свою ферму',
@@ -1491,7 +1492,7 @@
     // Solo play for guests: reuse the personal owner room, creating it on first use.
     async function openSoloGame(kind) {
         if (soloOpening) return;
-        soloOpening = true; feedback.textContent = '';
+        soloOpening = true; feedback.textContent = ''; noteGameOpened(kind);
         try {
             const data = await guestRequest('/api/guest/rooms');
             let room = (data.items || []).find(item => item.role === 'owner' && item.title === SOLO_ROOM_TITLE);
@@ -1507,14 +1508,27 @@
         } catch (error) { feedback.textContent = error.message; }
         finally { soloOpening = false; }
     }
+    // What the player opens most goes first (the server keeps the order); the rest stay as listed. The sides go in turn by place, and
+    // a picture drawn for the other side is mirrored.
+    function dealtCards(cards, profile) {
+        const order = Array.isArray(profile?.game_order) ? profile.game_order : [], place = spec => { const at = order.indexOf(spec.id); return at < 0 ? order.length : at; };
+        return [...cards].sort((a, b) => place(a) - place(b)).map((spec, index) => ({...spec, side: index % 2 ? 'left' : 'right', drawn: spec.drawn || spec.side}));
+    }
+    // Never in the way of the game itself: a lost note only leaves the order as it was.
+    function noteGameOpened(game) {
+        const identity = state.authenticated ? 'telegram' : 'guest', profile = state.authenticated ? state.me : state.guest;
+        if (!profile) return;
+        // Account routes ask every identity for the same proof of origin, which guestRequest sends.
+        guestRequest(`/api/account/game-opened?identity=${identity}`, 'POST', {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({game}), keepalive: true}).then(result => { if (Array.isArray(result?.game_order)) profile.game_order = result.game_order; }).catch(() => {});
+    }
     function homeGameCard(spec) {
         const classes = ['card', 'play-choice', 'game-mode-card', spec.palette && `palette-${spec.palette}`,
-            spec.side && `image-${spec.side}`, `mode-${spec.id}`].filter(Boolean).join(' ');
+            spec.side && `image-${spec.side}`, spec.image && spec.drawn && spec.drawn !== spec.side && 'mirrored', `mode-${spec.id}`].filter(Boolean).join(' ');
         const card = el('article', undefined, classes);
         card.dataset.gameMode = spec.id; card.dataset.modeStatus = spec.status || 'available';
         if (spec.image) {
             const image = el('img'); image.src = spec.image; image.alt = spec.alt; image.className = 'mode-choice-host';
-            image.style.objectPosition = spec.position || (spec.side === 'left' ? '25% center' : '75% center'); card.append(image);
+            image.style.objectPosition = spec.position || ((spec.drawn || spec.side) === 'left' ? '25% center' : '75% center'); card.append(image);
         } else {
             const illustration = el('span', spec.illustration, 'mode-coming-illustration'); illustration.setAttribute('aria-hidden', 'true'); card.append(illustration);
         }
@@ -1544,7 +1558,7 @@
         if (telegramAddressPrompt) content.append(telegramAddressPrompt);
         const choices = el('section', undefined, 'play-choices game-mode-list');
         const modes = new Map((state.gameModes || []).map(mode => [mode.id, mode]));
-        HOME_GAME_CARDS.filter(spec => modes.has(spec.id)).forEach(spec => {
+        const cards = HOME_GAME_CARDS.filter(spec => modes.has(spec.id)).map(spec => {
             const mode = modes.get(spec.id);
             const actual = spec.id === 'farm' && mode.status === 'development'
                 ? {...spec, image: '/app/farm-card-v2.webp', alt: 'Филиныч с урожаем на своей ферме', palette: 'green', position: '45% center',
@@ -1552,8 +1566,9 @@
                    description: 'Выращивай урожай, запускай мастерские и заглядывай к соседям.',
                    action: () => window.location.assign('/app/farm?identity=telegram')}
                 : spec;
-            choices.append(homeGameCard({...actual, title: mode.title, status: mode.status}));
+            return {...actual, title: mode.title, status: mode.status};
         });
+        choices.append(...dealtCards(cards, state.me).map(homeGameCard));
         content.append(choices);
         if (!runtimeEnabled) note(content, 'Игровой режим подключается. Профиль и чатовый бот доступны.', 'muted');
         else {
@@ -1967,6 +1982,7 @@
     async function openNightCity(target = null) {
         stopRoomClassic(); window.QuizPlay?.stop();
         const version = ++generation;
+        noteGameOpened('night');
         state.page = 'mafia'; nav.hidden = true; feedback.textContent = ''; content.replaceChildren(); content.dataset.page = 'night';
         window.scrollTo?.(0, 0);
         const identity = state.authenticated ? 'telegram' : 'guest';
@@ -2293,6 +2309,31 @@
         preferences.append(contrastSetting(channel));
         return preferences;
     }
+    // «Приложение на экране»: the browser's own install, or how to do it by hand where a page may not ask (Safari). Nothing to offer inside
+    // Telegram and in the installed app itself.
+    let installPrompt = null, installCard = null;
+    window.addEventListener?.('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; installCard?.fill(); });
+    window.addEventListener?.('appinstalled', () => { installPrompt = null; if (installCard) installCard.node.hidden = true; });
+    const installed = () => window.navigator?.standalone === true || Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches);
+    function installAppCard() {
+        const card = el('section', undefined, 'card install-app');
+        if (tg?.initData || installed()) { card.hidden = true; return card; }
+        const agent = String(window.navigator?.userAgent || ''), apple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && window.navigator.maxTouchPoints > 1);
+        const fill = () => {
+            card.replaceChildren(el('h2', 'Приложение на экране'));
+            note(card, 'QuizzyWizzy откроется своим значком и на весь экран, без строки браузера.');
+            if (installPrompt) {
+                card.append(button('Установить', async () => {
+                    const prompt = installPrompt; installPrompt = null;
+                    prompt.prompt(); const choice = await prompt.userChoice;
+                    if (choice?.outcome === 'accepted') card.hidden = true; else fill();
+                }, 'primary'));
+            } else note(card, apple ? 'Нажми «Поделиться» в браузере и выбери «На экран „Домой“». При первом запуске со значка может понадобиться войти ещё раз.'
+                : 'Открой меню браузера и выбери «Установить приложение» или «Добавить на главный экран».');
+        };
+        installCard = {node: card, fill}; fill();
+        return card;
+    }
     const savingGamePreferences = new Set();
     function gamePreferencesCard(channel) {
         const profile = () => channel === 'guest' ? state.guest : state.me;
@@ -2435,7 +2476,7 @@
         const row = el('div', undefined, 'setting-row'), copy = el('div'); copy.append(el('strong', 'Telegram'), el('small', `${state.me.display_name} · привязан`));
         row.append(copy, el('span', '✓', 'badge')); via.append(row);
         content.append(via, devicesSection('telegram'));
-        content.append(timezoneSetting('telegram'), appearanceCard('telegram'), gamePreferencesCard('telegram'), nightCaseNotificationsCard('telegram'), farmRequestNotificationsCard('telegram'));
+        content.append(timezoneSetting('telegram'), installAppCard(), appearanceCard('telegram'), gamePreferencesCard('telegram'), nightCaseNotificationsCard('telegram'), farmRequestNotificationsCard('telegram'));
         const actions = el('div', undefined, 'qw-danger-zone'); actions.append(button('Выйти', async () => {
             try { await request('/api/mini/session', {method: 'DELETE'}); clearTimeout(renewTimer); state.authenticated = false; state.me = null; state.page = 'home';
                 try { localStorage.setItem('mqb-telegram-logged-out', '1'); } catch {}

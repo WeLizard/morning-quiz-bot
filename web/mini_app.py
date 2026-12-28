@@ -390,7 +390,7 @@ NIGHT_ASSET_PATHS = frozenset('/app/night/' + name for name in NIGHT_ASSETS)
 CLIENT_ASSETS = frozenset({'app.js', 'address.js', 'telegram-ui.js', 'play-ui.js', 'rating-ui.js', 'styles.css',
                            'privacy.css', 'privacy.js',
                            'night-city-kit.js', 'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp',
-                           'telegram-login.js'})
+                           'telegram-login.js', 'app.webmanifest', 'app-icon-180.png', 'app-icon-192.png', 'app-icon-512.png'})
 
 
 def create_app(*, database=None, settings=None, membership=None, clock=time.time, allowed_user_ids=None,
@@ -686,6 +686,7 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
             response.headers['Content-Security-Policy'] = ("default-src 'none'; script-src 'self' https://telegram.org; "
                 f"style-src 'self'{' ' + LIBRARY_STYLE_HASH if hub else ''}; img-src 'self' blob:; font-src 'self'; media-src 'self'; "
                 f"connect-src 'self'{' ' + OIDC_ISSUER if hub else ''}; base-uri 'none'; form-action 'self'; "
+                f"{"manifest-src 'self'; " if hub else ''}"
                 "frame-ancestors https://web.telegram.org https://*.telegram.org")
         if static_game_page:
             # Одиночная игра собирается в один HTML: стили, скрипты и графика лежат
@@ -817,7 +818,8 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
             return FileResponse(Path(__file__).parent / 'prototypes' / 'mini-app' / 'assets' / 'host-atlas.webp')
         if asset not in CLIENT_ASSETS:
             raise MiniAppError(404, 'Файл не найден')
-        return FileResponse(Path(__file__).parent / 'mini_client' / asset)
+        return FileResponse(Path(__file__).parent / 'mini_client' / asset,
+                            media_type='application/manifest+json' if asset.endswith('.webmanifest') else None)
 
     # Guest authentication owns an independent Account; existing multiplayer
     # games keep Telegram authorization until their account migration.
@@ -1081,6 +1083,27 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
                 account = await session.get(Account, expected)
                 account.game_preferences = apply_game_preferences_patch(account.game_preferences, patch)
                 return {'account_id': who.account_id, 'game_preferences': dict(account.game_preferences)}
+        except PrincipalError as error:
+            raise MiniAppError(error.status, error.message, code=error.code) from None
+
+    @app.post('/api/account/game-opened')
+    async def account_game_opened(request: Request, identity: str | None = Query(None)):
+        """The player has opened a game: the hub puts first what they play most (domain/account_game_preferences.py)."""
+        from uuid import UUID
+        from domain.account_game_preferences import game_order, note_game_opened
+        from storage.models import Account
+        from web.principal import PrincipalError, resolve_principal
+        value = await account_json(request, {'game'}, {'game'})
+        if identity == 'guest' or (identity is None and not request.cookies.get(mini_cookie)):
+            guest_access()
+        try:
+            async with resolve_principal(request, database=database, guest_store=guest_store,
+                                         mini_store=store, lock=True, identity=identity) as (session, who):
+                account = await session.get(Account, UUID(who.account_id))
+                account.game_preferences = note_game_opened(account.game_preferences, value['game'], clock())
+                return {'game_order': game_order(account.game_preferences, clock())}
+        except ValueError:
+            raise MiniAppError(400, 'Неизвестная игра') from None
         except PrincipalError as error:
             raise MiniAppError(error.status, error.message, code=error.code) from None
 

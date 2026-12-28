@@ -9,6 +9,7 @@ import unicodedata
 
 from sqlalchemy import select
 
+from domain.account_game_preferences import game_order
 from domain.address import effective_address_form, parse_address_form
 from storage.mini_app import MiniAppError
 from storage.models import Account, AccountIdentity, GuestSession
@@ -39,8 +40,7 @@ class GuestAccounts:
     def now(self):
         return datetime.fromtimestamp(self.clock(), timezone.utc)
 
-    @staticmethod
-    def projection(account, row, login=None, telegram_user_id=None):
+    def projection(self, account, row, login=None, telegram_user_id=None):
         return {'account_id': str(account.id), 'display_name': account.display_name,
                 'authentication': 'guest', 'login': login, 'expires_at': row.expires_at.isoformat(),
                 'telegram_user_id': telegram_user_id,
@@ -48,6 +48,7 @@ class GuestAccounts:
                 'address_form_chosen': account.address_form is not None,
                 'contrast_mode': bool(account.contrast_mode),
                 'timezone': account.timezone,
+                'game_order': game_order(account.game_preferences, self.clock()),
                 'game_preferences': dict(account.game_preferences or {}),
                 'capabilities': ['guest-profile']}
 

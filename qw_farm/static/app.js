@@ -681,7 +681,7 @@ function scheduleRateRecovery(){
 }
 async function enter(){
  const epoch=++farmViewEpoch;
- try{let data=await request(API+'/start',{method:'POST',...(S.invite?{data:{invite:S.invite}}:{})});if(epoch!==farmViewEpoch)return;if(['guest','telegram'].includes(data.identity))mode=data.identity;try{globalThis.QW?.configure?.({identity:mode});}catch{}S.form=data.address_form||'n';try{globalThis.QW?.prefs?.applyAccount?.(data);}catch{}S.me=S.farm=data.farm;syncFarmMotion();S.lastRun=loadLastRun(S.me.id);S.catalog=data.catalog;S.village=data.village||null;S.speed=data.speed;S.offset=S.me.server_time-Date.now()/1000;resetVillageView();
+ try{let data=await request(API+'/start',{method:'POST',...(S.invite?{data:{invite:S.invite}}:{})});if(epoch!==farmViewEpoch)return;if(['guest','telegram'].includes(data.identity))mode=data.identity;try{globalThis.QW?.configure?.({identity:mode});}catch{}requestRaw('/api/account/game-opened?identity='+mode,{method:'POST',data:{game:'farm'}}).catch(()=>{});S.form=data.address_form||'n';try{globalThis.QW?.prefs?.applyAccount?.(data);}catch{}S.me=S.farm=data.farm;syncFarmMotion();S.lastRun=loadLastRun(S.me.id);S.catalog=data.catalog;S.village=data.village||null;S.speed=data.speed;S.offset=S.me.server_time-Date.now()/1000;resetVillageView();
   shownFarmRewards.clear();confirmedFarmRewards.clear();
   // A direct invite URL may bypass the main-app launcher. Once this session
   // has entered Farm, returning to /app must not launch the same invite again.

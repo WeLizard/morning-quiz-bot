@@ -9,6 +9,7 @@ import time
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 
+from domain.account_game_preferences import game_order
 from domain.address import effective_address_form
 from .admin_actions import operation_fence
 from .models import (Account, AchievementGrant, Chat, ChatMember, Game, GamePlayer, MiniAppSession,
@@ -169,6 +170,7 @@ class MiniAppStore:
                     'address_form_chosen': bool(account and account.address_form is not None),
                     'contrast_mode': bool(account and account.contrast_mode),
                     'timezone': account.timezone if account else None,
+                    'game_order': game_order(account.game_preferences if account else None, self.clock()),
                     'game_preferences': dict(account.game_preferences or {}) if account else {}}
 
     @staticmethod

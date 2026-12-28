@@ -2320,6 +2320,19 @@ test('guest home shows every HOME_GAME_CARDS game, disabled as "Скоро" when
     assert.ok(!findButton(on.content.querySelectorAll('article').find(n => n.dataset.gameMode === 'photo'), 'Угадывать фото').disabled);
 });
 
+test('the hub deals the games by what the player opens, sides in turn, art mirrored to its side', async () => {
+    const cards = app => app.content.querySelectorAll('article').filter(n => n.dataset.gameMode).map(n => [n.dataset.gameMode, n.className.includes('image-right') ? 'right' : 'left', n.className.includes('mirrored')]);
+    const app = await application(true, '', {savedGuest: true});
+    assert.deepEqual(cards(app).map(row => row[0]), ['farm', 'classic', 'photo', 'night', 'atlas'], 'nothing opened yet: as listed');
+    const night = app.content.querySelectorAll('article').find(n => n.dataset.gameMode === 'night');
+    await findButton(night, 'Открыть дело').click(); await flush();
+    const note = app.requests.find(r => r.path.startsWith('/api/account/game-opened'));
+    assert.deepEqual([note.path, JSON.parse(note.options.body)], ['/api/account/game-opened?identity=guest', {game: 'night'}]);
+    const known = await application(true, '', {savedGuest: true, overrides: {'/api/guest/resume': {status: 200, body: {
+        account_id: '00000000-0000-4000-8000-000000000001', display_name: 'Гость', authentication: 'guest', game_order: ['night', 'photo']}}}});
+    assert.deepEqual(cards(known), [['night', 'right', true], ['photo', 'left', true], ['farm', 'right', false], ['classic', 'left', false], ['atlas', 'right', false]]);
+});
+
 test('guest Classic card creates the personal room once and mounts the full play screen with roomApi', async () => {
     let rooms = [];
     const app = await application(true, '', {savedGuest: true, manualTimers: true, overrides: {

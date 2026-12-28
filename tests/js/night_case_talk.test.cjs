@@ -561,6 +561,18 @@ test('a thing carried away leaves a trace in the room, one on the table is named
     game.handle.close();
 });
 
+test('the name of a hero stands beside the title, a player\'s hero too (2026-12-28)', async () => {
+    const data = state();
+    data.public.looks.maid.name = 'Айно Кивеля'; data.public.looks.priest.name = 'Аристарх Фомич Пыжов';
+    data.self.nearby = [{character_id: 'maid', controller: 'player', account_id: 'a1'}];
+    const game = table({data, lines: [line('m', 5, {character_id: 'maid', text: 'Тихо.'}), line('p', 6, {voice: 'hero', character_id: 'priest', text: 'Аминь.'})]}); await settle();
+    const names = [];
+    (function walk(node) { if (String(node.className) === 'ncase-name') names.push(node.textContent); node.children?.forEach?.(child => child?.children && walk(child)); })(game.host);
+    assert.ok(names.includes('Айно Кивеля'), 'at the table in full');
+    assert.ok(names.includes('Айно') && names.includes('Аристарх Фомич'), 'in the talk as they are called');
+    game.handle.close();
+});
+
 test('somebody else\'s deed is not offered to this player', async () => {
     const game = table({lines: [line('q', 1, {character_id: 'maid', to: 'host', text: 'Иду на кухню'}), line('a', 2, {voice: 'host', character_id: null, reply_to: 'q', text: 'Иди.', act: true})]});
     await settle();

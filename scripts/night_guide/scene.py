@@ -20,13 +20,15 @@ CACHE: dict[str, tuple[bytes, str]] = {}
 ART = {'manifest_sha256': PACK, 'manifest_url': f'/app/night/packs/{PACK}/assets.json'}
 LOOKS = {'investigator': ('Следователь из города', 'm'), 'maid': ('Горничная', 'f'), 'gardener': ('Садовник', 'm'), 'cook': ('Повар', 'm'),
          'niece_artist': ('Племянница-художница', 'f'), 'butler': ('Дворецкий', 'm'), 'housekeeper': ('Экономка', 'f'), 'watchman': ('Сторож', 'm')}
+NAMES = {'investigator': 'Карл Рейн', 'maid': 'Анна Лис', 'gardener': 'Пётр Ильич Дубов', 'cook': 'Фёдор Кузьмич Паров', 'niece_artist': 'Вера Лис',
+         'butler': 'Степан Львович Гром', 'housekeeper': 'Марфа Павловна Тихая', 'watchman': 'Илмари Ветров'}
 FORMS = {'watchman': {'gen': 'Сторожа', 'dat': 'Сторожу', 'acc': 'Сторожа'}}
 SEATS = [(ME, 'investigator', 'Ты'), ('a1', 'maid', 'Маша'), ('a2', 'cook', 'Олег'), ('a3', 'niece_artist', 'Света')]
 
 
 def look(who):
     title, gender = LOOKS[who]
-    return {'title': title, 'title_forms': FORMS.get(who, {}), 'gender': gender, 'art': {'asset_id': f'manor_char_{who}', 'alt': title}}
+    return {'title': title, 'name': NAMES[who], 'title_forms': FORMS.get(who, {}), 'gender': gender, 'art': {'asset_id': f'manor_char_{who}', 'alt': title}}
 
 
 def thing(key, title, words, art, kind='proof'):
@@ -69,7 +71,7 @@ def party(**changes):
             'looks': {who: look(who) for who in LOOKS}},
         'self': {
             'account_id': ME, 'actor_seq': 1, 'status': 'active', 'location': 'library', 'character_id': 'investigator', 'ap': 3, 'faction': 'investigation',
-            'role': {'title': 'Следователь из города', 'gender': 'm', 'age': 40, 'art': {'asset_id': 'manor_char_investigator'},
+            'role': {'title': 'Следователь из города', 'name': NAMES['investigator'], 'gender': 'm', 'age': 40, 'art': {'asset_id': 'manor_char_investigator'},
                      'bio': {'text': 'Приехал по письму и задаёт вопросы, на которые в доме не любят отвечать.'}},
             'secrets': [{'text': 'Ты приехал раньше, чем всем сказал.'}],
             'goal': {'body': {'text': 'Узнай, кто написал письмо без подписи.'}, 'criteria': {'text': 'Письмо сличено с почерком автора.'}},

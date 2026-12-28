@@ -1605,6 +1605,11 @@ function open(options) {
         const image = el('img', cls); image.src = art.url; image.alt = ''; image.loading = 'lazy';
         return image;
     }
+    // The host and the heroes call one another by name, so the name stands beside the title everywhere (a player's complaint, 2026-12-28).
+    const heroName = char => text(lookOf(char)?.name);
+    // As they are called in a talk: «Капитолина Сергеевна», «Арво» — without the surname.
+    const calledName = char => heroName(char).replace(/\s+\S+$/, '');
+    const nameNode = (char, short = true) => { const name = short ? calledName(char) : heroName(char); return name ? el('span', 'ncase-name', name) : null; };
     const heroTitle = char => text(lookOf(char)?.title) || nameOf(char);
     // Owner's answer B1 (2026-11-26): texts decline by the character — its gender and its title in the case
     // (gen/dat/acc/ins/prep from the case's title_forms), not by the player's address form.
@@ -1642,7 +1647,7 @@ function open(options) {
         return button_;
     }
     const heroOpens = (char, node, cls) => char ? opens(node, `hero:${char}`, `О герое: ${heroTitle(char)}`, cls) : node;
-    const person = row => put(el('li', `ncase-person${row.controller === 'npc' ? ' npc' : ''}`), heroOpens(row.character_id, portraitFrame(row.character_id, face(row.character_id))), el('span', 'nm', heroTitle(row.character_id)), plate(row),
+    const person = row => put(el('li', `ncase-person${row.controller === 'npc' ? ' npc' : ''}`), heroOpens(row.character_id, portraitFrame(row.character_id, face(row.character_id))), el('span', 'nm', heroTitle(row.character_id)), nameNode(row.character_id, false), plate(row),
         row.controller === 'npc' ? null : seenLine(row.character_id));
     const pressed = row => proposal?.selection_id && proposal.selection_id === row.quote.selection_id;
     // An action as a tile: the item or the speaker's portrait, else the verb's sign; the confirmation names the full action.
@@ -2110,7 +2115,7 @@ function open(options) {
         if (!seat) return el('span', 'ncase-tag game', 'ведёт игра');
         return char === view.self?.character_id ? el('span', 'ncase-tag me', 'ты') : el('span', 'ncase-tag', seatName(seat));
     }
-    const heroWho = char => put(el('span', 'ncase-who'), el('span', 'nm', heroTitle(char)), plateFor(char));
+    const heroWho = char => put(el('span', 'ncase-who'), el('span', 'nm', heroTitle(char)), nameNode(char), plateFor(char));
     const tick = () => put(el('span', 'tick'), icon('check'));
     const boardObservation = entry => entry.observation || [...arr(view.public.observations), ...arr(view.self.observations)].find(item => item.observation_id === entry.observation_id);
     const pressToggle = (node, on) => node.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -2455,7 +2460,7 @@ function open(options) {
     const brief = value => { const words = text(value).replace(/\s+/g, ' ').trim(); return words.length > 70 ? `${words.slice(0, 68).trimEnd()}…` : words; };
     function talkLine(line) {
         const host = line.voice === HOST_VOICE, char = line.character_id, seat = arr(view.public.players).find(row => row.character_id === char);
-        const who = put(el('span', 'ncase-who'), el('span', 'nm', host ? 'Ведущий' : heroTitle(char)),
+        const who = put(el('span', 'ncase-who'), el('span', 'nm', host ? 'Ведущий' : heroTitle(char)), host ? null : nameNode(char),
             line.mine ? el('span', 'ncase-tag me', 'ты') : line.voice !== 'player' ? el('span', 'ncase-tag game', host ? 'ИИ' : seat ? `${seatName(seat)} · временно ИИ` : 'ведёт игра') : seat ? el('span', 'ncase-tag', seatName(seat)) : null,
             line.voice === 'player' && line.to && line.to !== EVERYONE ? el('span', toMe(line) ? 'ncase-tag me' : 'nc-muted', `→ ${toMe(line) ? 'тебе' : voiceName(line.to, 'dat')}`) : null);
         const at = talk.lines.indexOf(line), asked = lineOf(line.reply_to);
@@ -2553,7 +2558,7 @@ function open(options) {
         const byName = chars => [...chars].sort((a, b) => heroTitle(a).localeCompare(heroTitle(b), 'ru'));
         const tiles = chars => put(el('div', 'ncase-acts'), ...byName(chars).map(char => {
             const seat = arr(view.public.players).find(row => row.character_id === char);
-            const sub = seat ? [seatName(seat), living(char) ? seenText(char) : 'временно ИИ'].filter(Boolean).join(' · ') : text(lookOf(char)?.name);
+            const sub = seat ? [heroName(char), seatName(seat), living(char) ? seenText(char) : 'временно ИИ'].filter(Boolean).join(' · ') : heroName(char);
             const tile = put(el('button', 'ncase-act'), face(char, 'face'), put(el('span'), el('span', 'nm', heroTitle(char)), sub ? el('span', 'sub', sub) : null));
             tile.type = 'button'; tile.setAttribute('aria-pressed', talkTo === char ? 'true' : 'false');
             tile.addEventListener('click', () => { channel = 'square'; talkTo = char; talkNote = ''; closeSheet(); });

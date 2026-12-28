@@ -141,6 +141,9 @@
 .ncase-person.npc .ncase-face{box-shadow:0 0 0 1.5px var(--nc-indep),0 0 0 3.5px rgb(var(--nc-page-rgb)/.9)}
 .ncase-person .nm{max-width:100%;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow-wrap:anywhere;font:700 var(--qw-fs-small)/1.25 var(--qw-font)}
 .ncase-name{color:var(--qw-game-muted);font:500 var(--qw-fs-caption)/1.3 var(--qw-font);overflow-wrap:anywhere}
+.ncase-act .ncase-name{display:block;margin-top:2px}
+.ncase-sitter{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;margin-top:5px}
+.ncase-sitter .ncase-seen{font-size:var(--qw-fs-caption);line-height:1.25}
 .ncase-person .sub{font-size:var(--qw-fs-caption);color:var(--qw-game-muted)}
 .ncase-seen{margin-top:2px;font-size:var(--qw-fs-caption);line-height:1.25;color:var(--qw-game-muted)}
 .ncase-seen.on{color:var(--nc-ok)}

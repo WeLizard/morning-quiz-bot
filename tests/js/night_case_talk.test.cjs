@@ -561,6 +561,21 @@ test('a thing carried away leaves a trace in the room, one on the table is named
     game.handle.close();
 });
 
+test('a reading that brings nothing new leaves the page alone: an open list of heroes does not blink (2026-12-28)', async () => {
+    const data = state(), game = table({data}); await settle();
+    const tick = async () => { for (const poll of game.intervals) poll(); await settle(); };
+    await tick();
+    const main = () => find(game.host, node => node.tagName === 'main'), drawn = main();
+    data.server_now = at(51); data.public.players[1].seen_at = at(50); await tick();
+    const seen = main();   // «в сети» has appeared: that is news
+    data.server_now = at(52); data.public.players[1].seen_at = at(51); await tick();
+    assert.equal(main(), seen, 'a minute more, and nothing to draw');
+    data.self.ap = 1; await tick();
+    assert.notEqual(main(), seen, 'news are drawn');
+    assert.notEqual(drawn, undefined);
+    game.handle.close();
+});
+
 test('the name of a hero stands beside the title, a player\'s hero too (2026-12-28)', async () => {
     const data = state();
     data.public.looks.maid.name = 'Айно Кивеля'; data.public.looks.priest.name = 'Аристарх Фомич Пыжов';

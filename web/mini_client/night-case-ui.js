@@ -377,6 +377,15 @@ function open(options) {
     }
     let dockWatch = null;
     // dock: the bottom action panel (mockups); main then keeps room for it under the last card.
+    // A redraw makes the pictures anew; one that has been shown already is drawn at once, or the portraits blink (2026-12-28).
+    const drawnArt = new Set();
+    function steady(part) {
+        for (const image of part?.querySelectorAll?.('img') || []) {
+            const url = image.getAttribute('src');
+            if (drawnArt.has(url)) { image.loading = 'eager'; image.decoding = 'sync'; }
+            else image.addEventListener('load', () => drawnArt.add(url), {once: true});
+        }
+    }
     function frame(children, title = 'Усадьба', eyebrow = 'Ночной город', dock = null, mainClass = '') {
         if (!live()) return;
         timer?.stop(); timer = null;
@@ -403,7 +412,11 @@ function open(options) {
         if (dock) main.classList.add('has-dock');
         if (mainClass) main.classList.add(mainClass);
         if (children.some(child => /\bnc-col\b/.test(child?.className || ''))) main.classList.add('ncase-cols');
+        const was = host.querySelector?.('.nc-sheet'), down = was?.scrollTop || 0;
+        for (const part of [main, dock, ...floating]) steady(part);
         host.replaceChildren(...[header.node, main, dock, ...floating].filter(Boolean)); host.dataset.page = 'night';
+        const sheet_ = down && floating.find(part => part.className.split(' ').includes('nc-sheet'));
+        if (sheet_ && sheet_.getAttribute?.('aria-label') === was.getAttribute?.('aria-label')) sheet_.scrollTop = down;
         // The last card stays above the dock however tall it is: the reply box grows with the text.
         dockWatch?.disconnect(); dockWatch = null;
         if (dock && root.ResizeObserver) {
@@ -627,7 +640,11 @@ function open(options) {
         if (key === 'self') { await loadHistory('self'); await loadHistory('messages'); }
     };
     let readFailure = '';
-    async function refresh({preserveUI = false, settles = false} = {}) {
+    // What the page is drawn from. The clock runs by itself, and the lines of the open room are painted by paintRoom().
+    let drawnFrom = '';
+    const drawnState = () => JSON.stringify([view, sceneTime(), arr(view?.public?.players).map(row => seenText(row.character_id)), ai, roomOpen() ? [talk?.voices, talk?.people, talk?.can_write] : talk,
+        pages, survey, tab, sheetKey, notice, info, readFailure, proposal], (key, value) => key === 'server_now' || key === 'seen_at' ? undefined : value);
+    async function refresh({preserveUI = false, settles = false, background = false} = {}) {
         if (!live() || reading) return;
         const generation = epoch;
         let preserveRoom = false, spoken = [], done;
@@ -682,7 +699,8 @@ function open(options) {
             const healed = Boolean(readFailure) && notice === readFailure;
             if (healed) notice = '';
             readFailure = ''; if (settles) settling = false;
-            if (preserveRoom && !healed) paintRoom(); else render();
+            if (preserveRoom && !healed || background && !healed && view && drawnFrom === drawnState()) { if (roomOpen()) paintRoom(); }
+            else render();
         } catch (error) { if (!preserveUI) { fail(error); readFailure = notice; } }
         finally { reading = false; done(); }
         deedIn(spoken);
@@ -831,7 +849,7 @@ function open(options) {
         // starting another projection; otherwise one view per poll checks both.
         if (!game || reading) return identityProbe();
         const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-        return refresh({preserveUI: Boolean(editing || proposal || outbox.busy || outbox.pending)});
+        return refresh({background: true, preserveUI: Boolean(editing || proposal || outbox.busy || outbox.pending)});
     }
     // A company and its case are one step below the root: BackButton / ‹ returns to the list.
     async function enterRoom(next) {
@@ -2556,8 +2574,10 @@ function open(options) {
         const byName = chars => [...chars].sort((a, b) => heroTitle(a).localeCompare(heroTitle(b), 'ru'));
         const tiles = chars => put(el('div', 'ncase-acts'), ...byName(chars).map(char => {
             const seat = arr(view.public.players).find(row => row.character_id === char);
-            const sub = seat ? [heroName(char), seatName(seat), living(char) ? seenText(char) : 'временно ИИ'].filter(Boolean).join(' · ') : heroName(char);
-            const tile = put(el('button', 'ncase-act'), face(char, 'face'), put(el('span'), el('span', 'nm', heroTitle(char)), sub ? el('span', 'sub', sub) : null));
+            // The hero's own name under the title; who plays him stands apart, in the plate used everywhere, with when he was here.
+            const seen = seat && living(char) ? seenLine(char) : null;
+            const sitter = seat ? put(el('span', 'ncase-sitter'), el('span', 'ncase-tag', seatName(seat)), living(char) ? seen : el('span', 'ncase-tag game', 'пока ИИ')) : null;
+            const tile = put(el('button', 'ncase-act'), face(char, 'face'), put(el('span'), el('span', 'nm', heroTitle(char)), nameNode(char), sitter));
             tile.type = 'button'; tile.setAttribute('aria-pressed', talkTo === char ? 'true' : 'false');
             tile.addEventListener('click', () => { channel = 'square'; talkTo = char; talkNote = ''; closeSheet(); });
             return tile;
@@ -3046,6 +3066,7 @@ function open(options) {
         // The page was redrawn under a player who is writing: the caret returns to the same letter.
         if (typed && room_?.input && room_.input !== typed) { room_.input.focus?.({preventScroll: true}); room_.input.setSelectionRange?.(typed.selectionStart, typed.selectionEnd); }
         chosenInSight();
+        drawnFrom = drawnState();
         if (!talkTimer) talkLater();
     }
     function close() {

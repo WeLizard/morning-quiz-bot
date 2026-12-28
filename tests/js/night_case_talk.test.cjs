@@ -549,6 +549,18 @@ test('finds that can be matched are told of: the rooms on the board, a card of t
     assert.doesNotMatch(none['Место'] + none['Улики'], /Сличить находки|Есть что сличить/);
 });
 
+test('a thing carried away leaves a trace in the room, one on the table is named instead (owner, 2026-12-28)', async () => {
+    const data = state();
+    data.self.traces = [{text: 'На полке щель между книгами.', observation_id: null}, {text: 'Крючок пуст.', observation_id: 'key'}];
+    data.self.task = {state: 'gone', place: 'Библиотека', text: 'Найди план.', question: 'Как он вышел?', location: 'library', action_id: 'plan', label: 'Вынуть книгу'};
+    const game = table({data}); await settle();
+    await find(game.host, node => node.tagName === 'button' && node.textContent.trim() === 'Место').click(); await settle();
+    assert.match(game.host.textContent, /Здесь уже кто-то был[^]*щель между книгами[^]*Ключ от будки/);
+    assert.doesNotMatch(game.host.textContent, /Крючок пуст/);
+    assert.match(game.host.textContent, /Тебя опередили/);
+    game.handle.close();
+});
+
 test('somebody else\'s deed is not offered to this player', async () => {
     const game = table({lines: [line('q', 1, {character_id: 'maid', to: 'host', text: 'Иду на кухню'}), line('a', 2, {voice: 'host', character_id: null, reply_to: 'q', text: 'Иди.', act: true})]});
     await settle();

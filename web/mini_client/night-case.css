@@ -323,6 +323,8 @@
 :root.nc .ncase-open{appearance:none;box-sizing:border-box;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:inherit;cursor:pointer;border-radius:50%}
 :root.nc .ncase-open:focus-visible{outline:2px solid var(--nc-accent);outline-offset:3px}
 @media(hover:hover){:root.nc .ncase-open:hover{filter:brightness(1.15)}}
+.ncase-traces{display:grid;gap:var(--qw-s-2);margin:0;padding:0;list-style:none}
+.ncase-traces li{padding-left:var(--qw-s-3);border-left:2px solid var(--nc-edge);line-height:1.45}
 /* A picture that opens over the whole screen, see lookAt() in night-case-ui.js. */
 :root.nc .ncase-open.pic{display:block;align-self:center;cursor:zoom-in;border-radius:8px}
 :root.nc .ncase-me .ncase-open.pic{border-radius:50%}

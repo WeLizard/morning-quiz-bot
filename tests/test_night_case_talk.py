@@ -9,7 +9,7 @@ from domain.night_case_v2_format import compile_v2, load_v2
 from domain.night_case_state import RULE_DEFAULTS
 from domain.night_case_talk import (LEADS, VoicesError, addressed, addressee_of, asks_how_to_play, call_words, check_reply, check_voices, confesses,
     answering, buttons_of, deal_offers, diary, find_marks, forgotten, free_answers, laid_offers, hero_request, host_request, leads, news_of, offers_for, on_board, open_deeds, open_secrets, refusal_of, talk_note, told_offers, trim_request)
-from domain.night_case_tasks import matches, matches_of
+from domain.night_case_tasks import matches, matches_of, taken_things, traces_here
 from domain.night_case_text import Renderer, chosen_looks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -287,6 +287,44 @@ class Matches(unittest.TestCase):
         found = {row['action'] for row in matches(RAW, {'public': {'observations': [], 'board': [], 'locks': []}}, set(everything))}
         for trail in 'abcde':
             self.assertTrue(any(name.startswith(f'compare_{trail}') for name in found), trail)
+
+
+class Taken(unittest.TestCase):
+    """One book cannot be taken by two people (two players of the first party, 2026-12-28)."""
+    BOOK = 'inspect_passage_plan'
+
+    def party(self, board=(), window=3, at=3, kind='action', used=()):
+        doc = party(board=board)
+        doc['clock']['window_idx'] = window
+        doc['players'][0]['location'] = 'library'
+        doc['knowledge'] = [{'account_id': 'b', 'observation_id': 'passage_plan', 'source': {'kind': kind, 'window_idx': at}}]
+        doc['action_uses'] = [{'account_id': 'a', 'action_key': key, 'window_idx': None} for key in used]
+        return doc
+
+    def gone(self, doc, account='a'):
+        return taken_things(RAW, doc, VOICES['traces'], account)
+
+    def test_a_thing_in_a_pocket_leaves_a_trace_and_comes_back_with_the_next_window(self):
+        here = self.gone(self.party())[self.BOOK]
+        self.assertEqual((here['location'], here['observation_id']), ('library', None))
+        self.assertNotIn(self.BOOK, self.gone(self.party(), 'b'), 'not for the one who has it')
+        self.assertNotIn(self.BOOK, self.gone(self.party(window=4)), 'hidden, it does not lock the case')
+        self.assertNotIn(self.BOOK, self.gone(self.party(kind='initial')), 'known from the start is not carried away')
+
+    def test_a_thing_on_the_table_is_never_searched_for_again(self):
+        doc = self.party(board=('passage_plan',), window=9)
+        self.assertEqual(self.gone(doc)[self.BOOK]['observation_id'], 'passage_plan')
+        self.assertNotIn(self.BOOK, self.gone(self.party(board=('passage_plan',), used=[self.BOOK])))
+
+    def test_what_cannot_be_carried_is_looked_at_by_everybody(self):
+        for action in ('inspect_ice_track_record', 'inspect_boathouse_lock', 'read_maid_testimony', 'inspect_typewriter'):
+            self.assertNotIn(action, VOICES['traces'])
+
+    def test_the_trace_is_seen_on_the_spot_and_names_nobody(self):
+        doc = self.party()
+        self.assertEqual(traces_here(RAW, doc, VOICES['traces'], 'a'), [{'text': VOICES['traces'][self.BOOK], 'observation_id': None}])
+        doc['players'][0]['location'] = 'cellar'
+        self.assertEqual(traces_here(RAW, doc, VOICES['traces'], 'a'), [])
 
 
 class Diary(unittest.TestCase):

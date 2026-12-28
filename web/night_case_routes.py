@@ -40,7 +40,7 @@ ERROR_TEXT = {
     'rate_limited': 'Слишком много запросов подряд. Подожди немного.',
 }
 PUBLIC_CODES = frozenset(ERROR_TEXT) | frozenset({
-    'account_ancestry_invalid', 'action_unavailable', 'case_unavailable',
+    'account_ancestry_invalid', 'action_unavailable', 'thing_taken', 'case_unavailable',
     'game_not_interrupted', 'game_not_lobby', 'game_not_running', 'game_not_started',
     'historical_command_ambiguous', 'lobby_full', 'operator_required',
 })

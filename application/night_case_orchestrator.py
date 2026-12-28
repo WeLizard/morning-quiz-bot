@@ -17,9 +17,9 @@ from uuid import UUID, uuid4
 from sqlalchemy import null
 
 from application.night_case import NightCaseError, parse_start_request, _stamp, _parse
+from application.night_case_menu import open_actions
 from application.night_case_ai import BindingCaps, byok_audience_allowed, AI_PARTICIPATING_STATUSES
 from config.night_case_ai import ProfileRevision
-from domain.night_case_projection import available_actions
 from domain.night_case_state import PlayerActor
 from domain.night_case_narrative import LegalAction
 from domain.night_case_text import Renderer
@@ -255,7 +255,7 @@ class NightCaseOrchestrator:
     def _legal(case, rules, state, account_id, now):
         items, pins, case_doc = [], [], case.document()
         looks = Renderer(case_doc, state.document()).looks
-        for choice in available_actions(case, rules, state, PlayerActor(str(account_id)), now_utc=now):
+        for choice in open_actions(case, rules, state, PlayerActor(str(account_id)), now_utc=now):
             if not hasattr(choice, 'quote') or choice.quote.kind in NOT_GUESSED: continue
             action = choice.quote
             item = asdict(action)

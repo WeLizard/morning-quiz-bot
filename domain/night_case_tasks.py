@@ -73,6 +73,46 @@ def matches_of(case_doc, doc, account_id: str) -> dict[str, list[str]]:
     return {'rooms': sorted({row['location'] for row in rows}), 'here': [row['action'] for row in rows if row['location'] == player['location']]}
 
 
+def taken_things(case_doc, doc, traces, account_id: str) -> dict[str, dict[str, Any]]:
+    """Things this player cannot pick up because somebody else has: action -> its room, the trace left there, and the find if the table has it.
+
+    ``traces`` (voices of the case) names what can be carried away; what cannot (a lock, footprints, talk) everybody looks at for
+    himself. A thing in somebody's pocket is gone until the window closes and then lies in its place again: hidden or carried off by
+    one who left the game, it must not make the case unsolvable. Who took it is never told. (The owner, 2026-12-28.)"""
+    if not traces:
+        return {}
+    window, shown = doc['clock']['window_idx'], set(on_board(doc))
+    own = {row['observation_id'] for row in doc['knowledge'] if row['account_id'] == account_id}
+    used = {row['action_key'] for row in doc['action_uses'] if row['account_id'] == account_id}
+    held = {row['observation_id'] for row in doc['knowledge']
+            if row['account_id'] != account_id and row['source']['kind'] == 'action' and row['source']['window_idx'] == window}
+    result = {}
+    for action in case_doc['actions']:
+        if action['id'] not in traces or action['id'] in used:
+            continue
+        gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
+        laid = sorted(gives & shown)
+        if laid or gives & held and not gives & own:
+            result[action['id']] = {'location': action['location'], 'text': traces[action['id']], 'observation_id': laid[0] if laid else None}
+    return result
+
+
+def traces_here(case_doc, doc, traces, account_id: str) -> list[dict[str, Any]]:
+    """The same for the room the player stands in: a trace says that somebody has been here, so it is seen on the spot only."""
+    room = next(row['location'] for row in doc['players'] if row['account_id'] == account_id)
+    return [{'text': row['text'], 'observation_id': row['observation_id']}
+            for row in taken_things(case_doc, doc, traces, account_id).values() if row['location'] == room]
+
+
+def check_traces(traces, case_doc, need) -> None:
+    need(type(traces) is dict and traces, 'traces')
+    actions = {row['id']: row for row in case_doc['actions']}
+    for key, text in traces.items():
+        need(key in actions and actions[key]['kind'] == 'examine' and not actions[key].get('personal_step'), f'trace {key}')
+        need(all(effect['kind'] == 'grant_observation' for outcome in actions[key]['outcomes'] for effect in outcome['effects']), f'trace {key} does more than a find')
+        need(type(text) is str and 0 < len(text.strip()) <= TEXT_LIMIT and '{' not in text, f'trace {key} text')
+
+
 def shuffled(rows, seed: str, key) -> list:
     return sorted(rows, key=lambda row: hashlib.sha256(f'{seed}:{key(row)}'.encode()).hexdigest())
 
@@ -126,8 +166,9 @@ def question_of(case_doc, doc, chapters) -> str | None:
     return table and table[0]
 
 
-def tasks_of(case_doc, doc, chapters) -> dict[str, dict[str, Any]]:
-    """Account -> its errand; ``state``: 'open', 'found' by this player alone, 'shown' to the whole table by anybody.
+def tasks_of(case_doc, doc, chapters, traces=None) -> dict[str, dict[str, Any]]:
+    """Account -> its errand; ``state``: 'open', 'found' by this player alone, 'shown' to the whole table by anybody,
+    'gone' — somebody else has carried the thing away in this window (``taken_things``).
 
     Nobody gets what somebody else was given, what they had found before, or a thing about their own hero.
     The seats go in the order they were taken: whoever sits down later comes last and moves nobody's errand."""
@@ -147,9 +188,9 @@ def tasks_of(case_doc, doc, chapters) -> dict[str, dict[str, Any]]:
         known = given['gives'] & {row['observation_id'] for row in mine}
         result[account] = {'question': question, 'text': renderer.text(given['text']), 'action_id': given['action'], 'label': given['label'],
                            'location': given['location'], 'place': given['place'],
-                           'state': 'shown' if given['gives'] & shown else 'found' if known else 'open'}
+                           'state': 'shown' if given['gives'] & shown else 'found' if known else 'gone' if given['action'] in taken_things(case_doc, doc, traces, account) else 'open'}
     return result
 
 
-def task_of(case_doc, doc, chapters, account_id: str) -> dict[str, Any] | None:
-    return tasks_of(case_doc, doc, chapters).get(account_id)
+def task_of(case_doc, doc, chapters, account_id: str, traces=None) -> dict[str, Any] | None:
+    return tasks_of(case_doc, doc, chapters, traces).get(account_id)

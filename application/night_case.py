@@ -27,13 +27,14 @@ from domain.address import effective_address_form, parse_address_form
 from domain.night_case_engine import LATE_LAST_WINDOW, Transition, extend_window, free_heroes, open_counts, seat_late, start, start_open, step
 from domain.night_case_seats import late_accounts
 from domain.night_case_text import chosen_looks, looks_of, public_look
-from domain.night_case_tasks import matches_of, task_of
-from domain.night_case_projection import CommandIntent, available_actions, project, quote_action
+from domain.night_case_tasks import matches_of, taken_things, task_of, traces_here
+from domain.night_case_projection import CommandIntent, project, quote_action
 from domain.night_case_state import (KernelState, PlayerActor, SystemActor, RulesSnapshot,
     decode_state, encode_state, engine_build_for, event_scope, parse_command, rules_snapshot)
 from domain.frozen_json import freeze, thaw
 from application import night_art
 from application.night_case_director import talk_question
+from application.night_case_menu import open_actions, traces_of
 from application.night_case_nudges import enqueue_case_nudges
 from config.night_case_voices import voices_of
 from domain.night_case_v2_format import CompiledCase, compile_v2, load_v2
@@ -371,6 +372,11 @@ def _menu(entries,case=None):
                 row['npc_character_id']=dialogue['character']
         result.append(row)
     return result
+
+
+def _need_in_place(case,state,account_id,kind,params):
+    if kind=='act' and params.get('action_id') in taken_things(case.readonly(),state.document(),traces_of(case),account_id):
+        raise NightCaseError('thing_taken')
 
 
 class NightCaseApplicationService:
@@ -1018,6 +1024,7 @@ class NightCaseApplicationService:
         try: cmd=parse_command(raw,actor,ruleset_version=case.readonly()['ruleset_ref']['version'])
         except ValueError as exc: raise NightCaseError('invalid_command',422) from exc
         state=await self._availability(locked,case,rules,state,now,str(account.id))
+        _need_in_place(case,state,str(account.id),raw['kind'],raw['params'])
         transition=step(case,rules,state,actor,cmd,now_utc=now)
         await self._persist(locked,case,rules,transition,now,str(account.id),raw['command_id'],
             _director_command_summary(case,raw,transition))
@@ -1223,7 +1230,8 @@ class NightCaseApplicationService:
             view['self']['joined_window']=late_accounts(state.document()).get(str(original),1)
             # The errand of this window (domain/night_case_tasks.py): theirs alone, None when there is nothing to send them for.
             view['self']['matches']=matches_of(case.readonly(),state.document(),str(original)) if player['status']=='active' else None
-            view['self']['task']=task_of(case.readonly(),state.document(),(voices_of(case) or {}).get('tasks'),str(original)) if player['status'] in {'active','fog'} else None
+            view['self']['traces']=traces_here(case.readonly(),state.document(),traces_of(case),str(original)) if player['status']=='active' else []
+            view['self']['task']=task_of(case.readonly(),state.document(),(voices_of(case) or {}).get('tasks'),str(original),traces_of(case)) if player['status'] in {'active','fog'} else None
             # «в сети / был недавно» beside each hero: when the player last had the case open, to the minute.
             seen=await self._presence_of(game_id)
             for row in view['public'].get('players',[]):
@@ -1232,7 +1240,7 @@ class NightCaseApplicationService:
             titles={cid:look['title'] for cid,look in raw['looks'].items()}
             for nearby in view['self'].get('nearby',[]):
                 if nearby.get('controller')=='npc': nearby['title']=titles[nearby['character_id']]
-            menu=_menu(available_actions(case,rules,state,PlayerActor(str(account.id)),now_utc=now),case) if original==account.id and locked.sealed.lifecycle=='running' else []
+            menu=_menu(open_actions(case,rules,state,PlayerActor(str(account.id)),now_utc=now),case) if original==account.id and locked.sealed.lifecycle=='running' else []
             final=None
         # The premise stands beside the public part, not in it: a departure freezes the public part as it was that day.
         result={'game_id':game_id,'mode':'night_case',**view,'premise':opening,'menu':menu,'server_now':_stamp(now),
@@ -1251,6 +1259,7 @@ class NightCaseApplicationService:
         try: quote=quote_action(case,rules,state,PlayerActor(str(account.id)),intent,now_utc=self.clock())
         except ValueError as exc: raise NightCaseError('action_unavailable') from exc
         result=asdict(quote); result['params']=json.loads(quote.params)
+        _need_in_place(case,state,str(account.id),result['kind'],result['params'])
         return result
 
     def _cursor(self,account_id,game_id,stream,key):
@@ -1416,7 +1425,7 @@ class NightCaseApplicationService:
         if selection_id is None:
             # No provider/parser is configured in A. Buttons remain the actual path.
             return {'kind':'clarification','code':'choose_available_action'}
-        legal=[e.quote for e in available_actions(case,rules,state,PlayerActor(str(account.id)),now_utc=now) if hasattr(e,'quote')]
+        legal=[e.quote for e in open_actions(case,rules,state,PlayerActor(str(account.id)),now_utc=now) if hasattr(e,'quote')]
         return await self._create_action_proposal(account,locked,request_id,fingerprint,selection_id,state,legal,
             created_at=now,expires_at=now+timedelta(seconds=120))
 
@@ -1453,7 +1462,7 @@ class NightCaseApplicationService:
         raw=copy.deepcopy(proposal.proposal['task2'])
         raw['created_at']=_parse(raw['created_at']); raw['expires_at']=_parse(raw['expires_at'])
         task2=ActionProposal(**raw)
-        legal=[e.quote for e in available_actions(case,rules,state,PlayerActor(str(account.id)),now_utc=now) if hasattr(e,'quote')]
+        legal=[e.quote for e in open_actions(case,rules,state,PlayerActor(str(account.id)),now_utc=now) if hasattr(e,'quote')]
         context=ActionContext(game_id,str(account.id),state.clock['window_idx'],state.clock['window_seq'],now)
         try: authorized=confirm_action(task2,context,legal,now=now)
         except ValueError as exc: raise NightCaseError('proposal_stale') from exc

@@ -118,6 +118,33 @@ class NightApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((row.revision,row.updated_at),old)
             self.assertNotIn('canary',json.dumps(row.state))
 
+    async def test_a_thing_taken_by_one_is_not_taken_by_another(self):
+        from unittest.mock import patch
+        from application.night_case import NightCaseError
+        game,*_=await self.running()
+        async def view(account):
+            async with self.db.transaction() as session:
+                return await self.service(session).get_view(account_id=account,game_id=game)
+        def deeds(page): return {row['quote']['params']['action_id'] for row in page['menu'] if row.get('quote',{}).get('kind')=='act'}
+        finds={a['id'] for a in self.doc['actions'] if a['kind']=='examine' and not a['available_when'] and all(e['kind']=='grant_observation' for o in a['outcomes'] for e in o['effects'])}
+        pages={account:await view(account) for account in self.accounts[:4]}
+        first,second,thing=next((a,b,key) for a in pages for b in pages if a!=b for key in sorted(deeds(pages[a])&deeds(pages[b])&finds))
+        with patch('application.night_case_menu.voices_of',lambda case:{'traces':{thing:'Здесь пусто.'}}):
+            taken=await self.player_command(game,first,'act',{'action_id':thing})
+            async with self.db.transaction() as session:
+                self.assertTrue((await self.service(session).execute(account_id=first,game_id=game,command=taken))['receipt']['accepted'])
+            page=await view(second)
+            self.assertNotIn(thing,deeds(page))
+            self.assertEqual(page['self']['traces'],[{'text':'Здесь пусто.','observation_id':None}])
+            self.assertEqual((await view(first))['self']['traces'],[])
+            late=await self.player_command(game,second,'act',{'action_id':thing}); ap=page['self']['ap']
+            with self.assertRaises(NightCaseError) as error:
+                async with self.db.transaction() as session:
+                    await self.service(session).execute(account_id=second,game_id=game,command=late)
+            self.assertEqual((error.exception.code,(await view(second))['self']['ap']),('thing_taken',ap))
+            async with self.db.transaction() as session:   # an answer lost on the way is still an answer
+                self.assertTrue((await self.service(session).execute(account_id=first,game_id=game,command=taken))['receipt']['accepted'])
+
     async def test_the_premise_is_told_to_the_table_and_stays_with_whoever_leaves(self):
         game,*_=await self.running()
         async def view(account):

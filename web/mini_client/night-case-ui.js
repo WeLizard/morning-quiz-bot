@@ -24,7 +24,7 @@ function playerView(value) {
     // The window in which each board record was published (screen 10 signs it «герой · игрок · окно N»).
     safe.public.board_windows = Object.fromEntries(arr(value?.public?.chronicle).filter(entry => entry?.kind === 'board' && entry.payload?.board_id)
         .map(entry => [entry.payload.board_id, entry.window_idx]));
-    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window', 'task', 'matches']) : null;
+    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window', 'task', 'matches', 'traces']) : null;
     // Who sat down at the running case is told what the table knew before them: the public events up to their own arrival.
     const events = arr(value?.public?.chronicle), came = safe.self ? events.findIndex(event => event?.kind === 'player_joined' && event.payload?.character_id === safe.self.character_id) : -1;
     safe.public.before = came < 0 ? null : events.slice(0, came).map(event => pick(event, ['event_id', 'kind', 'window_idx', 'payload']));
@@ -64,7 +64,7 @@ async function verifiedManifest(value, world, binding) {
 const errors = {
     actor_stale: 'Состояние изменилось. Обнови дело и выбери действие снова.',
     window_closed: 'Окно завершилось. Доступные действия обновлены.',
-    proposal_stale: 'Предложение устарело. Выбери действие снова.',
+    thing_taken: 'Кто-то успел раньше: этой вещи здесь уже нет. Действие не потрачено.', proposal_stale: 'Предложение устарело. Выбери действие снова.',
     command_conflict: 'Запрос уже использован. Обнови дело перед новым действием.',
     unavailable: 'Эта партия или запись тебе недоступна.',
     runtime_delayed: 'Сервис восстанавливается. Повтори запрос позже.',
@@ -299,10 +299,22 @@ function open(options) {
     function taskCard() {
         const task = view.self.task;
         if (!task || view.public.final || view.self.status !== 'active') return null;
+        if (task.state === 'gone') return card('hourglass', 'Тебя опередили', '', p(`Твоё задание было здесь: ${task.place}. Но кто-то забрал эту вещь раньше тебя. Действия можно потратить на другое, а новое задание будет в следующем окне.`));
         if (task.state !== 'open') return card('check', 'Задание выполнено', '', p(`${task.state === 'shown' ? 'Находка на доске, её видит весь стол.' : 'Находку видишь только ты. Рассказать столу или промолчать, решать тебе.'} Новое задание будет в следующем окне.`));
         const way = taskOpen() ? taskWay() : null;
         return card('lens', 'Твоё задание', 'видишь только ты', ...taskWords(),
             way ? put(el('div', 'ncase-offers'), way) : p('На это окно действий уже не хватит. В следующем будет новое задание.'));
+    }
+    // Things somebody has carried away: seen on the spot and free of charge, so nobody spends an action on what the table already has.
+    function tracesCard() {
+        const rows = arr(view.self.traces), missing = rows.filter(row => !row.observation_id), laid = rows.filter(row => row.observation_id && observationOf(row.observation_id));
+        if (!rows.length) return null;
+        const records = laid.map(row => [row, arr(view.public.board).find(entry => entry.observation_id === row.observation_id)]);
+        return card('eye', 'Здесь уже кто-то был', '',
+            ...(missing.length ? [put(el('ul', 'ncase-traces'), ...missing.map(row => el('li', null, row.text))),
+                el('p', 'nc-muted', 'Кто забрал, неизвестно. Если вещь не покажут столу, в следующем окне она снова будет на месте.')] : []),
+            ...(records.length ? [p('Отсюда уже лежит на столе, искать заново не нужно:'),
+                put(el('div', 'ncase-offers'), ...records.map(([row, entry]) => kit.button(observationTitle(row.observation_id), () => { showTab('board'); if (entry) openSheet(boardKey(entry)); }, {kind: 'secondary', compact: true})))] : []));
     }
     // From the talk: the same errand over the conversation; the chosen step closes it (selectAction).
     function taskSheet() {
@@ -1745,6 +1757,7 @@ function open(options) {
         const go = moves.length ? card('door', 'Куда пойти', costLine(moves), put(el('div', 'ncase-map'), ...moves.map(placeTile))) : null;
         return [scene, taskCard(), shared, recap(), found, letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
+            tracesCard(),
             archiveEntry(acts.filter(row => row.quote.kind === 'archive_request')),
             talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talkTiles(talks))) : null,
             acts.length || talks.length ? null : stuck ? card('hourglass', 'Действия кончились', '',

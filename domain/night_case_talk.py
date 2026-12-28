@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from domain.night_case_tasks import board_in_order, check_tasks, matches, on_board, open_deeds, question_of, shuffled
+from domain.night_case_tasks import board_in_order, check_tasks, check_traces, matches, on_board, open_deeds, question_of, shuffled
 from domain.night_case_text import Renderer, foreign_letters, invented_hours, premise
 
 SCHEMA = 'night-voices/1'
@@ -103,6 +103,8 @@ def check_voices(doc: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any
             _need('{' not in text, cid + ' silence is shown as it is written')
     if 'tasks' in doc:
         check_tasks(doc['tasks'], case_doc, _need)
+    if 'traces' in doc:
+        check_traces(doc['traces'], case_doc, _need)
     return doc
 
 

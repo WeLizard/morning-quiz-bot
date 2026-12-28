@@ -13,11 +13,12 @@ import re
 
 from sqlalchemy import select
 
+from application.night_case_menu import open_actions
 from domain.night_case_director import (
     AuthorizedSource, ContextUnavailable, SafeCast, SafeOffer, SafeRecord,
     audience_permitted, build_frozen_context,
 )
-from domain.night_case_projection import MenuChoice, available_actions
+from domain.night_case_projection import MenuChoice
 from domain.night_case_state import PlayerActor, event_scope
 from domain.night_case_text import Renderer, premise
 from storage.models import NightEvent, NightRenderJob
@@ -304,7 +305,7 @@ def plan_sources(context, transition, stored_events) -> tuple[DirectorPlan,...]:
             account=audience.removeprefix('account:')
             player=next((p for p in doc['players'] if p['account_id']==account),None)
             if player is not None and player['status'] in {'active','fog'}:
-                options=[e for e in available_actions(context.case,context.rules,transition.state,
+                options=[e for e in open_actions(context.case,context.rules,transition.state,
                     PlayerActor(account),now_utc=context.now) if isinstance(e,MenuChoice) and e.quote.kind in _OFFER_KINDS]
                 options=tuple(SafeOffer(e) for e in sorted(options,key=lambda e:(e.quote.kind,e.label,e.entry_id))[:3])
                 if options:

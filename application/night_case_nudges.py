@@ -95,6 +95,15 @@ def absence(player, rules_doc, *, final_hearing=False):
     return 'last' if leaves and missed + 1 >= leaves else 'hidden'
 
 
+def vote_waits(case_doc, after, account) -> str | None:
+    """Whom the table accuses, for a player who may vote, has not, and will not be able to once this window closes."""
+    hearing = after.get('hearing')
+    if (not hearing or hearing.get('resolve_window') != after['clock']['window_idx'] or account not in hearing.get('eligible_accounts', ())
+            or any(vote['account_id'] == account for vote in hearing.get('votes', ()))):
+        return None
+    return _hero_name(case_doc, after, hearing['suspect'])
+
+
 def case_nudges(case_doc, before, after, messages, events, *, actor_account=None, rules_doc=None):
     """What each player should hear about one transition: [(account id, event, dedupe part, extra)].
 
@@ -109,7 +118,8 @@ def case_nudges(case_doc, before, after, messages, events, *, actor_account=None
         extra = {k: v for k, v in extra.items() if k != 'final_code'}
         for a in accounts:
             risk = absence(seats[a], rules_doc, final_hearing=extra['final_hearing']) if event == 'window' and rules_doc else None
-            result.append((a, event, part, {**extra, 'absence': risk} if risk else extra))
+            vote = vote_waits(case_doc, after, a) if event == 'window' and seats[a]['status'] == 'active' else None
+            result.append((a, event, part, {**extra, **({'absence': risk} if risk else {}), **({'vote': vote} if vote else {})}))
     for message in messages:
         if message['channel'] == 'whisper':
             result += [(a, 'whisper', 'whisper:' + message['id'], {}) for a in message['recipient_account_ids']

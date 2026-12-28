@@ -157,6 +157,20 @@ def test_a_hearing_names_the_public_suspect_to_the_eligible_voters_except_the_ac
     assert case_nudges(CASE, state(hearing=hearing), state(hearing=hearing), [], []) == []
 
 
+def test_the_last_window_of_a_hearing_calls_those_who_have_not_voted():
+    """Four votes of six were missing on 2026-12-28, and the message of the new window said nothing of it."""
+    hearing = {'id': 'h', 'suspect': 'maid', 'accuser': 'a0', 'eligible_accounts': ['a0', 'a1'], 'resolve_window': 2,
+               'votes': [{'account_id': 'a0', 'choice': 'support', 'citations': []}]}
+    told = {account: extra for account, event, _, extra in case_nudges(CASE, state(hearing=hearing), state(window_seq=2, hearing=hearing), [], []) if event == 'window'}
+    assert {account: extra.get('vote') for account, extra in told.items()} == {'a0': None, 'a1': 'Горничная', 'a2': None}
+    assert 'choice' not in repr(told) and 'support' not in repr(told)
+    later = case_nudges(CASE, state(hearing={**hearing, 'resolve_window': 3}), state(window_seq=2, hearing={**hearing, 'resolve_window': 3}), [], [])
+    assert not any('vote' in extra for *_, extra in later), 'there is a window more'
+    text, _ = render_night_nudge({'event': 'window', 'window_idx': 2, 'window_count': 14, 'case_title': 'Т', **told['a1']})
+    assert 'обвиняют: Горничная. Твоего голоса пока нет' in text
+    assert 'Слушание' not in render_night_nudge({'event': 'window', 'window_idx': 2, 'window_count': 14, 'case_title': 'Т'})[0]
+
+
 def test_whispers_and_letters_go_to_their_recipients_only_without_text():
     whisper = {'id': 'm1', 'channel': 'whisper', 'sender_account_id': 'a0', 'recipient_account_ids': ['a0', 'a2'],
                'text': 'SECRET_TEXT'}

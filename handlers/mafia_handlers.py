@@ -119,6 +119,8 @@ def render_night_nudge(payload: dict, *, url: str | None = None, item_id: str | 
     parts = [f'{_night_title(payload)}\n{line.format(**values)}']
     if event == 'window' and isinstance(payload.get('task'), dict):
         parts.append('\n'.join(errand_lines(payload['task'])))
+    if event == 'window' and payload.get('vote'):
+        parts.append(f'⚖️ Слушание ещё идёт, обвиняют: {escape(str(payload["vote"]))}. Твоего голоса пока нет, а решится всё, когда закроется это окно.')
     return '\n\n'.join([*parts, *([warning] if warning else [])]), rows
 
 

@@ -2,28 +2,32 @@
 
     py -3 scripts/night_guide/film.py [folder with the voice: 1.wav … 9.wav]
 
-The real client plays a training case (scene.py) frame by frame, so the picture never stutters; the words of SCRIPT stand below it, for those who
-watch without sound. With a voice every part lasts as long as its record, without one — as long as it takes to read. The words are said by
-``F:/Cat_and_Mouse/scripts/drama3_say.py`` (Fish Audio Drama 3); ``voice.json`` beside this file is its task.
+The real client plays a training case (scene.py). Every screen is taken once, whole, and a camera moves over it: slow, eased, between pixels too,
+with one screen melting into the next. (The first film scrolled and cut the live page, and was hard to watch: the owner, 2026-12-28.) One thought —
+one or two moves; the words of SCRIPT stand below for those who watch without sound. They are said by ``F:/Cat_and_Mouse/scripts/drama3_say.py``
+(Fish Audio Drama 3); ``voice.json`` beside this file is its task, ``voice.safetensors`` — the voice
+(made up by the model, no living person); the records are kept in ``.local/night_guide_voice``.
 """
-import copy
+import base64
 import io
 import pathlib
 import subprocess
 import sys
-import tempfile
 import wave
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from playwright.sync_api import sync_playwright
 
 import scene
-from scene import HOST, ROOT, act, board, line, party, start, tab, talk
+from scene import ROOT, act, board, line, party, start, tab, talk
 
 OUT = ROOT / 'web' / 'mini_client' / 'guide'
-FPS, W, H = 30, 720, 1280
-VIEW, SCALE = (405, 602), W / 405            # the game above, the words below
-GAME_H = round(VIEW[1] * SCALE)
+FPS, W, H = 60, 720, 1280
+VIEW = (405, 602)                            # the game above, the words below
+S = W / VIEW[0]
+GAME_H = round(VIEW[1] * S)
+GAP = .9                                     # seconds of silence after every part
+MELT = .55
 SCRIPT = [
     'Ночной город — это детектив на неделю для компании друзей. В старом доме случилась беда, и разобраться в ней предстоит вам.',
     'Каждый берёт себе героя. У героя есть своя цель и своя тайна, и видишь их только ты.',
@@ -36,6 +40,7 @@ SCRIPT = [
     'Запутался — нажми на знак вопроса, он подскажет, что делать. Удачи, детектив!',
 ]
 FONT = ImageFont.truetype('C:/Windows/Fonts/seguisb.ttf', 32)
+NOIR = ImageFont.truetype('C:/Windows/Fonts/georgiab.ttf', 78)
 GOLD, INK = (255, 207, 107), (239, 228, 208)
 JS = '''() => { window.steps = {}; window.chosen = null;
   window.act = (url, init) => { const body = init.body || {};
@@ -44,91 +49,195 @@ JS = '''() => { window.steps = {}; window.chosen = null;
     if (url.endsWith('/confirm')) { if (window.steps[window.chosen]) window.party = window.steps[window.chosen]; return {receipt: {accepted: true}}; }
     if (url.endsWith('/talk')) { window.talk = window.steps.said; return window.talk; }
     return {receipt: {accepted: true}}; }; }'''
+CALM = '*{animation:none!important;transition:none!important;scrollbar-width:none!important;caret-color:transparent!important;outline:none!important}html{scroll-behavior:auto!important}'
 
 
 def ease(t):
-    return t * t * (3 - 2 * t)
+    """Starts and stops gently (no speed and no jolt at either end)."""
+    t = min(1, max(0, t))
+    return t * t * t * (t * (6 * t - 15) + 10)
+
+
+class Screen:
+    """A screen of the game taken once: the whole page, the bars that stay and where the camera stands."""
+
+    def __init__(self, page, y=0, flat=False):
+        self.y, self.bars = y, []
+        shot = lambda **how: Image.open(io.BytesIO(page.screenshot(**how))).convert('RGB')
+        if flat:   # something lies over the page: it is one picture and the camera stands still
+            self.whole = shot().resize((W, GAME_H))
+            return
+        tall = page.evaluate('() => document.documentElement.scrollHeight')
+        page.evaluate('() => scrollTo(0, 200)')
+        page.wait_for_timeout(120)
+        bars = page.evaluate('''() => { const at = name => { const box = document.querySelector(name)?.getBoundingClientRect(); return box && [box.top, box.bottom]; };
+            return {top: (at('.ncase-tabs') || at('.nc-bar') || [0, 0])[1], dock: at('.nc-dock')?.[0] ?? null}; }''')
+        still = shot()
+        self.bars.append((0, still.crop((0, 0, W, round(bars['top'] * S)))))
+        if bars['dock'] is not None:
+            self.bars.append((round(bars['dock'] * S), still.crop((0, round(bars['dock'] * S), W, GAME_H))))
+        page.add_style_tag(content='.nc-dock.filmed{visibility:hidden!important}')
+        page.evaluate("() => document.querySelector('.nc-dock')?.classList.add('filmed')")
+        page.set_viewport_size({'width': VIEW[0], 'height': max(VIEW[1], tall)})
+        page.evaluate('() => scrollTo(0, 0)')
+        page.wait_for_timeout(200)
+        self.whole = shot()
+        page.set_viewport_size({'width': VIEW[0], 'height': VIEW[1]})
+        page.evaluate("() => document.querySelector('.nc-dock')?.classList.remove('filmed')")
+        page.wait_for_timeout(120)
+        self.end = max(0, self.whole.height / S - VIEW[1])
+
+    def view(self, y=None):
+        y = self.y if y is None else y
+        frame = self.whole.transform((W, GAME_H), Image.AFFINE, (1, 0, 0, 0, 1, y * S), Image.BILINEAR)
+        for top, bar in self.bars:
+            frame.paste(bar, (0, top))
+        return frame
+
+
+def words(text):
+    """The strip with one part's words."""
+    strip = Image.new('RGB', (W, H - GAME_H), (18, 16, 12))
+    pen, lines, row = ImageDraw.Draw(strip), [], ''
+    pen.line((0, 0, W, 0), fill=(120, 96, 52), width=3)
+    for word in text.split():
+        longer = f'{row} {word}'.strip()
+        if FONT.getlength(longer) > W - 90:
+            lines.append(row)
+            row = word
+        else:
+            row = longer
+    lines.append(row)
+    top = (strip.height - 44 * len(lines)) / 2
+    for i, one in enumerate(lines):
+        pen.text((W / 2, top + 44 * i + 22), one, font=FONT, fill=INK, anchor='mm')
+    return strip
 
 
 class Film:
-    def __init__(self, folder):
-        self.folder, self.count, self.page, self.finger, self.tapped, self.words = folder, 0, None, None, None, []
+    def __init__(self, browser, sink):
+        self.browser, self.sink, self.count = browser, sink, 0
+        self.page = self.screen = self.last = self.strip = self.first = None
+        self.fresh = None         # the strip that is melting in: (old, new, frame it began at)
 
-    # --- the frame -------------------------------------------------------------
-    def compose(self, game):
-        frame = Image.new('RGB', (W, H), (11, 12, 15))
+    # --- one frame -----------------------------------------------------------------
+    def emit(self, game):
+        self.last = game
+        strip = self.strip
+        if self.fresh:
+            old, new, since = self.fresh
+            t = (self.count - since) / (MELT * FPS)
+            strip = Image.blend(old, new, ease(t)) if t < 1 else new
+            if t >= 1:
+                self.fresh = None
+        frame = Image.new('RGB', (W, H))
         frame.paste(game, (0, 0))
-        over = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-        pen = ImageDraw.Draw(over)
-        if self.finger:
-            x, y = self.finger[0] * SCALE, self.finger[1] * SCALE
-            if self.tapped is not None:
-                r = 26 + 60 * self.tapped
-                pen.ellipse((x - r, y - r, x + r, y + r), outline=(*GOLD, int(230 * (1 - self.tapped))), width=6)
-            pen.ellipse((x - 24, y - 24, x + 24, y + 24), fill=(255, 255, 255, 120), outline=(255, 255, 255, 230), width=4)
-        pen.rectangle((0, GAME_H, W, H), fill=(18, 16, 12, 255))
-        pen.line((0, GAME_H, W, GAME_H), fill=(*GOLD, 160), width=3)
-        lines, row = [], ''
-        for word in self.words:
-            longer = f'{row} {word}'.strip()
-            if FONT.getlength(longer) > W - 90:
-                lines.append(row); row = word
-            else:
-                row = longer
-        lines.append(row)
-        top = GAME_H + (H - GAME_H - 44 * len(lines)) / 2
-        for i, text in enumerate(lines):
-            pen.text((W / 2, top + 44 * i + 22), text, font=FONT, fill=(*INK, 255), anchor='mm')
-        frame.paste(over, (0, 0), over)
-        frame.save(self.folder / f'{self.count:05d}.jpg', quality=93)
+        frame.paste(strip, (0, GAME_H))
+        self.sink.write(frame.tobytes())
+        if self.count == int(1.5 * FPS):
+            self.first = frame
         self.count += 1
 
-    def shot(self):
-        return Image.open(io.BytesIO(self.page.screenshot(type='jpeg', quality=95))).convert('RGB').resize((W, GAME_H))
+    def say(self, text):
+        new = words(text)
+        self.fresh = (self.strip, new, self.count) if self.strip else None
+        self.strip = new
+        self.began = self.count
 
-    # --- moves; each takes a time in seconds --------------------------------------
+    def since(self):
+        return (self.count - self.began) / FPS
+
+    # --- moves ----------------------------------------------------------------------
+    def run(self, seconds, draw):
+        n = max(1, round(seconds * FPS))
+        for i in range(1, n + 1):
+            self.emit(draw(i / n))
+
     def hold(self, seconds):
-        still = self.shot()
-        for _ in range(round(seconds * FPS)):
-            self.compose(still)
+        if seconds > 0:
+            still = self.last
+            self.run(seconds, lambda t: still)
 
-    def scroll(self, seconds, to):
-        """``to`` — pixels or a locator to bring under the tabs."""
-        if not isinstance(to, (int, float)):
-            to = to.first.evaluate('node => node.getBoundingClientRect().top + scrollY - 125')
-        begin, n = self.page.evaluate('scrollY'), round(seconds * FPS)
-        for i in range(1, n + 1):
-            self.page.evaluate('y => scrollTo({top: y, behavior: "instant"})', begin + (to - begin) * ease(i / n))
-            self.compose(self.shot())
+    def until(self, second):
+        self.hold(second - self.since())
 
-    def tap(self, target, seconds=.7):
-        box = target.first.bounding_box()
-        end = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
-        begin, still, n = self.finger or (VIEW[0] * .8, VIEW[1] * .95), self.shot(), round(seconds * FPS)
-        for i in range(1, n + 1):
-            t = ease(i / n)
-            self.finger = begin[0] + (end[0] - begin[0]) * t, begin[1] + (end[1] - begin[1]) * t
-            self.compose(still)
-        for i in range(8):
-            self.tapped = i / 8
-            self.compose(still)
-        self.tapped = None
-        target.first.click()
-        self.page.wait_for_timeout(700)
+    def melt(self, screen, seconds=MELT):
+        old, new = self.last, screen.view()
+        self.screen = screen
+        if old is None:
+            return self.emit(new)
+        self.run(seconds, lambda t: Image.blend(old, new, ease(t)))
 
-    def type(self, place, text, seconds):
-        for i in range(1, len(text) + 1):
-            place.fill(text[:i])
-            still = self.shot()
-            for _ in range(max(1, round(seconds * FPS / len(text)))):
-                self.compose(still)
+    def pan(self, target, seconds=1.6):
+        """The camera goes down (or up) to ``target``: pixels of the page or a locator to bring under the tabs."""
+        to = target if isinstance(target, (int, float)) else self.spot(target)[1] - 135
+        begin, to = self.screen.y, min(self.screen.end, max(0, to))
+        seconds = max(seconds, abs(to - begin) / 190)     # a long way is not a fast one: the eye has to keep up
+        self.run(seconds, lambda t: self.screen.view(begin + (to - begin) * ease(t)))
+        self.screen.y = to
 
-    def open(self, view, lines=None, **steps):
-        self.finger = None
-        self.page = start(self.browser, view, lines, size=VIEW, scale=2)
-        self.page.add_style_tag(content='*{animation:none!important;transition:none!important;scrollbar-width:none!important;caret-color:transparent!important}html{scroll-behavior:auto!important}')
+    def spot(self, target):
+        """Where a node lies on the page, whatever the live page shows now: (left, top, width, height)."""
+        return target.first.evaluate('node => { const box = node.getBoundingClientRect(); return [box.left, box.top + scrollY, box.width, box.height]; }')
+
+    def here(self, target, fixed=False):
+        left, top, width, height = self.spot(target)
+        return (left, top - (self.page.evaluate('scrollY') if fixed else self.screen.y), width, height)
+
+    def ring(self, target, seconds=1.5, fixed=False):
+        """A soft light around the thing the words are about."""
+        left, top, width, height = (value * S for value in self.here(target, fixed))
+        glow = Image.new('L', (W, GAME_H), 0)
+        ImageDraw.Draw(glow).rounded_rectangle((left - 8, top - 8, left + width + 8, top + height + 8), 24, outline=255, width=6)
+        soft = glow.filter(ImageFilter.GaussianBlur(9)).point(lambda v: min(255, v * 2))
+        light = Image.composite(glow, soft, glow)
+        plain, gold = self.last, Image.new('RGB', (W, GAME_H), GOLD)
+        lit = Image.composite(gold, plain, light)
+        self.run(.45, lambda t: Image.blend(plain, lit, ease(t)))
+        self.run(max(.1, seconds - .9), lambda t: lit)
+        self.run(.45, lambda t: Image.blend(lit, plain, ease(t)))
+
+    def tap(self, target, fixed=False, then=None):
+        """A finger comes, presses and leaves; ``then`` does it in the game and gives the next screen."""
+        left, top, width, height = self.here(target, fixed)
+        x, y, plain = (left + width / 2) * S, (top + height / 2) * S, self.last
+
+        def finger(dx, dy, alpha, press=0.):
+            over = Image.new('RGBA', (W, GAME_H), (0, 0, 0, 0))
+            pen = ImageDraw.Draw(over)
+            if press:
+                r = 24 + 46 * press
+                pen.ellipse((x - r, y - r, x + r, y + r), outline=(*GOLD, int(220 * (1 - press))), width=6)
+            r = 25 - 4 * (1 - abs(2 * press - 1) if press else 0)
+            pen.ellipse((x + dx - r, y + dy - r, x + dx + r, y + dy + r), fill=(255, 255, 255, int(130 * alpha)), outline=(255, 255, 255, int(235 * alpha)), width=4)
+            frame = plain.copy()
+            frame.paste(over, (0, 0), over)
+            return frame
+        self.run(.75, lambda t: finger(70 * (1 - ease(t)), 110 * (1 - ease(t)), ease(min(1, t * 1.8))))
+        self.run(.45, lambda t: finger(0, 0, 1, t))
+        self.last = finger(0, 0, 1)
+        if then:
+            self.page.evaluate('y => scrollTo(0, y)', self.screen.y)
+            self.melt(then())
+        else:
+            self.run(.3, lambda t: finger(0, 0, 1 - ease(t)))
+
+    # --- the game --------------------------------------------------------------------
+    def open(self, view, lines=None, on=None, **steps):
+        if self.page:
+            self.page.context.close()
+        self.page = start(self.browser, view, lines, size=VIEW, scale=S)
+        self.page.add_style_tag(content=CALM)
         self.page.evaluate(JS)
         self.page.evaluate('steps => Object.assign(window.steps, steps)', steps)
+        if on:
+            tab(self.page, on)
+        self.page.evaluate('() => document.activeElement?.blur?.()')
+
+    def click(self, target, wait=700):
+        target.first.click()
+        self.page.wait_for_timeout(wait)
+        self.page.evaluate('() => document.activeElement?.blur?.()')
 
     def button(self, name):
         return self.page.locator('button', has_text=name)
@@ -137,110 +246,146 @@ class Film:
         return self.page.locator('.nc-card', has=self.page.get_by_text(title, exact=True))
 
 
-def picture(name):
-    page = scene.start(FILM.browser, party(), size=(100, 100), scale=1)
+def picture(browser, name):
+    page = start(browser, party(), size=(100, 100), scale=1)
     data = page.evaluate('''async url => { const blob = await (await fetch(url)).blob(); return await new Promise(done => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(blob); }); }''',
                          f'/app/night/packs/{scene.PACK}/{name}')
     page.context.close()
-    import base64
     return Image.open(io.BytesIO(base64.b64decode(data.split(',')[1]))).convert('RGB')
 
 
-def title_card(film, seconds, art, small, big, zoom=(1.0, 1.12)):
-    noir = ImageFont.truetype('C:/Windows/Fonts/georgiab.ttf', 78)
-    n = round(seconds * FPS)
-    ratio = W / GAME_H
-    width = min(art.width, art.height * ratio)
-    for i in range(n):
-        k = 1 / (zoom[0] + (zoom[1] - zoom[0]) * i / n)
-        w, h = width * k, width * k / ratio
-        x, y = (art.width - w) / 2, (art.height - h) / 2
-        game = art.resize((W, GAME_H), Image.LANCZOS, box=(x, y, x + w, y + h))
+class Title:
+    """A room of the house with the name of the game; it breathes slowly."""
+
+    def __init__(self, art, small, begin=1.0, end=1.08):
+        self.art, self.begin, self.end = art, begin, end
         dark = Image.new('RGBA', (W, GAME_H), (0, 0, 0, 0))
         pen = ImageDraw.Draw(dark)
         for row in range(GAME_H):
             pen.line((0, row, W, row), fill=(8, 9, 11, int(60 + 150 * abs(row / GAME_H - .15) ** .8)))
         pen.text((W / 2, GAME_H * .60), small, font=FONT, fill=(*GOLD, 255), anchor='mm')
-        pen.text((W / 2, GAME_H * .68), big, font=noir, fill=(255, 255, 255, 255), anchor='mm')
-        game.paste(dark, (0, 0), dark)
-        film.compose(game)
+        pen.text((W / 2, GAME_H * .68), 'Ночной город', font=NOIR, fill=(255, 255, 255, 255), anchor='mm')
+        self.dark = dark
+
+    def view(self, t=0.):
+        ratio = W / GAME_H
+        width = min(self.art.width, self.art.height * ratio) / (self.begin + (self.end - self.begin) * t)
+        k, height = width / W, width / ratio
+        game = self.art.transform((W, GAME_H), Image.AFFINE, (k, 0, (self.art.width - width) / 2, 0, k, (self.art.height - height) / 2), Image.BICUBIC)
+        game.paste(self.dark, (0, 0), self.dark)
+        return game
 
 
-# --- the parts: each gets its length and leaves the rest to a still picture -------------
+# --- the parts: the length is that of the words -----------------------------------------
 def intro(film, length):
-    title_card(film, length, ART['hall'], 'ДЕТЕКТИВ НА НЕДЕЛЮ', 'Ночной город')
+    title = Title(ART['hall'], 'ДЕТЕКТИВ НА НЕДЕЛЮ')
+    film.run(length, title.view)
 
 
 def role(film, length):
-    film.page = scene.start(film.browser, scene.lobby(), size=VIEW, scale=2)
-    film.finger = None
-    film.scroll(1.4, film.page.get_by_text('Места за столом'))
-    film.hold(.8)
-    film.page.context.close()
-    film.open(party())
-    tab(film.page, 'Досье')
-    film.hold(1.4)
-    film.scroll(1.2, film.card('Цель'))
+    film.page = start(film.browser, scene.lobby(), size=VIEW, scale=S)
+    film.page.add_style_tag(content=CALM)
+    film.melt(Screen(film.page))
+    film.pan(film.page.get_by_text('Места за столом'), 1.5)
+    film.until(length * .42)
+    film.open(party(self__task=None), on='Досье')
+    film.melt(Screen(film.page))
+    film.until(length * .62)
+    film.ring(film.card('Тайна') if film.here(film.card('Тайна'))[1] < 420 else film.card('Цель'), 1.7)
 
 
 def window(film, length):
-    film.open(party())
-    film.hold(length * .55)
-    film.tap(film.page.locator('.ncase-tabs button', has_text='Место'))
-    film.scroll(.8, 60)
+    film.open(party(self__task=None), on='Гостиная')
+    film.melt(Screen(film.page))
+    film.ring(film.card('Неделя дела'), max(1.6, length * .32))
+    film.until(length * .52)
+    tab(film.page, 'Место')
+    film.melt(Screen(film.page, 70))
+    film.ring(film.page.locator('.ncase-hero-row'), 1.8)
 
 
 def place(film, length):
-    found = party(self__ap=2, self__observations=[scene.KEY, scene.LETTER], public__board=board(scene.CALENDAR, scene.RUMOUR), self__task=None)
+    quiet = {'public__board': board(scene.CALENDAR, scene.RUMOUR), 'self__task': None, 'self__nearby': []}
+    found = party(self__ap=2, self__observations=[scene.KEY, {**scene.LETTER, 'source': {'kind': 'action', 'window_idx': 4, 'location': 'library'}}], **quiet)
     found['menu'] = [row for row in found['menu'] if row.get('label') != 'Осмотреть стол']
-    garden = copy.deepcopy(found)
-    garden['self']['location'], garden['self']['traces'] = 'winter_garden', []
-    garden['menu'] = [act('tub', 'Осмотреть кадку'), scene.move('main_hall', 'Главный зал'), scene.move('library', 'Библиотека')]
-    film.open(party(public__board=board(scene.CALENDAR, scene.RUMOUR), self__task=None), sdesk=found, mwinter_garden=garden)
-    tab(film.page, 'Место')
-    film.scroll(.9, film.card('Что сделать здесь'))
-    film.tap(film.button('Осмотреть стол'))
-    film.tap(film.page.locator('.nc-dock button.primary, .nc-dock .qw-btn.primary').last, .5)
-    film.scroll(.6, film.card('Куда пойти'))
-    film.tap(film.page.locator('.ncase-go', has_text='Зимний сад'))
-    film.page.evaluate('scrollTo(0, 0)')
+    film.open(party(**quiet), on='Место', sdesk=found)
+    film.melt(Screen(film.page))
+    film.pan(film.card('Что сделать здесь'), 1.7)
+
+    def look():
+        film.click(film.button('Осмотреть стол'))
+        film.click(film.page.locator('.nc-dock .qw-btn.primary').last, 900)
+        screen = Screen(film.page)
+        screen.y = min(screen.end, film.spot(film.card('Найдено здесь'))[1] - 135)
+        return screen
+    film.tap(film.button('Осмотреть стол'), then=look)
+    film.until(length * .72)
+    film.pan(film.card('Куда пойти'), 1.6)
 
 
 def finds(film, length):
     shown = party(public__board=board(scene.LETTER, scene.CALENDAR, scene.RUMOUR, scene.KEY), self__task=None)
     shown['public']['board'][-1]['owner_account_id'] = scene.ME
-    film.open(party(self__task=None), pin=shown)
-    tab(film.page, 'Улики')
-    film.scroll(.9, film.card('Твои находки'))
-    film.tap(film.page.locator('.ncase-evi-tile', has_text='Ключ с биркой'))
-    film.hold(.7)
-    film.tap(film.page.locator('.nc-sheet button', has_text='Показать столу'))
-    more = film.page.locator('.nc-dock button', has_text='Показать')
-    if more.count():
-        film.tap(more, .4)
-    film.scroll(.7, 0)
+    film.open(party(self__task=None), on='Улики', pin=shown)
+    screen = Screen(film.page)
+    screen.y = min(screen.end, film.spot(film.card('Твои находки'))[1] - 135)
+    film.melt(screen)
+    film.until(1.3)
+
+    def look():
+        film.click(film.page.locator('.ncase-evi-tile', has_text='Ключ с биркой'))
+        return Screen(film.page, flat=True)
+    film.tap(film.page.locator('.ncase-evi-tile', has_text='Ключ с биркой'), then=look)
+    film.until(length * .5)
+
+    def show():
+        film.click(film.page.locator('.nc-sheet button', has_text='Показать столу'))
+        film.click(film.page.locator('.nc-dock .qw-btn.primary').last, 900)
+        film.page.evaluate("() => document.querySelectorAll('.nc-alert').forEach(node => node.remove())")
+        return Screen(film.page, 150)
+    film.tap(film.page.locator('.nc-sheet button', has_text='Показать столу'), fixed=True, then=show)
+    film.ring(film.page.locator('.ncase-evi-tile', has_text='Ключ с биркой'), 1.6)
 
 
 def match(film, length):
-    film.open(party(self__matches={'rooms': ['library'], 'here': ['pair']}, self__task=None, self__observations=[],
-                    menu=[act('pair', 'Сличить письмо с календарём'), act('shelf', 'Осмотреть полку'), scene.move('main_hall', 'Главный зал')]))
-    tab(film.page, 'Улики')
-    film.hold(1.5)
-    film.tap(film.page.locator('.ncase-tabs button', has_text='Место'), .6)
-    film.scroll(.9, film.card('Сличить находки'))
+    film.open(party(self__matches={'rooms': ['library'], 'here': ['pair']}, self__task=None, self__observations=[], self__nearby=[],
+                    menu=[act('pair', 'Сличить письмо с календарём'), act('shelf', 'Осмотреть полку'), scene.move('main_hall', 'Главный зал')]), on='Улики')
+    film.melt(Screen(film.page))
+    film.ring(film.card('Есть что сличить'), max(1.6, length * .36))
+    film.until(length * .52)
+    tab(film.page, 'Место')
+    screen = Screen(film.page)
+    screen.y = min(screen.end, film.spot(film.card('Сличить находки'))[1] - 135)
+    film.melt(screen)
+    film.ring(film.card('Сличить находки'), 1.7)
 
 
 def room(film, length):
     asked = line('l4', 'investigator', 'А кто жёг свечу?', minute=3, mine=True)
     answer = line('l5', 'housekeeper', 'Кто жёг, тот пусть сам и скажет. Моё дело — ключи.', 'hero', 3)
-    film.open(party(self__task=None), said=talk([*scene.TALK, asked, answer]))
-    film.page.evaluate('scrollTo(0, document.documentElement.scrollHeight)')
-    film.hold(1.2)
-    box = film.page.locator('textarea').last
-    film.tap(box, .5)
-    film.type(box, 'А кто жёг свечу?', 1.1)
-    film.tap(film.button('Сказать'), .4)
-    film.page.evaluate('scrollTo(0, document.documentElement.scrollHeight)')
+    film.open(party(self__task=None), on='Гостиная', said=talk([*scene.TALK, asked, answer]))
+    bottom = lambda: film.page.evaluate('() => scrollTo(0, document.documentElement.scrollHeight)')
+    screen = Screen(film.page)
+    screen.y = screen.end
+    film.melt(screen)
+    film.until(length * .34)
+    box, text = film.page.locator('textarea').last, 'А кто жёг свечу?'
+    bottom()
+    for i in range(1, len(text) + 1):
+        box.fill(text[:i])
+        still = Image.open(io.BytesIO(film.page.screenshot())).convert('RGB').resize((W, GAME_H))
+        top = screen.bars[-1][0]
+        frame = screen.view()
+        frame.paste(still.crop((0, top, W, GAME_H)), (0, top))
+        film.run(.075, lambda t: frame)
+
+    def said():
+        film.click(film.button('Сказать'), 900)
+        bottom()
+        after = Screen(film.page)
+        after.y = after.end
+        return after
+    film.tap(film.button('Сказать'), fixed=True, then=said)
 
 
 def hearing(film, length):
@@ -248,21 +393,26 @@ def hearing(film, length):
                  public__board=board(scene.LETTER, scene.CALENDAR), self__task=None)
     view['menu'].append(scene.VOTE)
     film.open(view)
-    film.button('слушани').first.click()
-    film.page.wait_for_timeout(600)
-    film.hold(1.3)
-    film.scroll(1.2, 230)
-    film.tap(film.page.locator('.nc-dock button', has_text='Поддержать'))
+    film.click(film.button('слушани'))
+    film.melt(Screen(film.page))
+    film.until(length * .26)
+    film.pan(film.card('Приложенные улики'), 1.8)
+    film.until(length * .66)
+    film.tap(film.page.locator('.nc-dock button', has_text='Поддержать'), fixed=True)
 
 
 def outro(film, length):
-    film.open(party(self__task=None))
-    tab(film.page, 'Место')
-    film.tap(film.page.locator('.ncase-ask'), .9)
-    film.page.wait_for_timeout(500)
-    film.hold(1.3)
-    film.finger = None
-    title_card(film, max(1.6, length - film.since()), ART['garden'], 'УДАЧИ, ДЕТЕКТИВ', 'Ночной город', (1.1, 1.0))
+    film.open(party(self__task=None), on='Место')
+    film.melt(Screen(film.page))
+
+    def ask():
+        film.click(film.page.locator('.ncase-ask'), 900)
+        return Screen(film.page, flat=True)
+    film.tap(film.page.locator('.ncase-ask'), fixed=True, then=ask)
+    film.until(length * .62)
+    title = Title(ART['garden'], 'УДАЧИ, ДЕТЕКТИВ', 1.06, 1.0)
+    film.melt(title, .8)
+    film.run(max(2.2, length - film.since() + 1.2), title.view)
 
 
 PARTS = [intro, role, window, place, finds, match, room, hearing, outro]
@@ -275,33 +425,32 @@ def seconds(file):
 
 if __name__ == '__main__':
     voice = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
-    gap = .45
-    lengths = [(seconds(voice / f'{i}.wav') if voice else len(text) / 14.5) + gap for i, text in enumerate(SCRIPT, 1)]
-    with tempfile.TemporaryDirectory(dir='F:/Temp') as spot, sync_playwright() as driver:
-        folder = pathlib.Path(spot)
-        FILM = film = Film(folder)
-        film.browser = driver.chromium.launch(channel='msedge')
-        ART = {'hall': picture('assets/location_main_hall_night.webp'), 'garden': picture('assets/location_winter_garden_night.webp')}
-        marks = []
-        for part, text, length in zip(PARTS, SCRIPT, lengths):
-            begin = film.count
-            film.words, film.since = text.split(), lambda begin=begin: (film.count - begin) / FPS
-            marks.append(begin / FPS)
+    silent = OUT / 'silent.mp4'
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(channel='msedge')
+        ART = {'hall': picture(browser, 'assets/location_main_hall_night.webp'), 'garden': picture(browser, 'assets/location_winter_garden_night.webp')}
+        coder = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264',
+                                  '-preset', 'slow', '-crf', '26', '-pix_fmt', 'yuv420p', '-g', str(FPS * 4), '-movflags', '+faststart', str(silent)], stdin=subprocess.PIPE)
+        film, marks = Film(browser, coder.stdin), []
+        for i, (part, text) in enumerate(zip(PARTS, SCRIPT), 1):
+            said = voice / f'{i}.wav' if voice else None
+            length = (seconds(said) if said and said.exists() else len(text) / 13) + GAP
+            film.say(text)
+            marks.append(film.count / FPS)
             part(film, length)
-            left = length - film.since()
-            if left > 0 and film.page and part not in (intro, outro):
-                film.hold(left)
+            film.until(length)
             print(f'{part.__name__}: слова {length:.1f} с, картинка {film.since():.1f} с', getattr(film.page, 'errors', '') or '', flush=True)
-        film.browser.close()
-        OUT.mkdir(exist_ok=True)
-        command = ['ffmpeg', '-y', '-v', 'error', '-framerate', str(FPS), '-i', str(folder / '%05d.jpg')]
-        if voice:
-            for i in range(1, len(SCRIPT) + 1):
-                command += ['-i', str(voice / f'{i}.wav')]
-            mix = ''.join(f'[{i}:a]adelay={int(marks[i - 1] * 1000 + 150)}:all=1[a{i}];' for i in range(1, len(SCRIPT) + 1))
-            mix += ''.join(f'[a{i}]' for i in range(1, len(SCRIPT) + 1)) + f'amix=inputs={len(SCRIPT)}:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[out]'
-            command += ['-filter_complex', mix, '-map', '0:v', '-map', '[out]', '-c:a', 'aac', '-b:a', '112k', '-ar', '44100']
-        command += ['-c:v', 'libx264', '-preset', 'slow', '-crf', '25', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(OUT / 'guide.mp4')]
-        subprocess.run(command, check=True)
-        Image.open(folder / f'{int(1.5 * FPS):05d}.jpg').save(OUT / 'video.webp', quality=84, method=6)
-        print('готово', f'{film.count / FPS:.1f} с', (OUT / 'guide.mp4').stat().st_size // 1024, 'КБ')
+        coder.stdin.close()
+        assert coder.wait() == 0
+        browser.close()
+    film.first.save(OUT / 'video.webp', quality=84, method=6)
+    if voice:
+        inputs = sum((['-i', str(voice / f'{i}.wav')] for i in range(1, len(SCRIPT) + 1)), [])
+        mix = ''.join(f'[{i}:a]adelay={int(marks[i - 1] * 1000 + 350)}:all=1[a{i}];' for i in range(1, len(SCRIPT) + 1))
+        mix += ''.join(f'[a{i}]' for i in range(1, len(SCRIPT) + 1)) + f'amix=inputs={len(SCRIPT)}:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+        subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', str(silent), *inputs, '-filter_complex', mix, '-map', '0:v', '-map', '[out]', '-c:v', 'copy', '-c:a', 'aac',
+                        '-b:a', '112k', '-ar', '44100', '-movflags', '+faststart', str(OUT / 'guide.mp4')], check=True)
+        silent.unlink()
+    else:
+        silent.replace(OUT / 'guide.mp4')
+    print('готово', f'{film.count / FPS:.1f} с', (OUT / 'guide.mp4').stat().st_size // 1024, 'КБ')

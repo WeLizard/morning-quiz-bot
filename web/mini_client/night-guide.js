@@ -72,7 +72,7 @@
             const figure = el('figure');
             if (row.video) {
                 const film = el('video'); film.controls = true; film.preload = 'none'; film.playsInline = true; film.setAttribute('playsinline', '');
-                film.poster = `${FILES}video.webp`; film.src = `${FILES}guide.mp4`; film.setAttribute('aria-label', 'Видео: как играть, около минуты');
+                film.poster = `${FILES}video.webp?v=20261228-voice`; film.src = `${FILES}guide.mp4?v=20261228-voice`; film.setAttribute('aria-label', 'Видео: как играть, около минуты');
                 figure.append(film); figure.className = 'film';
             } else {
                 const image = el('img'); image.src = `${FILES}${row.picture}.webp`; image.alt = row.alt;

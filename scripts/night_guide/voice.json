@@ -1,6 +1,6 @@
 {
- "out": "F:/Temp/nc-guide-voice",
- "voice": "F:/Temp/nc-guide-voice/try_11.safetensors",
+ "out": "F:/Projects/Quizywizzy/.local/night_guide_voice",
+ "voice": "F:/Projects/Quizywizzy/scripts/night_guide/voice.safetensors",
  "lines": [
   {
    "name": "1",

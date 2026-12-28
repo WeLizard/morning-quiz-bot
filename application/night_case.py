@@ -27,7 +27,7 @@ from domain.address import effective_address_form, parse_address_form
 from domain.night_case_engine import LATE_LAST_WINDOW, Transition, extend_window, free_heroes, open_counts, seat_late, start, start_open, step
 from domain.night_case_seats import late_accounts
 from domain.night_case_text import chosen_looks, looks_of, public_look
-from domain.night_case_tasks import task_of
+from domain.night_case_tasks import matches_of, task_of
 from domain.night_case_projection import CommandIntent, available_actions, project, quote_action
 from domain.night_case_state import (KernelState, PlayerActor, SystemActor, RulesSnapshot,
     decode_state, encode_state, engine_build_for, event_scope, parse_command, rules_snapshot)
@@ -1222,6 +1222,7 @@ class NightCaseApplicationService:
             # The window in which this player came in: their first screens are shown then, not only in window 1.
             view['self']['joined_window']=late_accounts(state.document()).get(str(original),1)
             # The errand of this window (domain/night_case_tasks.py): theirs alone, None when there is nothing to send them for.
+            view['self']['matches']=matches_of(case.readonly(),state.document(),str(original)) if player['status']=='active' else None
             view['self']['task']=task_of(case.readonly(),state.document(),(voices_of(case) or {}).get('tasks'),str(original)) if player['status'] in {'active','fog'} else None
             # «в сети / был недавно» beside each hero: when the player last had the case open, to the minute.
             seen=await self._presence_of(game_id)

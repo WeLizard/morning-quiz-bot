@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from domain.night_case_tasks import board_in_order, check_tasks, on_board, open_deeds, question_of, shuffled
+from domain.night_case_tasks import board_in_order, check_tasks, matches, on_board, open_deeds, question_of, shuffled
 from domain.night_case_text import Renderer, foreign_letters, invented_hours, premise
 
 SCHEMA = 'night-voices/1'
@@ -420,6 +420,8 @@ def how_to_play(case_doc: dict[str, Any], rules: dict[str, Any], *, tasks: bool 
            'в личных сообщениях от бота и здесь, над полем для слов. Чужих заданий ты не знаешь.'] if tasks else []),
         'Находку видит только тот, кто нашёл. Остальные узнают о ней, когда он покажет её столу: вкладка «Улики», кнопка «Показать столу». '
         'Дел это не тратит, показать можно и тогда, когда они кончились.',
+        'Находки можно сличать между собой: одна бумага мало что говорит, а рядом с другой выдаёт руку, печать или время. Нужные находки должны лежать '
+        'на столе или у тебя. Тогда в одной из комнат, на вкладке «Место», появится дело «Сличить находки». Сличить может любой, не только тот, кто нашёл.',
         'Говорить за столом можно сколько угодно, дел это не тратит. Герои, за которых отвечает игра, отвечают прямо здесь.',
         f"Обвинить можно с окна {rules['first_accusation_window']}. Нужны находки, которые уже показали столу, и согласие большинства.",
     ]
@@ -436,6 +438,10 @@ def table_now(case_doc, doc, rules, renderer, tasks=None) -> list[str]:
     question = question_of(case_doc, doc, tasks)
     if question:
         rows.append(f'Вопрос этого окна для всего стола: «{question}»')
+    rooms = {row['location'] for row in matches(case_doc, doc, set(on_board(doc)))}
+    if rooms:
+        rows.append('Среди показанных находок есть те, что уже можно сличить между собой. Делают это в комнатах: '
+                    + ', '.join(row['name'] for row in case_doc['locations'] if row['id'] in rooms) + '.')
     if hearing:
         rows.append(f"Идёт слушание, обвиняют героя: {renderer.looks[hearing['suspect']]['title']}. Каждый решает, поддержать ли обвинение.")
     elif clock['window_idx'] < rules['first_accusation_window']:
@@ -552,16 +558,15 @@ def _names_in(text: str, answers) -> tuple[set[str], set[str]]:
 
 
 def buttons_of(payload: dict[str, Any], answer: dict[str, Any]) -> list[str]:
-    """Numbers of the deeds and of the one hero that the host has called to, as he marked them himself.
+    """Numbers of the deeds and of the one hero that the host has called to, as he marked them himself. A hero he speaks to gets his
+    button even unmarked: heroes answer people and not the host, so without it the question hangs in the air.
 
     A hero's number stands only when his words do name that hero and speak to no other one: a button must do what is said
     above it. A wrong number is dropped and nobody is put in its place."""
-    if not payload['offers']:
-        return []
     picked = list(dict.fromkeys(answer['buttons']))
     deeds = [row['id'] for row in payload['offers'] if row['id'].startswith('o') and row['id'] in picked]
     named, spoken_to = _names_in(answer['text'], payload['answers'])
-    return deeds + [number for number in picked if number in named and (not spoken_to or number in spoken_to)][:1]
+    return deeds + ([number for number in picked if number in named and (not spoken_to or number in spoken_to)] or sorted(spoken_to))[:1]
 
 
 def laid_offers(view: dict[str, Any], marks, text: str, answers=(), here=()) -> list[dict[str, str]]:

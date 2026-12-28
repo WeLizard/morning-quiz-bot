@@ -535,7 +535,18 @@ test('a laid deed is offered only while this player can do it', async () => {
     assert.deepEqual((await shown(data => { data.self.ap = 0; data.menu = data.menu.filter(row => !row.quote); })).h, ['Спросить: Сторож'], 'talk is free');
     assert.deepEqual((await shown(without('move'))).h, ['Осмотреть полки · 1 ОД', 'Спросить: Сторож'], 'no way there from here');
     assert.deepEqual((await shown(data => { data.self.status = 'ghost'; })).h, []);
-    assert.deepEqual(await shown(() => {}, [host('old', 4, {offers: LAID}), host('h', 5, {offers: [LAID[2]]}), line('p', 6, {text: 'Ну, я пошёл'})]), {old: [], h: ['Спросить: Сторож'], p: ['']}, 'the newest word (the empty label is the portrait that opens the card of a hero) is the one to answer');
+    assert.deepEqual(await shown(() => {}, [host('old', 4, {offers: LAID}), host('h', 5, {offers: [LAID[2]]}), line('p', 6, {text: 'Ну, я пошёл'})]), {old: ['Осмотреть полки · 1 ОД', 'Осмотреть кадку Зимний сад · 1 ОД до места'], h: ['Спросить: Сторож'], p: ['']}, 'the newest word (the empty label is the portrait that opens the card of a hero) is the one to answer; the deeds stay under the words that brought them');
+    assert.deepEqual(await shown(() => {}, [host('old', 4, {offers: LAID}), host('h', 5, {offers: LAID})]).then(rows => rows.old), [], 'newer deeds take the place of the old ones');
+});
+
+test('finds that can be matched are told of: the rooms on the board, a card of their own in the room (owner, 2026-12-28)', async () => {
+    const cards = async change => { const next = state(); next.self.matches = change; const other = table({data: next}); await settle(); const at = {};
+        for (const name of ['Место', 'Улики']) { await find(other.host, node => node.tagName === 'button' && node.textContent.trim() === name).click(); await settle(); at[name] = other.host.textContent; }
+        other.handle.close(); return at; };
+    const has = await cards({rooms: ['library'], here: ['shelves']});
+    assert.match(has['Место'], /Сличить находки/); assert.match(has['Улики'], /Есть что сличить[^]*Библиотека/);
+    const none = await cards({rooms: [], here: []});
+    assert.doesNotMatch(none['Место'] + none['Улики'], /Сличить находки|Есть что сличить/);
 });
 
 test('somebody else\'s deed is not offered to this player', async () => {

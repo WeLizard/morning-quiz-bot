@@ -9,6 +9,7 @@ from domain.night_case_v2_format import compile_v2, load_v2
 from domain.night_case_state import RULE_DEFAULTS
 from domain.night_case_talk import (LEADS, VoicesError, addressed, addressee_of, asks_how_to_play, call_words, check_reply, check_voices, confesses,
     answering, buttons_of, deal_offers, diary, find_marks, forgotten, free_answers, laid_offers, hero_request, host_request, leads, news_of, offers_for, on_board, open_deeds, open_secrets, refusal_of, talk_note, told_offers, trim_request)
+from domain.night_case_tasks import matches, matches_of
 from domain.night_case_text import Renderer, chosen_looks
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -252,6 +253,40 @@ class Claims(unittest.TestCase):
     def test_a_long_line_reaches_the_talk_whole(self):
         speech = 'Слово за слово. ' * 40
         self.assertEqual(talk_note('Повар', speech), 'Повар: ' + speech.strip())
+
+
+class Matches(unittest.TestCase):
+    """Finds are put side by side by a deed of the game, and nobody knew it (the first party, 2026-12-28)."""
+
+    def party(self, board, room='main_hall', used=(), known=(), locks=()):
+        doc = party(board=board)
+        doc['players'][0]['location'] = room
+        doc['knowledge'] = [{'account_id': 'a', 'observation_id': oid} for oid in known]
+        doc['action_uses'] = [{'account_id': 'a', 'action_key': key, 'window_idx': 1} for key in used]
+        doc['public']['locks'] = [{'location': room_, 'through_window': 4} for room_ in locks]
+        return doc
+
+    def test_a_player_is_told_the_room_and_sees_the_deed_when_he_is_there(self):
+        PAIR = ('owner_letter', 'owner_hand_sample')
+        self.assertEqual(matches_of(RAW, self.party(PAIR[:1]), 'a'), {'rooms': [], 'here': []})
+        self.assertEqual(matches_of(RAW, self.party(PAIR), 'a'), {'rooms': ['library'], 'here': []})
+        self.assertEqual(matches_of(RAW, self.party(PAIR, room='library'), 'a'), {'rooms': ['library'], 'here': ['compare_c1']})
+        self.assertEqual(matches_of(RAW, self.party(PAIR[:1], known=PAIR[1:]), 'a')['rooms'], ['library'], 'one of them may be in his pocket')
+        self.assertEqual(matches_of(RAW, self.party(PAIR, used=['compare_c1']), 'a')['rooms'], [], 'done already')
+        self.assertEqual(matches_of(RAW, self.party(PAIR, locks=['library']), 'a')['rooms'], [], 'nobody is sent to a closed room')
+
+    def test_the_host_hears_the_room_and_never_what_goes_with_what(self):
+        now = lambda board: ' '.join(host(doc=self.party(board))['now'])
+        self.assertIn('Делают это в комнатах: Библиотека.', now(('owner_letter', 'owner_hand_sample')))
+        self.assertNotIn('Сличить письмо', now(('owner_letter', 'owner_hand_sample')))
+        self.assertNotIn('сличить', now(('owner_letter',)))
+        self.assertIn('Сличить находки', ' '.join(host()['how']))
+
+    def test_every_trail_is_told_of_alike(self):
+        everything = tuple(row['id'] for row in RAW['observations'])
+        found = {row['action'] for row in matches(RAW, {'public': {'observations': [], 'board': [], 'locks': []}}, set(everything))}
+        for trail in 'abcde':
+            self.assertTrue(any(name.startswith(f'compare_{trail}') for name in found), trail)
 
 
 class Diary(unittest.TestCase):
@@ -638,7 +673,8 @@ class Buttons(unittest.TestCase):
         text = 'Повар, а кому вы вчера оставили ужин?'
         self.assertEqual(self.picked(text, 'h03'), ['h03'])
         self.assertEqual(laid_offers(self.view, ['h03'], text), [{'hero': 'cook'}])
-        self.assertEqual(self.picked(text, 'h01'), [], 'the laid hero is not the one he speaks to')
+        self.assertEqual(self.picked(text, 'h01'), ['h03'], 'the laid hero is not the one he speaks to')
+        self.assertEqual(self.picked(text), ['h03'], 'heroes answer people, not the host: a question to one always has its button')
         self.assertEqual(self.picked('Повар, что скажете? Пастор вон молчит.', 'h01', 'h03'), ['h03'])
         self.assertEqual(self.picked('Расспросите повара о вчерашнем ужине.', 'h03'), ['h03'])
 
@@ -647,14 +683,15 @@ class Buttons(unittest.TestCase):
                              ('Повар ставит чашку. Сторож, а что видели вы?', 'h02'), ('Молчат все: пастор, сторож. Спросите повара.', 'h03')):
             with self.subTest(text):
                 self.assertEqual(self.picked(text, number), [number])
-        self.assertEqual(self.picked('Повар ставит чашку. Сторож, а что видели вы?', 'h03'), [], 'he is only seen, another is asked')
+        self.assertEqual(self.picked('Повар ставит чашку. Сторож, а что видели вы?', 'h03'), ['h02'], 'he is only seen, another is asked')
 
     def test_only_what_is_marked_stands(self):
         self.assertEqual(self.picked('Кто за что возьмётся?', 'o02', 'o02', 'h99', 'o07'), ['o02'])
         self.assertEqual(laid_offers(self.view, ['o02'], ''), [self.view['offers'][1]])
         self.assertEqual(self.picked('Тихо в доме.'), [])
         self.payload['offers'] = []
-        self.assertEqual(self.picked('Повар, что скажете?', 'h03'), [], 'nothing is to be offered now')
+        self.assertEqual(self.picked('Повар, что скажете?', 'o01'), ['h03'], 'no deeds now, but the question does not hang')
+        self.assertEqual(self.picked('Тихо в доме.', 'o01'), [])
 
     def test_a_hero_gone_after_the_words_is_not_replaced(self):
         laid = laid_offers(self.view, ['o01', 'h03'], '')

@@ -24,7 +24,7 @@ function playerView(value) {
     // The window in which each board record was published (screen 10 signs it «герой · игрок · окно N»).
     safe.public.board_windows = Object.fromEntries(arr(value?.public?.chronicle).filter(entry => entry?.kind === 'board' && entry.payload?.board_id)
         .map(entry => [entry.payload.board_id, entry.window_idx]));
-    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window', 'task']) : null;
+    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window', 'task', 'matches']) : null;
     // Who sat down at the running case is told what the table knew before them: the public events up to their own arrival.
     const events = arr(value?.public?.chronicle), came = safe.self ? events.findIndex(event => event?.kind === 'player_joined' && event.payload?.character_id === safe.self.character_id) : -1;
     safe.public.before = came < 0 ? null : events.slice(0, came).map(event => pick(event, ['event_id', 'kind', 'window_idx', 'payload']));
@@ -1854,13 +1854,13 @@ function open(options) {
         const rest = rows.some(row => row.quote.kind === 'act' && VERB.test(row.label)) ? 'Другие действия' : 'Что сделать здесь';
         for (const row of rows) {
             const kind = row.quote.kind, split = VERB.exec(row.label);
-            const [title, short] = kind === 'archive_request' ? ['Запросить в архиве', row.label] : kind === 'story_reply' ? ['Письмо', row.label]
+            const [title, short] = kind === 'act' && arr(view.self.matches?.here).includes(row.quote.params.action_id) ? ['Сличить находки', row.label] : kind === 'archive_request' ? ['Запросить в архиве', row.label] : kind === 'story_reply' ? ['Письмо', row.label]
                 : split ? [split[1], split[2]] : [rest, row.label];
             if (!groups.has(title)) groups.set(title, {kind, items: []});
             groups.get(title).items.push({row, full: row.label, short});
         }
         return [...groups].map(([title, {kind, items}]) => {
-            const sign = /осмотр/i.test(title) ? 'lens' : GROUP_SIGN[kind] || 'eye';
+            const sign = title === 'Сличить находки' ? 'papers' : /осмотр/i.test(title) ? 'lens' : GROUP_SIGN[kind] || 'eye';
             const rowsOf = items.map(item => item.row), shared = costLine(rowsOf);
             return card(sign, title, shared, put(el('div', 'ncase-acts'), ...items.map(item => actTile(item.row, item.short, {sign, full: item.full,
                 sub: !shared && item.row.quote.cost ? plural(Number(item.row.quote.cost), 'действие', 'действия', 'действий') : ''}))));
@@ -2022,7 +2022,11 @@ function open(options) {
         const left = kit.row(button('Опубликовать версию', () => command('claim', {text: draft.input.value})));
         left.classList?.add('ncase-left');
         const column = (...children) => put(el('div', 'nc-col'), ...children.flat().filter(Boolean));
-        return [column(card('lens', 'Доска дела', publicEntries.length ? plural(publicEntries.length, 'запись', 'записи', 'записей') : '',
+        const rooms = arr(view.self.matches?.rooms).map(placeName).filter(Boolean);
+        const match = rooms.length && view.self.status === 'active' ? card('papers', 'Есть что сличить', '',
+            p('Одна находка мало что говорит. Рядом с другой она выдаёт руку, печать или время.'),
+            p(`Сличают их ${rooms.length === 1 ? 'здесь' : 'в разных комнатах'}: ${rooms.join(', ')}. Приди туда и открой «Место»: там будет «Сличить находки». Это стоит одного действия.`)) : null;
+        return [column(match, card('lens', 'Доска дела', publicEntries.length ? plural(publicEntries.length, 'запись', 'записи', 'записей') : '',
                 el('p', 'nc-muted', 'Здесь то, что видит весь стол. Для обвинения нужны доказательства с этой доски. Слова игроков, версии и показания остаются утверждениями. Нажми на улику, чтобы прочитать её.'),
                 publicEntries.length ? tileGrid(publicEntries) : p('Доска пока пуста: столу ещё ничего не показали. Нажми на свою находку и выбери «Показать столу».')),
                 theoriesCard()),
@@ -2465,8 +2469,11 @@ function open(options) {
         return go(way, put(el('span', null, `${row.label} `), el('small', null, `${place}${price(way) && `${price(way)} до места`}`)), `Перейти: ${place}`);
     }
     function talkOffers(line) {
-        if (!arr(line.offers).length || line !== talk.lines.findLast(row => arr(row.offers).length) || proposal || view.self?.status !== 'active') return null;
-        const nodes = line.offers.map(offerButton).filter(Boolean);
+        if (!arr(line.offers).length || proposal || view.self?.status !== 'active') return null;
+        // A newer question to a hero alone does not take the deeds away: they stay under the words that brought them.
+        const newest = line === talk.lines.findLast(row => arr(row.offers).length);
+        if (!newest && line !== talk.lines.findLast(row => arr(row.offers).some(offer => offer.action_id))) return null;
+        const nodes = line.offers.filter(offer => newest || offer.action_id).map(offerButton).filter(Boolean);
         return nodes.length ? put(el('div', 'ncase-offers'), ...nodes) : null;
     }
     // The own result of a deed stands in the talk too, marked: nobody else at the table sees it.

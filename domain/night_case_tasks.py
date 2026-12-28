@@ -46,6 +46,33 @@ def open_deeds(case_doc, doc) -> list[dict[str, Any]]:
     return rows
 
 
+def matches(case_doc, doc, known) -> list[dict[str, Any]]:
+    """Finds that may be put side by side by whoever has the ``known`` ones: ``action``, its room and what may come of it.
+
+    Such a deed opens by knowing the finds and by nothing else. It is the same under every solution, true trail or false. What it
+    puts together is for the player to see in the room: elsewhere only the room is told (the players did not know the game had this)."""
+    public = doc['public']
+    shown = {row['observation_id'] for row in (*public['observations'], *public['board'])}
+    closed = {row['location'] for row in public.get('locks', ())}
+    rows = []
+    for action in case_doc['actions']:
+        gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
+        needs = action['available_when']
+        if (action['kind'] == 'interact' and needs and not action.get('personal_step') and all(row['kind'] == 'knows' and row['observation'] in known for row in needs)
+                and gives and not gives & shown and action['location'] not in closed):
+            rows.append({'action': action['id'], 'location': action['location'], 'gives': gives})
+    return rows
+
+
+def matches_of(case_doc, doc, account_id: str) -> dict[str, list[str]]:
+    """For one player's screen: ``rooms`` where there is something to match and the deeds of the room he is in (``here``)."""
+    player = next(row for row in doc['players'] if row['account_id'] == account_id)
+    known = set(on_board(doc)) | {row['observation_id'] for row in doc['knowledge'] if row['account_id'] == account_id}
+    done = {row['action_key'] for row in doc['action_uses'] if row['account_id'] == account_id}
+    rows = [row for row in matches(case_doc, doc, known) if row['action'] not in done and not row['gives'] <= known]
+    return {'rooms': sorted({row['location'] for row in rows}), 'here': [row['action'] for row in rows if row['location'] == player['location']]}
+
+
 def shuffled(rows, seed: str, key) -> list:
     return sorted(rows, key=lambda row: hashlib.sha256(f'{seed}:{key(row)}'.encode()).hexdigest())
 

@@ -404,7 +404,8 @@ def _said_of_it(clause: str, trait: str, how) -> bool:
 # Said for the hero of a player who is away. Nothing of what only that player may tell is in the request: what the model has not
 # been told it cannot let out. It also must not decide anything for a person.
 _STANDS_IN = 'Сегодня ты больше слушаешь, чем говоришь: рассуждаешь о том, что лежит на столе, но сам ничего не обещаешь, никого не обвиняешь и ни с кем не договариваешься.'
-_OWN_MATTER = 'Где был той ночью, что видел сам, что нашёл и что скрываешь. Говоришь, что об этом расскажешь сам и позже, и переводишь разговор на то, что уже лежит на столе.'
+_OWN_MATTER = ('Всё о тебе самом: где был той ночью, что видел, что нашёл, что скрываешь, делал ли то, в чём тебя подозревают, и твоё ли то, что лежит на столе. '
+               'Ничего из этого не подтверждаешь и не отрицаешь, даже шуткой: ни «это я», ни «это не я». Говоришь, что расскажешь об этом сам и позже, и переводишь разговор на другое.')
 
 
 def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tasks=None, stands_in=False) -> dict[str, Any]:

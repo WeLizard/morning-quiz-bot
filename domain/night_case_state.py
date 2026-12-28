@@ -171,6 +171,9 @@ def _unique(rows, fields, label):
         seen.add(key)
 
 
+# Walking costs nothing in any party, those already sealed too (owner, 2026-12-28): a third of the first party's actions went on
+# corridors. ``move_cost`` below stays only because the rules of a party are sealed with their hash.
+WALK_COST = 0
 # afk_depart_windows 0: a seat is never taken away for missed windows. The hero drops out of sight and comes back with
 # the player on any day before the end; only «Покинуть дело» gives the hero up (owner decision В19, 2026-12-23).
 RULE_DEFAULTS = {

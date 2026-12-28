@@ -290,9 +290,9 @@ function open(options) {
         const task = view.self.task, here = offerButton(task);
         if (here) return here;
         const path = pathTo(task.location), first = path?.length > 1 && choiceList().find(row => row.quote.kind === 'move' && row.quote.params.location === path[0]);
-        if (!first || (Number(first.quote.cost) || 0) * path.length >= (Number(view.self.ap) || 0)) return null;
+        if (!first || (Number(first.quote.cost) || 0) * path.length >= (Number(view.self.ap) || 0)) return null;   // walking may be free: something must be left for the deed
         const place = placeName(path[0]);
-        return kit.button(put(el('span', null, `Идти: ${place} `), el('small', null, `по пути: ${placeName(task.location)} · ${costLine([first])}`)),
+        return kit.button(put(el('span', null, `Идти: ${place} `), el('small', null, ['по пути: ' + placeName(task.location), costLine([first])].filter(Boolean).join(' · '))),
             () => Promise.resolve(selectAction(first, `Перейти: ${place}`)).catch(fail), {kind: 'secondary', compact: true, disabled: busy()});
     }
     const taskWords = () => { const task = view.self.task; return [el('p', 'ncase-tale', task.text), p(`Где: ${task.place}. Весь стол сейчас выясняет: «${task.question}»`)]; };
@@ -538,7 +538,8 @@ function open(options) {
             if (value?.kind !== 'proposal') return;
             proposal = {...value.proposal, label, kind: row.quote.kind,
                 talk: row.quote.kind === 'talk' ? {npc: row.npc_character_id, question: row.label} : null};
-            if (instant.has(row.quote.kind)) return await confirmProposal();
+            // A free walk needs no second tap: one can walk back.
+            if (instant.has(row.quote.kind) || row.quote.kind === 'move' && !Number(row.quote.cost)) return await confirmProposal();
         } finally { if (!proposal?.sending) sending = ''; }
         render();
     }
@@ -1010,7 +1011,7 @@ function open(options) {
         const step = (slot, title, body) => put(el('li'), Object.assign(el('img'), {src: kit.sceneUrl?.({slot, time: slot === 'night' ? 'night' : 'day', shell: 'table'}) || '', alt: ''}),
             put(el('div'), el('strong', null, title), el('span', null, body)));
         const how = kit.panel({icon: 'story', title: 'Как идёт дело'}, put(el('ol', 'ncase-how'),
-            step('day', 'Ходи по местам дела', 'Утром и вечером открывается окно. Переход и осмотр тратят его действия.'),
+            step('day', 'Ходи по местам дела', 'Утром и вечером открывается окно. Осмотры и расспросы тратят его действия, ходить можно бесплатно.'),
             step('night', 'Находи улики', 'Находки видишь только ты, пока не выложишь их на доску дела.'),
             step('vote', 'Докажи на слушании', 'В конце недели каждый называет виновного и прикладывает улики.')));
         const zone = zoneControl(arr(item.timezones));
@@ -1161,7 +1162,7 @@ function open(options) {
         catch { return ''; }
     }
     // What missed windows cost (domain/night_case_state.py RULE_DEFAULTS: afk_fog_windows 2, afk_depart_windows 0 — never).
-    const ABSENCE_RULE = 'Заглядывай в дело хотя бы раз в сутки. Пропустишь два окна подряд — твой герой пропадёт из виду, пока ты не вернёшься. Вернуться можно в любой день до развязки.';
+    const ABSENCE_RULE = 'Заглядывай в дело хотя бы раз в сутки. Пропустишь два окна подряд — твой герой уйдёт в тень: на вопросы за него ответит ИИ, но действовать и голосовать он не будет. Вернуться можно в любой день до развязки.';
     function windowsCard(data) {
         const slots = arr(data.windows?.slots), count = Number(data.windows?.count) || 14, zone = text(data.timezone) || 'UTC', offset = zoneOffset(zone);
         const when = slots.length === 2 ? `Утро в ${slots[0]}, вечер в ${slots[1]}` : slots.length ? `Окна открываются в ${slots.join(', ')}` : 'Окна открываются утром и вечером';
@@ -1457,7 +1458,7 @@ function open(options) {
         const step = (lead, words) => put(el('li'), el('b', null, lead), ` ${words}`);
         return card('story', 'Что делать', '', put(el('ol', 'ncase-next'),
             view.self?.task ? step('Начни с задания.', 'В каждом окне у тебя своё: что проверить и где. Другие его не видят.') : null,
-            step('Ищи.', 'На вкладке «Место» переходи из комнаты в комнату, осматривай вещи, расспрашивай людей. На одно окно у тебя три действия.'),
+            step('Ищи.', 'На вкладке «Место» переходи из комнаты в комнату, осматривай вещи, расспрашивай людей. На одно окно у тебя три действия, а ходить можно сколько угодно.'),
             step('Говори.', hosted() ? 'В «Гостиной» сидят все игроки, ведущий и герои дома. Спрашивай и спорь сколько хочешь: действий это не тратит.' : 'В «Гостиной» собираются все игроки. Спрашивай, спорь, договаривайся.'),
             step('Показывай.', 'Находку видишь только ты, пока не нажмёшь «Показать столу». Это бесплатно, даже если действия кончились.'),
             step('Не спеши.', `Окна открываются утром и вечером, заходи, когда удобно. Через неделю стол ответит на вопрос: «${finalAsk()[0]}»`)));
@@ -1764,6 +1765,7 @@ function open(options) {
                     p(`Действия этого окна потрачены, а переход тоже стоит действия. Поэтому до следующего окна ты остаёшься здесь: ${opensAt() ? `оно откроется ${opensAt()}` : 'дождись его'}, и можно будет идти дальше.`),
                     p('Сейчас можно бесплатно говорить за столом и показывать находки.'),
                     kit.row(...[hosted() ? button('В «Гостиную»', () => showTab('feed')) : null, button('К находкам', () => showTab('board'))].filter(Boolean)))
+                : spent() ? card('hourglass', 'Действия кончились', '', p(`Осмотры и расспросы продолжатся в следующем окне${opensAt() ? `, ${opensAt()}` : ''}. Ходить по дому, говорить за столом и показывать находки можно и сейчас.`))
                 : card('lens', 'Действия', '', p(moves.length ? 'Здесь больше нечего осмотреть. Можно перейти в другое место.' : 'Здесь пока нет доступных действий. Дождись следующего окна.')),
             go,
             ...(free ? freeIntent(free) : [])];
@@ -1893,7 +1895,7 @@ function open(options) {
         if (own.finished_window) return panel(said('Ты завершил окно', 'Ты завершила окно'),
             p('Ждём остальных. Новое окно откроется, когда все завершат своё или выйдет время.'), ...keptNote(true),
             tab !== 'place' ? null : actingAgain() ? p('Действия снова открыты: первое же из них вернёт тебя в окно.')
-                : put(el('div'), p('Действия и переходы закрыты до следующего окна.'),
+                : put(el('div'), p('Действия закрыты до следующего окна.'),
                     kit.stack(button('Ещё действовать', () => { reopened = windowKey(); render(); }))));
         const finish = choiceList().find(row => row.quote.kind === 'finish_window');
         return finish ? card('hourglass', 'Окно', '', p(`${said('Сделал', 'Сделала')} всё, что ${said('хотел', 'хотела')}? Заверши окно: когда завершат все, следующее откроется раньше. Это не выход из игры: говорить за столом можно и дальше.`), ...keptNote(), kit.stack(actionButton(finish))) : null;
@@ -2434,7 +2436,7 @@ function open(options) {
     function talkLine(line) {
         const host = line.voice === HOST_VOICE, char = line.character_id, seat = arr(view.public.players).find(row => row.character_id === char);
         const who = put(el('span', 'ncase-who'), el('span', 'nm', host ? 'Ведущий' : heroTitle(char)),
-            line.mine ? el('span', 'ncase-tag me', 'ты') : line.voice !== 'player' ? el('span', 'ncase-tag game', host ? 'ИИ' : 'ведёт игра') : seat ? el('span', 'ncase-tag', seatName(seat)) : null,
+            line.mine ? el('span', 'ncase-tag me', 'ты') : line.voice !== 'player' ? el('span', 'ncase-tag game', host ? 'ИИ' : seat ? `${seatName(seat)} · временно ИИ` : 'ведёт игра') : seat ? el('span', 'ncase-tag', seatName(seat)) : null,
             line.voice === 'player' && line.to && line.to !== EVERYONE ? el('span', toMe(line) ? 'ncase-tag me' : 'nc-muted', `→ ${toMe(line) ? 'тебе' : voiceName(line.to, 'dat')}`) : null);
         const at = talk.lines.indexOf(line), asked = lineOf(line.reply_to);
         // An answer names its question only when other lines stand between them.
@@ -2530,8 +2532,8 @@ function open(options) {
     function whoSheet() {
         const byName = chars => [...chars].sort((a, b) => heroTitle(a).localeCompare(heroTitle(b), 'ru'));
         const tiles = chars => put(el('div', 'ncase-acts'), ...byName(chars).map(char => {
-            const seat = living(char) && arr(view.public.players).find(row => row.character_id === char);
-            const sub = seat ? [seatName(seat), seenText(char)].filter(Boolean).join(' · ') : text(lookOf(char)?.name);
+            const seat = arr(view.public.players).find(row => row.character_id === char);
+            const sub = seat ? [seatName(seat), living(char) ? seenText(char) : 'временно ИИ'].filter(Boolean).join(' · ') : text(lookOf(char)?.name);
             const tile = put(el('button', 'ncase-act'), face(char, 'face'), put(el('span'), el('span', 'nm', heroTitle(char)), sub ? el('span', 'sub', sub) : null));
             tile.type = 'button'; tile.setAttribute('aria-pressed', talkTo === char ? 'true' : 'false');
             tile.addEventListener('click', () => { channel = 'square'; talkTo = char; talkNote = ''; closeSheet(); });
@@ -2674,7 +2676,7 @@ function open(options) {
         case 'observation_granted': return `Находка: «${observationTitle(payload.observation_id) || 'запись'}».`;
         case 'archive_requested': return `Архивный запрос отправлен. Ответ — в окне ${payload.due_window}.`;
         case 'hearing': return payload.stage === 'opened' ? `Открыто слушание: обвиняют ${as(payload.suspect, 'acc')}.` : `Слушание закрыто${payload.resolution === 'cancelled' ? ' без решения' : ''}: обвиняли ${as(payload.suspect, 'acc')}.`;
-        case 'status': return {ghost: `${player(payload.character_id)} теперь наблюдает за делом.`, fog: `${player(payload.character_id)} пропадает из виду.`, removed: `${player(payload.character_id)} покидает дело.`, active: `${player(payload.character_id)} снова за столом.`}[payload.status] || 'Состав стола изменился.';
+        case 'status': return {ghost: `${player(payload.character_id)} теперь наблюдает за делом.`, fog: `${player(payload.character_id)} уходит в тень. Пока игрока нет, на вопросы за героя отвечает ИИ.`, removed: `${player(payload.character_id)} покидает дело.`, active: `${player(payload.character_id)} снова за столом.`}[payload.status] || 'Состав стола изменился.';
         case 'player_joined': return `За столом новый игрок: ${player(payload.character_id)}.`;
         case 'npc_revealed': return 'Хозяин найден.';
         case 'world_changed': return 'Обстановка в усадьбе изменилась.';

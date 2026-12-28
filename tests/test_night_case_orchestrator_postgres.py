@@ -182,7 +182,7 @@ class NightCaseOrchestratorPostgresTests(unittest.IsolatedAsyncioTestCase):
             confirmed=await self.service(session).confirm_intent(account_id=self.owner,game_id=game,proposal_id=proposal['proposal']['proposal_id'])
             self.assertTrue(confirmed['receipt']['accepted'])
             after=next(p for p in (await session.get(NightGameSealed,game)).kernel['players'] if p['account_id']==str(self.owner))['ap']
-            self.assertEqual(after,before-1)
+            self.assertEqual(after,before)   # a walk, and walking is free
         self.now+=timedelta(seconds=120)
         self.assertEqual(await orchestrator.prepare_intent(account_id=self.owner,game_id=game,request_id=request,text='look'),proposal)
 

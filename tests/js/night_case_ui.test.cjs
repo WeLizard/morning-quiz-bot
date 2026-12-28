@@ -564,7 +564,7 @@ test('screen 7, findings 4, 5 and 7: a finished window closes the place, the fin
     assert.doesNotMatch(fixture.host.textContent, /Стол пока не знает/, 'nothing is offered to show: no reminder');
     assert.doesNotMatch(fixture.host.textContent, /Старая находка/, 'an earlier window\'s find is in «Улики», not on the place');
     assert.equal(button(fixture.host, 'Осмотреть стол'), undefined, 'a finished window offers no action tiles');
-    assert.match(fixture.host.textContent, /Действия и переходы закрыты до следующего окна/);
+    assert.match(fixture.host.textContent, /Действия закрыты до следующего окна/);
     await button(fixture.host, 'Ещё действовать').click(); await settle();
     assert.ok(find(fixture.host, node => node.tagName === 'button' && node.textContent.includes('Осмотреть стол')), 'reopened on request');
     fixture.handle.close();

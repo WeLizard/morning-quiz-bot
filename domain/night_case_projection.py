@@ -9,7 +9,7 @@ from datetime import datetime
 from .night_case_narrative import LegalAction
 from .night_case_delivery import dialogue_topic, say_audience, sent_count
 from .night_case_personal import story_index, story_predicate, completed_steps, open_offers, original_state, step_visible, work_progress
-from .night_case_state import KernelState, PlayerActor, _case_doc, canonical_hash, parse_command
+from .night_case_state import WALK_COST, KernelState, PlayerActor, _case_doc, canonical_hash, parse_command
 from .night_case_text import Renderer, premise, public_look
 from .night_case_time import _parse, _utc
 
@@ -209,7 +209,7 @@ def _eligibility(case_doc, doc, actor, kind, params, now_utc):
         source = next(l for l in case_doc["locations"] if l["id"] == player["location"])
         target = params["location"]
         ok = target in _connections(case_doc, doc, player["location"]) and target not in {l["location"] for l in doc["public"]["locks"]}
-        if ok and player["ap"] >= 1: return "accepted", player, None
+        if ok and player["ap"] >= WALK_COST: return "accepted", player, None
     elif kind == "act":
         action = next((a for a in case_doc["actions"] if a["id"] == params["action_id"]), None)
         if action is not None:
@@ -353,7 +353,7 @@ def _quote_from_documents(rules, doc, case_doc, actor, intent, *, now_utc):
     if kind in {"claim", "say", "testimony_ask"}: target = kind + ":" + canonical_hash(params)[0:24]
     if target is None: target = "abstain"
     selection = canonical_hash({"kind": kind, "params": params})[:24]
-    cost = rules.move_cost if kind == "move" else rules.act_cost if kind in {"act", "archive_request", "testimony_ask"} else rules.talk_cost if kind == "talk" else 0
+    cost = WALK_COST if kind == "move" else rules.act_cost if kind in {"act", "archive_request", "testimony_ask"} else rules.talk_cost if kind == "talk" else 0
     if kind == "say": cost = 1 if params["channel"] == "whisper" else 0
     resource_id = "case:" + canonical_hash({"game": doc["game_id"], "actor": actor.account_id, "kind": kind})[:32]
     return LegalAction(selection, kind, str(target), cost, resource_id, params, _revision(doc, player, kind, params, case_doc))

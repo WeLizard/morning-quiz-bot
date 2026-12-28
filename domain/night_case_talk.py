@@ -223,8 +223,32 @@ def _story(case_doc, renderer):
     return ' '.join(premise(case_doc, renderer).values())
 
 
+def _with_name(look) -> str:
+    return f"{look['title']} ({look['name']})" if look.get('name') else look['title']
+
+
 def household(renderer) -> list[str]:
-    return [f"{look['title']} ({look['name']})" if look.get('name') else look['title'] for look in renderer.looks.values()]
+    return [_with_name(look) for look in renderer.looks.values()]
+
+
+_LAYS = re.compile(r'\b(?:по|вы)ложил\w*|\bпоказал\w*|\bклад[её]т\w*|\bвыкладывает\w*|\bпоказывает\w*', re.I)
+
+
+def _wrong_owner(payload: dict[str, Any], text: str) -> bool:
+    """The host gives the find just laid to somebody else: «Кирилл, вы положили на стол долг племянника», and it was the detective
+    who laid it. Looked for where the reply first says that it was laid; who is only spoken of is not in the nominative there."""
+    news = re.match(r'Показывает столу: (.+?)\. ', payload.get('news') or '')
+    said = next((part for part in re.split(r'(?<=[.!?…])\s+|\n', text) if _LAYS.search(part)), None)
+    if news is None or said is None:
+        return False
+    called: dict[str, set[str]] = {}
+    for hero in payload['household']:
+        title, _, name = hero.rstrip(')').partition(' (')
+        noun = next((word for word in _WORD.findall(title) if not re.search(r'(?:ый|ий|ой|ая|яя)$', word)), title)
+        for word in {noun, *noun.split('-'), *_WORD.findall(name)[:1]}:   # «Племянник-игрок» is called «племянник» too
+            called.setdefault(_fold(word), set()).add(hero)
+    named = [called[_fold(word)] for word in _WORD.findall(said[:_LAYS.search(said).start()]) if _fold(word) in called]
+    return bool(named) and not any(news.group(1) in heroes for heroes in named)
 
 
 def talk_note(who: str, text: str, to: str | None = None, about: str | None = None) -> str:
@@ -269,7 +293,7 @@ def news_of(case_doc, doc, renderer, oid) -> str | None:
     """The find just laid before everybody and who laid it: told only of the find, the host gave it to whoever it speaks of."""
     note = next(iter(board_notes(case_doc, doc, renderer, (oid,))), None) if oid in on_board(doc) else None
     row = next((row for row in reversed(board_in_order(doc)) if row['observation_id'] == oid), None)
-    who = row and next((renderer.looks[p['character_id']]['title'] for p in doc['players'] if p['account_id'] == row.get('owner_account_id')), None)
+    who = row and next((_with_name(renderer.looks[p['character_id']]) for p in doc['players'] if p['account_id'] == row.get('owner_account_id')), None)
     return note and (f'Показывает столу: {who}. {note}' if who else note)
 
 
@@ -377,14 +401,22 @@ def _said_of_it(clause: str, trait: str, how) -> bool:
     return bool(how or re.search(r'машинопис|печатн', clause, re.I)) if trait == 'машинопись' else True
 
 
-def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tasks=None) -> dict[str, Any]:
+# Said for the hero of a player who is away. Nothing of what only that player may tell is in the request: what the model has not
+# been told it cannot let out. It also must not decide anything for a person.
+_STANDS_IN = 'Сегодня ты больше слушаешь, чем говоришь: рассуждаешь о том, что лежит на столе, но сам ничего не обещаешь, никого не обвиняешь и ни с кем не договариваешься.'
+_OWN_MATTER = 'Где был той ночью, что видел сам, что нашёл и что скрываешь. Говоришь, что об этом расскажешь сам и позже, и переводишь разговор на то, что уже лежит на столе.'
+
+
+def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tasks=None, stands_in=False) -> dict[str, Any]:
     """Everything a model learns to speak for one hero. Nothing closed is here: see ``open_secrets``.
 
-    ``shown`` — the id of the find held out to him, see ``shown_find``."""
+    ``shown`` — the id of the find held out to him, see ``shown_find``. ``stands_in`` — he is the hero of a player who is away."""
     renderer = Renderer(case_doc, doc)
     look = renderer.looks[hero['character']]
     kept, told = open_secrets(hero, doc['sealed']['variant_id'], on_board(doc))
-    knows = [('k', f'{_short(label, 90)} — {renderer.text(text)}') for label, text in
+    if stands_in:
+        kept, told = [], []
+    knows = [] if stands_in else [('k', f'{_short(label, 90)} — {renderer.text(text)}') for label, text in
              free_answers(case_doc, hero, doc['sealed']['variant_id'])]
     # 'x': the hero admits holding the master, so the confession guard of check_reply lets the words through.
     knows += [('x' if row['confesses'] else 'k', f"Раньше ты это скрывал{'а' if look['gender'] == 'f' else ''}, теперь признаёшь "
@@ -395,13 +427,13 @@ def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tas
         'you': {'name': f"{look['title']}, {look.get('name') or ''}{age}".replace(' ,', ','),
                 'sex': 'женщина' if look['gender'] == 'f' else 'мужчина',
                 'looks_and_speech': renderer.text(look['bio']['text']), 'manner': renderer.text(hero['manner']),
-                'wants': renderer.text(hero['wants']), 'life': renderer.text(hero['life'][look['id']]),
+                'wants': _STANDS_IN if stands_in else renderer.text(hero['wants']), 'life': renderer.text(hero['life'][look['id']]),
                 'people': [f"{renderer.looks[cid]['title']} ({renderer.looks[cid].get('name') or 'без имени'}): {renderer.text(text)}"
                            for cid, text in hero['ties']]},
         'story': _story(case_doc, renderer), 'diary': diary(case_doc, doc, renderer, tasks),
         'household': household(renderer),
         'you_know': [{'id': f'{mark}{i:02d}', 'text': text} for i, (mark, text) in enumerate(knows, 1)],
-        'you_keep': [renderer.text(f"{row['topic']}. {row['cover']}") for row in kept],
+        'you_keep': [renderer.text(f"{row['topic']}. {row['cover']}") for row in kept] or ([_OWN_MATTER] if stands_in else []),
         'board': board_notes(case_doc, doc, renderer, numbered=True, hero=hero['character']),
         'shown': shown_find(case_doc, doc, renderer, shown, talk, hero['character']), 'talk': talk, 'line': line,
     }
@@ -416,8 +448,8 @@ def how_to_play(case_doc: dict[str, Any], rules: dict[str, Any], *, tasks: bool 
     ask = _FINAL_ASK.get(case_doc['meta'].get('crime_type'), 'кто виновен')
     return [
         f'Всё идёт к одному вопросу: {ask}. В конце стол ответит на него голосованием.',
-        f"Игра идёт окнами: новое открывается утром и вечером. В каждом у человека дел: {rules['ap_per_window']}. Дело — это перейти в другую комнату, "
-        'осмотреть вещь или расспросить героя. Делают их на вкладке «Место».',
+        f"Игра идёт окнами: новое открывается утром и вечером. В каждом у человека дел: {rules['ap_per_window']}. Дело — это "
+        'осмотреть вещь, сличить находки или расспросить героя. Ходить по дому можно сколько угодно, дел это не тратит. Всё это на вкладке «Место».',
         *(['В каждом окне у стола один общий вопрос, а у каждого человека своё задание к нему. Задание видит только он сам: '
            'в личных сообщениях от бота и здесь, над полем для слов. Чужих заданий ты не знаешь.'] if tasks else []),
         'Находку видит только тот, кто нашёл. Остальные узнают о ней, когда он покажет её столу: вкладка «Улики», кнопка «Показать столу». '
@@ -683,7 +715,7 @@ def refusal_of(payload: dict[str, Any], answer: Any) -> str | None:
     """Why an answer cannot be shown, or None. The word goes to the log: it names the rule, never what was said.
 
     Refused: a foreign shape, markup, letters of another language, talk about the machine, a confession nobody gave
-    the hero, a mark of another find given to the one shown, a number or a name that is not in the request (a player would
+    the hero, a mark of another find given to the one shown, a find given to one who has not laid it, a number or a name that is not in the request (a player would
     take such a detail for a clue), and a long line said word for word before."""
     host = payload['kind'] != 'hero_reply'
     fields = {'request_token', 'kind', 'text', 'used'} | ({'wants_action', 'buttons'} if host else set())
@@ -705,6 +737,8 @@ def refusal_of(payload: dict[str, Any], answer: Any) -> str | None:
         return 'repeat'
     if _speaks_of_machine(payload, text):
         return 'machine'
+    if host and _wrong_owner(payload, text):
+        return 'owner'
     if not host and not admitted and confesses(text):
         return 'confession'
     if not host and _borrowed(payload, text):

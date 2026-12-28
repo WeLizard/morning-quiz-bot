@@ -145,10 +145,16 @@ def talk_system(payload) -> str:
 
 
 def _voices_here(voices, case, doc) -> list[dict]:
-    """Heroes with a voice that the game itself runs in this party and that the table can see."""
+    """Heroes with a voice that the game speaks for in this party and that the table can see: its own ones and those of the players who
+    have been away for long (``absent``), until they come back."""
     playing, content = {row['character_id'] for row in doc['players']}, case.readonly()
     present = {row['character_id'] for row in doc['npcs'] if row['status'] == 'active' and npc_visible(content, doc, row)}
-    return [hero for hero in voices['heroes'] if hero['character'] in present - playing]
+    return [hero for hero in voices['heroes'] if hero['character'] in present - playing | set(absent(doc))]
+
+
+def absent(doc) -> dict[str, str]:
+    """Heroes whose players are out of sight: character → account. The first visit takes a hero back (owner, 2026-12-28)."""
+    return {row['character_id']: row['account_id'] for row in doc['players'] if row['status'] == 'fog'}
 
 
 def _people(doc, mine) -> dict[str, str]:
@@ -224,7 +230,8 @@ async def build_request(session, *, case, rules, doc, job) -> dict:
         hero = next((row for row in _voices_here(voices, case, doc) if row['character'] == line.character_id), None)
         if hero is None or said is None:
             raise ValueError('talk_source_closed')
-        payload = hero_request(token=token, case_doc=case_doc, doc=doc, hero=hero, line=said, talk=talk, shown=asked.shown_observation, tasks=voices.get('tasks'))
+        payload = hero_request(token=token, case_doc=case_doc, doc=doc, hero=hero, line=said, talk=talk, shown=asked.shown_observation, tasks=voices.get('tasks'),
+                               stands_in=line.character_id in absent(doc))
     else:
         clue = job.frozen_view.get('clue')
         news = news_of(case_doc, doc, Renderer(case_doc, doc), clue)
@@ -290,8 +297,8 @@ class NightCaseTalk:
         clock = doc['clock']
         if clock['phase'] not in PHASES or now >= _parse(clock['closes_at']):
             raise NightCaseError('window_closed')
-        heroes = [hero['character'] for hero in _voices_here(voices, case, doc)]
-        people = _people(doc, {str(account.id), *map(str, aliases)})
+        heroes = [hero['character'] for hero in _voices_here(voices, case, doc) if hero['character'] != me['character_id']]
+        people = {who: seat for who, seat in _people(doc, {str(account.id), *map(str, aliases)}).items() if who not in heroes}
         if to is None:
             looks = chosen_looks(case.document(), doc)
             # A living player is called only by a plain address: «Доктор велел пить чай» must not send anybody a message.
@@ -310,8 +317,9 @@ class NightCaseTalk:
             fingerprint=fingerprint, shown_observation=shown, created_at=now)
         self.session.add(line)
         await self.session.flush()
-        if to in people:   # a person answers for himself: no model speaks for him, the bot only calls him
-            await enqueue_called(self.session, game=locked.game, case_doc=case.document(), rules_doc=rules.document(), account=people[to],
+        called = people.get(to) or (absent(doc).get(to) if to in heroes else None)
+        if called:   # a person answers for himself, the bot only calls him; one who is away is called too, though the game answers for his hero
+            await enqueue_called(self.session, game=locked.game, case_doc=case.document(), rules_doc=rules.document(), account=called,
                                  by=chosen_looks(case.document(), doc)[me['character_id']]['title'], now=now)
         lost = to in {EVERYONE, HOST} and asks_how_to_play(text)
         voice = HOST if lost else EVERYONE if to in people else to
@@ -520,7 +528,8 @@ class NightCaseTalk:
         older, rows = len(rows) > SHOWN, rows[:SHOWN]
         titles = {row['id']: row.get('title') for row in case.document()['observations']}
         lines = [self._line(row, rendering, job, aliases, titles, now) for row, rendering, job in reversed(rows)]
-        heroes = [hero['character'] for hero in _voices_here(voices, case, doc)]
+        own = {row['character_id'] for row in doc['players'] if row['account_id'] in {str(alias) for alias in aliases}}
+        heroes = [hero['character'] for hero in _voices_here(voices, case, doc) if hero['character'] not in own]
         # The deeds stand under the newest of the host's words that brought some, while its window is open.
         # A player who has named a deed gets that very deed: the answer to it lays no others, the ones before it stay.
         looks = chosen_looks(case.document(), doc)
@@ -540,7 +549,7 @@ class NightCaseTalk:
             known = {row['observation_id'] for row in doc['knowledge'] if row['account_id'] in mine}
             line['offers'] = offers_for(case.document(), doc, offers, known=known, heroes=heroes)
         phase_open = doc['clock']['phase'] in PHASES and locked.sealed.lifecycle == 'running'
-        people = list(_people(doc, {str(alias) for alias in aliases}))
+        people = [who for who in _people(doc, {str(alias) for alias in aliases}) if who not in heroes]
         page = {'enabled': True, 'changed': True, 'voices': heroes, 'people': people, 'can_write': phase_open and seat in {'active', 'fog'}, 'lines': lines, 'older': older}
         page['rev'] = hashlib.sha256(json.dumps([page['can_write'], heroes, people, [(line['id'], line['state'], line['offers']) for line in lines]]).encode()).hexdigest()[:16]
         return page

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from .night_case_projection import _eligibility, _predicates, _module, _flag, npc_visible
 from .night_case_delivery import make_message, dialogue_topic, resolve_dialogue
 from .night_case_personal import story_index, story_predicate, completed_steps, open_offers, original_state, work_progress, record_story, publication
-from .night_case_state import Clock, KernelState, PlayerActor, SystemActor, canonical_hash, event_id_for, parse_command, engine_build_for
+from .night_case_state import WALK_COST, Clock, KernelState, PlayerActor, SystemActor, canonical_hash, event_id_for, parse_command, engine_build_for
 from .night_case_time import _parse, _stamp, _utc, after_quiet, extend_deadline, next_slot, resume_deadline
 from .night_case_text import chosen_looks, pick_looks
 
@@ -709,7 +709,7 @@ def _apply_player(doc, c, rules, batch, player, kind, params, target, command_id
             messages.append(message)
         elif kind == "move":
             player["location"] = params["location"]
-            player["ap"] -= rules.move_cost
+            player["ap"] -= WALK_COST
         elif kind == "act" and "personal_step" in target:
             player["ap"] -= rules.act_cost
             doc["action_uses"].append({"account_id": account, "action_key": target["id"], "window_idx": idx})
@@ -801,7 +801,7 @@ def _apply_player(doc, c, rules, batch, player, kind, params, target, command_id
             _event(doc, batch, "ghost_sign", {"sign_id": target["id"], "character_id": target["character"], "location": target["location"], "body": copy.deepcopy(target["body"])})
         elif kind == "forfeit": _depart(doc, c, batch, player)
         else: raise ValueError("unsupported player command")
-    if kind not in {"seen", "finish_window"} and player["status"] != "departed": player["finished_window"] = False
+    if kind not in {"seen", "finish_window", "move"} and player["status"] != "departed": player["finished_window"] = False
     player["actor_seq"] += 1
     if modular:
         _settle(doc, c, batch)

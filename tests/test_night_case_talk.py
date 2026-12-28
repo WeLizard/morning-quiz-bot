@@ -289,6 +289,21 @@ class Matches(unittest.TestCase):
             self.assertTrue(any(name.startswith(f'compare_{trail}') for name in found), trail)
 
 
+class StandsIn(unittest.TestCase):
+    """The game answers for the hero of a player who is away and knows nothing only that player may tell (owner, 2026-12-28)."""
+
+    def test_nothing_private_is_in_the_request(self):
+        for variant in (row['id'] for row in RAW['variants']):
+            doc = party(board=[row['id'] for row in RAW['observations']]); doc['sealed'] = {**doc['sealed'], 'variant_id': variant}
+            for hero in VOICES['heroes']:
+                request = lambda stands_in: hero_request(token='t', case_doc=RAW, doc=doc, hero=hero, line={'who': 'Повар', 'sex': 'мужчина', 'text': 'Где ты был?'}, talk=[], stands_in=stands_in)
+                away, npc = request(True), request(False)
+                self.assertEqual((away['you_know'], len(away['you_keep'])), ([], 1))
+                private = [row['text'] for row in npc['you_know']] + npc['you_keep'] + [npc['you']['wants']]
+                said = json.dumps(away, ensure_ascii=False)
+                self.assertEqual([text for text in private if json.dumps(text, ensure_ascii=False)[1:-1] in said], [], hero['character'])
+
+
 class Taken(unittest.TestCase):
     """One book cannot be taken by two people (two players of the first party, 2026-12-28)."""
     BOOK = 'inspect_passage_plan'
@@ -355,9 +370,20 @@ class Diary(unittest.TestCase):
 
     def test_the_news_name_who_laid_the_find(self):
         doc = self.party()
-        self.assertRegex(news_of(RAW, doc, Renderer(RAW, doc), 'meal_order'), r'^Показывает столу: Адвокат\. Лишний прибор: ')
+        self.assertRegex(news_of(RAW, doc, Renderer(RAW, doc), 'meal_order'), r'^Показывает столу: Адвокат \([^)]+\)\. Лишний прибор: ')
         self.assertFalse(news_of(RAW, doc, Renderer(RAW, doc), 'anonymous_invitation').startswith('Показывает'), 'the one who laid it has left')
         self.assertIsNone(news_of(RAW, doc, Renderer(RAW, doc), 'draft_copy'))
+
+    def test_a_find_is_not_given_to_the_one_it_speaks_of(self):
+        """The detective laid the debt of the nephew, and the host thanked the nephew (the first party, 2026-12-28)."""
+        payload = {**host(), 'news': 'Показывает столу: Следователь из города (Арво Линд). Долг племянника: Проиграл чужие деньги.',
+                   'household': ['Следователь из города (Арво Линд)', 'Племянник-игрок (Кирилл Орд)', 'Домашний врач (Пётр Кац)', 'Адвокат']}
+        wrong = lambda text: refusal_of(payload, answer(payload, text, wants_action=False)) == 'owner'
+        for text in ('Кирилл, вы положили на стол долг племянника.', 'Тихо. Домашний врач кладёт на стол бумагу.', 'Племянник показывает столу свой долг.'):
+            self.assertTrue(wrong(text), text)
+        for text in ('Арво, вы положили на стол долг племянника. Спросите Кирилла, где он искал кассу.', 'Следователь кладёт на стол долг племянника.',
+                     'Кирилл, Арво положил на стол ваш долг.', 'Долг племянника лёг на стол. Кирилл, что скажете?', 'На стол положили долг. Кирилл побледнел.'):
+            self.assertFalse(wrong(text), text)
 
     def test_the_board_goes_in_the_order_it_was_filled(self):
         self.assertEqual(on_board(self.party()), ('anonymous_invitation', 'meal_order'))

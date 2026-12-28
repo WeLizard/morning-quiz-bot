@@ -118,6 +118,26 @@ class NightApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((row.revision,row.updated_at),old)
             self.assertNotIn('canary',json.dumps(row.state))
 
+    async def test_walking_is_free_and_does_not_reopen_a_finished_window(self):
+        game,*_=await self.running()
+        async def view():
+            async with self.db.transaction() as session:
+                return await self.service(session).get_view(account_id=self.owner,game_id=game)
+        async def do(kind,params=None):
+            command=await self.player_command(game,self.owner,kind,params)
+            async with self.db.transaction() as session:
+                self.assertTrue((await self.service(session).execute(account_id=self.owner,game_id=game,command=command))['receipt']['accepted'])
+        async def walk():
+            way=next(row for row in (await view())['menu'] if row.get('quote',{}).get('kind')=='move')
+            self.assertEqual(way['quote']['cost'],0)
+            await do('move',way['quote']['params'])
+        full=(await view())['self']['ap']
+        for _ in range(5): await walk()
+        self.assertEqual((await view())['self']['ap'],full)
+        await do('finish_window')
+        await walk()
+        self.assertTrue((await view())['self']['finished_window'])
+
     async def test_a_thing_taken_by_one_is_not_taken_by_another(self):
         from unittest.mock import patch
         from application.night_case import NightCaseError

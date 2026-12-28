@@ -1,5 +1,6 @@
 """Live talk on a real database: the line, the reply job, the (fake) provider and what the table reads back."""
 from datetime import timedelta, timezone
+import hashlib
 import json
 import os
 import unittest
@@ -21,6 +22,7 @@ from domain.night_case_host import FAILED_RESTS, IN_FLOW, PAUSE, RESTS, SILENCE
 from domain.night_case_talk_limits import FLOOD_WINDOW, PER_VOICE
 from storage.models import NightGameSealed, NightNarratorLimit, NightRenderJob, NightTalkLine, NightTalkTable
 from storage.night_ai_models import NightAIBinding, NightAIGameControl
+from storage.night_cases import canonical_json
 from tests import test_night_ai_dispatch_application_postgres as harness
 
 KEPT, TOLD = 'Крутит пуговицу и молчит.', 'Ключ от будки лежал у тебя в кармане.'
@@ -114,6 +116,32 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
             spent = {row.scope: row.reserved_requests for row in await s.scalars(select(NightNarratorLimit).where(NightNarratorLimit.scope.like('nai:actor:%')))}
         self.assertEqual(spent, {f'nai:actor:{self.base.accounts[i]}:minute': 1 for i in (0, 1)})
         self.assertIn('Не знаю, право слово.', ' '.join(self.sent()['talk']), 'the hero remembers what was said')
+
+    async def test_the_game_answers_for_a_player_who_is_away_until_he_is_back(self):
+        async def status(value):
+            async with self.base.db.transaction() as s:
+                row = await s.get(NightGameSealed, self.game)
+                kernel = json.loads(json.dumps(row.kernel))
+                seat = next(p for p in kernel['players'] if p['account_id'] == str(self.base.accounts[1]))
+                seat['status'], seat['missed_windows'] = value, 2 if value == 'fog' else 0
+                row.kernel, row.snapshot_hash = kernel, hashlib.sha256(canonical_json(kernel, max_bytes=16 * 1024 * 1024)).hexdigest()
+            return seat['character_id']
+        self.hero = await status('active')
+        page = await self.read()
+        self.assertEqual((page['voices'], self.hero in page['people']), ([], True), 'a living player answers for himself')
+        await status('fog')
+        page = await self.read()
+        self.assertEqual((page['voices'], self.hero in page['people']), ([self.hero], False))
+        self.assertEqual((await self.read(who=1))['voices'], [], 'nobody talks to his own hero')
+        page = await self.say('Где ты был ночью?', to=self.hero)
+        self.assertEqual([line['voice'] for line in page['lines']], ['player', 'hero'])
+        await self.worker.run_once()
+        self.assertEqual(self.sent()['you_know'], [])
+        self.assertNotIn(KEPT, json.dumps(self.sent(), ensure_ascii=False))
+        self.assertEqual((await self.read())['lines'][-1]['text'], self.answer['text'])
+        await status('active')
+        page = await self.say('С возвращением!', to=self.hero)
+        self.assertEqual((page['voices'], page['lines'][-1]['voice']), ([], 'player'), 'the hero is his again')
 
     async def test_secret_opens_when_its_clue_is_on_the_board(self):
         await self.say('Где ключ?', to=self.hero)

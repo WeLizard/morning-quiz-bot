@@ -707,6 +707,20 @@ def test_the_hub_remembers_what_the_player_opens(pg_env):
     asyncio.run(run())
 
 
+def test_the_guide_of_night_city_is_served(pg_env):
+    async def run():
+        async with environment(pg_env) as env:
+            assert '/app/night-guide.js' in (await env.client.get('/app')).text
+            for name, kind in (('place.webp', 'image/webp'), ('guide.mp4', 'video/mp4')):
+                answer = await env.client.get('/app/guide/' + name)
+                assert (answer.status_code, answer.headers['content-type']) == (200, kind)
+                assert 'max-age' in answer.headers['cache-control']
+            piece = await env.client.get('/app/guide/guide.mp4', headers={'Range': 'bytes=0-99'})   # Safari plays nothing without it
+            assert (piece.status_code, len(piece.content)) == (206, 100)
+            assert (await env.client.get('/app/guide/secret.txt')).status_code == 404
+    asyncio.run(run())
+
+
 def test_the_site_can_be_installed(pg_env):
     async def run():
         async with environment(pg_env) as env:

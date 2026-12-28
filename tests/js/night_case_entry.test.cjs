@@ -18,7 +18,7 @@ function entry({authenticated = false, enabled = true} = {}) {
     const scope = {content, nav: {}, feedback: {}, generation: 0, tg: null, gm() {}, setTimeout, clearTimeout,
         document: {getElementById() { return null; }, documentElement: {classList: {add() {}}}},
         state: {authenticated, chats: [{chat_id: '-123', type: 'supergroup', title: 'Старый стол'}]},
-        stopRoomClassic() {}, consumeNightLaunch() {}, shell() {}, navigate() {}, guestHome() {}, saveContrast() {},
+        stopRoomClassic() {}, consumeNightLaunch() {}, shell() {}, navigate() {}, guestHome() {}, saveContrast() {}, noteGameOpened() {},
         note(host, label) { host.append({label}); },
         el(tag, label, cls) { return {tag, label, cls, children: [], append(...children) { this.children.push(...children); }}; },
         button(label, click, kind) { return {label, click, kind}; },

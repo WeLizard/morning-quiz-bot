@@ -1,0 +1,60 @@
+{
+ "out": "F:/Temp/nc-guide-voice",
+ "voice": "F:/Temp/nc-guide-voice/try_11.safetensors",
+ "lines": [
+  {
+   "name": "1",
+   "seed": 101,
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Ночной город — это детектив на неделю для компании друзей. В старом доме случилась беда, и разобраться в ней предстоит вам. [language: ru]",
+   "most": 14
+  },
+  {
+   "name": "2",
+   "seed": 102,
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Каждый берёт себе героя. У героя есть своя цель и своя тайна, и видишь их только ты. [language: ru]",
+   "most": 14
+  },
+  {
+   "name": "3",
+   "seed": 103,
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Утром и вечером открывается новое окно. В каждом у тебя три действия. [language: ru]",
+   "most": 14
+  },
+  {
+   "name": "4",
+   "seed": 104,
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: На вкладке «Место» ходи по комнатам, осматривай вещи и расспрашивай людей. Ходить можно сколько угодно. [language: ru]",
+   "most": 14
+  },
+  {
+   "name": "5",
+   "seed": 105,
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Находку видишь только ты. Нажми «Показать столу», и о ней узнают все. Это бесплатно. [language: ru]",
+   "most": 14
+  },
+  {
+   "name": "6",
+   "seed": 106,
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Одна бумага мало что говорит. Сличи её с другой, и она расскажет больше. [language: ru]",
+   "most": 14
+  },
+  {
+   "name": "7",
+   "seed": 107,
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: В «Гостиной» собираются все: игроки, ведущий и герои дома. Спрашивай прямо, но на слово не верь. [language: ru]",
+   "most": 14
+  },
+  {
+   "name": "8",
+   "seed": 108,
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Знаешь, кто виноват? Обвиняй и прикладывай улики. Стол решит голосованием. [language: ru]",
+   "most": 14
+  },
+  {
+   "name": "9",
+   "seed": 109,
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Запутался — нажми на знак вопроса, он подскажет, что делать. Удачи, детектив! [language: ru]",
+   "most": 14
+  }
+ ]
+}

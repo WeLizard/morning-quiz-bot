@@ -318,7 +318,7 @@ def render_privacy_page(operator, contact):
 def static_cache_control(path):
     if path in {'/app', '/app/alchemy'}:
         return 'public, max-age=60, must-revalidate'
-    if path.endswith(('.webp', '.m4a')):
+    if path.endswith(('.webp', '.m4a', '.mp4')):
         return 'public, max-age=3600'
     return 'public, max-age=300, must-revalidate'
 
@@ -386,10 +386,14 @@ def _night_assets():
 
 
 NIGHT_ASSETS = _night_assets()
+# «Как играть» of «Ночной город»: pictures and the video of scripts/night_guide, served at /app/guide/<name>.
+GUIDE_DIR = Path(__file__).parent / 'mini_client' / 'guide'
+GUIDE_ASSETS = frozenset(path.name for path in GUIDE_DIR.glob('*') if path.suffix in {'.webp', '.mp4'})
+GUIDE_ASSET_PATHS = frozenset('/app/guide/' + name for name in GUIDE_ASSETS)
 NIGHT_ASSET_PATHS = frozenset('/app/night/' + name for name in NIGHT_ASSETS)
 CLIENT_ASSETS = frozenset({'app.js', 'address.js', 'telegram-ui.js', 'play-ui.js', 'rating-ui.js', 'styles.css',
                            'privacy.css', 'privacy.js',
-                           'night-city-kit.js', 'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp',
+                           'night-city-kit.js', 'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'night-guide.js', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp',
                            'telegram-login.js', 'app.webmanifest', 'app-icon-180.png', 'app-icon-192.png', 'app-icon-512.png'})
 
 
@@ -594,8 +598,9 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         public_page = request.method in {'GET', 'HEAD'} and request.url.path in {'/app', '/app/alchemy', '/app/privacy', '/app/privacy.css', '/app/privacy.js', '/app/app.js', '/app/address.js', '/app/telegram-ui.js', '/app/play-ui.js', '/app/rating-ui.js', '/app/telegram-login.js', '/app/styles.css', '/app/host.webp', '/app/photo.webp', '/app/mafia.webp', '/app/alchemy.webp', '/app/host-card.webp', '/app/mafia-card.webp', '/app/farm-card-v2.webp'}
         public_page = public_page or (request.method in {'GET', 'HEAD'} and
             (request.url.path == '/app/farm' or request.url.path.startswith('/app/farm/assets/')
-             or request.url.path in SHELL_ASSET_PATHS or request.url.path in NIGHT_ASSET_PATHS
-             or request.url.path in {'/app/night-city-kit.js', '/app/night-city-ui.js', '/app/night-city.css', '/app/night-case-ui.js', '/app/night-case.css'}))
+             or request.url.path in SHELL_ASSET_PATHS or request.url.path in NIGHT_ASSET_PATHS or request.url.path in GUIDE_ASSET_PATHS
+             or request.url.path in {'/app/night-city-kit.js', '/app/night-city-ui.js', '/app/night-city.css', '/app/night-case-ui.js', '/app/night-case.css', '/app/night-guide.js',
+                                     '/app/app.webmanifest', '/app/app-icon-180.png', '/app/app-icon-192.png', '/app/app-icon-512.png'}))
         # Файлы интерфейса — не API: их качает каждый клиент при каждом открытии, и за общим
         # NAT/VPN они съедали лимит API. Персональный /app/alchemy (с гостевым cookie) ходит в БД,
         # его оставляем под лимитом и без кэша.
@@ -799,6 +804,12 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         if asset not in NIGHT_ASSETS:
             raise MiniAppError(404, 'Файл не найден')
         return FileResponse(NIGHT_DIR / asset, media_type=NIGHT_MEDIA_TYPES.get(Path(asset).suffix))
+
+    @app.get('/app/guide/{asset}')
+    async def guide_asset(asset: str):
+        if asset not in GUIDE_ASSETS:
+            raise MiniAppError(404, 'Файл не найден')
+        return FileResponse(GUIDE_DIR / asset, media_type='video/mp4' if asset.endswith('.mp4') else None)
 
     @app.get('/app/privacy')
     async def privacy_policy():

@@ -387,6 +387,8 @@ function open(options) {
         if (clock?.closes_at && !view?.public?.final) timer = kit.timer({endsAt: Date.parse(clock.closes_at) / 1000,
             serverNow: Date.parse(view.server_now) / 1000, alive: live, onExpire: refresh});
         header.set({eyebrow, title, clock: timer?.clock});
+        header.node.querySelector?.('.ncase-ask')?.remove();
+        if (root.NightGuide && !children.some(child => /\bncase-tabs\b/.test(child?.className || '')) && header.node.querySelector) header.node.querySelector('.nc-clock-slot')?.after(guideButton('ncase-ask bar'));
         // A sheet from below lives beside the dock, over the page, not inside the scrolled column.
         const floating = children.filter(child => /\bnc-sheet(-scrim)?\b/.test(child?.className || ''));
         children = children.filter(child => !floating.includes(child));
@@ -473,6 +475,7 @@ function open(options) {
     function menu() {
         const glyph = name => `<use href="/app/night/shell/icons.svg#nc-i-${name}"/>`;
         Q.menu.register([
+            ...(root.NightGuide ? [{id: 'night-case-guide', label: 'Как играть', icon: glyph('eye'), onSelect: () => openGuide()}] : []),
             {id: 'night-case-rules', label: 'Правила дела', icon: glyph('story'), onSelect: () => showTab('rules')},
             ...(view?.self && !view.lobby && ai?.can_configure ? [{id: 'night-case-narrator', label: 'Ведущий партии', icon: glyph('vial'), onSelect: () => showTab('narrator')}] : []),
             ...(kit.musicOn ? [{id: 'night-case-music', label: 'Музыка', icon: glyph('music'), toggle: () => kit.musicOn(), onSelect: () => saveMusic(!kit.musicOn())},
@@ -925,11 +928,13 @@ function open(options) {
             p('Партия на один вечер с тайными ролями: ночь, день, голосование, пока одна из сторон не победит. Ведёт приложение, около 20 минут.'),
             kit.stack(button('Собрать стол', () => options.quick()))) : null;
         frame([kit.scene({shell: 'entry', size: 'tall', eyebrow: 'Детективы на неделю', title: 'Ночной город', text: 'Детективные истории в разных мирах. Компания берёт дело и неделю живёт в нём: заходи, когда удобно, игра сама напишет, что случилось.'}),
-            put(el('div', 'nc-col'), mineCard, join),
+            put(el('div', 'nc-col'), root.NightGuide && !playing.length ? guideCard() : null, mineCard, join, root.NightGuide && playing.length ? guideCard() : null),
             put(el('div', 'nc-col'), open ? openTables(arr(open.items).filter(item => item.game === 'night_case')) : null,
                 kit.panel({icon: 'table', title: 'Твои компании', count: rooms.length ? String(rooms.length) : ''}, list), quick)],
         'Ночной город', 'QuizzyWizzy', kit.dock({buttons: [button('Новое дело', () => showWorlds(null), 'primary')]}));
     }
+    const guideCard = () => kit.panel({icon: 'story', title: 'Первый раз здесь?'}, p('Короткое видео и картинки: как осматривать дом, показывать улики и вычислить виновного.'),
+        kit.stack(button('Как играть', event => openGuide(event?.currentTarget))));
     /* «Новое дело» (mockups 2–3): a world, then its case, then the company. `fresh.room` is set when an owner
        picks a case for a company that already exists; otherwise the company is created with the lobby. */
     const caseWorld = item => item.world || `case_${item.id}`;
@@ -1349,6 +1354,21 @@ function open(options) {
         if (looked[key] == null || tab === key || looked[key] > now) looked[key] = now;
         return now - looked[key];
     }
+    /* «?» — how this very screen is played (night-guide.js). It takes the free cell beside the tabs; where there are no tabs it stands in the header. */
+    const GUIDE = {place: 'place', archive: 'place', feed: 'talk', board: 'finds', self: 'role', rules: 'start', hearing: 'hearing', narrator: 'talk'};
+    function guideChapter() {
+        if (!view) return game ? 'start' : fresh || room ? 'company' : 'start';
+        if (view.lobby || view.late) return 'company';
+        if (!view.self || view.public.final || view.final_summary) return 'hearing';
+        if (view.self.status === 'active' && !roleSeen()) return 'role';
+        if (tab === 'board' && arr(view.self.matches?.rooms).length && !keptFinds().length) return 'match';
+        return GUIDE[tab] || 'start';
+    }
+    function openGuide(from = null) { root.NightGuide?.open(guideChapter(), {nav: Q.nav, look: lookAt, from}); }
+    function guideButton(cls) {
+        const ask = el('button', cls, '?'); ask.type = 'button'; ask.setAttribute('aria-label', 'Как играть: про этот экран'); ask.setAttribute('aria-haspopup', 'dialog');
+        ask.addEventListener('click', () => openGuide(ask)); return ask;
+    }
     function navigation() {
         const nav = el('nav', 'ncase-nav ncase-tabs'); nav.setAttribute('aria-label', 'Разделы дела');
         const tabs = hosted() ? [TABS[1], TABS[0], ...TABS.slice(2)] : TABS;
@@ -1359,7 +1379,7 @@ function open(options) {
             if (fresh > 0) { const mark = el('b', 'ncase-badge', fresh > 99 ? '99+' : fresh); mark.setAttribute('aria-label', `новых: ${fresh}`); control.append(mark); }
             control.addEventListener('click', () => Promise.resolve((async () => { showTab(key); await loadTab(key); render(); })()).catch(fail));
             control.setAttribute('aria-current', tab === key || tab === 'hearing' && key === 'board' || tab === 'archive' && key === 'place' ? 'page' : 'false'); return control;
-        }));
+        }), root.NightGuide ? guideButton('ncase-ask') : null);
     }
     // Screen 6/11: the role card in the world's hero frame (portrait of this party's look, side sign), then side, secret and goal.
     const SIDES = {investigation: ['Твоя сторона — следствие', 'Знак Следствия'], shadow: ['Твоя сторона — Тень', 'Знак Тени'], independent: ['Ты сам по себе', 'Независимые']};
@@ -2947,7 +2967,7 @@ function open(options) {
         return node;
     }
     function rules() {
-        return [firstSteps(), ...(premiseTold() ? premiseCards() : []), panel('Как идёт дело', p('Четырнадцать окон на семь дней. Окна открывает сервер; заходи в удобное время. На перемещения и действия тратятся очки действий.'),
+        return [firstSteps(), ...(premiseTold() ? premiseCards() : []), panel('Как идёт дело', p('Четырнадцать окон на семь дней. Окна открывает сервер; заходи в удобное время. Осмотры и расспросы тратят действия, ходить можно бесплатно.'),
             p(ABSENCE_RULE),
             p('Личные находки известны только тебе. Показывай доказательства столу, сравнивай документы и проверяй показания. Архивные запросы приходят в следующее окно.'),
             p('Обвинение обсуждается на слушании. Найти хозяина — ещё не значит доказать, кто его вывел и скрывал. Личная цель указана в твоём досье и засчитывается сервером.'),
@@ -3027,7 +3047,7 @@ function open(options) {
     }
     function close() {
         if (!alive) return;
-        stopLooking(); alive = false; epoch++; controller.abort(); clearInterval(poll); timer?.stop();
+        stopLooking(); root.NightGuide?.close(); kit.header?.().node.querySelector?.('.ncase-ask')?.remove(); alive = false; epoch++; controller.abort(); clearInterval(poll); timer?.stop();
         view = proposal = room = game = boot = invitation = fresh = null; ownDraft = ''; recipients = []; forgetTalk(); forgetSurvey();
         outbox.clear(); cursors.clear(); for (const page of Object.values(pages)) page.items.length = 0;
         assets.clear(); assetWorld = null; worldPack = null;

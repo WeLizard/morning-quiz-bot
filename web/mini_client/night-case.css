@@ -551,3 +551,31 @@
 .pic.ncase-dead::after{background:linear-gradient(135deg,transparent 0 69%,var(--nc-edge) 69% 69.6%,#050506 69.6% 78.4%,var(--nc-edge) 78.4% 79%,transparent 79%)}
 .ncase-faceframe.ncase-dead::after{background:linear-gradient(135deg,transparent 0 62%,#050506 62% 74%,transparent 74%)}
 :root.nc[data-qw-contrast="1"] .ncase-dead img{opacity:.75}
+
+/* «?» and «Как играть», see night-guide.js. */
+:root.nc .ncase-nav button.ncase-ask,:root.nc .nc-bar button.ncase-ask{display:grid;place-items:center;font:800 18px/1 var(--qw-font);color:var(--nc-accent-text);background:none;border:0;cursor:pointer}
+:root.nc .ncase-nav button.ncase-ask{justify-self:end;width:var(--qw-tap);min-width:var(--qw-tap);padding:0}
+:root.nc .nc-bar button.ncase-ask{flex:none;width:var(--qw-tap);height:var(--qw-tap);min-height:0;margin:0;padding:0}
+:root.nc button.ncase-ask{position:relative;isolation:isolate}
+.ncase-ask::before{content:"";position:absolute;z-index:-1;top:50%;left:50%;width:32px;height:32px;margin:-16px 0 0 -16px;box-sizing:border-box;border:var(--qw-outline-w) solid var(--nc-edge);border-radius:50%;background:var(--nc-tint)}
+.nc-guide{position:fixed;inset:0;z-index:55;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;background:var(--nc-page);color:var(--qw-game-text);font:400 var(--qw-fs-body)/1.5 var(--qw-font)}
+.nc-guide>*{padding-left:max(calc(var(--qw-gutter) + var(--qw-safe-left)),calc((100vw - 960px)/2));padding-right:max(calc(var(--qw-gutter) + var(--qw-safe-right)),calc((100vw - 960px)/2))}
+.nc-guide header{display:flex;align-items:center;justify-content:space-between;gap:var(--qw-s-3);padding-top:calc(var(--qw-safe-top) + var(--qw-s-2));padding-bottom:var(--qw-s-2)}
+.nc-guide header strong{font:750 var(--qw-fs-h3)/1.2 var(--qw-font)}
+.nc-guide .chapters{display:flex;gap:var(--qw-s-2);overflow-x:auto;scrollbar-width:none;padding-top:2px;padding-bottom:var(--qw-s-2);border-bottom:1px solid var(--nc-line)}
+.nc-guide .chapters::-webkit-scrollbar{display:none}
+.nc-guide .chapters button{flex:none;min-height:var(--qw-tap);padding:0 14px;border:1px solid var(--nc-edge-soft);border-radius:var(--qw-r-pill);background:var(--nc-tint);color:var(--qw-game-text);font:650 var(--qw-fs-small)/1 var(--qw-font);white-space:nowrap}
+.nc-guide .chapters button[aria-current=true]{background:var(--nc-accent);border-color:var(--nc-accent);color:#1a1206}
+.nc-guide .page{overflow:auto;overscroll-behavior:contain;padding-top:var(--qw-s-4);padding-bottom:var(--qw-s-5)}
+.nc-guide figure{margin:0 auto var(--qw-s-4);max-width:420px}
+.nc-guide figure button{display:block;width:100%;margin:0;padding:0;border:0;background:none;cursor:zoom-in}
+.nc-guide figure img,.nc-guide figure video{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--nc-edge);background:#08090b;box-sizing:border-box}
+.nc-guide figure.film{max-width:min(360px,calc((100vh - 250px - var(--qw-safe-top) - var(--qw-safe-bottom))*.5625));max-width:min(360px,calc((100dvh - 250px - var(--qw-safe-top) - var(--qw-safe-bottom))*.5625))}
+.nc-guide figure video{aspect-ratio:9/16}
+.nc-guide h2{margin:0 0 var(--qw-s-3);font:750 var(--qw-fs-h2)/1.2 var(--qw-font);color:var(--nc-accent-text)}
+.nc-guide ol{display:grid;gap:var(--qw-s-3);margin:0;padding:0;list-style:none;counter-reset:n}
+.nc-guide li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:var(--qw-s-3);counter-increment:n}
+.nc-guide li::before{content:counter(n);display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--nc-accent);color:#1a1206;font:800 var(--qw-fs-small)/1 var(--qw-font)}
+.nc-guide footer{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--qw-s-3);padding-top:var(--qw-s-3);padding-bottom:calc(var(--qw-s-3) + var(--qw-safe-bottom));border-top:1px solid var(--nc-line);background:var(--nc-surface)}
+.nc-guide footer .count{color:var(--qw-game-muted);font-size:var(--qw-fs-small);white-space:nowrap}
+@media(min-width:768px){.nc-guide .page{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:var(--qw-s-6);align-items:start}.nc-guide figure{margin:0;width:100%}}

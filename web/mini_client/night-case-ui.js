@@ -1607,9 +1607,7 @@ function open(options) {
     }
     // The host and the heroes call one another by name, so the name stands beside the title everywhere (a player's complaint, 2026-12-28).
     const heroName = char => text(lookOf(char)?.name);
-    // As they are called in a talk: «Капитолина Сергеевна», «Арво» — without the surname.
-    const calledName = char => heroName(char).replace(/\s+\S+$/, '');
-    const nameNode = (char, short = true) => { const name = short ? calledName(char) : heroName(char); return name ? el('span', 'ncase-name', name) : null; };
+    const nameNode = char => heroName(char) ? el('span', 'ncase-name', heroName(char)) : null;
     const heroTitle = char => text(lookOf(char)?.title) || nameOf(char);
     // Owner's answer B1 (2026-11-26): texts decline by the character — its gender and its title in the case
     // (gen/dat/acc/ins/prep from the case's title_forms), not by the player's address form.
@@ -1647,7 +1645,7 @@ function open(options) {
         return button_;
     }
     const heroOpens = (char, node, cls) => char ? opens(node, `hero:${char}`, `О герое: ${heroTitle(char)}`, cls) : node;
-    const person = row => put(el('li', `ncase-person${row.controller === 'npc' ? ' npc' : ''}`), heroOpens(row.character_id, portraitFrame(row.character_id, face(row.character_id))), el('span', 'nm', heroTitle(row.character_id)), nameNode(row.character_id, false), plate(row),
+    const person = row => put(el('li', `ncase-person${row.controller === 'npc' ? ' npc' : ''}`), heroOpens(row.character_id, portraitFrame(row.character_id, face(row.character_id))), el('span', 'nm', heroTitle(row.character_id)), nameNode(row.character_id), plate(row),
         row.controller === 'npc' ? null : seenLine(row.character_id));
     const pressed = row => proposal?.selection_id && proposal.selection_id === row.quote.selection_id;
     // An action as a tile: the item or the speaker's portrait, else the verb's sign; the confirmation names the full action.

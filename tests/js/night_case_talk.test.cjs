@@ -568,8 +568,8 @@ test('the name of a hero stands beside the title, a player\'s hero too (2026-12-
     const game = table({data, lines: [line('m', 5, {character_id: 'maid', text: 'Тихо.'}), line('p', 6, {voice: 'hero', character_id: 'priest', text: 'Аминь.'})]}); await settle();
     const names = [];
     (function walk(node) { if (String(node.className) === 'ncase-name') names.push(node.textContent); node.children?.forEach?.(child => child?.children && walk(child)); })(game.host);
-    assert.ok(names.includes('Айно Кивеля'), 'at the table in full');
-    assert.ok(names.includes('Айно') && names.includes('Аристарх Фомич'), 'in the talk as they are called');
+    assert.equal(names.filter(name => name === 'Айно Кивеля').length, 2, 'at the table and in the talk, in full');
+    assert.ok(names.includes('Аристарх Фомич Пыжов'));
     game.handle.close();
 });
 

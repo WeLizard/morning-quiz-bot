@@ -73,24 +73,38 @@ def matches_of(case_doc, doc, account_id: str) -> dict[str, list[str]]:
     return {'rooms': sorted({row['location'] for row in rows}), 'here': [row['action'] for row in rows if row['location'] == player['location']]}
 
 
+def _gives(action) -> set[str]:
+    return {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
+
+
+def _pockets(doc, *, but=None) -> set[str]:
+    """What the players who are in the game have found by their own hands."""
+    here = {row['account_id'] for row in doc['players'] if row['status'] == 'active'} - {but}
+    return {row['observation_id'] for row in doc['knowledge'] if row['account_id'] in here and row['source']['kind'] == 'action'}
+
+
+def in_pockets(case_doc, doc, traces) -> set[str]:
+    """Deeds that nobody can do now, because the thing is in somebody's pocket: the host does not send anybody for them."""
+    held = _pockets(doc) if traces else set()
+    return {action['id'] for action in case_doc['actions'] if action['id'] in (traces or ()) and _gives(action) & held}
+
+
 def taken_things(case_doc, doc, traces, account_id: str) -> dict[str, dict[str, Any]]:
     """Things this player cannot pick up because somebody else has: action -> its room, the trace left there, and the find if the table has it.
 
     ``traces`` (voices of the case) names what can be carried away; what cannot (a lock, footprints, talk) everybody looks at for
-    himself. A thing in somebody's pocket is gone until the window closes and then lies in its place again: hidden or carried off by
-    one who left the game, it must not make the case unsolvable. Who took it is never told. (The owner, 2026-12-28.)"""
+    himself. A thing in somebody's pocket is a trump: it stays with him until he shows it. When he drops out of the game (out of
+    sight, removed or gone for good) it lies in its place again. Who took it is never told. (The owner, 2026-12-29.)"""
     if not traces:
         return {}
-    window, shown = doc['clock']['window_idx'], set(on_board(doc))
+    shown, held = set(on_board(doc)), _pockets(doc, but=account_id)
     own = {row['observation_id'] for row in doc['knowledge'] if row['account_id'] == account_id}
     used = {row['action_key'] for row in doc['action_uses'] if row['account_id'] == account_id}
-    held = {row['observation_id'] for row in doc['knowledge']
-            if row['account_id'] != account_id and row['source']['kind'] == 'action' and row['source']['window_idx'] == window}
     result = {}
     for action in case_doc['actions']:
         if action['id'] not in traces or action['id'] in used:
             continue
-        gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
+        gives = _gives(action)
         laid = sorted(gives & shown)
         if laid or gives & held and not gives & own:
             result[action['id']] = {'location': action['location'], 'text': traces[action['id']], 'observation_id': laid[0] if laid else None}
@@ -168,7 +182,8 @@ def question_of(case_doc, doc, chapters) -> str | None:
 
 def tasks_of(case_doc, doc, chapters, traces=None) -> dict[str, dict[str, Any]]:
     """Account -> its errand; ``state``: 'open', 'found' by this player alone, 'shown' to the whole table by anybody,
-    'gone' — somebody else has carried the thing away in this window (``taken_things``).
+    'gone' — somebody else has carried the thing away in this window (``taken_things``). What was carried away before it is given to
+    nobody, whoever holds it now: a player who comes back in the middle of a window must not change the errands of the others.
 
     Nobody gets what somebody else was given, what they had found before, or a thing about their own hero.
     The seats go in the order they were taken: whoever sits down later comes last and moves nobody's errand."""
@@ -176,6 +191,9 @@ def tasks_of(case_doc, doc, chapters, traces=None) -> dict[str, dict[str, Any]]:
     if table is None:
         return {}
     question, order = table
+    if traces:
+        carried = {row['observation_id'] for row in doc['knowledge'] if row['source']['kind'] == 'action' and row['source']['window_idx'] < doc['clock']['window_idx']}
+        order = [row for row in order if row['action'] not in traces or not row['gives'] & carried]
     window, renderer, shown, taken, result = doc['clock']['window_idx'], Renderer(case_doc, doc), set(on_board(doc)), set(), {}
     for player in doc['players']:
         account = player['account_id']

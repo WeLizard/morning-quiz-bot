@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from domain.night_case_tasks import board_in_order, check_tasks, check_traces, matches, on_board, open_deeds, question_of, shuffled
+from domain.night_case_tasks import board_in_order, check_tasks, check_traces, in_pockets, matches, on_board, open_deeds, question_of, shuffled
 from domain.night_case_text import Renderer, foreign_letters, invented_hours, premise
 
 SCHEMA = 'night-voices/1'
@@ -538,18 +538,23 @@ def forgotten(case_doc, doc, renderer, talk, seed: str) -> str | None:
     return shuffled(rows, seed, str)[0] if rows else None
 
 
-def leads(case_doc, doc, seed: str) -> list[str]:
+def _can_be_done(case_doc, doc, traces) -> list[dict[str, Any]]:
+    pocketed = in_pockets(case_doc, doc, traces)
+    return [row for row in open_deeds(case_doc, doc) if row['action'] not in pocketed]
+
+
+def leads(case_doc, doc, seed: str, traces=None) -> list[str]:
     """A few of the open deeds with their rooms, others every time."""
-    return [f"{row['place']}: {row['label']}" for row in shuffled(open_deeds(case_doc, doc), seed, lambda row: row['action'])[:LEADS]]
+    return [f"{row['place']}: {row['label']}" for row in shuffled(_can_be_done(case_doc, doc, traces), seed, lambda row: row['action'])[:LEADS]]
 
 
-def deal_offers(case_doc, doc, seed: str, *, heroes=(), dealt=()) -> list[dict[str, str]]:
+def deal_offers(case_doc, doc, seed: str, *, heroes=(), dealt=(), traces=None) -> list[dict[str, str]]:
     """What the host lays before the table: two open deeds in different rooms and one hero to ask, not the ones ``dealt`` before.
 
     One of the deeds is in the room where most of the heroes begin: many can play it on the spot, without a walk."""
     homes = Counter(row['home'] for row in case_doc['characters'])
     common = max(sorted(homes), key=homes.get)
-    deeds = sorted(shuffled(open_deeds(case_doc, doc), seed, lambda row: row['action']), key=lambda row: row['action'] in dealt)
+    deeds = sorted(shuffled(_can_be_done(case_doc, doc, traces), seed, lambda row: row['action']), key=lambda row: row['action'] in dealt)
     here, away = ([row for row in deeds if (row['location'] == common) is near] for near in (True, False))
     laid = here[:1] + away[:1]
     laid += [row for row in away if row['location'] not in {taken['location'] for taken in laid}][:2 - len(laid)]
@@ -644,7 +649,7 @@ def host_request(*, token: str, kind: str, case_doc, doc, voices, rules, line, t
         'story': _story(case_doc, renderer), 'diary': diary(case_doc, doc, renderer, voices.get('tasks')),
         'board': board_notes(case_doc, doc, renderer), 'household': household(renderer), 'players': players,
         'silent': list(silent), 'answers': answers,
-        'places': [row['name'] for row in case_doc['locations']], 'leads': leads(case_doc, doc, token),
+        'places': [row['name'] for row in case_doc['locations']], 'leads': leads(case_doc, doc, token, voices.get('traces')),
         'why': why, 'move': move, 'offers': told_offers(case_doc, doc, offers, answers, heroes), 'news': news, 'start_from': opener, 'talk': talk, 'line': line,
     }
 

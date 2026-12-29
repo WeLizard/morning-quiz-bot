@@ -21,7 +21,7 @@ ABOUT = {row['action']: row.get('about', ()) for chapter in CHAPTERS for row in 
 def party(size=9, window=1, phase='investigation', game='g'):
     return {'game_id': game, 'clock': {'window_idx': window, 'window_seq': window, 'phase': phase}, 'final': None, 'sealed': {'looks': {}},
             'players': [{'account_id': f'a{i}', 'character_id': hero, 'name': f'И{i}', 'status': 'active'} for i, hero in enumerate(HEROES[:size])],
-            'npcs': [], 'knowledge': [], 'public': {'chronicle': [], 'board': [], 'observations': []}}
+            'npcs': [], 'knowledge': [], 'action_uses': [], 'public': {'chronicle': [], 'board': [], 'observations': []}}
 
 
 def find(doc, account, action, window, kind='action'):
@@ -78,6 +78,20 @@ def test_what_was_found_or_shown_before_is_not_asked_again():
     for action in list(ABOUT)[40:]:
         show(doc, action, 1)
     assert tasks_of(CASE, doc, CHAPTERS) == {} and question_of(CASE, doc, CHAPTERS) is None
+
+
+def test_what_somebody_carried_away_before_is_given_to_nobody_and_his_return_moves_no_errand():
+    traces = VOICES['traces']
+    doc = party(window=3)
+    held = [task['action_id'] for task in tasks_of(CASE, doc, CHAPTERS, traces).values() if task['action_id'] in traces]
+    assert held
+    last = doc['players'][-1]['account_id']
+    for action in held:
+        find(doc, last, action, 2)
+    given = tasks_of(CASE, doc, CHAPTERS, traces)
+    assert not {task['action_id'] for task in given.values()} & set(held)
+    doc['players'][-1]['status'] = 'fog'
+    assert {a: t['action_id'] for a, t in tasks_of(CASE, doc, CHAPTERS, traces).items()} == {a: t['action_id'] for a, t in given.items()}
 
 
 def test_a_find_the_hero_came_with_counts_as_known():

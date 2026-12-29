@@ -312,7 +312,7 @@ function open(options) {
         const records = laid.map(row => [row, arr(view.public.board).find(entry => entry.observation_id === row.observation_id)]);
         return card('eye', 'Здесь уже кто-то был', '',
             ...(missing.length ? [put(el('ul', 'ncase-traces'), ...missing.map(row => el('li', null, row.text))),
-                el('p', 'nc-muted', 'Кто забрал, неизвестно. Если вещь не покажут столу, в следующем окне она снова будет на месте.')] : []),
+                el('p', 'nc-muted', 'Кто забрал, неизвестно. Вещь останется у него, пока он не покажет её столу. Если он пропадёт из игры, она вернётся на место.')] : []),
             ...(records.length ? [p('Отсюда уже лежит на столе, искать заново не нужно:'),
                 put(el('div', 'ncase-offers'), ...records.map(([row, entry]) => kit.button(observationTitle(row.observation_id), () => { showTab('board'); if (entry) openSheet(boardKey(entry)); }, {kind: 'secondary', compact: true})))] : []));
     }
@@ -2088,7 +2088,7 @@ function open(options) {
                 publicEntries.length ? tileGrid(publicEntries) : p('Доска пока пуста: столу ещё ничего не показали. Нажми на свою находку и выбери «Показать столу».')),
                 theoriesCard()),
             column(card('papers', 'Твои находки', 'видишь только ты',
-                ownEntries.length ? el('p', 'nc-muted', 'Нажми на находку, чтобы прочитать её и показать столу. Показать ничего не стоит, но забрать назад нельзя.') : null,
+                ownEntries.length ? el('p', 'nc-muted', 'Нажми на находку, чтобы прочитать её и показать столу. Показать ничего не стоит, но забрать назад нельзя. Унесённую вещь никто больше не найдёт, пока ты её не покажешь.') : null,
                 ownEntries.length ? tileGrid(ownEntries) : p(alsoOnBoard ? 'Всё, что ты нашёл, уже на доске.'.replace('нашёл', said('нашёл', 'нашла')) : 'Пока нет. Находки появляются после осмотров и разговоров. Их не видит никто, пока ты не покажешь их столу.'),
                 ownEntries.length && alsoOnBoard ? el('p', 'nc-muted', `Ещё ${plural(alsoOnBoard, 'твоя находка', 'твои находки', 'твоих находок')} уже на доске.`) : null),
                 revisionsCard(),

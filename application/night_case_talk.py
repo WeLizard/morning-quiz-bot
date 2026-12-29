@@ -456,7 +456,7 @@ class NightCaseTalk:
         case, _, _ = await self.app._runtime(locked)
         before = (await self.session.scalars(select(NightRenderJob.frozen_view['offers']).join(NightTalkLine, NightTalkLine.job_id == NightRenderJob.job_id)
             .where(NightRenderJob.game_id == locked.game.id, NightTalkLine.voice == HOST).order_by(NightTalkLine.seq.desc()).limit(8))).all()
-        return deal_offers(case.document(), doc, seed, heroes=[hero['character'] for hero in _voices_here(voices, case, doc)],
+        return deal_offers(case.document(), doc, seed, traces=voices.get('traces'), heroes=[hero['character'] for hero in _voices_here(voices, case, doc)],
                            dealt={value for offers in before for row in offers or () for value in row.values()})
 
     async def table_set(self, context, transition) -> None:

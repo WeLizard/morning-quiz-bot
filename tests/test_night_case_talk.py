@@ -25,7 +25,7 @@ RULES = {**RULE_DEFAULTS, 'timezone': 'Europe/Moscow'}
 
 
 def party(variant='variant_a', board=(), looks=None):
-    return {'sealed': {'variant_id': variant, 'looks': looks or {}}, 'npcs': [], 'hearing': None,
+    return {'sealed': {'variant_id': variant, 'looks': looks or {}}, 'npcs': [], 'hearing': None, 'knowledge': [],
             'clock': {'window_idx': 1, 'phase': 'investigation', 'closes_at': '2026-12-25T16:00:00Z'}, 'game_id': 'g', 'final': None,
             'players': [{'character_id': 'lawyer', 'name': 'Гость', 'status': 'active', 'account_id': 'a'}],
             'public': {'observations': [], 'chronicle': [], 'board': [{'id': oid, 'observation_id': oid} for oid in board]}}
@@ -261,7 +261,7 @@ class Matches(unittest.TestCase):
     def party(self, board, room='main_hall', used=(), known=(), locks=()):
         doc = party(board=board)
         doc['players'][0]['location'] = room
-        doc['knowledge'] = [{'account_id': 'a', 'observation_id': oid} for oid in known]
+        doc['knowledge'] = [{'account_id': 'a', 'observation_id': oid, 'source': {'kind': 'action', 'window_idx': 1}} for oid in known]
         doc['action_uses'] = [{'account_id': 'a', 'action_key': key, 'window_idx': 1} for key in used]
         doc['public']['locks'] = [{'location': room_, 'through_window': 4} for room_ in locks]
         return doc
@@ -308,8 +308,9 @@ class Taken(unittest.TestCase):
     """One book cannot be taken by two people (two players of the first party, 2026-12-28)."""
     BOOK = 'inspect_passage_plan'
 
-    def party(self, board=(), window=3, at=3, kind='action', used=()):
+    def party(self, board=(), window=3, at=3, kind='action', used=(), status='active'):
         doc = party(board=board)
+        doc['players'].append({'character_id': 'maid', 'name': 'Гостья', 'status': status, 'account_id': 'b'})
         doc['clock']['window_idx'] = window
         doc['players'][0]['location'] = 'library'
         doc['knowledge'] = [{'account_id': 'b', 'observation_id': 'passage_plan', 'source': {'kind': kind, 'window_idx': at}}]
@@ -319,17 +320,26 @@ class Taken(unittest.TestCase):
     def gone(self, doc, account='a'):
         return taken_things(RAW, doc, VOICES['traces'], account)
 
-    def test_a_thing_in_a_pocket_leaves_a_trace_and_comes_back_with_the_next_window(self):
+    def test_a_thing_in_a_pocket_leaves_a_trace_and_stays_with_whoever_took_it(self):
         here = self.gone(self.party())[self.BOOK]
         self.assertEqual((here['location'], here['observation_id']), ('library', None))
         self.assertNotIn(self.BOOK, self.gone(self.party(), 'b'), 'not for the one who has it')
-        self.assertNotIn(self.BOOK, self.gone(self.party(window=4)), 'hidden, it does not lock the case')
+        self.assertIn(self.BOOK, self.gone(self.party(window=9)), 'a trump is kept as long as one likes')
+        for status in ('fog', 'ghost', 'departed'):
+            self.assertNotIn(self.BOOK, self.gone(self.party(window=9, status=status)), 'he is out of the game: the thing is back')
         self.assertNotIn(self.BOOK, self.gone(self.party(kind='initial')), 'known from the start is not carried away')
 
     def test_a_thing_on_the_table_is_never_searched_for_again(self):
         doc = self.party(board=('passage_plan',), window=9)
         self.assertEqual(self.gone(doc)[self.BOOK]['observation_id'], 'passage_plan')
         self.assertNotIn(self.BOOK, self.gone(self.party(board=('passage_plan',), used=[self.BOOK])))
+
+    def test_nobody_is_sent_for_a_thing_in_a_pocket(self):
+        label = next(row['label'] for row in RAW['actions'] if row['id'] == self.BOOK)
+        told = lambda doc: {self.BOOK for seed in map(str, range(300)) if any(label in row for row in leads(RAW, doc, seed, VOICES['traces']))
+                            or {'action': self.BOOK} in deal_offers(RAW, doc, seed, traces=VOICES['traces'])}
+        self.assertEqual(told(self.party()), set())
+        self.assertEqual(told(self.party(status='fog')), {self.BOOK})
 
     def test_what_cannot_be_carried_is_looked_at_by_everybody(self):
         for action in ('inspect_ice_track_record', 'inspect_boathouse_lock', 'read_maid_testimony', 'inspect_typewriter'):
@@ -353,7 +363,7 @@ class Diary(unittest.TestCase):
         rows['anonymous_invitation'].update(id='board:3', owner_account_id='gone')
         doc['public']['board'].insert(1, {'id': 'board:2', 'owner_account_id': 'a', 'kind': 'claim', 'observation_id': None, 'text': 'Это всё <повар>.'})
         doc['clock']['window_idx'] = 2
-        doc['knowledge'] = [{'account_id': 'a', 'observation_id': 'draft_copy'}]
+        doc['knowledge'] = [{'account_id': 'a', 'observation_id': 'draft_copy', 'source': {'kind': 'action', 'window_idx': 1}}]
         doc['public']['chronicle'] = [{'window_idx': window, 'kind': kind, 'payload': payload} for window, kind, payload in (
             (1, 'window', {}), (1, 'board', {'board_id': 'board:3'}), (2, 'scene', {'body': {'text': 'Генератор заглох.', 'mentions': []}}),
             (2, 'board', {'board_id': 'board:1'}), (2, 'board', {'board_id': 'board:2'}),

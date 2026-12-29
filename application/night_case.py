@@ -953,7 +953,7 @@ class NightCaseApplicationService:
         # Private Telegram nudges: public facts only, deduped, delivered by the bot (MQB-012 stage 11).
         await enqueue_case_nudges(self.session,game=locked.game,case_doc=case.readonly(),rules_doc=rules.document(),
             before=before,after=doc,messages=transition.messages,events=transition.events,actor_key=actor_key,now=now,
-            dossier=lambda account:_projection(case,rules,state,account)['self'],chapters=(voices_of(case) or {}).get('tasks'))
+            dossier=lambda account:_projection(case,rules,state,account)['self'],chapters=(voices_of(case) or {}).get('tasks'),traces=traces_of(case))
         if lifecycle=='finished':
             # An hour after the end the host asks each player how it was (application/night_case_survey.py).
             from application.night_case_survey import enqueue_surveys

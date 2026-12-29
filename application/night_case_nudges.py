@@ -202,7 +202,7 @@ def reminder_at(given: datetime, closes_at: str | None, rules_doc) -> datetime |
 
 
 async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, after, messages, events, actor_key, now,
-                              dossier=None, chapters=None) -> int:
+                              dossier=None, chapters=None, traces=None) -> int:
     """Queue the nudges and the group summaries of one transition, inside the caller's transaction.
 
     Returns how many were new. ``dossier(account_id)`` gives the player's own projection; the start nudge then
@@ -224,7 +224,7 @@ async def enqueue_case_nudges(session, *, game, case_doc, rules_doc, before, aft
     due = after_quiet_hours(now, rules_doc)
     queued = 0
     opened = {'start', 'window'} & ({event for _, event, *_ in planned} | {event for event, *_ in summaries})
-    tasks = tasks_of(case_doc, after, chapters) if opened else {}
+    tasks = tasks_of(case_doc, after, chapters, traces) if opened else {}
     # What the new window gives and when the next one comes: people asked each other whether it is once a day (2026-12-25).
     window = {'actions': rules_doc['ap_per_window'], 'closes_at': after['clock']['closes_at'], 'timezone': rules_doc['timezone']} if opened else {}
     for account, event, part, extra in planned:

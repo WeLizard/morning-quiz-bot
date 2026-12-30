@@ -140,21 +140,38 @@ export function festKit(V, name) {
   // Things that stand (a fir, a snowman) are no part of the flat layer: a figure that passes behind them must go under them.
   // piece(foot, [x0, y0, x1, y1]) opens one (farm px: the y of its foot line and its box); paint(draw) adds what the night tints,
   // lit(draw) the lights over the tint. The layer keeps it as a group .vf-piece with the foot and the box in world units and the
-  // game stacks it among the figures (app.js villageFestPieces). Shadows stay on the ground: draw them in the layer itself.
+  // game stacks it among the figures (app.js villagePieces). Shadows stay on the ground: whatever paint() casts with s.shadow goes
+  // to the layer itself, so call paint() where the layer's own decor is being drawn.
   const pieces = [];
-  const piece = (foot, box) => {
-    const p = {foot, box, paint: [], lit: []}; pieces.push(p);
-    const into = k => draw => { const keep = c.out; c.out = p[k]; draw(); c.out = keep };
+  const piece = (foot, box, poly = null, at = null) => {
+    const p = {foot, box, poly, at, paint: [], lit: []}; pieces.push(p);
+    const into = k => draw => { const ground = c.out, cast = s.shadow; c.out = p[k];
+      s.shadow = (...a) => { const keep = c.out; c.out = ground; cast.apply(s, a); c.out = keep };
+      draw(); s.shadow = cast; c.out = ground };
     return {paint: into('paint'), lit: into('lit')};
   };
+  // stand([x0, y0, x1, y1], h): a piece on that ground (tiles), h px tall. Its foot line is the middle of the ground: in this
+  // projection the left and the right corner of a square lie on it, so who walks round any side of it is stacked right. A long
+  // thing has no such line: give each part of it a piece of its own (the ice slide). audit_village.py checks every path.
+  // top: the thing's own silhouette over the ground (farm px points), when it is not a box; pad: what sticks out of it
+  const stand = ([x0, y0, x1, y1], h, {top = null, pad = 3} = {}) => {
+    const ring = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    const poly = hull([...ring.map(([x, y]) => pt(x, y)), ...(top || ring.map(([x, y]) => pt(x, y, h)))]), xs = poly.map(p => p.x), ys = poly.map(p => p.y);
+    return piece(pt((x0 + x1) / 2, (y0 + y1) / 2).y, [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad], poly, [x0, y0, x1, y1]);
+  };
+  // the pieces for the audit: the line each is stacked at and its silhouette in world units (base null: its ground is the outline's
+  // bottom, a round thing's is that line), its ground in tiles
+  const standing = () => { const [a, , , d, e, f] = V.matrix, r = v => +v.toFixed(1);
+    return pieces.map(({foot, box: [x0, y0, x1, y1], poly, at}) => ({depth: r(d * foot + f), base: poly ? null : r(d * foot + f), at: at && at.map(v => +v.toFixed(3)),
+      poly: (poly || [{x: x0, y: y0}, {x: x1, y: y0}, {x: x1, y: y1}, {x: x0, y: y1}]).map(p => [r(a * p.x + e), r(d * p.y + f)])})) };
   const wrap = () => {
     const m = V.matrix.map(v => +v.toFixed(4)).join(' '), [a, , , d, e, f] = V.matrix, r = v => +v.toFixed(1);
-    const standing = pieces.map(({foot, box: [x0, y0, x1, y1], paint, lit}) =>
+    const groups = pieces.map(({foot, box: [x0, y0, x1, y1], paint, lit}) =>
       `<g class="vf-piece" data-foot="${r(d * foot + f)}" data-box="${[a * x0 + e, d * y0 + f, a * (x1 - x0), d * (y1 - y0)].map(r).join(' ')}" transform="matrix(${m})">` +
       `<g class="vf-decor">${paint.join('')}</g>${lit.length ? `<g class="vf-night">${lit.join('')}</g>` : ''}</g>`).join('');
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1800" class="vf-art" aria-hidden="true" focusable="false">` +
-      `<g transform="matrix(${m})">${c.svg()}</g>${standing}</svg>`;
+      `<g transform="matrix(${m})">${c.svg()}</g>${groups}</svg>`;
   };
   return {B, P, c, s, pt, quad, hull, inHull, hidden, visible, houses, covers, place, taken, onPath, problems, plaid, benchPlaid, garland, lampPairs, gardenFences, smoke, glass,
-    windowsDay, windowsNight, glow, piece, wrap};
+    windowsDay, windowsNight, glow, piece, stand, standing, wrap};
 }

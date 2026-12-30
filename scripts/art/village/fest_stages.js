@@ -4,7 +4,8 @@
 //   vs-flags     stage ≥ 1 «Флажки к празднику»  — two garlands of pennants from the clock tower to the plaza's side lamps;
 //   vs-flowers   stage ≥ 2 «Цветы к празднику»   — baskets of tulips hung on the lamps round the plaza;
 //   vs-lights    stage 3   «Площадь готова»      — bulbs along the bunting;
-//   vs-balloons  stage 3                          — a bunch of balloons tied to a stake by the town hall;
+//   vs-balloons  stage 3                          — a bunch of balloons tied to a stake by the town hall: a piece of its own
+//                                                   among the figures (K.stand), the bunch (vs-bunch) sways about its knot;
 //   vs-glow      stage 3, above the night tint    — the bulbs lit.
 // The calendar festivals (fest_<id>.js) also hang garlands on the plaza lamps; both may show at once.
 import {festKit} from './fest_kit.js';
@@ -92,12 +93,13 @@ export function villageStages(V) {
   c.end();
 
   const stake = K.place({w: .3, d: .3, h: 66, near: [19.4, 19.4], area: V.plaza, cover: .12, what: 'balloon stake'});
-  c.group('vs-balloons');
-  if (stake) {
+  if (stake) K.stand([stake[0], stake[1], stake[0] + .3, stake[1] + .3], 66, {pad: 14}).paint(() => {
+    c.group('vs-balloons');
     const [x, y] = [stake[0] + .15, stake[1] + .15];
     B.cyl(s, x, y, .05, 0, 12, '#8a6c4c', '#6f5640');
     const knot = pt(x, y, 12);
     // five balloons in a loose bunch: offsets on screen (px), back ones first
+    c.group('vs-bunch');
     const bunch = [[-9, -50, 0], [8, -53, 1], [0, -60, 2], [-13, -40, 3], [11, -42, 4]];
     for (const [dx, dy, k] of bunch) {
       const b = {x: knot.x + dx, y: knot.y + dy};
@@ -110,12 +112,13 @@ export function villageStages(V) {
       s.ellipse(b.x, b.y, 6.4, 7.8, col);
       s.ellipse(b.x - 2.2, b.y - 2.8, 1.6, 2.4, 'rgba(255,255,255,.45)');
     }
-  } else problems.push('stages: no place for the balloon stake');
-  c.end();
+    c.end(); c.end();
+  });
+  else problems.push('stages: no place for the balloon stake');
 
   c.group('vs-glow');
   for (const b of bulbs) { s.ellipse(b.x, b.y + 1.8, 5, 4.4, 'rgba(255,214,130,.28)'); s.ellipse(b.x, b.y + 1.8, 1.5, 1.8, '#ffe7a0') }
   c.end();
 
-  return {svg: K.wrap(), problems};
+  return {svg: K.wrap(), problems, pieces: K.standing()};
 }

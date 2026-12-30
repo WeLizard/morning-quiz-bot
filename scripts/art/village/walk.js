@@ -73,9 +73,9 @@ export function buildWalk(V) {
   const sight = (a, b, layered) => { const A = R(a), B = R(b), n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE));
     for (let i = 0; i <= n; i++) if (covered(cover, A[0] + (B[0] - A[0]) * i / n, A[1] + (B[1] - A[1]) * i / n, layered)) return false;
     return true };
-  // a meadow path keeps off the festival decorations (V.avoid, tile rects): they stand on the grass for a season
+  // a meadow path keeps off the festival decorations (V.avoid, tile rects, the fifth number how far): they stand on the grass for a season
   const apart = (a, b) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE));
-    for (let i = 0; i <= n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, y = a[1] + (b[1] - a[1]) * i / n; if ((V.avoid || []).some(r => inR(x, y, r, .15))) return false }
+    for (let i = 0; i <= n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, y = a[1] + (b[1] - a[1]) * i / n; if ((V.avoid || []).some(r => inR(x, y, r, r[4] ?? .15))) return false }
     return true };
   const seen = (a, b) => sight(a, b, false);
   // as the game shows it (covered(…, layered)): a road through the gate stays, the arch is stacked over or under the walker
@@ -542,7 +542,8 @@ export function buildWalk(V) {
  *  fair on it. Each edge of `loose` gets the conditions it breaks: `site:<id>` where that site's building would stand in front
  *  of a figure, `fest:<id>` where that festival's decorations stand. The game leaves out the edges of the conditions that hold
  *  (app.js villageWalkNow). The two graphs share nodes by their world point; a node lying on the other graph's edge splits it.
- *  `fest`: [[id, rects]] in tile space, as V.avoid. Edges of the strict graph carry no condition, so it is always all there. */
+ *  `fest`: [[id, rects]] in tile space, as V.avoid. Edges of the strict graph carry no condition, so it is always all there, but
+ *  for those that run into a decor and lead nowhere else. */
 export function mergeWalk(strict, loose, {cover, fest}) {
   const site = cover.filter(o => o.id.startsWith('site:')), rest = cover.filter(o => !o.id.startsWith('site:'));
   const keys = [...site.map(o => o.id), ...[...new Set(fest.map(([id]) => id))].map(id => 'fest:' + id)];
@@ -564,7 +565,7 @@ export function mergeWalk(strict, loose, {cover, fest}) {
     if (along(A, B, 3, (x, y) => covered(rest, x, y, true))) { dropped++; continue }
     let m = 0;
     for (const o of site) if (along(A, B, 3, (x, y) => covered([o], x, y, true))) m |= bit(o.id);
-    for (const [id, rects] of fest) if (along(T[a], T[b], SAMPLE, (x, y) => rects.some(r => x > r[0] - .15 && x < r[2] + .15 && y > r[1] - .15 && y < r[3] + .15))) m |= bit('fest:' + id);
+    for (const [id, rects] of fest) if (along(T[a], T[b], SAMPLE, (x, y) => rects.some(r => { const off = r[4] ?? .15; return x > r[0] - off && x < r[2] + off && y > r[1] - off && y < r[3] + off }))) m |= bit('fest:' + id);
     edges.push([a, b, m]);
   }
   // a node on the other graph's edge joins them there (within a world unit, away from the edge's ends)
@@ -596,6 +597,18 @@ export function mergeWalk(strict, loose, {cover, fest}) {
   const idx = new Map(used.map((i, k) => [i, k]));
   const E = [...best].flatMap(([k, ms]) => { const [i, j] = k.split(',').map(n => idx.get(Number(n))); return ms.map(m => [Math.min(i, j), Math.max(i, j), m]) })
     .sort((u, v) => u[0] - v[0] || u[1] - v[1] || u[2] - v[2]);
+  // a road or a plaza line that runs into a decor itself (not just by it) is closed for the season too, when every approach point
+  // is still reached without it: the stub into the pancake table took the player inside the table (2026-12-30)
+  const goals = Object.values(strict.anchors).map(i => idx.get(at.get(strict.nodes[2 * i] + ',' + strict.nodes[2 * i + 1])));
+  const reached = open => { const adj = new Map(); for (const [i, j] of open) { adj.set(i, [...adj.get(i) || [], j]); adj.set(j, [...adj.get(j) || [], i]) }
+    const seen = new Set([goals[0]]), todo = [goals[0]]; while (todo.length) for (const v of adj.get(todo.pop()) || []) if (!seen.has(v)) { seen.add(v); todo.push(v) }
+    return seen };
+  for (const [id, rects] of fest) { const b = bit('fest:' + id), IN = .05;
+    for (const e of E) {
+      if (e[2] & b || !along(T[used[e[0]]], T[used[e[1]]], .02, (x, y) => rects.some(r => x > r[0] + IN && x < r[2] - IN && y > r[1] + IN && y < r[3] - IN))) continue;
+      const seen = reached(E.filter(o => o !== e && !(o[2] & b)));
+      if (goals.every(g => seen.has(g))) e[2] |= b;
+    } }
   const anchors = Object.fromEntries(Object.entries(strict.anchors).map(([n, i]) => [n, idx.get(at.get(strict.nodes[2 * i] + ',' + strict.nodes[2 * i + 1]))]));
   const usedKeys = keys.filter((_, b) => E.some(e => e[2] & (1 << b))), remap = m => usedKeys.reduce((r, k, i) => m & bit(k) ? r | (1 << i) : r, 0);
   return {

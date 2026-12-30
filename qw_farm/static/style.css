@@ -587,15 +587,15 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 :root[data-festival=april_fools][data-festival-decor=on] .village-fest[data-fest=april_fools],
 :root[data-festival=cosmonautics][data-festival-decor=on] .village-fest[data-fest=cosmonautics]{display:block}
 .village-fest-base .vf-night,.village-fest-glow .vf-decor,.village-fest-glow .vf-day,.vf-own:not(.is-on),.village-fest-glow .vf-own{display:none}
-/* the fir and the snowmen: elements of their own among the figures (app.js villageFestPieces) */
-.village-fest-piece>svg{overflow:visible}
-:root:not([data-farm-theme=night]) .village-fest-piece .vf-night{display:none}
+/* what stands in a decor layer (the fir, the ice slide, the balloons): elements of their own among the figures (app.js villagePieces) */
+.village-piece>svg{overflow:visible}
+:root:not([data-farm-theme=night]) .village-piece .vf-night{display:none}
 /* «Праздник 1/4…4/4» (village fund): the plaza decor of village-fest-stages.svg (scripts/art/village/fest_stages.js), by stage */
 .village-stage{position:absolute;inset:0;pointer-events:none}
 .village-stage>svg{display:block;width:100%;height:100%}
 .village-stage :is(.vs-flags,.vs-flowers,.vs-lights,.vs-balloons,.vs-glow){display:none}
 .village-world:is([data-stage="1"],[data-stage="2"],[data-stage="3"]) .village-stage-base .vs-flags,.village-world:is([data-stage="2"],[data-stage="3"]) .village-stage-base .vs-flowers,
-.village-world[data-stage="3"] .village-stage-base :is(.vs-lights,.vs-balloons),:root[data-farm-theme=night] .village-world[data-stage="3"] .village-stage-glow .vs-glow{display:inline}
+.village-world[data-stage="3"] :is(.village-stage-base .vs-lights,.village-stage-piece .vs-balloons),:root[data-farm-theme=night] .village-world[data-stage="3"] .village-stage-glow .vs-glow{display:inline}
 :root[data-farm-theme=night] .village-fest-base .vf-day{display:none}
 :root:not([data-farm-theme=night]) .village-fest-glow .vf-night{display:none}
 /* «Контрастный режим»: path edges (village-contrast-paths.svg) under the night tint, only with html[data-qw-contrast="1"] */
@@ -704,7 +704,7 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 /* The gate arch as the village's own layer (app.js villageGateArch): app.js stacks it and the board at the arch plane's depth among
    the figures (villageDepth), so a figure behind the gate is under the beam. At night it takes the tint's colour (#vga-night). */
 .village-arch{position:absolute;pointer-events:none}.village-arch .vga-art{display:block;width:100%;height:100%;overflow:visible}
-:root[data-farm-theme=night] :is(.village-arch .vga-paint,.village-fest-piece .vf-decor,.village-build-base>svg[data-foot],.village-merchant-base .vm-base){filter:url(#vga-night)}:root[data-farm-theme=night] .village-arch .vga-lantern{display:none}
+:root[data-farm-theme=night] :is(.village-arch .vga-paint,.village-piece .vf-decor,.village-build-base>svg[data-foot],.village-merchant-base .vm-base){filter:url(#vga-night)}:root[data-farm-theme=night] .village-arch .vga-lantern{display:none}
 .village-gate{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;min-width:44px;min-height:44px;margin:0;padding:0;background:transparent;border:0;border-radius:8px;cursor:pointer;-webkit-tap-highlight-color:transparent;pointer-events:none}
 /* The sign itself is the control and never leaves its posts: the global button:hover lift would replace the centring transform. */
 .village-gate:hover:not(:disabled),.village-gate:active{transform:translate(-50%,-50%);filter:none}
@@ -829,9 +829,9 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
  .village-order:not(.is-ready){animation:v-nudge 2.6s ease-in-out infinite}
  @keyframes v-nudge{0%,80%,100%{transform:translateY(0)}88%{transform:translateY(-3px)}94%{transform:translateY(0)}}
  @keyframes v-twinkle{50%{opacity:.55}}
- .village-stage .vs-balloons{animation:v-float 5s ease-in-out infinite}
+ .village-stage .vs-bunch{transform-box:fill-box;transform-origin:50% 100%;animation:v-bunch 5s ease-in-out infinite}
+ @keyframes v-bunch{0%,100%{transform:rotate(-1.8deg)}50%{transform:rotate(1.8deg)}}
  .village-stage-glow .vs-glow{animation:v-twinkle 1.9s ease-in-out infinite}
- @keyframes v-float{50%{transform:translateY(-8px)}}
  @keyframes v-flicker{0%,100%{opacity:1}45%{opacity:.82}55%{opacity:.95}}
  .vn-fly{animation:v-fly 9s ease-in-out infinite;animation-delay:calc(var(--d,0s) - var(--e,0s))}
  @keyframes v-fly{0%,100%{opacity:0;transform:translate(0,0)}25%,75%{opacity:1}50%{transform:translate(var(--fx,10px),var(--fy,-10px))}}

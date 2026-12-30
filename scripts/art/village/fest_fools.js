@@ -3,6 +3,7 @@
 //              office, Агата's loaf at Крот's garage and his wrench at the bakery), harlequin pennants between the plaza lamps, geese in party
 //              cones by the pond, the scarecrow in Филиныч's round glasses, confetti on the plaza.
 // Nothing glows: the joke is a daytime one, so there is no vf-day / vf-night light of its own.
+// The signs, the geese and the scarecrow stand among the figures: pieces of their own (K.stand).
 import {festKit} from './fest_kit.js';
 
 const FLAGS = ['#d9553f', '#e8c25a', '#7fa3c4', '#8fae86', '#c3b0de', '#e7a8b5'];
@@ -28,7 +29,7 @@ export function aprilFools(V) {
       button: 46, cover: .35, margin: .05, path: .05, what: `${who} sign`});
     if (!at) return;
     const [x, y] = [at[0] + .2, at[1] + .2], tilt = who === 'mill' || who === 'garage' ? .1 : -.1;
-    pieces.push([x + y + .2, () => {
+    pieces.push([x + y + .2, () => K.stand([x - .1, y - .1, x + .1, y + .1], 54, {pad: 18}).paint(() => {
       const g = pt(x, y), m = pt(x, y, 40);
       s.shadow(g.x, g.y, 6, 2.4); s.line(g.x, g.y, g.x, m.y + 6, WOOD_DARK, 2.4);
       // the recorder has no rotate: tilt the board's points by hand around its centre
@@ -52,7 +53,7 @@ export function aprilFools(V) {
         dot(0, 1.4, 11, 6.4, '#b8783e'); dot(0, 0, 9.6, 4.8, '#e0a964');
         for (const d of [-4.4, 0, 4.4]) line(d - 1.6, -3, d + 1.6, 2.4, '#a8713a', 1.3);
       }
-    }]);
+    })]);
   };
   for (const w of SWAPS) plate(w);
 
@@ -69,10 +70,10 @@ export function aprilFools(V) {
     if (!at) continue;
     geese++;
     const [x, y] = [at[0] + .35, at[1] + .25];
-    pieces.push([x + y + .25, () => {
+    pieces.push([x + y + .25, () => K.stand([x - .3, y - .15, x + .3, y + .15], 40, {pad: 14}).paint(() => {
       const p = pt(x, y), flip = k === 1 ? -1 : 1;
       c.save(); c.translate(p.x, p.y); c.scale(flip, 1); s.goose(0, 0, 0); hat(11, -28.4, k); c.restore();
-    }]);
+    })]);
   }
   if (geese < 2) problems.push('april_fools: fewer than two geese by the pond');
 
@@ -80,7 +81,7 @@ export function aprilFools(V) {
   const crow = K.place({w: .9, d: .8, h: 65, near: [11.6, 20.2], area: [3, 14, 20, 36], button: 55, cover: .2, what: 'scarecrow'});
   if (crow) {
     const [x, y] = [crow[0] + .45, crow[1] + .4];
-    pieces.push([x + y + .7, () => {
+    pieces.push([x + y + .7, () => K.stand([x - .15, y - .15, x + .15, y + .15], 62, {pad: 20}).paint(() => {
       const p = pt(x, y); c.save(); c.translate(p.x, p.y); c.scale(1.2, 1.2);
       s.decor({type: 'scarecrow', x, y}, {x: 0, y: 0});
       // round glasses of Филиныч over the eyes and a red bow tie
@@ -88,7 +89,7 @@ export function aprilFools(V) {
       s.line(-.4, -36.4, .4, -36.4, INK, .8);
       s.poly([{x: 0, y: -30}, {x: -3.6, y: -32}, {x: -3.6, y: -28}], '#d9553f'); s.poly([{x: 0, y: -30}, {x: 3.6, y: -32}, {x: 3.6, y: -28}], '#d9553f');
       c.restore();
-    }]);
+    })]);
   }
 
   // ---------- confetti on the plaza: small paper squares, where nothing stands and no house hides them ----------
@@ -114,5 +115,5 @@ export function aprilFools(V) {
   pieces.sort((p, q) => p[0] - q[0]).forEach(([, draw]) => draw());
   c.end();
 
-  return {svg: K.wrap(), problems};
+  return {svg: K.wrap(), problems, pieces: K.standing()};
 }

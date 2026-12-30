@@ -7,10 +7,11 @@ http://127.0.0.1:4185, so the proxy rewrites the request head to that address.  
 
     python scripts/review_stand.py up [--port 4187] [--proxy 4188] [--date 2027-07-06]
     python scripts/review_stand.py state --level 33 --trips flood_meadows=1,steppe_kurgan=1   # scripts/dev_farm_state.py
+    python scripts/review_stand.py date 2027-03-09        # the running stand on another day, the same farm (no day: today again)
     python scripts/review_stand.py down
 
 ``--date`` shows the farm on another Moscow day (a festival out of season): the dev container's QW_FARM_DEV_DATE.
-To change the date, run ``down`` and ``up --date ...`` again.
+``date`` starts the app again with that day and keeps the database; go forward in time, a farm saved later than its day is odd.
 
 A worktree's stand is a compose project of its own (mqb-review-<worktree>); give it ports the main checkout's stand
 (4187/4188) does not use, e.g. --port 4189 --proxy 4190.
@@ -56,6 +57,28 @@ def main_checkout():
     return Path(out.split('\n', 1)[0].removeprefix('worktree ').strip())
 
 
+def start_app(port):
+    if compose('up', '-d', 'mini-app').returncode:
+        raise SystemExit('docker compose up failed; run `review_stand.py down` to clean up')
+    for _ in range(90):
+        try:
+            urllib.request.urlopen(f'http://127.0.0.1:{port}/healthz', timeout=2)
+            return
+        except urllib.error.HTTPError:   # it answers: the host check refuses any address but its own origin
+            return
+        except OSError:
+            time.sleep(1)
+    raise SystemExit('the app did not answer /healthz in 90 s')
+
+
+def date(args):
+    if not (WORK / 'stand.json').exists():
+        raise SystemExit('no stand is up: run `review_stand.py up --date ...`')
+    os.environ['QW_FARM_DEV_DATE'] = args.day or ''
+    start_app(json.loads((WORK / 'stand.json').read_text(encoding='utf-8'))['port'])
+    print(f'review stand: the day is {args.day or "today"}')
+
+
 def up(args):
     WORK.mkdir(parents=True, exist_ok=True)
     meta = dict(port=args.port, proxy=args.proxy, copied=False)
@@ -72,18 +95,7 @@ def up(args):
         'services:\n  postgres:\n    ports: !reset []\n  mini-app:\n    ports: !override\n'
         f'      - "127.0.0.1:{args.port}:4185"\n', encoding='utf-8', newline='\n')
     (WORK / 'stand.json').write_text(json.dumps(meta), encoding='utf-8')
-    if compose('up', '-d', 'mini-app').returncode:
-        raise SystemExit('docker compose up failed; run `review_stand.py down` to clean up')
-    for _ in range(90):
-        try:
-            urllib.request.urlopen(f'http://127.0.0.1:{args.port}/healthz', timeout=2)
-            break
-        except urllib.error.HTTPError:   # it answers: the host check refuses any address but its own origin
-            break
-        except OSError:
-            time.sleep(1)
-    else:
-        raise SystemExit('the app did not answer /healthz in 90 s')
+    start_app(args.port)
     flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == 'nt' else 0
     log = open(WORK / 'proxy.log', 'ab')
     proc = subprocess.Popen([sys.executable, __file__, 'proxy', '--listen', str(args.proxy), '--target', str(args.port)],
@@ -169,6 +181,7 @@ if __name__ == '__main__':
     p.add_argument('--proxy', type=int, default=4188)
     p.add_argument('--date', help='YYYY-MM-DD: the farm shows this Moscow day (dev container only)')
     sub.add_parser('state', help='arguments go to scripts/dev_farm_state.py')
+    sub.add_parser('date').add_argument('day', nargs='?', help='YYYY-MM-DD; none: today')
     sub.add_parser('down')
     p = sub.add_parser('proxy')
     p.add_argument('--listen', type=int, required=True)
@@ -176,4 +189,4 @@ if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == 'state':
         state(sys.argv[2:])
     args = parser.parse_args()
-    {'up': up, 'down': down, 'proxy': proxy}[args.cmd](args)
+    {'up': up, 'date': date, 'down': down, 'proxy': proxy}[args.cmd](args)

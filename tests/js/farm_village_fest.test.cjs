@@ -61,7 +61,7 @@ test('fund stages: one vector layer, groups shown by stage, glow over the night 
  assert.match(css,/\.village-stage :is\(\.vs-flags,\.vs-flowers,\.vs-lights,\.vs-balloons,\.vs-glow\)\{display:none\}/);
  assert.ok(css.includes('.village-world:is([data-stage="1"],[data-stage="2"],[data-stage="3"]) .village-stage-base .vs-flags'),'flags from stage 1');
  assert.ok(css.includes('.village-world:is([data-stage="2"],[data-stage="3"]) .village-stage-base .vs-flowers'),'flowers from stage 2');
- assert.ok(css.includes('.village-world[data-stage="3"] .village-stage-base :is(.vs-lights,.vs-balloons)'),'lights and balloons at stage 3');
+ assert.ok(css.includes('.village-world[data-stage="3"] :is(.village-stage-base .vs-lights,.village-stage-piece .vs-balloons)'),'lights and balloons at stage 3');
  assert.ok(css.includes(':root[data-farm-theme=night] .village-world[data-stage="3"] .village-stage-glow .vs-glow'),'the bulbs glow at night');
 });
 

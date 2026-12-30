@@ -3097,3 +3097,10 @@ test('16+ tables ask nothing and send no age_ok', async () => {
     assert.deepEqual(JSON.parse(post.options.body), {});
     assert.doesNotMatch(app.content.textContent, /Тебе есть 18/);
 });
+
+test('a local stand without a dev profile opens the app all the same (2026-12-30)', async () => {
+    const app = await application(true, '', {autoLogin: false, overrides: {'/api/dev/info': {status: 404, body: {detail: 'Not Found'}}}});
+    await flush();
+    assert.ok(app.requests.some(row => row.path === '/api/dev/info'));
+    assert.doesNotMatch(app.content.textContent, /Не удалось открыть приложение|Not Found/);
+});

@@ -2699,7 +2699,7 @@
         roomClassicEnabled = config?.room_classic_enabled === true;
         roomPhotoEnabled = config?.room_photo_enabled === true;
         guestAllowed = config?.guest_enabled ?? config?.private_test !== true;
-        const info = config?.offline ? await request('/api/dev/info') : null;
+        const info = config?.offline ? await request('/api/dev/info').catch(() => null) : null;     // only a label of a local stand; many stands have none
         await telegramReady;
         if (!tg && ['failed', 'timeout'].includes(QW.sdkState)) {
             bootstrapError(new Error('Не удалось подключиться к Telegram. Проверь связь и повтори вход.'), () => location.reload());

@@ -10,8 +10,8 @@ is away for six windows in a row and comes back: a seat is never lost to absence
 
 ``start``/``tick`` live through what a jumping clock (bot.py, ``fast``) cannot show, the week itself: windows that open
 at 09:00 and 19:00 for real, nights, rollouts in the middle of a game, a player who is away for a day, a hearing that hangs over a
-night. This table lives through them. Everyone plays each window once, at an hour of its own; the last player never closes a window
-early, so the week lasts its fourteen windows. Needs only httpx and guest_api.py, table.py beside it.
+night. This table lives through them. Everyone plays each window once, at an hour of its own; the last player still in
+play never closes a window early, so the week lasts its fourteen windows. Needs only httpx and guest_api.py, table.py beside it.
 
 <dir>/week.json holds the game and the guests' sessions (keep it private), <dir>/windows.jsonl one row per window with how late it
 opened, <dir>/issues.jsonl everything unexpected, <dir>/moves.jsonl each command with its answer, <dir>/players/*.json the end.
@@ -180,9 +180,11 @@ class Week(Table):
 
     def table_now(self):
         """The table as the players still in the case see it: whoever has left keeps the snapshot of their last window."""
-        gone, newest = self.doc.setdefault('gone', []), None
+        gone, newest, self.keeper = self.doc.setdefault('gone', []), None, None
         for pl in self.players:
             v = self.view(pl)
+            if v['self']['status'] == 'active':      # the window ends when all of these are done: one of them has to stay
+                self.keeper = pl
             if v['self']['status'] == 'departed' and pl.key not in gone:
                 gone.append(pl.key)
                 self.issue('игрок выбыл из дела', player=pl.key, window=v['public']['clock']['window_idx'])
@@ -220,7 +222,7 @@ class Week(Table):
                 self.hearing([pl])
                 if pl.key not in played:
                     v = self.view(pl)
-                    if pl is not self.players[-1] and self.quotes(v, 'finish_window') and v['self']['status'] == 'active':
+                    if pl is not self.keeper and self.quotes(v, 'finish_window') and v['self']['status'] == 'active':
                         pl.command(self.game, v, 'finish_window', {})
                     played.append(pl.key)
                     status = v['self']['status']

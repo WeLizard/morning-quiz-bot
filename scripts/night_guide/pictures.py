@@ -16,22 +16,46 @@ from scene import ROOT, act, board, party, start, tab
 
 OUT = ROOT / 'web' / 'mini_client' / 'guide'
 WIDTH, HEIGHT = 390, 470       # a piece of the screen, not the whole of it: the letters stay readable on a phone
-MARKS = '''marks => { for (const [number, box] of marks) {
-  const ring = document.createElement('div'), dot = document.createElement('div');
-  ring.style.cssText = `position:absolute;z-index:90;left:${box.x - 5}px;top:${box.y + scrollY - 5}px;width:${box.width + 10}px;height:${box.height + 10}px;border:3px solid #ffcf6b;border-radius:16px;box-shadow:0 0 18px rgb(255 200 90/.55);pointer-events:none`;
-  dot.textContent = number;
-  dot.style.cssText = `position:absolute;z-index:91;left:${Math.min(box.x + box.width - 18, innerWidth - 36)}px;top:${box.y + scrollY - 20}px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#ffcf6b;color:#1a1206;font:800 17px/1 system-ui;box-shadow:0 2px 8px rgb(0 0 0/.6)`;
-  document.body.append(ring, dot); } }'''
+# A ring around each thing and its number at the corner where the number hides the least: words first of all, then other buttons and numbers.
+MARKS = '''marks => {
+  const SIZE = 32, busy = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const seen = (node, box) => { const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return top && (node.contains(top) || top.contains(node)); };
+  while (walk.nextNode()) { const range = document.createRange(); range.selectNodeContents(walk.currentNode);
+    if (walk.currentNode.data.trim()) for (const box of range.getClientRects()) if (seen(walk.currentNode, box)) busy.push([box, 3]); }
+  for (const node of document.querySelectorAll('button, input, textarea')) { const box = node.getBoundingClientRect(); if (seen(node, box)) busy.push([box, 1]); }
+  const over = (x, y, box) => Math.max(0, Math.min(x + SIZE, box.x + box.width) - Math.max(x, box.x)) * Math.max(0, Math.min(y + SIZE, box.y + box.height) - Math.max(y, box.y));
+  for (const [number, box] of marks) {
+    const own = other => other.x >= box.x - 1 && other.y >= box.y - 1 && other.x + other.width <= box.x + box.width + 1 && other.y + other.height <= box.y + box.height + 1;
+    const ring = document.createElement('div'), dot = document.createElement('div'), right = box.x + box.width, under = box.y + box.height;
+    const [x, y] = [[right - 18, box.y - 20], [right + 8, box.y + box.height / 2 - 16], [right - 18, under - 12], [box.x - 14, under - 12], [box.x - 14, box.y - 20]]
+      .map(([x, y]) => [Math.max(4, Math.min(x, innerWidth - SIZE - 4)), Math.max(4, Math.min(y, innerHeight - SIZE - 4))])
+      .map(([x, y]) => [x, y, busy.reduce((sum, [other, weight]) => sum + (weight < 3 && own(other) ? 0 : weight * over(x, y, other)), 0)]).reduce((best, next) => next[2] < best[2] ? next : best);
+    busy.push([{x: x - 8, y: y - 8, width: SIZE + 16, height: SIZE + 16}, 3]);
+    ring.style.cssText = `position:absolute;z-index:90;left:${box.x - 5}px;top:${box.y + scrollY - 5}px;width:${box.width + 10}px;height:${box.height + 10}px;border:3px solid #ffcf6b;border-radius:16px;box-shadow:0 0 18px rgb(255 200 90/.55);pointer-events:none`;
+    dot.textContent = number;
+    dot.style.cssText = `position:absolute;z-index:91;left:${x}px;top:${y + scrollY}px;width:${SIZE}px;height:${SIZE}px;border-radius:50%;display:grid;place-items:center;background:#ffcf6b;color:#1a1206;font:800 17px/1 system-ui;box-shadow:0 2px 8px rgb(0 0 0/.6)`;
+    document.body.append(ring, dot); } }'''
+AIR = 16       # px between a marked thing and the dock: the ring and its light
+# How far the things of the page that are marked go under the dock: their rings would lie over its buttons.
+UNDER_DOCK = '''nodes => { const dock = document.querySelector('.nc-dock'); if (!dock) return 0;
+  return Math.max(0, ...nodes.filter(node => node && !dock.contains(node) && !node.closest('.nc-sheet')).map(node => node.getBoundingClientRect().bottom - dock.getBoundingClientRect().top)); }'''
 
 
 def shoot(page, name, marks, top):
-    """``marks`` — (number, locator); ``top`` — the locator the picture begins with, or a number of pixels."""
+    """``marks`` — (number, locator); ``top`` — the locator the picture begins with, or a number of pixels.
+    The picture grows until every marked thing of the page stands whole above the dock."""
     page.add_style_tag(content='*{animation:none!important;transition:none!important;scrollbar-width:none!important}')
     if not isinstance(top, (int, float)):
         top.evaluate('node => scrollTo(0, node.getBoundingClientRect().top + scrollY - 128)')
     else:
         page.evaluate('y => scrollTo(0, y)', top)
     page.wait_for_timeout(500)
+    nodes = [place.first.element_handle() for _, place in marks]
+    under = page.evaluate(UNDER_DOCK, nodes)
+    if under > 0:
+        page.set_viewport_size({'width': WIDTH, 'height': page.viewport_size['height'] + round(under) + AIR})
+        page.wait_for_timeout(400)
+        assert page.evaluate(UNDER_DOCK, nodes) <= 0, f'{name}: a ring lies over the dock'
     page.evaluate(MARKS, [[number, place.first.bounding_box()] for number, place in marks])
     image = Image.open(io.BytesIO(page.screenshot(clip={'x': 0, 'y': 0, 'width': WIDTH, 'height': page.viewport_size['height']}))).convert('RGB')
     OUT.mkdir(exist_ok=True)
@@ -96,7 +120,7 @@ def hearing(browser):
     page = start(browser, view, size=(WIDTH, 820))
     page.locator('button', has_text='слушани').first.click()
     page.wait_for_timeout(600)
-    shoot(page, 'hearing', [(2, card(page, 'Приложенные улики')), (3, page.locator('.nc-dock button').first)], 0)
+    shoot(page, 'hearing', [(2, card(page, 'Приложенные улики')), (3, page.locator('.nc-dock button', has_text='Поддержать').locator('xpath=..'))], 0)
 
 
 def back(browser):

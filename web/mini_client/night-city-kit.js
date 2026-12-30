@@ -401,7 +401,10 @@ kit.seats = items => {
     }
     return list;
 };
-kit.tag = (text, {tone = '', icon = null} = {}) => put(el('span', `nc-tag ${tone}`.trim()), icon ? kit.icon(icon) : null, text);
+/** ' low' for words without capitals and digits: a plate centres them by their own height (night-city.css, .words). */
+kit.low = words => /[\p{Lu}\d]/u.test(String(words)) ? '' : ' low';
+kit.words = words => el('span', `words${kit.low(words)}`, words);
+kit.tag = (text, {tone = '', icon = null} = {}) => put(el('span', `nc-tag ${tone}`.trim()), icon ? kit.icon(icon) : null, kit.words(text));
 /** Seat track: total places, taken, ready (ready ⊂ taken). */
 kit.track = ({total = 12, taken = 0, ready = 0, label = null} = {}) => {
     const node = attr(el('div', 'nc-track'), label ? {'aria-label': label, role: 'img'} : {'aria-hidden': 'true'});
@@ -603,7 +606,7 @@ kit.drafts = {
 kit.chat = ({title = 'Обсуждение', count = 'видят все за столом', messages = [], composer = null} = {}) => {
     const feed = el('div', 'nc-chat');
     for (const message of messages) {
-        if (message.sys) { feed.append(put(el('div', 'nc-sys'), kit.icon(message.icon || 'sun'), message.sys)); continue; }
+        if (message.sys) { feed.append(put(el('div', 'nc-sys'), kit.icon(message.icon || 'sun'), kit.words(message.sys))); continue; }
         const bubble = put(el('div', 'bub'), message.me ? null : el('span', 'who', message.name), el('p', null, message.text));
         feed.append(put(el('div', `nc-msg${message.me ? ' mine' : ''}`), message.me ? null : kit.avatar({portrait: message.portrait, size: 'sm'}), bubble));
     }

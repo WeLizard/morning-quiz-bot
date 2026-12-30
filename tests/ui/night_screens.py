@@ -22,6 +22,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'scripts' / 'night_gui
 import scene  # noqa: E402
 from ui_check import MIN_GAP, MIN_TAP, SCANNER, ZONE_SCANNER  # noqa: E402
 
+MAX_TILT, MIN_AIR = 1.2, 3      # px: how much more air a pill may have above its words than below them; the least air under them
 SIZES = ((390, 844, 400), (768, 1024, 560), (1280, 800, 960))     # width, height, width on the sheet
 STORY = ('Свет погас сразу во всём доме. Кто-то в темноте прошёл от лестницы к библиотеке и не отозвался. Когда зажгли свечи, на полу у камина '
          'лежала перчатка, а окно, которое утром сами запирали на два крючка, стояло приоткрытым.\n'
@@ -136,6 +137,22 @@ SCREENS = {
 }
 
 
+PILLS = ('.ncase-tag, .ncase-plate, .nc-tag, .ncase-fac, .ncase-side, .side, .ncase-evi-flag, .nc-evidence-kind, .nc-sys, .nc-clock, .ncase-narr, .nc-age, .w-tag, .w-state, '
+         '.nc-world-chip, .ncase-to-chip, .ncase-steps span')
+# The eye centres the letters, not the line box with its room for tails: above and below a word there is the same air.
+# A word in small letters is measured by «x», one with a capital by «H»; the baseline is read by an empty box on the line.
+CENTRE = """selector => { const pen = document.createElement('canvas').getContext('2d'), rows = {};
+  for (const pill of document.querySelectorAll(selector)) for (const words of [pill, ...pill.querySelectorAll('.words')].flatMap(node => [...node.childNodes]).filter(node => node.nodeType === 3 && node.data.trim())) {
+    const text = words.data.trim(), box = pill.getBoundingClientRect(), style = getComputedStyle(pill); if (!box.width || pill.children.length > 2) continue;
+    const line = document.createElement('span'), probe = document.createElement('i'); probe.style.cssText = 'display:inline-block;width:0;height:0';
+    words.replaceWith(line); line.append(words, probe); const base = probe.getBoundingClientRect().bottom; line.replaceWith(words);
+    pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const small = !/[\\p{Lu}\\d]/u.test(text) && style.textTransform !== 'uppercase', tall = pen.measureText(small ? 'x' : 'H').actualBoundingBoxAscent;
+    if (base - box.top > style.lineHeight.replace('px', '') * 1.9) continue;   // several lines
+    rows[`${pill.className} «${text.slice(0, 24)}»`] = [+(base - tall - box.top).toFixed(1), +(box.bottom - base).toFixed(1)]; }
+  return Object.entries(rows).map(([name, [over, under]]) => ({name, over, under})); }"""
+
+
 def shoot(page, name, full):
     """One screen at every size; returns the sheet and what the button scanner says."""
     pictures, issues = [], []
@@ -144,6 +161,7 @@ def shoot(page, name, full):
         page.wait_for_timeout(350)
         found = page.evaluate(SCANNER, [MIN_GAP, MIN_TAP])['issues'] + (page.evaluate(ZONE_SCANNER, [47, 48]) if width < 768 else [])
         wide = page.evaluate('document.documentElement.scrollWidth')
+        issues += [f'{name}@{width}: the words are off the middle: {row}' for row in page.evaluate(CENTRE, PILLS) if abs(row['over'] - row['under']) > MAX_TILT or row['under'] < MIN_AIR]
         issues += [f'{name}@{width}: {row}' for row in found] + ([f'{name}@{width}: the page is {wide} px wide'] if wide > width else [])
         if full:
             tall = page.evaluate('document.documentElement.scrollHeight')

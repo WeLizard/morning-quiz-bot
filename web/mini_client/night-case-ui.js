@@ -272,6 +272,9 @@ function open(options) {
     /* Nobody at the table counts windows (survey, 2026-12-30). What has been is told by the days of the case, «вечером 3-го дня»; what
        is to come — by the clock of this device, «завтра в 09:00». Both come from the server (domain/night_case_time.py, calendar_of). */
     const DAY_PARTS = {morning: ['утро', 'утром'], noon: ['полдень', 'в полдень'], afternoon: ['после полудня', 'после полудня'], evening: ['вечер', 'вечером'], night: ['ночь', 'ночью']};
+    // A small plate with a word or a name: who plays the hero. Without a capital the letters are lower, and so is their middle (kit.low).
+    const low = words => kit.low?.(words) || '';
+    const plaque = (words, kind = '') => el('span', `ncase-tag${kind && ` ${kind}`}${low(words)}`, words);
     const upper = value => text(value).charAt(0).toLocaleUpperCase('ru') + text(value).slice(1);
     const calendar = () => view?.calendar || view?.late?.calendar || {};
     const nowWindow = () => Number(view?.public?.clock?.window_idx) || 1;
@@ -1142,7 +1145,7 @@ function open(options) {
             : [ages.length > 1 ? `${ages.slice(0, -1).join(', ')} или ${years(ages.at(-1))}` : years(ages[0]), looks.length > 1 ? plural(looks.length, 'персонаж', 'персонажа', 'персонажей').replace(' ', '\u00a0') : ''].filter(Boolean).join(' · ');
         const pic = put(el('span', 'pic'), lookPortrait(look));
         if (sitter) {
-            const plate = el('span', 'ncase-plate', mine ? 'ты' : seatName(sitter));
+            const words = mine ? 'ты' : seatName(sitter), plate = el('span', `ncase-plate${low(words)}`, words);
             if (sitter.ready) plate.prepend(icon('check'));
             pic.append(plate);
         }
@@ -1197,7 +1200,7 @@ function open(options) {
         const rows = lines.map(line => {
             const hero = arr(data.heroes).find(row => row.id === line.character_id), look = hero ? heroLook(hero, line.look_id) : null;
             const who = put(el('span', 'ncase-who'), el('span', 'nm', hero ? hero.title : 'Любое место'),
-                line.mine ? el('span', 'ncase-tag me', 'ты') : el('span', 'ncase-tag', seatName(line)));
+                line.mine ? plaque('ты', 'me') : plaque(seatName(line)));
             const art = assets.get(look?.art?.asset_id);
             const portrait = art ? Object.assign(el('img', 'ncase-face xs'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'ncase-face xs blank'), icon('people'));
             return put(el('div', `nc-msg${line.mine ? ' mine' : ''}`), line.mine ? null : portrait, put(el('div', 'bub'), who, p(line.text)));
@@ -1453,7 +1456,7 @@ function open(options) {
         return card('envelope', 'Записки', plural(rows.length, 'записка', 'записки', 'записок'), ...rows.map(row => {
             const char = charOfAccount(row.sender_account_id), seat = arr(view.public.players).find(item => item.account_id === row.sender_account_id);
             return put(el('article', 'ncase-note'), put(el('div', 'from'), char ? portraitFrame(char, face(char, 'ncase-face xs')) : null,
-                put(el('span', 'ncase-who'), el('span', 'nm', char ? `от ${heroAs(char, 'gen')}` : 'от участника'), seat ? el('span', 'ncase-tag', seatName(seat)) : null),
+                put(el('span', 'ncase-who'), el('span', 'nm', char ? `от ${heroAs(char, 'gen')}` : 'от участника'), seat ? plaque(seatName(seat)) : null),
                 partOf(row.window_idx) ? el('span', 'nc-muted', partOf(row.window_idx)) : null), p(row.text));
         }), el('p', 'nc-muted', 'Записку видишь только ты. Ответить можно в «Гостиной» — «Приватно», если вы в одном месте.'));
     }
@@ -1634,8 +1637,8 @@ function open(options) {
     const heroLabel = char => { const seat = arr(view?.public?.players).find(row => row.character_id === char); return seat ? `${heroTitle(char)} · ${seatName(seat)}` : heroTitle(char); };
     // The hero first, the player as a small plate beside (NIGHT_CITY_MENU_DESIGN §3.4).
     function plate(row) {
-        if (row.controller === 'npc') return el('span', 'ncase-tag game', 'ведёт игра');
-        return row.character_id === view.self?.character_id ? el('span', 'ncase-tag me', 'ты') : el('span', 'ncase-tag', seatName(row));
+        if (row.controller === 'npc') return plaque('ведёт игра', 'game');
+        return row.character_id === view.self?.character_id ? plaque('ты', 'me') : plaque(seatName(row));
     }
     // Out of play: a removed hero is darkened (owner decision); «killed» waits for a case with deaths and the owner's pick (B7).
     const removed = char => arr(view?.public?.players).some(item => item.character_id === char && item.status === 'ghost');
@@ -1807,7 +1810,7 @@ function open(options) {
         const look = lookOf(npc), line = bodyText(look?.public) || text(look?.public);
         const speaker = put(el('section', 'nc-card nc-span'), put(el('div', 'ncase-npc'), face(npc, 'portrait'),
             put(el('div'), el('span', 'nc-eyebrow', `${location?.name || 'Усадьба'} · ${TIME_WORDS[sceneTime()].toLowerCase()}`),
-                put(el('span', 'ncase-who'), el('span', 'nm', heroTitle(npc)), el('span', 'ncase-tag game', 'ведёт игра')),
+                put(el('span', 'ncase-who'), el('span', 'nm', heroTitle(npc)), plaque('ведёт игра', 'game')),
                 line ? el('p', 'nc-muted', line) : null)));
         const said_ = answer ? bodyText(answer.body) || text(answer.body) : '';
         const found = arr(answer?.observation_ids).map(id => known.get(id)).filter(Boolean);
@@ -1816,7 +1819,7 @@ function open(options) {
             put(el('div', 'nc-msg mine'), put(el('div', 'bub'), p(conversation.question))),
             put(el('div', 'nc-msg'), face(npc, 'ncase-face xs'), put(el('div', 'bub ncase-npc-say'), el('span', 'who', heroTitle(npc)),
                 ...told(hostedTalk(), said_ || 'Ответ ещё в пути: он появится здесь и в «Досье».'))),
-            ...found.map(item => put(el('span', 'nc-sys'), icon(item.kind === 'claim' ? 'story' : 'lens'),
+            ...found.map(item => sysLine(item.kind === 'claim' ? 'story' : 'lens',
                 `В твои находки: «${item.title}» — ${item.kind === 'claim' ? 'утверждение' : 'доказательство'}`)),
             ...found.map(item => showButton(item.observation_id)).filter(Boolean).map(node => kit.row(node))));
         const more = choiceList().filter(row => row.quote.kind === 'talk' && row.npc_character_id === npc);
@@ -2052,7 +2055,7 @@ function open(options) {
     function evidenceTile(entry) {
         const {key, item, line, mark} = entry, claim = item.kind === 'claim', pic = recordPic(item);
         const title = item.title || (claim ? 'Утверждение' : 'Улика');
-        const tile = put(el('button', `ncase-evi-tile${claim ? ' claim' : ''}`), put(el('span', 'pic'), pic, mark ? el('span', 'ncase-evi-flag', mark) : null),
+        const tile = put(el('button', `ncase-evi-tile${claim ? ' claim' : ''}`), put(el('span', 'pic'), pic, mark ? el('span', `ncase-evi-flag${low(mark)}`, mark) : null),
             el('span', 'nm', title), line ? el('span', 'sub', line) : null);
         tile.type = 'button'; tile.setAttribute('aria-haspopup', 'dialog'); tile.setAttribute('aria-label', `Открыть: ${title}`);
         tile.addEventListener('click', () => openSheet(key));
@@ -2204,8 +2207,8 @@ function open(options) {
     const wordsOn = row => gameHero(row?.owner_account_id) ? text(view.hero_words?.[row.id]) : '';
     function plateFor(char, byGame = false) {
         const seat = byGame ? null : seatOf(char);
-        if (!seat) return el('span', 'ncase-tag game', 'ведёт игра');
-        return char === view.self?.character_id ? el('span', 'ncase-tag me', 'ты') : el('span', 'ncase-tag', seatName(seat));
+        if (!seat) return plaque('ведёт игра', 'game');
+        return char === view.self?.character_id ? plaque('ты', 'me') : plaque(seatName(seat));
     }
     const heroWho = (char, byGame) => put(el('span', 'ncase-who'), el('span', 'nm', heroTitle(char)), nameNode(char), plateFor(char, byGame));
     const tick = () => put(el('span', 'tick'), icon('check'));
@@ -2340,10 +2343,10 @@ function open(options) {
         const char = seat?.character_id || (own ? view.self.character_id : null);
         const where = row.channel === 'whisper' ? 'приватно' : row.channel === 'ghost' ? removedWord().toLowerCase() : '';
         const who = put(el('span', 'ncase-who'), el('span', 'nm', char ? heroTitle(char) : 'Участник'),
-            own ? el('span', 'ncase-tag me', 'ты') : seat ? el('span', 'ncase-tag', seatName(seat)) : null, where ? el('span', 'ncase-tag game', where) : null);
+            own ? plaque('ты', 'me') : seat ? plaque(seatName(seat)) : null, where ? plaque(where, 'game') : null);
         return put(el('div', `nc-msg${own ? ' mine' : ''}`), own ? null : heroOpens(char, portraitFrame(char, face(char, 'ncase-face xs')), 'xs'), put(el('div', 'bub'), who, p(row.text)));
     }
-    const sysLine = (sign, value) => put(el('span', 'nc-sys'), icon(sign), value);
+    const sysLine = (sign, value) => put(el('span', 'nc-sys'), icon(sign), kit.words?.(value) || value);
     // What the AI host made of an event (contract §9). It is signed as the host's and never passed off as the authored
     // case: the exact words stay one tap away, because clues and testimony are judged by them.
     const hostReady = item => arr(item?.narration).filter(part => part.state === 'ready' && text(part.text));
@@ -2554,8 +2557,8 @@ function open(options) {
     function talkLine(line) {
         const host = line.voice === HOST_VOICE, char = line.character_id, seat = arr(view.public.players).find(row => row.character_id === char);
         const who = put(el('span', 'ncase-who'), el('span', 'nm', host ? 'Ведущий' : heroTitle(char)), host ? null : nameNode(char),
-            line.mine ? el('span', 'ncase-tag me', 'ты') : line.voice !== 'player' ? el('span', 'ncase-tag game', host ? 'ИИ' : seat ? `${seatName(seat)} · временно ИИ` : 'ведёт игра') : seat ? el('span', 'ncase-tag', seatName(seat)) : null,
-            line.voice === 'player' && line.to && line.to !== EVERYONE ? el('span', toMe(line) ? 'ncase-tag me' : 'nc-muted', `→ ${toMe(line) ? 'тебе' : voiceName(line.to, 'dat')}`) : null);
+            line.mine ? plaque('ты', 'me') : line.voice !== 'player' ? plaque(host ? 'ИИ' : seat ? `${seatName(seat)} · временно ИИ` : 'ведёт игра', 'game') : seat ? plaque(seatName(seat)) : null,
+            line.voice === 'player' && line.to && line.to !== EVERYONE ? toMe(line) ? plaque('→ тебе', 'me') : el('span', 'nc-muted', `→ ${voiceName(line.to, 'dat')}`) : null);
         const at = talk.lines.indexOf(line), asked = lineOf(line.reply_to);
         // An answer names its question only when other lines stand between them.
         const quote = asked && talk.lines[at - 1] !== asked ? el('span', 'ncase-quote', `${asked.mine ? 'Тебе' : heroTitle(asked.character_id)}: «${brief(asked.text)}»`) : null;
@@ -2653,7 +2656,7 @@ function open(options) {
             const seat = arr(view.public.players).find(row => row.character_id === char);
             // The hero's own name under the title; who plays him stands apart, in the plate used everywhere, with when he was here.
             const seen = seat && living(char) ? seenLine(char) : null;
-            const sitter = seat ? put(el('span', 'ncase-sitter'), el('span', 'ncase-tag', seatName(seat)), living(char) ? seen : el('span', 'ncase-tag game', 'пока ИИ')) : null;
+            const sitter = seat ? put(el('span', 'ncase-sitter'), plaque(seatName(seat)), living(char) ? seen : plaque('пока ИИ', 'game')) : null;
             const tile = put(el('button', 'ncase-act'), face(char, 'face'), put(el('span'), el('span', 'nm', heroTitle(char)), nameNode(char), sitter));
             tile.type = 'button'; tile.setAttribute('aria-pressed', talkTo === char ? 'true' : 'false');
             tile.addEventListener('click', () => { channel = 'square'; talkTo = char; talkNote = ''; closeSheet(); });
@@ -2852,7 +2855,7 @@ function open(options) {
         const who = cast.length ? card('people', 'Кто был кем', 'роли открыты', put(el('ul', 'ncase-cast'), ...cast.map(row => put(el('li'), face(row.character_id),
             put(el('div'), put(el('span', 'ncase-who'), el('span', 'nm', heroTitle(row.character_id)), plateFor(row.character_id)),
                 el('span', 'sub', PARTS[row.part] || {shadow: 'на стороне Тени', independent: 'свой интерес'}[row.faction] || 'следствие')),
-            sideTag(row.faction), row.account_id ? (goals.get(row.account_id) ? kit.tag?.('цель', {tone: 'ok', icon: 'check'}) || el('span', 'nc-tag ok', 'цель') : el('span', 'nc-tag', 'не вышло')) : null)))) : null;
+            sideTag(row.faction), row.account_id ? (goals.get(row.account_id) ? kit.tag('цель', {tone: 'ok', icon: 'check'}) : kit.tag('не вышло')) : null)))) : null;
         return [mine, who];
     }
     // Screen 14 «Дело закрыто» (mockup 14): the played variant's sealed picture first, the ending as its title; the own result,
@@ -3028,7 +3031,7 @@ function open(options) {
                     .map(row => kit.button(archived ? 'Вернуть версию' : 'В архив', () => Promise.resolve(selectAction(row, archived ? `Вернуть версию: ${item.title}` : `В архив: ${item.title}`)).catch(fail), {compact: true, disabled: busy()}));
                 const row = marks.length ? kit.row(...marks) : null;
                 row?.classList?.add('ncase-left');
-                return put(el('article', `ncase-theory${archived ? ' archived' : ''}`), put(el('div', 'top'), el('strong', null, item.title), el('span', 'nc-tag', archived ? 'в архиве' : 'активная')),
+                return put(el('article', `ncase-theory${archived ? ' archived' : ''}`), put(el('div', 'top'), el('strong', null, item.title), kit.tag(archived ? 'в архиве' : 'активная')),
                     el('p', 'nc-muted', bodyText(item.body)), ...links, row);
             }));
     }

@@ -142,6 +142,10 @@
 .nc-tag .ic{--s:18px}
 .nc-tag.ok{color:var(--nc-ok);border-color:#4c6a3a}
 .nc-tag.amber{color:var(--nc-gold-text);border-color:#7a5826}
+/* Words on a plate stand in the middle by their letters. A line box keeps room for tails and accents, so words centred by it look low
+   (owner, 2026-12-30). An old browser without text-box keeps the line box. */
+@supports (text-box:trim-both cap alphabetic){:is(.nc-tag,.nc-sys)>.words{display:block;text-box:trim-both cap alphabetic}
+  :is(.nc-tag,.nc-sys)>.words.low{text-box-edge:ex alphabetic}}
 .nc-role-chip{display:inline-flex;align-items:center;gap:6px;font:700 var(--qw-fs-small)/1.2 var(--qw-font)}
 .nc-role-chip .ic{box-sizing:border-box;--s:30px;padding:3px}
 

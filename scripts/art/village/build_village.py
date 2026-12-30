@@ -153,6 +153,8 @@ def manifest(meta: dict) -> dict:
         "walk": {k: meta["walk"][k] for k in ("nodes", "edges", "anchors", "areas", "cond", "keys")},
         # the New Year fir on the plaza and its empty loops for the players' named toys (fest_ny_toy), world units
         "new_year_fir": {k: meta["fest"]["new_year"][k] for k in ("fir", "hooks")},
+        # what stands in the decor layers (fest_kit.js K.stand): the line each piece is stacked at and its silhouette (audit_village.py)
+        "fest_pieces": {fid: f["pieces"] for fid, f in meta["fest"].items()},
         "problems": meta.get("problems", []) + meta["walk"]["problems"] + [p for f in meta["fest"].values() for p in f["problems"]],
     }
 

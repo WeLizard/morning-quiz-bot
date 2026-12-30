@@ -228,6 +228,18 @@ def test_walker_never_drawn_behind_things():
                 break
     assert not bad, "\n".join(bad[:20])
 
+
+def test_nobody_walks_into_the_decor():
+    """What stands in a festival's layer (fest_kit.js K.stand) is a layer of its own among the figures: on the paths open in its
+    season nobody is inside it or stacked on its wrong side (2026-12-30: the path to Соня's door led through her basket, a stub
+    of the plaza ended inside the pancake table)."""
+    import audit_village
+    man = json.loads((OUT / "manifest.json").read_text(encoding="utf-8"))
+    assert all(man["fest_pieces"].values()), "every layer has what stands in it"
+    bad = audit_village.decor_conflicts(man, audit_village.figure_points(man, audit_village.app_consts()))
+    assert not bad, "\n".join(f"{c['kind']} {c['name']} at {c['foot']}: {c['by']}" for c in bad[:20])
+
+
 if __name__ == "__main__":
     test_connected_and_anchored()
     test_edges_avoid_houses_water_trees()
@@ -236,4 +248,5 @@ if __name__ == "__main__":
     test_no_long_way_round()
     test_contrast_edges_follow_the_paths()
     test_walker_never_drawn_behind_things()
+    test_nobody_walks_into_the_decor()
     print("ok")

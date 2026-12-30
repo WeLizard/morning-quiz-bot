@@ -3,6 +3,7 @@
 //               spring garlands of flowers between the plaza lamps, chimney smoke (under the night tint);
 //   vf-day    — warm light in the windows;
 //   vf-night  — windows and the paper lanterns of the garlands above the night tint.
+// The tulip beds stand among the figures: pieces of their own (K.stand). Nobody walks behind a planter by a wall or a bow on a fence.
 import {festKit} from './fest_kit.js';
 
 const TULIPS = ['#d9553f', '#e8c25a', '#e7a8b5', '#f4ede0', '#c3b0de', '#e8955a'];
@@ -32,13 +33,13 @@ export function springFlowers(V) {
     const at = K.place({w: 1.1, d: 1.1, h: 14, near: [mid[0] + [0, -2.5, 2.5][k], mid[1] + [2.5, 3.5, 1][k]], area: around, what: `flowerbed ${k + 1}`});
     if (!at) continue;
     const cx = at[0] + .55, cy = at[1] + .55;
-    pieces.push([cx + cy + .55, () => {
+    pieces.push([cx + cy + .55, () => K.stand([cx - .5, cy - .5, cx + .5, cy + .5], 14).paint(() => {
       const g = pt(cx, cy, 0);
       s.ellipse(g.x, g.y + 1.5, 36, 18, '#cdbf9f'); s.ellipse(g.x, g.y, 34, 16.5, '#e2d7bd'); s.ellipse(g.x, g.y + .6, 29, 13.8, '#7a5a3e');
       const pts = [];
       for (const [r, n] of [[.36, 12], [.2, 7], [0, 1]]) for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + r * 3; pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, i + n + k]) }
       pts.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1])).forEach(([x, y, i]) => tulip(x, y, 0, i, 7 + (i % 3)));
-    }]);
+    })]);
   }
 
   // ---------- planters of tulips by the doors (both sides of every door the village shows) ----------
@@ -93,5 +94,5 @@ export function springFlowers(V) {
   K.windowsNight();
   for (const p of lanterns) { s.ellipse(p.x, p.y + 6, 9, 8, 'rgba(255,214,130,.25)'); s.ellipse(p.x, p.y + 6, 2.6, 3.2, '#ffe7a0') }
   c.end();
-  return {svg: K.wrap(), problems};
+  return {svg: K.wrap(), problems, pieces: K.standing()};
 }

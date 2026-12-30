@@ -9,7 +9,9 @@ stood on the roof or in the crown. This tool checks every place a figure can be:
   - the walk graph (manifest «walk»: the edges sampled every 12 units, the approach points) — the player and the strolls;
   - the residents' feet (app.js VILLAGE_RESIDENT_FIGURES), the guests' spots and the ends of their strolls
     (app.js villageGuestStroll, the same rule re-done here), the crew at the sites, the peddler, the player's start;
-against what can stand in front of a figure as the generator exports it (manifest «cover»: silhouettes, tall boxes, crowns).
+against what can stand in front of a figure as the generator exports it (manifest «cover»: silhouettes, tall boxes, crowns) and
+against what a festival or the fund's last stage puts there (manifest «fest_pieces»: each piece is the game's own layer stacked
+at its foot line, so a figure must be over it in front of it and under it behind it, and never inside it).
 
 Figure size is the phone's (the village world is 1600 CSS px wide there, so a 60 px figure is 90 world units tall):
 the body box is 32×62 world units above the feet. On a computer the world is twice as large and figures half as tall.
@@ -37,6 +39,13 @@ MIN_COLUMNS = 2                                              # a grazed corner (
 
 def tile_to_world(x: float, y: float, z: float = 0) -> tuple[float, float]:
     return ((OX + K * (x - y) * TW) * F, (OY + K * ((x + y) * TH - z)) * F)
+
+
+def stands_in(at, foot, edge: float = .05) -> bool:
+    """Are the feet (world units) inside the ground a thing stands on (tiles)? Walking along its very edge is not."""
+    a, b = (foot[0] / F - OX) / K / TW, (foot[1] / F - OY) / K / TH
+    x, y = (a + b) / 2, (b - a) / 2
+    return at[0] + edge < x < at[2] - edge and at[1] + edge < y < at[3] - edge
 
 
 def app_consts() -> dict:
@@ -137,6 +146,13 @@ def occluders(man: dict):
     return out
 
 
+def decor(man: dict):
+    """The standing things of every decor layer: the condition key of the paths they close (walk.js mergeWalk), silhouette, ground,
+    the line the game stacks them at, their ground in tiles."""
+    return [(f"fest:{fid}", f"{fid} #{i}", [tuple(p) for p in piece["poly"]], piece["base"], piece["depth"], piece["at"])
+            for fid, pieces in man["fest_pieces"].items() for i, piece in enumerate(pieces)]
+
+
 def figure_points(man: dict, app: dict) -> list:
     pts = []
     w = man["walk"]
@@ -164,12 +180,25 @@ def figure_points(man: dict, app: dict) -> list:
     return pts
 
 
+def decor_conflicts(man: dict, points: list) -> list:
+    """Figures inside a standing thing of a decor layer or stacked on its wrong side, on the paths open in its season."""
+    out = []
+    for key, oid, poly, base, depth, at in decor(man):
+        x0, y0, x1, y1 = (f(p[i] for p in poly) for f, i in ((min, 0), (min, 1), (max, 0), (max, 1)))
+        for kind, name, foot, *skip in points:
+            if skip and key in skip[0] or not (x0 - BODY_W <= foot[0] <= x1 + BODY_W and y0 <= foot[1] <= y1 + BODY_H):
+                continue
+            if covered_columns(poly, base, foot, depth) >= MIN_COLUMNS or at and stands_in(at, foot):
+                out.append({"kind": kind, "name": name, "foot": [round(foot[0]), round(foot[1])], "by": oid, "by_kind": "праздник"})
+    return out
+
+
 def audit(gen: Path, out: Path) -> dict:
     man = json.loads((gen / "manifest.json").read_text(encoding="utf-8"))
     app = app_consts()
-    occ = occluders(man)
-    conflicts = []
-    for kind, name, foot, *skip in figure_points(man, app):
+    occ, points = occluders(man), figure_points(man, app)
+    conflicts = decor_conflicts(man, points)
+    for kind, name, foot, *skip in points:
         for oid, okind, poly, base, depth in occ:
             if skip and oid in skip[0]:
                 continue

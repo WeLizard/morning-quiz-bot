@@ -1,10 +1,11 @@
 // «Тыквенная ночь»: village decoration only (FARM_FESTIVALS_DESIGN §9.2 №10).
 // Uses the farm's pumpkin crop geometry, scarecrow and drawing primitives. No new raster or filters.
+// The pumpkins on the ground and the scarecrow stand among the figures: pieces of their own (K.stand).
 import {festKit} from './fest_kit.js';
 import {placeJack} from './pumpkin_jack.js';
 
 export function pumpkinNight(V) {
-  const K=festKit(V,'pumpkin_night'),{c,s,pt}=K, pieces=[], lanterns=[], placements=[];
+  const K=festKit(V,'pumpkin_night'),{c,s,pt}=K, pieces=[], lanterns=[], placements=[];   // lanterns: the garland's; a pumpkin on the ground glows in its own piece
   const poly=(pts,col)=>s.poly(pts.map(([x,y])=>({x,y})),col);
   // Coordinates local to the original FarmScene.plant pumpkin, with a carved friendly grimace.
   const face=(col)=>{
@@ -12,7 +13,12 @@ export function pumpkinNight(V) {
     poly([[1.3,-5.1],[4.9,-6],[3.5,-8]],col);
     poly([[-4.5,-3.6],[-2.2,-2.6],[-1.1,-3.7],[.3,-2.3],[2,-3.2],[4.5,-4.1],[3,-1.5],[.2,-.6],[-2.8,-1.5]],col);
   };
-  const pumpkin=(x,y,scale=2.2,carved=true)=>{
+  const glow=p=>{
+    s.ellipse(p.x,p.y-4*p.scale,13*p.scale,10*p.scale,'rgba(255,200,95,.06)');
+    if(p.ground)s.ellipse(p.x,p.y,11*p.scale,3*p.scale,'rgba(255,200,95,.09)');
+    c.save();c.translate(p.x,p.y);c.scale(p.scale,p.scale);face('#ffe7a0');c.restore();
+  };
+  const pumpkin=(lit,x,y,scale=2.2,carved=true)=>{
     const p=pt(x,y),base={x:p.x,y:p.y-2*scale};
     c.save();c.translate(base.x,base.y);c.scale(scale,scale);
     // Harvested fruit: the exact ellipse palette/geometry from FarmScene.plant's pumpkin
@@ -21,7 +27,7 @@ export function pumpkinNight(V) {
     s.ellipse(-2,-4,3,6,'#e5a451');s.line(0,-10,1,-13,'#6d8750',1.6);
     if(carved)face('#68492f');
     c.restore();
-    if(carved)lanterns.push({...base,scale,ground:true});
+    if(carved)lit.push({...base,scale,ground:true});
     placements.push({kind:'pumpkin',tile:[x,y],world:[V.matrix[0]*p.x+V.matrix[4],V.matrix[3]*p.y+V.matrix[5]],scale});
   };
   // Separate small groups make the holiday readable at the village's phone zoom.
@@ -37,20 +43,24 @@ export function pumpkinNight(V) {
     if(!at)continue;
     const [x,y]=at;
     pieces.push([x+y+1.3,()=>{
+      const heap=K.stand(i<2?[x+.02,y+.02,x+.62,y+.62]:[x,y,x+.95,y+.8],34),lit=[];
       // One readable lantern on the crowded plaza; three ground-level fruits by the pond.
-      pumpkin(x+.32,y+.32,i<2?2:2.4);
-      if(i>=2){pumpkin(x+.70,y+.28,1.5,false);pumpkin(x+.25,y+.66,1.9);}
+      heap.paint(()=>{
+        pumpkin(lit,x+.32,y+.32,i<2?2:2.4);
+        if(i>=2){pumpkin(lit,x+.70,y+.28,1.5,false);pumpkin(lit,x+.25,y+.66,1.9);}
+      });
+      heap.lit(()=>lit.forEach(glow));
     }]);
   }
   // A single old farm scarecrow by the pond; its stake, shirt and hat are the farm's actual art.
   const old=K.place({w:.9,d:.8,h:65,near:[pond.x-3,pond.y+2],area:[pond.x-6,pond.y-4,pond.x+5,pond.y+5],button:65,cover:.06,what:'old scarecrow'});
-  if(old){const [x,y]=[old[0]+.45,old[1]+.4];pieces.push([x+y+.7,()=>{
+  if(old){const [x,y]=[old[0]+.45,old[1]+.4];pieces.push([x+y+.7,()=>K.stand([x-.15,y-.15,x+.15,y+.15],62,{pad:20}).paint(()=>{
     const p=pt(x,y);c.save();c.translate(p.x,p.y);c.scale(1.2,1.2);
     s.decor({type:'scarecrow',x,y},{x:0,y:0});
     s.line(-3,-37,-1,-35,'#68492f',1);s.line(2,-37,4,-35,'#68492f',1);
     s.line(-3,-32,3,-32,'#68492f',.8);c.restore();
     placements.push({kind:'scarecrow',tile:[x,y]});
-  }]);}
+  })]);}
   c.group('vf-decor');
   // Cobwebs fixed to visible fence posts and rails, in their own isometric plane.
   for(const [x0,y0,x1,y1] of K.gardenFences(3)){
@@ -96,12 +106,8 @@ export function pumpkinNight(V) {
     c.closePath();c.fillStyle='rgba(219,229,215,.09)';c.fill();
   }
   c.end();
-  for(const p of lanterns){
-    s.ellipse(p.x,p.y-4*p.scale,13*p.scale,10*p.scale,'rgba(255,200,95,.06)');
-    if(p.ground)s.ellipse(p.x,p.y,11*p.scale,3*p.scale,'rgba(255,200,95,.09)');
-    c.save();c.translate(p.x,p.y);c.scale(p.scale,p.scale);face('#ffe7a0');c.restore();
-  }
+  lanterns.forEach(glow);
   c.end();
   const jack=placeJack(K,V);
-  return {svg:K.wrap(),problems:K.problems,placements,jack};
+  return {svg:K.wrap(),problems:K.problems,placements,jack,pieces:K.standing()};
 }

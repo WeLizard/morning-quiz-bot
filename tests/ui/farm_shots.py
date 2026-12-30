@@ -8,6 +8,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots cones     # «Шишкобой» at the «Северная тайга»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots stars     # «Звёздная карта» at the «Старая обсерватория»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots santa     # New Year: who covers whom on the square, «Битва с Сантой»
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots festpieces  # what stands in a festival's decor, the player behind and before each (review_stand.py date ...)
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots sources   # «где взять» from a needed good
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots project   # a home project on the barn shelf and in the house
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hints     # Филиныч's advice bubble and its ⚙ switch
@@ -38,6 +39,7 @@ Needs Playwright for Python and a Chromium: FARM_SHOTS_CHROMIUM, else ui_check.b
 Edge, Chrome, the newest cached headless shell last).
 """
 import argparse
+import io
 import json
 import math
 import os
@@ -47,6 +49,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from PIL import Image
 from playwright.sync_api import sync_playwright
 from ui_check import browser as launch_browser
 
@@ -561,6 +564,63 @@ def scenario_santa(page, tag, full):
             target.first.click()
         page.wait_for_timeout(700)
         page.locator('#santa-game-view .sb-stage-card').screenshot(path=str(OUT / f'santa-move{i}-{tag}.png'))
+
+
+def _full_fund(route):
+    """The answer with the village fund at its goal: «Праздник 4/4» (app.js villageStage) without paying it on the stand."""
+    answer = route.fetch()
+    try:
+        data = answer.json()
+    except ValueError:
+        route.fulfill(response=answer)
+        return
+    fund = data.get('village') if isinstance(data, dict) else None
+    if isinstance(fund, dict) and fund.get('goal'):
+        fund['total'] = fund['goal']
+    route.fulfill(response=answer, json=data)
+
+
+def scenario_festpieces(page, tag, full):
+    """Who covers whom at any festival (``review_stand.py date <a day of it>``): the player right behind and right before every
+    standing thing of the decor layer and the balloons of the fund's last stage, a row each; then the square as it is."""
+    page.route('**' + API + '/**', _full_fund)
+    _stand_state('--level', '64', '--festival-goods', 'all', '--village', 'stalls=done')
+    reload(page)
+    _village(page)
+    page.wait_for_timeout(800)
+    page.evaluate("""() => { for (const n of document.querySelectorAll('.village-hud,.village-place,.village-townhall,.village-stage-badge,.village-air,.village-actors')) n.style.display = 'none' }""")
+    fest = page.evaluate("document.documentElement.dataset.festival || 'none'")
+    pieces = page.evaluate("""() => [...document.querySelectorAll('.village-piece')].filter(n => n.querySelector('path')?.getClientRects().length)
+        .map(n => ({box: n.firstChild.getAttribute('viewBox').split(' ').map(Number), foot: +n.dataset.foot, z: +n.style.zIndex}))""")
+    rows = []
+    for p in sorted(pieces, key=lambda p: p['foot']):
+        x, y, w, h = p['box']
+        cx, half = x + w / 2, max(8, y + h - p['foot'])
+        row = []
+        for side in (-1, 1):
+            py = p['foot'] + side * (half + 6)
+            r = page.evaluate("""([cx, cy, px, py]) => { const s = document.querySelector('#village-scene'), w = document.querySelector('.village-world'), p = document.querySelector('.village-player');
+                p.style.transition = 'none'; p.style.left = px / 24 + '%'; p.style.top = py / 18 + '%'; p.style.zIndex = String(10 + Math.round(py / 18 * 10));
+                let r = w.getBoundingClientRect(); s.scrollTo(r.width * cx / 2400 - s.clientWidth / 2, r.height * cy / 1800 - s.clientHeight / 2);
+                r = w.getBoundingClientRect(); return [r.left + r.width * cx / 2400, r.top + r.height * cy / 1800, r.width / 2400, +p.style.zIndex]; }""",
+                              [cx, y + h / 2, cx + (0 if side > 0 else 6), py])
+            assert (r[3] > p['z']) == (side > 0), f'{fest}: {p} against the player at {py}'
+            page.wait_for_timeout(250)
+            a, b = max(150, w * r[2] + 70), max(130, h * r[2] + 90)
+            row.append(Image.open(io.BytesIO(page.screenshot(clip=dict(x=max(0, r[0] - a / 2), y=max(0, r[1] - b / 2), width=a, height=b)))))
+        rows.append(row)
+    width = max(sum(i.width for i in row) + 6 for row in rows)
+    sheet, y = Image.new('RGB', (width, sum(row[0].height + 6 for row in rows)), 'white'), 0
+    for row in rows:
+        sheet.paste(row[0], (0, y))
+        sheet.paste(row[1], (row[0].width + 6, y))
+        y += row[0].height + 6
+    sheet.save(OUT / f'pieces-{fest}-{tag}.png')
+    print(tag, fest, len(rows), 'standing things')
+    page.evaluate("() => { for (const n of document.querySelectorAll('.village-actors')) n.style.display = '' }")
+    if full:
+        shot(page, f'square-{fest}', tag)
+    page.unroute('**' + API + '/**', _full_fund)
 
 
 def scenario_sources(page, tag, full):

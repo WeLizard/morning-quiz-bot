@@ -5,6 +5,7 @@
 //   vf-decor  — plaids, yarn baskets, the samovar, knitted-flag garlands, chimney smoke (under the night tint);
 //   vf-day    — warm light in the windows by day («свет в окнах раньше вечера»);
 //   vf-night  — windows, samovar and garland glow above the night tint.
+// The baskets and the samovar table stand among the figures: pieces of their own (K.stand).
 import {festKit} from './fest_kit.js';
 
 // farm palette: muted reds, sage, mustard and cream of the farm's roofs, awnings and fabrics
@@ -32,12 +33,16 @@ export function posidelki(V) {
   const basket = (x, y, k) => {
     if (!V.free(x, y)) problems.push(`posidelki: basket on an object at ${x},${y}`);
     visible(x, y, 6, 'basket');
+    // the village's paths go round it for the season (walk.js mergeWalk), close by: the door's approach point is a step from it
+    K.taken.push([x - .2, y - .2, x + .2, y + .2, .05]);
+    K.stand([x - .2, y - .2, x + .2, y + .2], 22).paint(() => {
     B.cyl(s, x, y, .2, 0, 7, '#b48f66', '#8a6c4c');
     for (let z = 2; z < 7; z += 2.5) B.L(s, x - .14, y + .14, z, x + .14, y + .14, z, '#9c7a54', .8);
     const balls = [[-.07, -.04], [.08, .02], [0, .1]];
     balls.forEach(([dx, dy], i) => { const p = pt(x + dx, y + dy, 9); s.ellipse(p.x, p.y, 3.4, 3.2, YARN[(k * 2 + i) % YARN.length]); s.line(p.x - 2, p.y - 1, p.x + 1.6, p.y + 1, '#ffffff55', .7) });
     const a = pt(x + .05, y, 10), b = pt(x + .2, y - .1, 22); s.line(a.x, a.y, b.x, b.y, '#a8826a', 1.1); s.line(a.x + 2, a.y, b.x + 3, b.y + 1, '#a8826a', 1.1);
     s.ellipse(b.x, b.y, 1, 1, '#d9b25e'); s.ellipse(b.x + 3, b.y + 1, 1, 1, '#d9b25e');
+    });
   };
   // beside the door, on the first free and visible side
   const sides = [[.55, .35], [.6, -.3], [.45, .55], [-.5, .35], [-.2, -.7], [.6, 0]];
@@ -53,6 +58,9 @@ export function posidelki(V) {
   const [tx, ty] = V.samovar;
   if (!V.free(tx, ty)) problems.push('posidelki: samovar table on an object');
   visible(tx, ty, 20, 'samovar');
+  K.taken.push([tx - .32, ty - .22, tx + .32, ty + .22]);
+  const table = K.stand([tx - .32, ty - .22, tx + .32, ty + .22], 32);
+  table.paint(() => {
   B.shadowAt(s, tx - .32, ty - .22, tx + .32, ty + .22, 26, 10);
   for (const [dx, dy] of [[-.26, -.16], [.26, -.16], [-.26, .16], [.26, .16]]) B.L(s, tx + dx, ty + dy, 0, tx + dx, ty + dy, 9, '#8a6c4c', 1.6);
   B.fullBox(s, '#b48f66', tx - .32, ty - .22, tx + .32, ty + .22, 9, 11, '#e8d9b8');
@@ -65,6 +73,8 @@ export function posidelki(V) {
   for (const [dx, dy] of [[.18, -.12], [.2, .08]]) B.cyl(s, tx + dx, ty + dy, .045, 11, 14, '#f4ede0', '#c98a5a');
   const plate = pt(tx - .2, ty + .1, 11.4); s.ellipse(plate.x, plate.y, 6, 2.6, '#f4ede0');
   for (const [dx, dy] of [[-2, -1], [2, -.5], [0, -2.4]]) { s.ellipse(plate.x + dx, plate.y + dy, 2.4, 1.4, '#c98a4a'); s.ellipse(plate.x + dx, plate.y + dy, 1, .6, '#f4ede0') }
+  });
+  table.lit(() => { const sv = pt(tx - .06, ty - .04, 20); s.ellipse(sv.x, sv.y, 22, 14, 'rgba(255,200,95,.22)'); s.ellipse(sv.x, sv.y, 9, 7, 'rgba(255,220,140,.35)') });
   // knitted-flag garlands between the plaza's front lamps (front edges only: nothing stands in front of them)
   const knitted = k => (p, q, i) => {
     s.poly([p, q, {x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 + 10}], FLAGS[(i + k * 2) % FLAGS.length]);
@@ -80,9 +90,8 @@ export function posidelki(V) {
   c.end();
   c.group('vf-night');
   K.windowsNight();
-  const sv = pt(tx - .06, ty - .04, 20); s.ellipse(sv.x, sv.y, 22, 14, 'rgba(255,200,95,.22)'); s.ellipse(sv.x, sv.y, 9, 7, 'rgba(255,220,140,.35)');
   c.end();
 
   const svg = K.wrap();
-  return {svg, problems};
+  return {svg, problems, pieces: K.standing()};
 }

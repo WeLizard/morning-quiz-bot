@@ -178,7 +178,7 @@ export function newYear(V) {
   const guests = placeGuests(K, V, [fx, fy]);
   ownThings(V, K, [fx, fy], base, sm, firPiece);
   const svg = K.wrap();
-  return {svg, problems, fir: W([base.x, base.y]), hooks: hooks.map(W), snow, guests};
+  return {svg, problems, fir: W([base.x, base.y]), hooks: hooks.map(W), snow, guests, pieces: K.standing()};
 }
 
 // The player's own things of the fair (qw_farm/festivals.py dress): one group per item, hidden until the farm owns it

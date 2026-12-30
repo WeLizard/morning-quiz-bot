@@ -14,9 +14,10 @@ class TelegramStarsTests(unittest.TestCase):
 
         def handler(request):
             self.sent.append(request)
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
+            now = answer.pop(0) if isinstance(answer, list) else answer
+            if isinstance(now, Exception):
+                raise now
+            return now
 
         async def run():
             async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -44,6 +45,15 @@ class TelegramStarsTests(unittest.TestCase):
             with self.subTest(answer=repr(answer)), self.assertLogs('web.telegram_stars', 'WARNING') as logs:
                 self.assertIsNone(self.ask(answer))
                 self.assertNotIn('TOKEN', ' '.join(logs.output))
+
+    def test_a_slow_road_is_tried_once_more_and_a_refusal_is_not(self):
+        good = httpx.Response(200, json={'ok': True, 'result': 'https://t.me/$abc'})
+        with self.assertLogs('web.telegram_stars', 'WARNING'):
+            self.assertEqual(self.ask([httpx.ConnectTimeout('slow'), good]), 'https://t.me/$abc')
+        self.assertEqual(len(self.sent), 2)
+        with self.assertLogs('web.telegram_stars', 'WARNING'):
+            self.assertIsNone(self.ask([httpx.Response(400, json={'ok': False, 'description': 'Bad Request'}), good]))
+        self.assertEqual(len(self.sent), 1, 'Telegram has said no')
 
 
 if __name__ == '__main__':

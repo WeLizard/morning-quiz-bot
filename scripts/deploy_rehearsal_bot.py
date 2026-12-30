@@ -6,8 +6,9 @@
 
 The bot runs in a Docker container (label com.welizard.purpose=trial-bot), not from the sandbox folder, so
 deploy_rehearsal.py does not reach it. This tool:
-1. Requires a clean sandbox stamp at local HEAD: the bot gets exactly the code the services run.
-2. Builds a layer over the running bot image with the runtime tree of HEAD (``git archive``, the set
+1. Takes the commit of a clean sandbox stamp: the bot gets exactly the code the services run, whatever has been
+   committed since (a note in the documents after a deploy used to stop the tool).
+2. Builds a layer over the running bot image with the runtime tree of that commit (``git archive``, the set
    stamp_build.py compares). Python dependencies come from the base image: when requirements.txt changed since the
    running image, the tool stops (the image must be rebuilt from the Dockerfile then).
 3. Creates the new container with the running one's environment plus the secrets it shares with the Mini App
@@ -107,11 +108,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     host, app_dir = stamp_build.split_remote(args.remote)
 
-    head = git('rev-parse', '--short', 'HEAD').strip()
     stamp = json.loads(ssh(host, f'cat {stamp_build.quote(app_dir + "/build_info.json")}'))
-    if stamp.get('dirty') or stamp['commit'] != head:
-        raise SystemExit(f'the sandbox runs {stamp["build"]} (dirty: {stamp.get("dirty")}), HEAD is {head}: '
-                         'run scripts/deploy_rehearsal.py first')
+    head = stamp['commit']
+    if stamp.get('dirty') or subprocess.run(['git', 'merge-base', '--is-ancestor', head, 'HEAD'], cwd=stamp_build.ROOT).returncode:
+        raise SystemExit(f'the sandbox runs {stamp["build"]} (dirty: {stamp.get("dirty")}), which is not a clean commit of this '
+                         'branch: run scripts/deploy_rehearsal.py first')
+    ahead = [f for f in git('diff', '--name-only', head, 'HEAD').splitlines() if stamp_build.is_runtime(f)]
+    if ahead:
+        print(f'note: {len(ahead)} runtime file(s) of HEAD are not on the sandbox yet and do not go to the bot')
     rows = [line.split('\t') for line in ssh(host, f"docker ps --filter label={LABEL} --format "
                                                    "'{{.Names}}\t{{.Image}}'").splitlines() if line]
     if len(rows) != 1:
@@ -121,12 +125,12 @@ def main(argv: list[str] | None = None) -> int:
                          f"{shlex.quote(old)}").strip()
     print(f'bot {old} ({base}, revision {revision or "?"}) -> mqb-trial-bot-{head}')
     if revision == head:
-        print('the bot already runs HEAD')
+        print('the bot already runs the commit of the sandbox')
         return 0
     if revision and subprocess.run(['git', 'cat-file', '-e', revision], cwd=stamp_build.ROOT).returncode == 0:
-        if git('diff', '--name-only', revision, 'HEAD', '--', 'requirements.txt').strip():
+        if git('diff', '--name-only', revision, head, '--', 'requirements.txt').strip():
             raise SystemExit(f'requirements.txt changed since {revision}: rebuild the bot image from the Dockerfile')
-        changed = [f for f in git('diff', '--name-only', revision, 'HEAD').splitlines() if stamp_build.is_runtime(f)]
+        changed = [f for f in git('diff', '--name-only', revision, head).splitlines() if stamp_build.is_runtime(f)]
         print(f'{len(changed)} runtime file(s) changed since {revision}')
     else:
         print('the running image has no known revision: the whole runtime tree is laid over it')
@@ -134,8 +138,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     paths = [*stamp_build.RUNTIME_DIRS, *stamp_build.RUNTIME_ROOT_FILES,
-             *(f for f in git('ls-tree', '--name-only', 'HEAD').splitlines() if f.endswith('.py'))]
-    payload = subprocess.run(['git', 'archive', '--format=tar', 'HEAD', '--', *paths], cwd=stamp_build.ROOT,
+             *(f for f in git('ls-tree', '--name-only', head).splitlines() if f.endswith('.py'))]
+    payload = subprocess.run(['git', 'archive', '--format=tar', head, '--', *paths], cwd=stamp_build.ROOT,
                              check=True, capture_output=True).stdout
     command = 'bash -c ' + shlex.quote(REMOTE) + ' _ ' + ' '.join(
         shlex.quote(v) for v in (old, head, base, READY, str(WAIT_SECONDS), ' '.join(SHARED_ENV)))

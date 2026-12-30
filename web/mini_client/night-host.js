@@ -61,7 +61,7 @@ function create(ctx) {
         if (paying) return;
         paying = true;
         try {
-            const made = await request(api('ai/purchase'), {method: 'POST', body: {offer_id: offer.id, stars: offer.stars}});
+            const made = await request(api('ai/purchase'), {method: 'POST', body: {offer_id: offer.id, stars: offer.stars}, timeout: 28000});   // Telegram makes the invoice, now and then slowly
             invoice = {link: made.link, title: offer.title, stars: offer.stars, offer: offer.id, game: ctx.game(), until: Date.now() + INVOICE_LIFE};
             const tg = ctx.telegram();
             if (tg?.openInvoice) {

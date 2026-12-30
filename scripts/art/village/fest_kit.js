@@ -137,11 +137,24 @@ export function festKit(V, name) {
   const windowsNight = (keep = () => true) => { for (const w of V.windows.filter(keep)) { s.poly(glass(w, 3), 'rgba(255,200,95,.22)'); s.poly(glass(w), 'rgba(255,226,160,.85)') } };
   // a soft glow above the night tint
   const glow = (x, y, z, r = 22) => { const q = pt(x, y, z); s.ellipse(q.x, q.y, r, r * .64, 'rgba(255,200,95,.22)'); s.ellipse(q.x, q.y, r * .4, r * .32, 'rgba(255,220,140,.35)') };
+  // Things that stand (a fir, a snowman) are no part of the flat layer: a figure that passes behind them must go under them.
+  // piece(foot, [x0, y0, x1, y1]) opens one (farm px: the y of its foot line and its box); paint(draw) adds what the night tints,
+  // lit(draw) the lights over the tint. The layer keeps it as a group .vf-piece with the foot and the box in world units and the
+  // game stacks it among the figures (app.js villageFestPieces). Shadows stay on the ground: draw them in the layer itself.
+  const pieces = [];
+  const piece = (foot, box) => {
+    const p = {foot, box, paint: [], lit: []}; pieces.push(p);
+    const into = k => draw => { const keep = c.out; c.out = p[k]; draw(); c.out = keep };
+    return {paint: into('paint'), lit: into('lit')};
+  };
   const wrap = () => {
-    const m = V.matrix.map(v => +v.toFixed(4)).join(' ');
+    const m = V.matrix.map(v => +v.toFixed(4)).join(' '), [a, , , d, e, f] = V.matrix, r = v => +v.toFixed(1);
+    const standing = pieces.map(({foot, box: [x0, y0, x1, y1], paint, lit}) =>
+      `<g class="vf-piece" data-foot="${r(d * foot + f)}" data-box="${[a * x0 + e, d * y0 + f, a * (x1 - x0), d * (y1 - y0)].map(r).join(' ')}" transform="matrix(${m})">` +
+      `<g class="vf-decor">${paint.join('')}</g>${lit.length ? `<g class="vf-night">${lit.join('')}</g>` : ''}</g>`).join('');
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1800" class="vf-art" aria-hidden="true" focusable="false">` +
-      `<g transform="matrix(${m})">${c.svg()}</g></svg>`;
+      `<g transform="matrix(${m})">${c.svg()}</g>${standing}</svg>`;
   };
   return {B, P, c, s, pt, quad, hull, inHull, hidden, visible, houses, covers, place, taken, onPath, problems, plaid, benchPlaid, garland, lampPairs, gardenFences, smoke, glass,
-    windowsDay, windowsNight, glow, wrap};
+    windowsDay, windowsNight, glow, piece, wrap};
 }

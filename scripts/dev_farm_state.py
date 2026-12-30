@@ -23,6 +23,7 @@ The running Mini App reads the farm from the database, so a reload of the page s
     python scripts/dev_farm_state.py --star all=4/4 --star-finale   # every sheet given, the finale read (the globe, the trail)
     python scripts/dev_farm_state.py --fest flood_meadows=2      # «События земель» (stand up with --date 2027-07-06): third task
     python scripts/dev_farm_state.py --festival-goods all --build fest_ny_fir,fest_ny_sleigh   # the fair's goods owned (--date 2026-12-31)
+    python scripts/dev_farm_state.py --santa-wins 1              # «Битва с Сантой»: battle 2 open (battle 3 from --date 2026-12-31)
     python scripts/dev_farm_state.py --level 61 --calling none    # «Призвания»: the choice waits
     python scripts/dev_farm_state.py --level 61 --calling breeder:4 # rank 4 of the breeder, part way to rank 5
     python scripts/dev_farm_state.py --calling dyer:6,breeder:2   # dyer rank 6 with the breeder as the second calling
@@ -53,6 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import asyncpg  # noqa: E402
 
+from application import farm_santa_battle  # noqa: E402
 from qw_farm import alchemy_notes, callings, catalog, coop, expeditions, festivals, kombinat, land_fests, land_guides, plantations, star_map  # noqa: E402
 from qw_farm.integration import dev_clock  # noqa: E402
 from qw_farm.domain import FarmError, apply, validate_state  # noqa: E402
@@ -301,6 +303,13 @@ async def main(args):
                 bought={g['id']: 1 for g in goods if festivals.for_sale(g)}, keepsake=bool(goods),
                 rewards={g['id']: 1 for g in goods if g['source'] not in ('fair', 'keepsake')})
             farm['objects'] = [o for o in farm['objects'] if not catalog.BUILDINGS.get(o['type'], {}).get('festival')]
+        if args.santa_wins is not None:    # «Битва с Сантой»: the first N battles won, the next one open when its date has come
+            cur = farm_santa_battle.open_festival(now)
+            if not cur:
+                raise SystemExit('the New Year battle is not on this day; start the stand with --date in its window')
+            wins = max(0, min(3, args.santa_wins))
+            farm.setdefault('village_games', {})[farm_santa_battle.GAME] = dict(
+                farm_santa_battle.blank(cur['key']), best=[1] * wins + [0] * (3 - wins), rounds=[8] * wins + [0] * (3 - wins), fights=wins)
         if args.calling == 'none':        # «Призвания»: no calling chosen yet
             farm.pop(callings.KEY, None)
         elif args.calling:                 # MAIN:RANK[,SECOND:RANK]; a rank is shown 40 % of the way to the next one
@@ -449,6 +458,7 @@ if __name__ == '__main__':
     parser.add_argument('--fest', action='append', default=[], metavar='LAND=STEP[:gift]',
                         help='«События земель»: the chain step 0-3 of the land whose festival goes now (:gift = the gift owned)')
     parser.add_argument('--festival-goods', choices=['all', 'none'], help='every item of the festival going on the stand\'s day owned (or none), the decor put away')
+    parser.add_argument('--santa-wins', type=int, metavar='N', help='«Битва с Сантой»: the first N battles won, so the next one is open (0-3)')
     parser.add_argument('--calling', metavar='MAIN:RANK[,SECOND:RANK]|none', help='«Призвания»: the chosen callings and their ranks (none: the choice waits)')
     parser.add_argument('--boons', choices=['none'], help='«Призвания», stage 2: forget the grease and the carved frames on the house')
     parser.add_argument('--star-finale', action=argparse.BooleanOptionalAction, default=None, help='the finale read (or --no-star-finale)')

@@ -82,7 +82,7 @@
 .lands-fest{width:var(--fw);aspect-ratio:var(--fa);translate:var(--fx) var(--fy)}
 .lands-tract{width:var(--tw);aspect-ratio:var(--ta);translate:var(--tx) var(--ty)}
 .lands-guide{width:var(--gw);aspect-ratio:var(--ga);translate:var(--gx) var(--gy);transform-origin:50% 92%}
-.lands-tract-plate{transform:translate(0,-50%)}
+.lands-tract-plate{translate:-50% -150%}   /* not transform: the common button:hover sets it, and the plate dropped by half its height */
 @media(prefers-reduced-motion:no-preference){
  .lands-guide{animation:lands-sway 3.6s ease-in-out infinite alternate;animation-delay:var(--d,0s)}
  @keyframes lands-sway{from{rotate:-1.6deg}to{rotate:1.6deg}}

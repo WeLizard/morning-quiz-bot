@@ -5,7 +5,7 @@
 // layers of the game (app.js) placed from the coordinates this render exports (meta).
 import {B,makeS,P,TW,TH} from './common.js';
 import {paintGate,boardSvg,archSvg,gateCover,NEAR as GATE_NEAR,SPAN as GATE_SPAN} from './gate.js';
-import {buildWalk,covered,mergeWalk} from './walk.js';
+import {buildWalk,covered,groundCovered,mergeWalk} from './walk.js';
 import {playerSvg} from './player.js';
 import {posidelki} from './fest_posidelki.js';
 import {newYear} from './fest_newyear.js';
@@ -493,7 +493,9 @@ for(const [k,v] of Object.entries(SPOT))meta.spots[k]=scr(P(v[0],v[1]));
    const pts=pine?[[0,-92],[-20,-12],[0,-9],[20,-12]].map(([x,y])=>({x:p.x+x*k,y:p.y+y*k})):ell(p.x-.5*k,p.y-41*k,21.5*k,29*k);
    return {id:`${pine?'pine':'tree'}@${(+t[0]).toFixed(1)},${(+t[1]).toFixed(1)}`,poly:pts.map(q=>wu(scr(q))),base:foot[1],foot};})
   .filter(c=>c.foot[0]>-60&&c.foot[0]<2460&&c.foot[1]>-30&&c.foot[1]<1900).map(({foot,...c})=>c);
- meta.cover=[...meta.houses.map(h=>({id:h.id,poly:h.poly.map(wu),base:null})),...boxes,...crowns,...gateCover()];}
+ meta.cover=[...meta.houses.map(h=>({id:h.id,poly:h.poly.map(wu),base:null})),...boxes,...crowns,...gateCover()];
+ // the light a lamp throws on the ground: not where a house or a tree in front hides that ground (it would lie on the roof)
+ const always=meta.cover.filter(c=>!c.id.startsWith('site:'));meta.pools=meta.lamps.map(([x,y])=>[x,y+56]).filter(q=>!groundCovered(always,...wu(q)));}
 meta.hall=scr(P(19.8,19.8));meta.gate=scr(P(36,36));meta.start=scr(P(33.5,36));meta.plaza=[P(14,14),P(24,14),P(24,24),P(14,24)].map(scr);
 meta.board=scr(P(20.3,17.2));meta.problems=problems;
 if(DEBUG){ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#f0f8';for(const [k,[x,y]] of Object.entries(meta.spots)){ctx.fillRect(x-24,y-24-20,48,48)}ctx.fillStyle='#00f8';ctx.fillRect(meta.hall[0]-31,meta.hall[1]-22,62,44);ctx.fillRect(meta.gate[0]-48,meta.gate[1]-24,96,48)}
@@ -571,7 +573,8 @@ const GATE_POSTS=[GATE_NEAR,[GATE_NEAR[0]+GATE_SPAN,GATE_NEAR[1]-GATE_SPAN/2]].m
 {const corners=[];for(const [x,y] of [[CART[0],CART[1]],[CART[2],CART[1]],[CART[2],CART[3]],[CART[0],CART[3]]])for(const z of [0,64])corners.push(scr(P(x,y,z)).map(v=>v*.75));
  const xs=corners.map(c=>c[0]),ys=corners.map(c=>c[1]);
  meta.merchant={svg:merchantCart({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],box:CART}),figure:magpieSvg(),
-  cart:[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)].map(Math.round),foot:toWorld(...MAGPIE).map(Math.round)}}
+  cart:[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)].map(Math.round),foot:toWorld(...MAGPIE).map(Math.round),
+  stand:Math.round(toWorld((CART[0]+CART[2])/2,(CART[1]+CART[3])/2)[1])}}   // the cart's foot line: its depth among the figures
 // construction (build.js): stages of the sites and the stalls of the rows, anchored to this render
 meta.build=buildArt({B,P,matrix:[.75*K,0,0,.75*K,.75*OX,.75*OY],sites:SITES,slots:STALL_SLOTS,
  signs:Object.fromEntries(meta.sites.map(s=>[s.id,s.at.map(v=>v*.75)])),buttons:BUTTONS,   // the captions over the sites and the tap targets, world units

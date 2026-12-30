@@ -24,11 +24,15 @@ VARIANTS = [row['id'] for row in RAW['variants']]
 RULES = {**RULE_DEFAULTS, 'timezone': 'Europe/Moscow'}
 
 
+def opened(window, at):
+    return {'window_idx': window, 'kind': 'window', 'payload': {'window_idx': window, 'opened_at': at}}
+
+
 def party(variant='variant_a', board=(), looks=None):
     return {'sealed': {'variant_id': variant, 'looks': looks or {}}, 'npcs': [], 'hearing': None, 'knowledge': [],
-            'clock': {'window_idx': 1, 'phase': 'investigation', 'closes_at': '2026-12-25T16:00:00Z'}, 'game_id': 'g', 'final': None,
+            'clock': {'window_idx': 1, 'phase': 'investigation', 'closes_at': '2026-12-25T16:00:00Z', 'timezone': 'Europe/Moscow'}, 'game_id': 'g', 'final': None,
             'players': [{'character_id': 'lawyer', 'name': 'Гость', 'status': 'active', 'account_id': 'a'}],
-            'public': {'observations': [], 'chronicle': [], 'board': [{'id': oid, 'observation_id': oid} for oid in board]}}
+            'public': {'observations': [], 'chronicle': [opened(1, '2026-12-25T06:00:00Z')], 'board': [{'id': oid, 'observation_id': oid} for oid in board]}}
 
 
 def request(cid='watchman', **kwargs):
@@ -151,23 +155,23 @@ class Secrets(unittest.TestCase):
 
     def test_host_can_teach_the_game_by_the_rules_of_this_party(self):
         how = ' '.join(host()['how'])
-        for words in ('кто вывел и скрывал хозяина', 'дел: 3', '«Место»', '«Показать столу»', 'с окна 3'):
+        for words in ('кто вывел и скрывал хозяина', 'дел: 3', '«Место»', '«Показать столу»', 'в 09:00, 19:00', 'в 3-й раз'):
             self.assertIn(words, how)
         other = host_request(token='t', kind='host_reply', case_doc=RAW, doc=party(), voices=VOICES, rules={**RULES, 'ap_per_window': 5}, line=None, talk=[])
         self.assertIn('дел: 5', ' '.join(other['how']))
 
     def test_host_knows_where_the_party_stands(self):
         doc = party()
-        self.assertEqual(host(doc=doc)['now'], ['Идёт окно 1 из 14. Следующее откроется в 19:00 по часам живых людей.',
-                                                'Столу ещё не показали ни одной находки.', f"Вопрос этого окна для всего стола: «{VOICES['tasks'][0]['question']}»",
+        self.assertEqual(host(doc=doc)['now'], ['Сейчас утро 1-го дня. Новые дела у людей появятся в 19:00 по часам живых людей. До развязки они придут ещё 13 раз.',
+                                                'Столу ещё не показали ни одной находки.', f"Вопрос, который сейчас выясняет весь стол: «{VOICES['tasks'][0]['question']}»",
                                                 'Обвинять ещё рано.'])
         doc = party(board=('duty_roster',))
-        doc['clock'] = {'window_idx': 14, 'phase': 'final_hearing', 'closes_at': None}
+        doc['clock'] = {**doc['clock'], 'window_idx': 14, 'phase': 'final_hearing', 'closes_at': None}
         doc['hearing'] = {'suspect': 'lawyer'}
         now = ' '.join(host(doc=doc)['now'])
         self.assertIn('Находок показали столу: 1.', now)
         self.assertIn('обвиняют героя: Адвокат', now)
-        self.assertNotIn('Вопрос этого окна', now, 'the final hearing has one question of its own')
+        self.assertNotIn('выясняет весь стол', now, 'the final hearing has one question of its own')
 
     def test_leads_are_open_to_everybody_and_leave_once_they_are_shown(self):
         offers = {f"{place['name']}: {action['label']}": action for place in RAW['locations'] for action in RAW['actions'] if action['location'] == place['id']}
@@ -342,8 +346,13 @@ class Taken(unittest.TestCase):
         self.assertEqual(told(self.party(status='fog')), {self.BOOK})
 
     def test_what_cannot_be_carried_is_looked_at_by_everybody(self):
-        for action in ('inspect_ice_track_record', 'inspect_boathouse_lock', 'read_maid_testimony', 'inspect_typewriter'):
+        fixed = {'inspect_ice_track_record': 'ice_track_record', 'inspect_typewriter': 'typewriter_sample', 'read_maid_testimony': 'maid_testimony'}
+        for action in (*fixed, 'inspect_boathouse_lock'):
             self.assertNotIn(action, VOICES['traces'])
+        self.assertFalse(set(fixed) & set(self.gone(self.party())))
+        # Once the table has it, one more look costs an action and tells nothing new (players' survey, 2026-12-30).
+        laid = self.gone(self.party(board=tuple(fixed.values())))
+        self.assertEqual({action: laid[action]['observation_id'] for action in fixed}, fixed)
 
     def test_the_trace_is_seen_on_the_spot_and_names_nobody(self):
         doc = self.party()
@@ -364,8 +373,8 @@ class Diary(unittest.TestCase):
         doc['public']['board'].insert(1, {'id': 'board:2', 'owner_account_id': 'a', 'kind': 'claim', 'observation_id': None, 'text': 'Это всё <повар>.'})
         doc['clock']['window_idx'] = 2
         doc['knowledge'] = [{'account_id': 'a', 'observation_id': 'draft_copy', 'source': {'kind': 'action', 'window_idx': 1}}]
-        doc['public']['chronicle'] = [{'window_idx': window, 'kind': kind, 'payload': payload} for window, kind, payload in (
-            (1, 'window', {}), (1, 'board', {'board_id': 'board:3'}), (2, 'scene', {'body': {'text': 'Генератор заглох.', 'mentions': []}}),
+        doc['public']['chronicle'] = [opened(1, '2026-12-25T06:00:00Z'), opened(2, '2026-12-25T16:00:00Z')] + [{'window_idx': window, 'kind': kind, 'payload': payload} for window, kind, payload in (
+            (1, 'board', {'board_id': 'board:3'}), (2, 'scene', {'body': {'text': 'Генератор заглох.', 'mentions': []}}),
             (2, 'board', {'board_id': 'board:1'}), (2, 'board', {'board_id': 'board:2'}),
             (2, 'hearing', {'suspect': 'doctor', 'stage': 'opened', 'resolution': None}))]
         return doc
@@ -375,8 +384,8 @@ class Diary(unittest.TestCase):
 
     def test_it_tells_window_by_window_who_did_what_before_everybody(self):
         first, second = self.rows(self.party())
-        self.assertRegex(first, r'^Окно 1\. Вопрос стола: «.+\?» показали столу: Кто-то за столом — «.+»$')
-        self.assertRegex(second, r'^Окно 2\. Вопрос стола: «.+\?» Генератор заглох; догадка, Адвокат: «Это всё <повар>\.»; слушание, обвиняют: Домашний врач; показали столу: Адвокат — «.+»$')
+        self.assertRegex(first, r'^Утро 1-го дня\. Вопрос стола: «.+\?» показали столу: Кто-то за столом — «.+»$')
+        self.assertRegex(second, r'^Вечер 1-го дня\. Вопрос стола: «.+\?» Генератор заглох; догадка, Адвокат: «Это всё <повар>\.»; слушание, обвиняют: Домашний врач; показали столу: Адвокат — «.+»$')
 
     def test_the_news_name_who_laid_the_find(self):
         doc = self.party()
@@ -517,7 +526,7 @@ class Answers(unittest.TestCase):
     def test_the_host_may_name_a_thing_to_look_at_and_the_hour_of_the_next_window(self):
         payload = host(line={'who': 'Адвокат', 'text': 'Что делать?'})
         lead = payload['leads'][0]
-        for text in (f'Начните с малого. {lead}.', 'Следующее окно откроется в 19:00.', 'Новое окно откроется в семь вечера.', 'На вкладке «Место» у вас три дела.'):
+        for text in (f'Начните с малого. {lead}.', 'Новые дела придут в 19:00.', 'Новые дела появятся в семь вечера.', 'На вкладке «Место» у вас три дела.'):
             with self.subTest(text):
                 self.assertIsNone(refusal_of(payload, answer(payload, text, wants_action=False)))
 

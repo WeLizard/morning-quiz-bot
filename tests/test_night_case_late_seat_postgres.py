@@ -84,7 +84,7 @@ class LateSeatPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(view["public"]), {"world", "style_pack", "art", "clock"})
         self.assertEqual((view["self"], view["menu"], view["public"]["clock"]["phase"]), (None, [], "investigation"))
         late = view["late"]
-        self.assertEqual(set(late), {"case", "window", "name", "heroes", "players"})
+        self.assertEqual(set(late), {"case", "window", "calendar", "name", "heroes", "players"})
         self.assertEqual((late["window"], late["name"]), ({"idx": 1, "count": 14, "last_entry": 4}, "Player 3"))
         self.assertEqual([h["id"] for h in late["heroes"]], [f"person_{i:02d}" for i in range(3, 12)])
         self.assertEqual(sorted(p["name"] for p in late["players"]), ["Player 0", "Player 1", "Player 2"])
@@ -130,8 +130,8 @@ class LateSeatPostgresTests(unittest.IsolatedAsyncioTestCase):
         async with self.db.transaction() as session:
             seat = await session.get(GamePlayer, (game, self.late))
             self.assertEqual((seat.seat, seat.status), ("seat04", "active"))
-            letters = [r for r in (await session.scalars(select(NotificationOutbox))).all() if str(game) in json.dumps(r.payload) and r.user_id]
-            self.assertEqual([r.payload["event"] for r in letters], ["start"], "the dossier of the start comes to Telegram")
+            letters = [r for r in (await session.scalars(select(NotificationOutbox).order_by(NotificationOutbox.available_at))).all() if str(game) in json.dumps(r.payload) and r.user_id]
+            self.assertEqual([r.payload["event"] for r in letters], ["start", "moves"], "the dossier of the start comes to Telegram, later the reminder of the actions left")
             kinds = [e.kind for e in (await session.scalars(select(NightEvent).where(NightEvent.game_id == game))).all()]
             self.assertEqual(kinds.count("player_joined"), 1)
 

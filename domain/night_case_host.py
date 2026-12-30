@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
+from domain.night_case_heroes import shown_by
 from domain.night_case_tasks import board_in_order
 
 RESTS = timedelta(minutes=2)                 # between two words of the host that nobody asked for
@@ -79,7 +80,7 @@ def _events(doc, title, spoken, marks) -> Iterable[Turn]:
     if hearing and 'hearing:' + hearing['id'] not in marks:
         yield Turn('host_event', f"Открыто слушание: обвиняют героя {title(hearing['suspect'])}. Стол решает, хватает ли доказательств.", ('hearing:' + hearing['id'],))
     if guesses:
-        who = {row['account_id']: row['character_id'] for row in doc['players']}.get(guesses[-1]['owner_account_id'])
+        who = shown_by(doc, guesses[-1]['owner_account_id'])
         yield Turn('host_event', f"{title(who) if who else 'Кто-то'} выкладывает на доску свою догадку: «{guesses[-1]['text'][:200]}»", tuple('board:' + row['id'] for row in guesses))
     came = [row['payload']['character_id'] for row in now if row['kind'] == 'player_joined']
     came = [who for who in came if who not in spoken and 'came:' + who not in marks]
@@ -107,7 +108,7 @@ def next_turn(doc: dict[str, Any], rules: dict[str, Any], said: Iterable[Said], 
     hour = f"hour:{clock['window_idx']}"
     if not night and closes - now <= LAST_HOUR and closes - opened >= LONG_WINDOW and hour not in marks:
         until = closes.astimezone(ZoneInfo(rules['timezone']))
-        return Turn('host_event', f'До конца окна меньше часа: в {until:%H:%M} оно закроется, и неистраченные дела пропадут.', (hour,), aloud=True, offers=True)
+        return Turn('host_event', f'Осталось меньше часа: в {until:%H:%M} по часам живых людей придут новые дела, а неистраченные пропадут.', (hour,), aloud=True, offers=True)
     heard = [row for row in said if row.heard or row.waits]
     alone = []
     for row in reversed(heard):

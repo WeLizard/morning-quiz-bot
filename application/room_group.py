@@ -14,10 +14,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, cast, delete, func, select
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 
 from application import room_limits
 from application.rooms import RoomApplicationService, night_case_table_summary
+from domain.night_case_time import moment_at
 from storage.models import Game, GamePlayer, NightGameSealed, Room, RoomInvite, RoomMembership, RoomTransport, User
 
 KIND = 'telegram_group'
@@ -48,7 +50,7 @@ class Company:
     chats: tuple[int, ...] = ()
     game_id: str | None = None
     window: int = 0
-    windows: int = 0
+    moment: dict | None = None          # the part of the day the running window opened in (domain/night_case_time.py)
 
     @property
     def waits(self) -> bool:
@@ -56,12 +58,16 @@ class Company:
         return self.case != 'running' and self.seated <= 1
 
 
+# When the first window of the case opened.
+_BEGAN = func.jsonb_path_query_first(NightGameSealed.kernel, cast('$.public.chronicle[*] ? (@.kind == "window").payload.opened_at', JSONPATH), type_=JSONB)
+
+
 def _companies():
     """Standalone rooms with the case they are gathering or playing now; that case first, then the newest."""
     chats = (select(func.array_agg(RoomTransport.external_id)).where(RoomTransport.room_id == Room.id, RoomTransport.kind == KIND)
              .correlate(Room).scalar_subquery())
     return (select(Room, NightGameSealed.lifecycle, NightGameSealed.lobby, chats, NightGameSealed.game_id,
-                   NightGameSealed.kernel['clock']['window_idx'].as_integer(), NightGameSealed.rules['window_count'].as_integer())
+                   NightGameSealed.kernel['clock']['window_idx'].as_integer(), NightGameSealed.kernel['clock'], _BEGAN)
             .outerjoin(Game, and_(Game.room_id == Room.id, Game.mode == 'night_case', Game.is_current.is_(True)))
             .outerjoin(NightGameSealed, and_(NightGameSealed.game_id == Game.id,
                                              NightGameSealed.lifecycle.in_(('lobby', 'running'))))
@@ -69,10 +75,11 @@ def _companies():
             .order_by(NightGameSealed.game_id.is_(None), Game.created_at.desc(), Room.created_at.desc(), Room.id))
 
 
-def _company(room, lifecycle, lobby, chats, game_id, window, windows) -> Company:
+def _company(room, lifecycle, lobby, chats, game_id, window, clock, began) -> Company:
     table = night_case_table_summary(lobby) if lifecycle == 'lobby' and lobby else {}
     return Company(room.id, room.title, room.owner_account_id, lifecycle, table.get('seated', 0), table.get('needs_from', 0),
-                   tuple(sorted(map(int, chats or ()))), game_id, (window or 0) if lifecycle == 'running' else 0, windows or 0)
+                   tuple(sorted(map(int, chats or ()))), game_id, (window or 0) if lifecycle == 'running' else 0,
+                   moment_at(began, clock['opened_at'], clock['timezone']) if lifecycle == 'running' and began and clock['opened_at'] else None)
 
 
 async def own_companies(session, account_id) -> list[Company]:

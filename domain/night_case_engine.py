@@ -9,7 +9,8 @@ import random
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from .night_case_projection import _eligibility, _predicates, _module, _flag, npc_visible
+from .night_case_heroes import hero_owner, may_show
+from .night_case_projection import _eligibility, _predicates, outcome_now, _module, _flag, npc_visible
 from .night_case_delivery import make_message, dialogue_topic, resolve_dialogue
 from .night_case_personal import story_index, story_predicate, completed_steps, open_offers, original_state, work_progress, record_story, publication
 from .night_case_state import WALK_COST, Clock, KernelState, PlayerActor, SystemActor, canonical_hash, event_id_for, parse_command, engine_build_for
@@ -225,7 +226,8 @@ def _open_window(doc, c, rules, batch, now):
     clock["opening_pending"] = False
     clock["freeze_at"] = clock["forget_at"] = None
     clock["opened_at"] = _stamp(now)
-    end = next_slot(now + timedelta(seconds=rules.early_min_seconds, microseconds=-1), rules.timezone, rules)
+    least = max(rules.early_min_seconds, FIRST_WINDOW_SECONDS if clock["window_idx"] == 1 else 0)
+    end = next_slot(now + timedelta(seconds=least, microseconds=-1), rules.timezone, rules)
     clock["closes_at"] = _stamp(after_quiet(end, rules.timezone, rules))
     clock["early_not_before"] = _stamp(now + timedelta(seconds=rules.early_min_seconds))
     for p in doc["players"]:
@@ -275,6 +277,9 @@ def start(case, rules, roster, *, game_id, seed, now_utc):
     variant = _rng(seed, "variant").choice(variants)
     return _initialize(case, rules, roster, game_id=game_id, seed=seed, composition_id=composition["id"], selected_variant_id=variant, now_utc=now_utc)
 
+
+# A party gathered shortly before new actions come still gets time to read its roles: they come one turn later then.
+FIRST_WINDOW_SECONDS = 7200
 
 OPEN_SEATING = "open"
 OPEN_MIN, OPEN_MAX = 3, 12
@@ -718,10 +723,7 @@ def _apply_player(doc, c, rules, batch, player, kind, params, target, command_id
             result = _reply_return(doc, c, batch, target, params["accept"])
         elif kind in {"act", "talk"}:
             world_before = _world_snapshot(doc)
-            outcomes = target["outcomes"]
-            selected = [o for o in outcomes if (o["guard"]["variants"] == "all" or doc["sealed"]["variant_id"] in o["guard"]["variants"]) and _predicates(o["guard"]["when"], doc, player, c)]
-            if len(selected) > 1: raise ValueError("overlapping authored outcomes")
-            outcome = selected[0] if selected else None
+            outcome = outcome_now(c, doc, player, target)
             body = outcome["body"] if outcome else target["fallback"]
             before = {k["observation_id"] for k in doc["knowledge"] if k["account_id"] == account}
             if outcome: _effects(doc, batch, outcome["effects"], account, source_kind="action" if kind == "act" else "dialogue", source_id=target["id"], case_doc=c)
@@ -810,6 +812,22 @@ def _apply_player(doc, c, rules, batch, player, kind, params, target, command_id
         _recovery(doc, c, rules, batch, now)
     _terminal(doc, c, rules, batch, now)
     return result
+
+
+def _hero_act(doc, c, rules, batch, character, action_id, found, command_id, now):
+    """A hero run by the game lays a find on the board: like a player's pin, only the looking and the showing are one move."""
+    world_before = _world_snapshot(doc)
+    owner, idx = hero_owner(character), doc["clock"]["window_idx"]
+    location = next(a["location"] for a in c["actions"] if a["id"] == action_id)
+    kind = next(o["kind"] for o in c["observations"] if o["id"] == found)
+    board_id = "board:" + canonical_hash({"game": doc["game_id"], "actor": owner, "command_id": command_id})[:32]
+    doc["public"]["board"].append({"id": board_id, "owner_account_id": owner, "kind": kind, "observation_id": found, "text": None, "source": _source("action", action_id, idx, character, location)})
+    event = _event(doc, batch, "board", {"board_id": board_id})
+    if "personal_tasks" in c: publication(c, doc, found, None, event["event_id"])
+    if c["ruleset_ref"]["version"] == 2:
+        _settle(doc, c, batch)
+        _world_changed(doc, batch, world_before)
+        _recovery(doc, c, rules, batch, now)
 
 
 def free_heroes(case_doc, doc):
@@ -917,6 +935,12 @@ def step(case, rules, state, actor, command, *, now_utc):
                     for ready_player in doc["players"]: ready_player["finished_window"] = False
                 if _due(doc) != old_due and doc["clock"]["timer_seq"] == old_timer_seq:
                     doc["clock"]["timer_seq"] += 1
+        elif raw["kind"] == "system.hero_act":
+            found = may_show(c, doc, **raw["params"]) if clock["closes_at"] and now < _parse(clock["closes_at"]) else None
+            if found is None: code = "action_unavailable"
+            else:
+                if "personal_tasks" in c: _begin_story(doc, {"kind": "system", "transition_key": "hero_" + str(clock["window_idx"])})
+                _hero_act(doc, c, rules, batch, raw["params"]["character_id"], raw["params"]["action_id"], found, raw["command_id"], now)
         else: code = "action_unavailable"
     revision = player["actor_seq"] if player else doc["clock"]["timer_seq"]
     receipt = {"actor_key": key, "command_id": raw["command_id"], "payload_hash": cmd.payload_hash, "accepted": code == "accepted", "code": code, "actor_revision": revision, "result_ref": result if result and result.get("kind") == "message" else {"kind": "event", "event_id": result["event_id"]} if result else None}

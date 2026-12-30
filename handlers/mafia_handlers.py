@@ -13,6 +13,7 @@ from telegram.error import BadRequest, ChatMigrated, Forbidden, RetryAfter, Tele
 from telegram.ext import CallbackQueryHandler, CommandHandler
 
 from application.mafia import MafiaApplicationService
+from domain.night_case_time import moment_name
 from handlers.night_group_handlers import errand_lines, errand_url, render_talk
 from handlers.night_survey_handlers import render_invitation
 from modules.mini_app_launch import direct_mafia_link, direct_photo_link, room_url
@@ -38,31 +39,40 @@ ROOM_PHASE_LINES = {
 # «Ночной город» case nudges (application/night_case_nudges.py): public facts only.
 NIGHT_NUDGE_LINES = {
     'start': 'дело началось. Переверни карту — узнай свою роль.',
-    'window': 'открылось окно {window_idx} из {window_count}: {actions}.{next}',
-    'final_hearing': 'итоговое слушание, окно {window_idx} из {window_count}: назови виновного.',
-    'hearing': 'у камина слушание, обвиняют: {suspect}. Голосовать можно до конца следующего окна.',
+    'window': '{moment} У тебя {count}.{next}',
+    'final_hearing': '{moment} Это развязка: назови виновного.{ends}',
+    'hearing': 'у камина слушание, обвиняют: {suspect}.{votes}',
     'whisper': 'тебе шепнули. Прочитать можно в деле.',
     'letter': 'тебе пришло письмо.',
     'final': 'дело закрыто. Итог и «кто был кем» — в деле.',
     'called': 'к тебе обратились в «Гостиной»: {by}. Прочитать и ответить можно в деле.',
+    'invite': '{by} зовёт тебя. «{text}»\nГде: {place}. Разговор стоит одно действие.',
+    'find': 'на столе новая находка, её показывает {by}.',
+    'moves': 'у тебя остались действия. Если их не потратить, {closing} они пропадут.',
+}
+# How the hearing that has just closed ended: with the message about the window that opens then, in private and in the group.
+NIGHT_VERDICT_LINES = {
+    'wrong': '⚖️ Слушание закончилось, обвиняли: {suspect}. Стол ошибся, этот герой выбывает из дела.',
+    'cancelled': '⚖️ Слушание не состоялось, обвиняли: {suspect}.',
+    'none': '⚖️ Слушание закончилось, обвиняли: {suspect}. Обвинение не подтвердилось.',
 }
 # Added to the 'window' line of a player who missed the last windows (application/night_case_nudges.py absence).
 NIGHT_ABSENCE_LINES = {
-    'fog': 'Прошлое окно прошло без тебя. Пропустишь и это — твой герой уйдёт в тень: на вопросы за него ответит ИИ, пока ты не вернёшься.',
+    'fog': 'В прошлый раз тебя в доме не было. Не зайдёшь и сейчас — твой герой уйдёт в тень: на вопросы за него ответит ИИ, пока ты не вернёшься.',
     'hidden': 'Твой герой в тени: тебя давно не было, и на вопросы за него отвечает ИИ. Зайди в дело — и он снова твой. Так можно в любой день до развязки.',
     # Only in parties started before 2026-12-23: by their rule four missed windows give the hero to the host.
-    'last': '⚠️ Это последнее окно, когда ещё можно вернуться. Не зайдёшь — героя насовсем заберёт ведущий.',
+    'last': '⚠️ Это последний раз, когда ещё можно вернуться. Не зайдёшь — героя насовсем заберёт ведущий.',
 }
 
 
 # Open summaries in the company's group (owner decision В11): no names of roles, no secrets, no ending text
 # (the ending of a case gives its answer away to anyone in the group who has not played it yet).
 NIGHT_GROUP_LINES = {
-    'start': 'Дело началось: первое окно из {window_count}. Роль каждого у меня в личных сообщениях.',
+    'start': 'Дело началось. Роль каждого у меня в личных сообщениях.',
     'reminder': 'Напоминаю про задания: у каждого своё, и все они в личных сообщениях со мной, а не здесь.',
-    'window': 'Открылось окно {window_idx} из {window_count}: {each}.{next}',
-    'final_hearing': 'Итоговое слушание, окно {window_idx} из {window_count}: пора назвать виновного.',
-    'hearing': 'У камина слушание, обвиняют: {suspect}. Голосовать можно до конца следующего окна.',
+    'window': '{moment} У каждого {count}.{next}',
+    'final_hearing': '{moment} Это развязка: пора назвать виновного.{ends}',
+    'hearing': 'У камина слушание, обвиняют: {suspect}.{votes}',
     'final': 'Дело закрыто: {result}. Кто был кем — в деле.',
 }
 NIGHT_GROUP_RESULTS = {
@@ -72,6 +82,7 @@ NIGHT_GROUP_RESULTS = {
     'unresolved': 'метель кончилась раньше, чем стол договорился',
     'forgotten': 'партию оставили без выводов',
 }
+MONTHS = ('января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря')
 DOSSIER_PAGES = {'r': 'Роль', 's': 'Тайна', 'g': 'Цель'}
 DOSSIER_CALLBACK = 'ncd'
 
@@ -84,21 +95,35 @@ def _night_title(payload: dict) -> str:
 
 
 def _closing(payload: dict) -> str:
-    """«19:00 по Москве»: when the window closes and the next one opens; '' in a message queued before 2026-12-25."""
+    """«19:00 по Москве»: when the actions of now are gone and the new ones come; '' in a message queued before 2026-12-25."""
+    return _clock(payload, 'closes_at')
+
+
+def _clock(payload: dict, key: str, *, day: bool = False) -> str:
     try:
-        at = datetime.fromisoformat(str(payload['closes_at']).replace('Z', '+00:00')).astimezone(ZoneInfo(payload['timezone']))
+        at = datetime.fromisoformat(str(payload[key]).replace('Z', '+00:00')).astimezone(ZoneInfo(payload['timezone']))
     except (KeyError, ValueError):
         return ''
-    return f'{at:%H:%M}' + (' по Москве' if payload['timezone'] == 'Europe/Moscow' else '')
+    return f'{at:%H:%M}' + (f' {at.day} {MONTHS[at.month - 1]}' if day else '') + (' по Москве' if payload['timezone'] == 'Europe/Moscow' else '')
 
 
 def _line_values(payload: dict) -> dict:
     """What the lines of the messages are filled with."""
-    values = {key: escape(str(payload.get(key, ''))) for key in ('window_idx', 'window_count', 'suspect', 'by')}
-    count, closing = payload.get('actions'), _closing(payload)
+    values = {key: escape(str(payload.get(key, ''))) for key in ('suspect', 'by', 'text', 'place')}
+    count, closing, moment = payload.get('actions'), _closing(payload), payload.get('moment')
+    votes = _clock(payload, 'votes_until', day=True)
+    name = moment_name(moment) if moment else 'дело идёт дальше'      # queued before 2026-12-30
     count = f'снова {count} {"действие" if count == 1 else "действия" if count in (2, 3, 4) else "действий"}' if type(count) is int else 'снова есть действия'
     last = payload.get('window_idx') == payload.get('window_count')
-    return {**values, 'actions': f'у тебя {count}', 'each': f'у каждого {count}', 'next': f' Следующее откроется в {closing}.' if closing and not last else ''}
+    return {**values, 'closing': f'в {closing}' if closing else 'скоро', 'count': count, 'moment': name[0].upper() + name[1:] + ('. Все управились раньше, идём дальше.' if moment and moment.get('again') else '.'),
+            'next': f' Новые придут в {closing}.' if closing and not last else '', 'ends': f' Дело закроется в {closing}.' if closing else '',
+            'votes': f' Голосовать можно до {votes}, а если все управятся раньше, решится раньше.' if votes else ' Голос ждут в деле.'}
+
+
+def _verdict(payload: dict) -> list[str]:
+    verdict = payload.get('verdict') if payload.get('event') == 'window' else None
+    line = NIGHT_VERDICT_LINES.get(verdict.get('outcome')) if isinstance(verdict, dict) else None
+    return [line.format(suspect=escape(str(verdict.get('suspect', ''))))] if line else []
 
 
 def render_night_nudge(payload: dict, *, url: str | None = None, item_id: str | None = None):
@@ -116,11 +141,11 @@ def render_night_nudge(payload: dict, *, url: str | None = None, item_id: str | 
     values = _line_values(payload)
     rows = [[Button('Открыть дело', url=url)]] if url else []
     warning = NIGHT_ABSENCE_LINES.get(payload.get('absence')) if event == 'window' else None
-    parts = [f'{_night_title(payload)}\n{line.format(**values)}']
+    parts = [f'{_night_title(payload)}\n{line.format(**values)}', *_verdict(payload)]
     if event == 'window' and isinstance(payload.get('task'), dict):
         parts.append('\n'.join(errand_lines(payload['task'])))
     if event == 'window' and payload.get('vote'):
-        parts.append(f'⚖️ Слушание ещё идёт, обвиняют: {escape(str(payload["vote"]))}. Твоего голоса пока нет, а решится всё, когда закроется это окно.')
+        parts.append(f'⚖️ Слушание ещё идёт, обвиняют: {escape(str(payload["vote"]))}. Твоего голоса пока нет, а решится всё{f" в {_closing(payload)}" if _closing(payload) else " совсем скоро"}.')
     return '\n\n'.join([*parts, *([warning] if warning else [])]), rows
 
 
@@ -135,7 +160,8 @@ def render_night_group(payload: dict, *, url: str | None = None, errands: str | 
     values = _line_values(payload)
     values['result'] = NIGHT_GROUP_RESULTS.get(payload.get('final_code'), 'итог — в деле')
     rows = [[Button('Открыть дело', url=url)]] if url else []
-    text = f'{_night_title(payload)}\n{line.format(**values)}' + (f' Окно закроется в {_closing(payload)}.' if event == 'reminder' and _closing(payload) else '')
+    text = f'{_night_title(payload)}\n{line.format(**values)}' + (f' Неистраченные действия пропадут в {_closing(payload)}.' if event == 'reminder' and _closing(payload) else '')
+    text = '\n\n'.join([text, *_verdict(payload)])
     if payload.get('question'):
         text += f'\n\n🔎 Выясняем: <b>{escape(str(payload["question"]))}</b>'
         text += '' if event == 'reminder' else '\nЗадания разослал в личные сообщения: у каждого своё.'
@@ -172,7 +198,7 @@ def render_night_dossier(payload: dict, page: str, *, url: str | None, item_id: 
         if isinstance(payload.get('task'), dict):
             lines.extend(['', *errand_lines(payload['task'])])
         if type(payload.get('actions')) is int and _closing(payload):
-            lines.extend(['', f'На одно окно даётся действий: {payload["actions"]}. Следующее окно откроется в {_closing(payload)}, я напишу сюда.'])
+            lines.extend(['', f'Действий у тебя сейчас: {payload["actions"]}. Новые придут в {_closing(payload)}, я напишу сюда.'])
     tabs = [Button(('· ' + name + ' ·') if key == page else name, callback_data=f'{DOSSIER_CALLBACK}:{item_id}:{key}')
             for key, name in DOSSIER_PAGES.items()]
     rows = [tabs] + ([[Button('Открыть дело', url=url)]] if url else [])

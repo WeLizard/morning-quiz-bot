@@ -5,7 +5,7 @@
   {
    "name": "1",
    "seed": 101,
-   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Ночной город — это детектив на неделю для компании друзей. В старом доме случилась беда, и разобраться в ней предстоит вам. [language: ru]",
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Ночной город — это детектив на несколько дней для компании друзей. В старом доме случилась беда, и разобраться в ней предстоит вам. [language: ru]",
    "most": 14
   },
   {
@@ -17,7 +17,7 @@
   {
    "name": "3",
    "seed": 103,
-   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Утром и вечером открывается новое окно. В каждом у тебя три действия. [language: ru]",
+   "text": "Direction: a warm middle-aged male storyteller, calm and intriguing, clear diction, lively natural pace, speaking to a friend who is about to play a detective game.\nLine: Новые действия приходят несколько раз в день, по три за раз. Заходи, когда удобно. [language: ru]",
    "most": 14
   },
   {

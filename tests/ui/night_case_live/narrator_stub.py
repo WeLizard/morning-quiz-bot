@@ -48,9 +48,10 @@ def talk(payload):
         words = re.split(r' — |\): |\. ', text, maxsplit=1)[-1] if score else payload['you']['life'].split('. ')[0]
         return {**reply, 'text': f'(стенд) {words}'[:600], 'used': [row] if score and row else []}
     acts = bool(said & {word[:5] for word in MOVES})
-    about = (payload['board'] or payload['happened'] or [payload['story']])[-1]
+    # A note in square brackets («это не доказательство») is for the model alone.
+    about = re.sub(r' \[[^\]]*\]', '', payload['news'] or (payload['board'] or payload['happened'] or [payload['story']])[-1])
     # The stand has no imagination: it only marks the place where a real model plays the scene.
-    text = 'Тут живой ведущий подведёт к находке.' if acts else payload['start_from'] or f"{'На столе новое' if payload['news'] else 'Вот что уже известно'}: {payload['news'] or about}"
+    text = 'Тут живой ведущий подведёт к находке.' if acts else payload['start_from'] or f"{'На столе новое' if payload['news'] else 'Вот что уже известно'}: {about}"
     if payload['offers'] and not acts:
         text += ' Что выберете? ' + '; '.join(row['text'] for row in payload['offers']) + '.'
     return {**reply, 'text': f'(стенд) {text}'[:600], 'wants_action': acts and payload['kind'] == 'host_reply',

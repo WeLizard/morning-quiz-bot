@@ -21,6 +21,7 @@ from telegram.constants import ChatAction, ChatType
 from telegram.error import TelegramError
 from telegram.ext import ApplicationHandlerStop, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
+from domain.night_case_time import moment_name
 from modules.mini_app_launch import GROUP_LINK_PARAM, room_invite_param, room_url, short_name_from_env, startapp_url
 from modules.telegram_menu import NIGHT_MENU, acknowledge, card
 
@@ -42,7 +43,7 @@ NO_COMPANY = ('У тебя пока нет своей компании. Собе
               'Если компанию собрал кто-то другой, /delo пишет он.')
 WHICH = 'С какой компанией играет эта группа?'
 WHICH_NEW = 'Какую компанию зовём за стол?'
-ABOUT = ('Сюда придут новые окна, слушания и итог дела. В партии с ИИ-ведущим здесь же говорят с ведущим и героями: /geroi. '
+ABOUT = ('Сюда придут новости дома, слушания и итог дела. В партии с ИИ-ведущим здесь же говорят с ведущим и героями: /geroi. '
          'Роли, тайны и письма сюда не попадают. Отключить: <code>/delo стоп</code>.')
 CASE_NOTES = {'lobby': ' · идёт сбор', 'running': ' · дело идёт'}
 NO_PARTY = 'Сейчас дело не идёт. Когда партия начнётся, здесь можно будет говорить с ведущим и героями.'
@@ -98,8 +99,8 @@ def errand_url(username: str | None) -> str | None:
 
 
 def under_way(company) -> str:
-    """«компания «Наши», окно 2 из 14»."""
-    return f'компания «{escape(company.title)}»' + (f', окно {company.window} из {company.windows}' if company.window and company.windows else '')
+    """«компания «Наши», вечер 3-го дня»."""
+    return f'компания «{escape(company.title)}»' + (f', {moment_name(company.moment)}' if company.moment else '')
 
 
 def render_company(company, *, username, invite: str | None = None, linked: bool = False, switch: bool = False, beside: bool = False):
@@ -117,7 +118,7 @@ def render_company(company, *, username, invite: str | None = None, linked: bool
             lines[-1] += ' Жми «Сесть за стол» и выбирай героя.'
             url, label = startapp_url(username, room_invite_param(invite), short_name_from_env()), 'Сесть за стол'
     elif company.case == 'running':
-        lines.append('Дело уже идёт' + (f': окно {company.window} из {company.windows}.' if company.window and company.windows else '.'))
+        lines.append('Дело уже идёт' + (f': {moment_name(company.moment)}.' if company.moment else '.'))
         label = 'Открыть дело'
     else:
         lines.append('Дела пока нет: его собирают в приложении. Соберёшь — напиши /delo ещё раз, и я позову всех за стол.')

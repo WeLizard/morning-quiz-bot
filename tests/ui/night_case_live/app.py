@@ -11,6 +11,8 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from fastapi import Body
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stand  # noqa: E402
 
@@ -39,7 +41,24 @@ async def standing_narrator(database, wiring):
             profile = profile or UUID(done['result']['profile_id'])
 
 
+def stand_jump(to: str = Body(embed=True)):
+    stand.jump(to)
+    return {'now': stand.vnow().isoformat()}
+
+
+async def telegram_player(app):
+    """A player signed in through Telegram, without Telegram: the same synthetic one as in web/dev_mini_app.py."""
+    from hashlib import sha256
+    from uuid import uuid4
+    from web.dev_mini_app import DEMO_USER
+    from web.mini_auth import TelegramIdentity
+    identity = TelegramIdentity(DEMO_USER, int(stand.vtime()), sha256(uuid4().bytes).hexdigest())
+    return app.state.mini_session_response(await app.state.mini_store.create_session(identity))
+
+
 def create():
+    os.environ.setdefault('QW_FARM_ENABLED', '1')
+    os.environ.setdefault('QW_FARM_MERCHANT_SECRET', 'live-stand-only-merchant-secret-0123456789')
     from config.night_case import NightCaseSettings
     from storage.database import Database, DatabaseSettings
     from web.mini_app import MiniAppSettings, create_app
@@ -48,6 +67,13 @@ def create():
     wiring = stand.narrator_wiring()
     app = create_app(database=database, night_ai_wiring=wiring, settings=MiniAppSettings('123456:LOCAL_TEST_ONLY_012345678901234567890', ORIGIN, offline=True),
                      dev_guest_access=True, night_case_settings=settings, clock=stand.vtime)
+    # The robot may run on another machine than the stand: it asks for the jump over HTTP and gets its answer once the worker has served it.
+    app.add_api_route('/stand/jump', stand_jump, methods=['POST'])
+
+    @app.post('/stand/telegram')
+    async def as_telegram_player():
+        return await telegram_player(app)
+
     original = app.router.lifespan_context
 
     @asynccontextmanager

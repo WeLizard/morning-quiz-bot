@@ -23,22 +23,23 @@ def _interval() -> float:
 
 
 def _night_workers(database, night_settings, logger):
-    """Deadline worker and, with ``NIGHT_AI_NARRATION_WORKER=true``, the AI narrator and those who serve the live talk:
-    the ear in the companies' groups and the host's call to a quiet table."""
-    from application.night_case_runtime import NightCaseDeadlineWorker, NightCaseServiceFactory
+    """Deadline worker, the heroes run by the game and, with ``NIGHT_AI_NARRATION_WORKER=true``, the AI narrator and those who
+    serve the live talk: the ear in the companies' groups and the host's call to a quiet table."""
+    from application.night_case_runtime import NightCaseDeadlineWorker, NightCaseServiceFactory, NightHousehold
     from web.night_case_ai_wiring import load_night_ai_wiring
     wiring = load_night_ai_wiring(os.environ)
     director = wiring.director_template_hash if wiring is not None else None
     factory = NightCaseServiceFactory(night_settings, director_template_hash=director, talk=wiring is not None and wiring.talk_enabled)
     worker = NightCaseDeadlineWorker(database, night_settings, service_factory=factory)
+    household = NightHousehold(database, factory)
     if director is None:
-        return worker, None, ()
+        return worker, None, (household,)
     from application.night_case_ai_narration import NightAINarrationWorker
     logger.info('Night AI narration worker enabled')
     from application.night_case_talk import NightTableCaller
     from application.night_group_talk import NightGroupTalk
     return (worker, NightAINarrationWorker(database, wiring.dispatcher(database, factory), clock=wiring.clock, talk=wiring.talk_enabled),
-            (NightGroupTalk(database, factory, clock=wiring.clock), NightTableCaller(database, factory, clock=wiring.clock)) if wiring.talk_enabled else ())
+            (household, *((NightGroupTalk(database, factory, clock=wiring.clock), NightTableCaller(database, factory)) if wiring.talk_enabled else ())))
 
 
 async def main() -> None:

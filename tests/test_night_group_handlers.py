@@ -228,7 +228,7 @@ def test_the_bot_listens_before_every_other_text_handler():
 
 OWNER, OTHER = 'owner', 'other'
 FAMILY = Company('0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e01', 'Семейная <компашка>', OWNER, 'lobby', 1, 3)
-PLAYS = Company('0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e03', 'Наша <игра>', OWNER, 'running', game_id='g1', window=2, windows=14)
+PLAYS = Company('0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e03', 'Наша <игра>', OWNER, 'running', game_id='g1', window=2, moment={'day': 1, 'part': 'evening'})
 ERRAND = {'case_title': 'Тайна', 'room_title': 'Наша', 'room_id': PLAYS.id, 'task': {'question': 'Где хозяин?', 'text': 'Чей <шарф>?', 'place': 'Сад'}}
 OLD = Company('0e3b5a52-6a51-4a59-9a39-6c1e0e0e0e02', 'Старый стол', OWNER)
 TOKEN = 'T' * 43
@@ -368,7 +368,7 @@ def test_somebody_elses_press_changes_nothing(monkeypatch):
 def test_a_player_of_a_running_case_is_led_back_and_the_errand_goes_to_private(monkeypatch):
     asked, api = companies(monkeypatch, account=OTHER, own=(), linked=PLAYS, parties=(PLAYS,), errand=ERRAND), bot()
     text, buttons = delo(api=api)
-    assert asked == [] and 'ты уже в игре: компания «Наша &lt;игра&gt;», окно 2 из 14' in text and handlers.ERRAND_SENT in text
+    assert asked == [] and 'ты уже в игре: компания «Наша &lt;игра&gt;», вечер 1-го дня' in text and handlers.ERRAND_SENT in text
     assert 'шарф' not in text and 'Сад' not in text, 'an errand is not read out in the group'
     assert [button.text for button in buttons] == ['Вернуться в игру', 'Моё задание', 'Собрать ещё одну']
     assert f'roomid_{PLAYS.id}' in buttons[0].url and buttons[1].url == 'https://t.me/QuizzyBot?start=delo' and buttons[2].callback_data == 'ngd:new'
@@ -400,7 +400,7 @@ def from_app(room_id=None, *, text=None, status='member'):
 def test_the_button_of_the_app_links_the_very_company_it_was_pressed_in(monkeypatch):
     asked = companies(monkeypatch, own=(FAMILY, OLD, PLAYS))
     text, buttons = from_app(PLAYS.id, status='administrator')
-    assert asked == [('link', PLAYS.id, True)] and 'Готово' in text and 'окно 2 из 14' in text and buttons == ['Открыть дело']
+    assert asked == [('link', PLAYS.id, True)] and 'Готово' in text and 'Дело уже идёт: вечер 1-го дня.' in text and buttons == ['Открыть дело']
     asked = companies(monkeypatch, own=(FAMILY, OLD))
     text, buttons = from_app(FAMILY.id)
     assert asked == [('link', FAMILY.id, False)] and buttons == ['Сесть за стол'], 'no question which company: the button named it'
@@ -561,7 +561,7 @@ def test_the_menu_lets_a_player_back_into_his_running_case(monkeypatch):
     """2026-12-26: a player of a running party pressed «Ночной город» and was told to add the bot to a group and send /mafia."""
     for through in (None, 'mafia:open'):      # the second is the button of the menus sent before
         text, buttons = menu(monkeypatch, parties=(PLAYS,), errand=ERRAND, through=through)
-        assert 'окно 2 из 14' in text and '/mafia' not in text and 'шарф' not in text
+        assert 'вечер 1-го дня' in text and '/mafia' not in text and 'шарф' not in text
         assert [button.text for button in buttons] == ['Вернуться в игру', 'Моё задание', '‹ Главное меню']
         assert f'roomid_{PLAYS.id}' in buttons[0].url
 

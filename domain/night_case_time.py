@@ -83,6 +83,64 @@ def after_quiet(at_utc: datetime, tz: str, rules) -> datetime:
     return max(instant, _civil_slot(end_day, end, zone))
 
 
+# The parts of a day as the table hears them: from which hour, the word for it, «when», and the picture of the house.
+_DAY_BREAKS = 6
+_PARTS = ((6, "morning", "утро", "утром"), (11, "noon", "полдень", "в полдень"), (14, "afternoon", "после полудня", "после полудня"),
+          (17, "evening", "вечер", "вечером"), (21, "night", "ночь", "ночью"))
+PART_WORDS = {part: (name, when) for _, part, name, when in _PARTS}
+
+
+def _part_of(hour: int) -> str:
+    return next((part for start, part, *_ in reversed(_PARTS) if hour >= start), "night")
+
+
+def moment_at(first: str, opened: str, tz: str) -> dict:
+    """The place of a window in the days of the case: ``{"day": 3, "part": "evening"}``; ``first`` — when the case began.
+
+    Nobody at the table counts windows (survey, 2026-12-30), they say «вечером на третий день». The day is the civil one of the
+    party's own time zone and breaks at six in the morning: a night talk after midnight still belongs to the evening before it."""
+    began, local = (_parse(value).astimezone(ZoneInfo(tz)) for value in (first, opened))
+    day = ((local - timedelta(hours=_DAY_BREAKS)).date() - (began - timedelta(hours=_DAY_BREAKS)).date()).days + 1
+    return {"day": day, "part": _part_of(local.hour)}
+
+
+def moments(doc) -> dict[int, dict]:
+    """Every window that has opened -> ``moment_at``. ``again``: the one before opened in the same part of the same day, because
+    everybody was done early."""
+    opened = [e["payload"] for e in doc["public"]["chronicle"] if e["kind"] == "window" and e["payload"]["opened_at"]]
+    result, last = {}, None
+    for said in opened:
+        moment = moment_at(opened[0]["opened_at"], said["opened_at"], doc["clock"]["timezone"])
+        result[said["window_idx"]] = {**moment, "again": moment == last}
+        last = moment
+    return result
+
+
+def moment_name(moment, *, when: bool = False) -> str:
+    """«вечер 3-го дня», with ``when`` — «вечером 3-го дня»."""
+    return f"{PART_WORDS[moment['part']][1 if when else 0]} {moment['day']}-го дня"
+
+
+def timetable(clock, rules) -> dict[int, str]:
+    """Windows still to come -> when each opens if nobody hurries the game: UTC stamps, the last one is the final hearing."""
+    result, at = {}, clock["closes_at"]
+    for window in range(clock["window_idx"] + 1, rules.window_count + 1):
+        if at is None:
+            break
+        result[window] = at
+        at = _stamp(after_quiet(next_slot(_parse(at), rules.timezone, rules), rules.timezone, rules))
+    return result
+
+
+def calendar_of(doc, rules) -> dict:
+    """The days of the case for a screen, the same for everybody: when each window opened and when the next ones will."""
+    past = moments(doc)
+    began = next((e["payload"]["opened_at"] for e in doc["public"]["chronicle"] if e["kind"] == "window" and e["payload"]["opened_at"]), None)
+    return {"slots": list(rules.slots), "count": rules.window_count, "accuse_from": rules.first_accusation_window,
+            "past": {str(window): moment for window, moment in past.items()},
+            "ahead": {str(window): {"at": at, **moment_at(began or at, at, rules.timezone)} for window, at in timetable(doc["clock"], rules).items()}}
+
+
 def extend_deadline(clock, until: datetime, rules, now: datetime):
     """More time for the open window by an operator's decision: only later, at most a day more, never into the quiet hours."""
     from .night_case_state import Clock

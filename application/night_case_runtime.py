@@ -28,6 +28,7 @@ from domain.night_case_engine import _due
 
 logger = logging.getLogger(__name__)
 BACKOFF_SECONDS = (5, 30, 120)
+ROUND_SECONDS = 30                           # between two looks at the tables
 
 
 def utc_now(): return datetime.now(timezone.utc)
@@ -194,6 +195,56 @@ class NightCaseServiceFactory:
             from application.night_case_talk import NightCaseTalk, TransitionHooks
             service.transition_hook = TransitionHooks(session, hook, NightCaseTalk(session, service))
         return service
+
+
+class NightTableRounds:
+    """A pass of the game worker over the running tables, one transaction for each: a broken party keeps nobody waiting."""
+
+    def __init__(self, database, service_factory):
+        self.database, self.service_factory = database, service_factory
+
+    def tables(self):
+        return select(NightGameSealed.game_id).where(NightGameSealed.lifecycle == 'running').order_by(NightGameSealed.game_id)
+
+    async def visit(self, session, game_id) -> bool:
+        raise NotImplementedError
+
+    async def run_once(self) -> int:
+        async with self.database.transaction() as session:
+            tables = list((await session.scalars(self.tables())).all())
+        done = 0
+        for game_id in tables:
+            try:
+                async with self.database.transaction() as session:
+                    await operation_fence(session)
+                    done += bool(await self.visit(session, game_id))
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.warning('%s skipped a table: %s', type(self).__name__, type(error).__name__)
+        return done
+
+    async def run_forever(self, stopping: asyncio.Event, *, interval=ROUND_SECONDS):
+        while not stopping.is_set():
+            try:
+                await self.run_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.warning('%s pass failed (%s); will retry after the interval', type(self).__name__, type(error).__name__)
+            try:
+                await asyncio.wait_for(stopping.wait(), timeout=interval)
+            except TimeoutError:
+                pass
+
+
+class NightHousehold(NightTableRounds):
+    """The heroes run by the game make their own move in every window and call players aside, with an AI host and without."""
+
+    async def visit(self, session, game_id) -> bool:
+        service = self.service_factory(session)
+        await service.call_players(game_id=game_id)
+        return await service.hero_turn(game_id=game_id)
 
 
 @dataclass(frozen=True)

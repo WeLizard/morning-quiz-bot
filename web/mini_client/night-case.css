@@ -176,7 +176,7 @@
 :is(.ncase-room,.ncase-legend,.ncase-roomnote) .sign{display:inline-flex;flex:none;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;
   background:rgb(var(--nc-page-rgb)/.86);color:var(--nc-accent-text);box-shadow:0 0 0 1px var(--nc-edge)}
 :is(.ncase-room,.ncase-legend,.ncase-roomnote) .sign .ic{--s:15px;color:inherit}
-:is(.ncase-room,.ncase-legend,.ncase-roomnote) .sign.task{background:var(--nc-accent);color:var(--nc-accent-ink);box-shadow:none}
+:is(.ncase-room,.ncase-legend,.ncase-roomnote) .sign:is(.task,.call){background:var(--nc-accent);color:var(--nc-accent-ink);box-shadow:none}
 :is(.ncase-room,.ncase-legend) .count{display:inline-block;min-width:22px;height:22px;padding:0 5px;box-sizing:border-box;border-radius:11px;background:rgb(var(--nc-page-rgb)/.86);
   box-shadow:0 0 0 1px var(--nc-edge);color:var(--qw-game-text);font:800 12px/22px var(--qw-font);text-align:center}
 .ncase-room .count{position:absolute;right:5px;top:5px}
@@ -226,12 +226,13 @@
 .nc-main.has-dock.ncase-chatmain{padding-bottom:calc(var(--nc-dock-h) + var(--qw-safe-bottom) + var(--qw-s-4))}
 
 /* ---------- 08 chronicle ---------- */
-.ncase-track{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.ncase-track .day{display:grid;grid-template-columns:1fr 1fr;gap:3px;justify-items:stretch;text-align:center}
-.ncase-track i{height:8px;border-radius:2px;background:var(--qw-game-line)}
+.ncase-track{display:flex;gap:6px}
+.ncase-track .day{flex:1 1 0;min-width:0;text-align:center}
+.ncase-track .parts{display:flex;gap:3px}
+.ncase-track i{flex:1 1 0;min-width:0;height:8px;border-radius:2px;background:var(--qw-game-line)}
 .ncase-track i.done{background:var(--nc-accent-lo)}
 .ncase-track i.cur{background:var(--nc-accent);box-shadow:0 0 10px rgb(226 164 67/.6)}
-.ncase-track b{grid-column:1/-1;margin-top:3px;font:700 var(--qw-fs-caption)/1 var(--qw-font);color:var(--qw-game-muted)}
+.ncase-track b{display:block;margin-top:5px;font:700 var(--qw-fs-caption)/1 var(--qw-font);color:var(--qw-game-muted)}
 .ncase-track .now b{color:var(--nc-accent-text)}
 .ncase-chron{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .ncase-chron li{display:grid;grid-template-columns:56px minmax(0,1fr);gap:var(--qw-s-3);align-items:center;padding:10px 0;border-top:1px solid var(--nc-rule)}
@@ -263,6 +264,7 @@
 .ncase-cite .box .tick{display:block;width:100%;height:100%;padding:3px;box-sizing:border-box;border-radius:5px;background:var(--nc-accent);color:var(--nc-accent-ink)}
 .ncase-cite .box .tick svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 :root.nc .ncase-cite[aria-pressed="true"]{border-color:var(--nc-accent-text);box-shadow:inset 0 0 0 1px var(--nc-accent-text);background:var(--nc-tint)}
+:root.nc .ncase-cite.ncase-pace{grid-template-columns:minmax(0,1fr) 28px;padding-left:var(--qw-s-3);text-align:left}
 :root.nc .ncase-cite.claim{border-style:dashed;cursor:not-allowed}
 .ncase-cite.claim img{opacity:.6}
 
@@ -439,6 +441,10 @@
 /* the own result among the lines: a dashed plate, nobody else has it */
 .ncase-own{padding:10px 12px;border-radius:12px;border:1px dashed var(--nc-edge-soft)}
 .ncase-own p{margin-top:4px;font-size:var(--qw-fs-body);line-height:1.45}
+.ncase-call{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--qw-s-3);align-items:center}
+.ncase-call .ncase-tale{margin:0}
+.ncase-own .ncase-call{margin-top:var(--qw-s-2)}
+.ncase-said{display:block;margin-top:4px;font-size:var(--qw-fs-body);line-height:1.45;font-style:italic}
 .ncase-own .qw-btn-row{justify-content:flex-start;margin-top:var(--qw-s-2)}
 @media(prefers-reduced-motion:reduce){.ncase-thinks{animation:none}}
 .ncase-compose .ncase-recipients{display:flex;flex-wrap:wrap;gap:4px 12px}

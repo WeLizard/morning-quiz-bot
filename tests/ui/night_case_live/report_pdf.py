@@ -29,7 +29,7 @@ FACTION_WORDS = {'investigation': 'сыщики', 'shadow': 'Тень', 'indepen
 PART_WORDS = {'culprit': 'виновник', 'accomplice': 'сообщник'}
 KIND_WORDS = {'act': 'Осмотр', 'talk': 'Разговор', 'move': 'Переход', 'pin': 'На доску', 'say': 'Гостиная',
               'archive_request': 'Запрос в архив', 'return_accept': 'Принять', 'story_reply': 'Ответ',
-              'finish_window': 'Завершить окно', 'accuse': 'Обвинение', 'vote': 'Голос на слушании',
+              'finish_window': 'Идём дальше', 'accuse': 'Обвинение', 'vote': 'Голос на слушании',
               'final_vote': 'Итоговый голос', 'claim': 'Заявление'}
 # Bookkeeping a player's own stream also carries; the answers to their moves already show it.
 PLAIN_KINDS = {'window', 'window_digest', 'observation_granted', 'action_result', 'board'}

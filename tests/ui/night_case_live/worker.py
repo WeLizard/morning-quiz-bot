@@ -20,7 +20,7 @@ import stand  # noqa: E402
 stand.setup()
 from application.game_deadlines import GameDeadlineProcessor  # noqa: E402
 from application.night_case_ai_narration import NightAINarrationWorker  # noqa: E402
-from application.night_case_runtime import NightCaseDeadlineWorker, NightCaseServiceFactory  # noqa: E402
+from application.night_case_runtime import NightCaseDeadlineWorker, NightCaseServiceFactory, NightHousehold  # noqa: E402
 from config.night_case import NightCaseSettings  # noqa: E402
 from storage.database import Database, DatabaseSettings  # noqa: E402
 
@@ -52,6 +52,7 @@ async def main():
                                     talk=bool(wiring and wiring.talk_enabled))
     processor = GameDeadlineProcessor(db, night_case_worker=NightCaseDeadlineWorker(db, settings, service_factory=factory, clock=stand.vnow))
     narration = NightAINarrationWorker(db, wiring.dispatcher(db, factory), clock=stand.vnow, talk=wiring.talk_enabled) if wiring else None
+    household = NightHousehold(db, factory)
     count = 0
     try:
         while True:
@@ -60,6 +61,8 @@ async def main():
                 result = await processor.run_once()
                 if any(result.values()):
                     log.info('applied %s at %s', result, stand.vnow().isoformat())
+                if await household.run_once():
+                    log.info('a hero of the game made a move at %s', stand.vnow().isoformat())
                 if narration is not None:
                     # Here and not in a task of its own: a jump waits for a pass, so no scene is left behind unwritten.
                     written = await narration.run_once()

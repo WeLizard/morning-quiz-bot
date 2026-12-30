@@ -51,6 +51,19 @@ class EngineTests(unittest.TestCase):
                 self.assertEqual(len(t.state.players), count)
                 self.assertEqual(len(t.state.npcs), 12 - count)
 
+    def test_a_party_gathered_just_before_new_actions_gets_time_to_read_its_roles(self):
+        """The first window is no shorter than two hours: with new actions four times a day one might get minutes otherwise."""
+        from domain.night_case_state import BRISK, STEADY
+        case, _, roster, _ = setup()
+        for pace, began, closes in ((STEADY, "2026-11-15T11:30:00Z", "2026-11-15T18:00:00Z"), (STEADY, "2026-11-15T10:00:00Z", "2026-11-15T12:00:00Z"),
+                                    (BRISK, "2026-11-15T14:30:00Z", "2026-11-15T20:00:00Z"), (BRISK, "2026-11-15T19:30:00Z", "2026-11-16T08:00:00Z")):
+            with self.subTest(pace=pace, began=began):
+                rules = rules_snapshot("Europe/Berlin", pace)
+                begun = _initialize(case, rules, roster, game_id="testgame", seed=42, composition_id="players_04", selected_variant_id="variant_a",
+                                    now_utc=datetime.fromisoformat(began.replace("Z", "+00:00")))
+                self.assertEqual(begun.state.clock["closes_at"], closes)
+                self.assertEqual(tick(case, rules, begun.state).state.clock["window_idx"], 2)
+
     def test_start_and_private_action_survive_codec(self):
         case, rules, roster, t = setup()
         self.assertEqual(t.state.clock["window_idx"], 1)
@@ -1030,6 +1043,13 @@ def ready_keeper(case, rules, t):
     return tick(case, rules, t.state, command_id="keeper02")
 
 
+def to_keeper(case, rules, t, account="account1"):
+    """Another player at the keeper's: the same one is not offered an answer already heard."""
+    if next(p["status"] for p in t.state.players if p["account_id"] == account) == "fog": t = module_play(case, rules, t, "seen", account=account)
+    for location in ("platform", "office"): t = module_play(case, rules, t, "move", {"location": location}, account)
+    return t
+
+
 KEEPER_TALK = {"dialogue_id": "keeper_dialogue", "node_id": "keeper_entry", "option_id": "keeper_question"}
 
 
@@ -1093,7 +1113,7 @@ class DeliveryEngineTests(unittest.TestCase):
         source = next(k["source"] for k in t.state.knowledge if k["observation_id"] == "keeper_slip")
         self.assertEqual(source["kind"], "dialogue")
         self.assertEqual(source["source_id"], "keeper_question")
-        for location in ("platform", "office"): t = module_play(case, rules, t, "move", {"location": location}, "account1")
+        t = to_keeper(case, rules, t)
         raw = player_cmd(t.state, "account1", "talk", KEEPER_TALK, "keeperreuse")
         now = datetime.fromisoformat(t.state.clock["opened_at"].replace("Z", "+00:00"))
         t = step(case, rules, t.state, PlayerActor("account1"), raw, now_utc=now)
@@ -1115,7 +1135,9 @@ class DeliveryEngineTests(unittest.TestCase):
             else:
                 self.assertFalse(decisions[0]["revealed"])
                 self.assertIsNone(decisions[0]["draw"])
-                t = module_play(case, rules, t, "talk", KEEPER_TALK)
+                self.assertEqual(module_play(case, rules, t, "talk", KEEPER_TALK).receipt["code"], "action_unavailable")
+                t = module_play(case, rules, to_keeper(case, rules, t), "talk", KEEPER_TALK, "account1")
+                self.assertTrue(t.receipt["accepted"])
                 self.assertEqual(t.state.document()["npc_delivery"]["decisions"], decisions)
             self.assertFalse(any(k["observation_id"] == "keeper_slip" for k in t.state.knowledge))
 
@@ -1157,7 +1179,7 @@ class DeliveryEngineTests(unittest.TestCase):
         t = module_play(case, rules, t, "talk", KEEPER_TALK)
         decisions = t.state.document()["npc_delivery"]["decisions"]
         self.assertTrue(decisions[0]["revealed"])
-        for location in ("platform", "office"): t = module_play(case, rules, t, "move", {"location": location}, "account1")
+        t = to_keeper(case, rules, t)
         t = module_play(case, rules, t, "talk", KEEPER_TALK, "account1")
         self.assertTrue(t.receipt["accepted"])
         self.assertEqual(t.state.document()["npc_delivery"]["decisions"], decisions)
@@ -1170,6 +1192,7 @@ class DeliveryEngineTests(unittest.TestCase):
             topic = copy.deepcopy(c["npc_delivery"]["topics"][0])
             topic["id"], topic["option"], topic["slip"]["rule_id"] = "keeper_second", "keeper_second", "keeper_second_rule"
             option = copy.deepcopy(c["dialogues"][-1]["nodes"][0]["options"][0]); option["id"] = "keeper_second"
+            option["fallback"]["text"] = "Second answer."
             c["dialogues"][-1]["nodes"][0]["options"].append(option)
             c["npc_delivery"]["topics"].append(topic)
         case, rules, t = runtime_setup(second)
@@ -1182,7 +1205,8 @@ class DeliveryEngineTests(unittest.TestCase):
         self.assertTrue(keyed["keeper_topic"]["revealed"])
         self.assertFalse(keyed["keeper_second"]["revealed"])
         self.assertIsNone(keyed["keeper_second"]["draw"])
-        t = module_play(case, rules, t, "talk", second)
+        t = module_play(case, rules, to_keeper(case, rules, t), "talk", second, "account1")
+        self.assertTrue(t.receipt["accepted"])
         self.assertEqual(t.state.document()["npc_delivery"]["decisions"], decisions)
 
 
@@ -1214,7 +1238,8 @@ class DeliveryEngineTests(unittest.TestCase):
         t = ready_keeper(case, rules, t)
         t = module_play(case, rules, t, "talk", KEEPER_TALK)
         t = tick(case, rules, t.state, command_id="nexttalk03")
-        t = module_play(case, rules, t, "talk", KEEPER_TALK)
+        self.assertEqual(module_play(case, rules, t, "talk", KEEPER_TALK).receipt["code"], "action_unavailable")
+        t = module_play(case, rules, to_keeper(case, rules, t), "talk", KEEPER_TALK, "account1")
         decisions = t.state.document()["npc_delivery"]["decisions"]
         self.assertEqual(len(decisions), 2)
         self.assertEqual(sum(d["revealed"] for d in decisions), 1)

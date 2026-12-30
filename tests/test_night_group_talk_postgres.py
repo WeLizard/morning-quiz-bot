@@ -198,7 +198,7 @@ class NightGroupTalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         await self.worker.run_once()
         await self.say('Кто-нибудь тут есть?')
         self.base.now += SILENCE
-        self.assertEqual(await NightTableCaller(self.base.db, lambda session: self.base.service(session), clock=lambda: self.base.now).run_once(), 1)
+        self.assertEqual(await NightTableCaller(self.base.db, lambda session: self.base.service(session)).run_once(), 1)
         self.answer = {'text': 'Лампа мигнула, а вопрос так и висит.', 'used': []}
         await self.worker.run_once()
         await self.group.tell()

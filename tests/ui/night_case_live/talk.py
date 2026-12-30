@@ -13,6 +13,7 @@ table by the buttons under the host's words, never leaving the room; the errand 
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import json
 import re
 import sys
@@ -144,7 +145,7 @@ class Party(Game):
 def newcomer(game, room, shot):
     """From «как тут играть?» to a find on the table by the buttons under the host's words."""
     page, laid = room.page, lambda: room.page.locator('.ncase-offers button').all_inner_texts()
-    deed = lambda: page.locator('.ncase-offers button', has_text=re.compile('ОД|идти:')).first
+    deed = lambda: page.locator('.ncase-offers button', has_text=re.compile('действи|идти:')).first
 
     def press(what):
         print('press:', deed().inner_text())
@@ -218,6 +219,64 @@ def errand(game, room, shot):
     room.pl.click('Место')
     page.get_by_text('Задание выполнено').first.wait_for()
     shot(room, 'e5_done')
+
+
+def household(game, rooms, shot):
+    """What the heroes of the game do by themselves (survey of 2026-12-30): one lays a find with a word of his own, others call players aside.
+    The call is seen in three places, leads to the hero, is asked for one action and then is over."""
+    lead = game.players[0]
+    public = lambda: game.view(lead)['public']
+    laid = lambda: [row for row in public()['board'] if row['owner_account_id'].startswith('hero:')]
+    clock = public()['clock']
+    opened, closes = (datetime.fromisoformat(clock[key].replace('Z', '+00:00')) for key in ('opened_at', 'closes_at'))
+    assert not laid() and not any(game.view(pl)['self'].get('call') for pl in game.players), 'nobody has done anything yet'
+    for share in range(2, 9):     # not all at once: each hero has his own hour
+        lead.req('POST', '/stand/jump', {'to': (opened + (closes - opened) * share / 10).isoformat()})
+        called = [room for room in rooms if game.view(room.pl)['self'].get('call')]
+        print(f'{share * 10}% of the window: finds {len(laid())}, called {[room.pl.hero for room in called]}')
+        if laid() and len(called) == (len(rooms) + 1) // 2:
+            break
+    assert len(laid()) == 1 and called, 'one find and the calls'
+    room, find = called[0], laid()[0]
+    page, call = room.page, game.view(room.pl)['self']['call']
+    print('find:', find['owner_account_id'], find['source'], '| call:', call['character_id'], call['question'], '|', call['text'])
+    assert all(other in called or not game.view(other.pl)['self'].get('call') for other in rooms), 'the others know nothing of it'
+    page.get_by_text(call['text']).first.wait_for(timeout=30000)
+    said = page.locator('.ncase-said').first
+    said.wait_for(timeout=30000)
+    print('he said:', said.inner_text())
+    shot(room, 'h1_room')
+    page.locator('nav.ncase-tabs button', has_text='Улики').click()
+    shot(room, 'h2_board')
+    room.pl.click('Место')
+    card = page.locator('.nc-card', has=page.get_by_text('Тебя зовут', exact=True)).first      # the map has the same words in its legend
+    card.wait_for()
+    assert call['text'] in card.inner_text()
+    shot(room, 'h3_place')
+    for step in range(2):
+        go, before = card.locator('.ncase-offers button'), game.view(room.pl)['self']
+        print('step:', go.inner_text())
+        walk = 'идти:' in go.inner_text()
+        go.click()
+        if not walk:
+            page.locator('.nc-dock button', has_text='Поговорить').click(timeout=15000)
+            room.until(lambda: game.view(room.pl)['self']['ap'] == before['ap'] - 1, 'the question costs one action')
+            break
+        room.until(lambda: game.view(room.pl)['self']['location'] == call['location'], 'the room of the hero')
+        page.wait_for_timeout(1500)
+    assert game.view(room.pl)['self']['call']['state'] == 'heard', 'asked and answered'
+    card.wait_for(state='detached', timeout=15000)
+    shot(room, 'h4_heard')
+    assert page.locator('.ncase-act', has_text=call['question']).count() == 0, 'the same words are not sold twice'
+    room.pl.click('К месту')
+    source = next(row for row in game.case['actions'] if row['id'] == find['source']['source_id'])
+    there = game.view(room.pl)
+    for step in game.path(there['self']['location'], source['location']):
+        there = game.view(room.pl)
+        room.pl.command(game.game, there, 'move', next(row for row in game.quotes(there, 'move') if row['params']['location'] == step)['params'])
+    assert source['id'] not in {row['params'].get('action_id') for row in game.quotes(game.view(room.pl), 'act')}, 'nobody searches again for what the table has'
+    page.get_by_text(re.compile('Это уже на столе|Здесь уже кто-то был')).first.wait_for(timeout=30000)
+    shot(room, 'h5_taken')
 
 
 def people(game, first, second, shot, shots):
@@ -344,6 +403,12 @@ def play(game):
         return
     first.enter()
     second.enter()
+    if game.args.household:
+        third = Room(game, game.players[2])
+        third.enter()
+        household(game, (first, second, third), shot)
+        print('issues', {name: rows for name, rows in issues.items() if rows})
+        return
     if game.args.stranded:
         stranded(game, first, shot)
         print('issues', {name: rows for name, rows in issues.items() if rows})
@@ -397,6 +462,7 @@ def main():
     parser.add_argument('--newcomer', action='store_true', help='only the way of a newcomer by the buttons under the host\'s words')
     parser.add_argument('--errand', action='store_true', help='only the errand of the window: from its line over the text field to the find')
     parser.add_argument('--stranded', action='store_true', help='only a walk over the map with no actions left')
+    parser.add_argument('--household', action='store_true', help='only what the heroes of the game do by themselves: a find on the table, a call aside')
     parser.add_argument('--people', action='store_true', help='only one player speaking to another')
     parser.add_argument('--more', help='one more line in the party of this run')
     parser.add_argument('--to', default='Всем')

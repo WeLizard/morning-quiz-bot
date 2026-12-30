@@ -27,15 +27,17 @@ from domain.address import effective_address_form, parse_address_form
 from domain.night_case_engine import LATE_LAST_WINDOW, Transition, extend_window, free_heroes, open_counts, seat_late, start, start_open, step
 from domain.night_case_seats import late_accounts
 from domain.night_case_text import chosen_looks, looks_of, public_look
-from domain.night_case_tasks import matches_of, taken_things, task_of, traces_here
+from domain.night_case_heroes import acted, call_of, calls_of, find_moment, find_of, words_of
+from domain.night_case_tasks import matches_of, taken_things, task_of, tasks_of, traces_here
 from domain.night_case_projection import CommandIntent, project, quote_action
-from domain.night_case_state import (KernelState, PlayerActor, SystemActor, RulesSnapshot,
+from domain.night_case_time import calendar_of, moments
+from domain.night_case_state import (CALM, PACES, KernelState, PlayerActor, SystemActor, RulesSnapshot,
     decode_state, encode_state, engine_build_for, event_scope, parse_command, rules_snapshot)
 from domain.frozen_json import freeze, thaw
 from application import night_art
 from application.night_case_director import talk_question
 from application.night_case_menu import house_of, open_actions, traces_of
-from application.night_case_nudges import enqueue_case_nudges
+from application.night_case_nudges import enqueue_case_nudges, enqueue_invites
 from config.night_case_voices import voices_of
 from domain.night_case_v2_format import CompiledCase, compile_v2, load_v2
 from domain.night_case_narrative import (ActionContext, ActionProposal, confirm_action, propose_action)
@@ -587,7 +589,8 @@ class NightCaseApplicationService:
     @_atomic
     async def create_lobby(self,*,account_id: UUID,room_id: str,command: LobbyCommand | dict):
         account=await self._principal(account_id); cmd=LobbyCommand.parse(command)
-        if set(cmd.params)!={'case_id','case_version','timezone'} or cmd.expected_lobby_revision!=0:
+        # ``pace`` came on 2026-12-30: an open page of the days before does not send it and gets the old one.
+        if set(cmd.params)-{'pace'}!={'case_id','case_version','timezone'} or cmd.expected_lobby_revision!=0 or cmd.params.get('pace',CALM) not in tuple(PACES):
             raise NightCaseError('invalid_command',422)
         if type(cmd.params['case_id']) is not str or type(cmd.params['case_version']) is not int or type(cmd.params['timezone']) is not str:
             raise NightCaseError('invalid_command',422)
@@ -616,7 +619,7 @@ class NightCaseApplicationService:
         for row in current:
             if row.mode=='night_case': row.is_current=False
         await self.session.flush()
-        rules=rules_snapshot(cmd.params['timezone']); now=self.clock(); gid=str(uuid4())
+        rules=rules_snapshot(cmd.params['timezone'],cmd.params.get('pace',CALM)); now=self.clock(); gid=str(uuid4())
         ref={'id':registered.case_id,'version':registered.version,'hash':registered.content_hash}
         lobby={'version':2,'revision':0,'owner_account_id':str(account.id),'case_ref':ref,'rules_hash':rules.rules_hash,
             'roster':[{'account_id':str(account.id),'seat':'seat01','name':normalize_display_name(account.display_name)[:120] or 'Игрок 1',
@@ -1142,7 +1145,7 @@ class NightCaseApplicationService:
         raw=_projection(case,rules,state); clock=raw['clock']
         taken={p['name'].casefold() for p in doc['players']}|{n['name'].casefold() for n in doc['npcs']}
         late={'case':{'id':locked.sealed.case_id,'version':locked.sealed.version,'title':content['meta']['title']},
-            'window':{'idx':clock['window_idx'],'count':locked.sealed.rules.get('window_count'),'last_entry':LATE_LAST_WINDOW},
+            'window':{'idx':clock['window_idx'],'count':locked.sealed.rules.get('window_count'),'last_entry':LATE_LAST_WINDOW},'calendar':calendar_of(doc,rules),
             'name':_lobby_name(account.display_name,f"seat{len(doc['players'])+1:02d}",taken),
             'heroes':[{'id':cid,'title':titles[cid],'look':looks[cid]} for cid in free_heroes(content,doc)],
             'players':[{'name':p['name'],'title':titles[p['character_id']],'look':looks[p['character_id']]} for p in doc['players'] if p['status']!='departed']}
@@ -1232,6 +1235,8 @@ class NightCaseApplicationService:
             view['self']['matches']=matches_of(case.readonly(),state.document(),str(original)) if player['status']=='active' else None
             view['self']['traces']=traces_here(case.readonly(),state.document(),traces_of(case),str(original)) if player['status']=='active' else []
             view['self']['task']=task_of(case.readonly(),state.document(),(voices_of(case) or {}).get('tasks'),str(original),traces_of(case)) if player['status'] in {'active','fog'} else None
+            # A hero run by the game wants a word with this player in this window (domain/night_case_heroes.py).
+            view['self']['call']=call_of(case.readonly(),state.document(),rules,(voices_of(case) or {}).get('heroes'),str(original),now) if player['status'] in {'active','fog'} else None
             view['self']['house']=(house_of(case,rules,state,PlayerActor(str(original)),now_utc=now)
                                    if player['status']=='active' and locked.sealed.lifecycle=='running' else None)
             # «в сети / был недавно» beside each hero: when the player last had the case open, to the minute.
@@ -1245,8 +1250,11 @@ class NightCaseApplicationService:
             menu=_menu(open_actions(case,rules,state,PlayerActor(str(account.id)),now_utc=now),case) if original==account.id and locked.sealed.lifecycle=='running' else []
             final=None
         # The premise stands beside the public part, not in it: a departure freezes the public part as it was that day.
-        result={'game_id':game_id,'mode':'night_case',**view,'premise':opening,'menu':menu,'server_now':_stamp(now),
+        result={'game_id':game_id,'mode':'night_case',**view,'premise':opening,'calendar':calendar_of(state.document(),rules),'menu':menu,'server_now':_stamp(now),
             'runtime_status':locked.sealed.lifecycle,'final_summary':final}
+        # What a hero of the game said when he laid a find: beside the board, only for the rows this player sees.
+        rows={row['id'] for row in result['public'].get('board',())}
+        result['hero_words']={key:text for key,text in words_of(case.readonly(),state.document(),(voices_of(case) or {}).get('shows')).items() if key in rows}
         if locked.sealed.lifecycle in {'finished','stopped'}:
             titles={cid:look['title'] for cid,look in _projection(case,rules,state)['looks'].items()}
             result['history_seats']=[{'original_account_id':p['account_id'],'display_name':p['name'],
@@ -1481,7 +1489,7 @@ class NightCaseApplicationService:
             if row is None or row.admission not in PLAYABLE_ADMISSIONS or row.content_hash!=ref.content_hash or row.engine_build not in self.registry.allowed_builds:
                 continue
             item={'id':row.case_id,'version':row.version,'title':row.content['meta']['title'],
-                'timezones':sorted(self.registry.allowed_timezones)}
+                'timezones':sorted(self.registry.allowed_timezones),'paces':[{'id':key,'slots':list(pace['slots'])} for key,pace in PACES.items()]}
             cases.append(item)
             # The case card (mockup 3): its world, premise, table size and cast — what the lobby shows anyone in the company.
             try:
@@ -1539,7 +1547,7 @@ class NightCaseApplicationService:
                 continue
             kernel=sealed.kernel or {}
             clock=kernel.get('clock') or {}
-            item['window']['idx']=clock.get('window_idx',0)
+            item['window'].update(idx=clock.get('window_idx',0),moment=moments(kernel).get(clock.get('window_idx',0)) if clock else None)
             item['phase']=clock.get('phase')
             players=list(kernel.get('players') or ())
             own=next((p for p in players if p.get('account_id') in aliases),None)
@@ -1600,7 +1608,7 @@ class NightCaseApplicationService:
         if prior: return copy.deepcopy(prior.result)
         if locked.sealed.lifecycle!='running': raise NightCaseError('game_not_running')
         case,rules,state=await self._runtime(locked); now=self.clock()
-        if raw['kind']=='system.tick':
+        if raw['kind'] in {'system.tick','system.hero_act'}:
             state=await self._availability(locked,case,rules,state,now,'system')
         transition=step(case,rules,state,SystemActor(),parsed,now_utc=now)
         await self._persist(locked,case,rules,transition,now,'system',raw['command_id'])
@@ -1610,6 +1618,32 @@ class NightCaseApplicationService:
             client_command_id=raw['command_id'],kind=raw['kind'],payload=raw,result=result,
             status='applied' if transition.receipt['accepted'] else 'rejected',now=now)
         return result
+
+    async def hero_turn(self,*,game_id):
+        """Trusted worker entry: when the hour has come, a hero run by the game lays a find before the table (domain/night_case_heroes.py).
+
+        The look is taken without a lock; the kernel asks everything again before it accepts the move."""
+        locked=await self.repo.lock_game(game_id,snapshot=True)
+        if locked is None or locked.sealed.lifecycle!='running' or locked.sealed.kernel['clock']['window_idx'] in acted(locked.sealed.kernel): return False
+        case,rules,state=await self._runtime(locked)
+        content,doc,voices=case.readonly(),state.document(),voices_of(case) or {}
+        clock,at=doc['clock'],find_moment(doc,rules)
+        if at is None or at>self.clock(): return False
+        busy={task['action_id'] for task in tasks_of(content,doc,voices.get('tasks'),traces_of(case)).values()}
+        move=find_of(content,doc,voices.get('shows'),busy=busy)
+        if move is None: return False
+        result=await self.advance_due(game_id=game_id,command={'command_id':'hero_'+json_hash([game_id,clock['window_seq'],clock['timer_seq']])[:56],
+            'kind':'system.hero_act','window_seq':clock['window_seq'],'timer_seq':clock['timer_seq'],'params':move})
+        return result['receipt']['accepted']
+
+    @_atomic
+    async def call_players(self,*,game_id):
+        """Trusted worker entry: whom a hero run by the game calls aside is told so in private. Nothing in the case moves."""
+        locked=await self.repo.lock_game(game_id,snapshot=True)
+        if locked is None or locked.sealed.lifecycle!='running': return 0
+        case,rules,state=await self._runtime(locked); content,doc=case.readonly(),state.document()
+        return await enqueue_invites(self.session,game=locked.game,case_doc=content,rules_doc=rules.document(),doc=doc,
+            calls=calls_of(content,doc,rules,(voices_of(case) or {}).get('heroes')),now=self.clock())
 
     async def resume_outage(self,*,game_id,command):
         if type(command) is not dict or command.get('kind')!='system.resume': raise NightCaseError('invalid_command',422)

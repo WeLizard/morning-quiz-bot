@@ -266,6 +266,7 @@ def test_game_worker_runs_narration_only_with_the_flag(tmp_path, monkeypatch):
     import logging
     from scripts.run_game_worker import _night_workers
     from application.night_case_ai_narration import NightAINarrationWorker
+    from application.night_case_runtime import NightHousehold
     from application.night_case_talk import NightTableCaller
     from application.night_group_talk import NightGroupTalk
     from config.night_case import NightCaseSettings
@@ -277,7 +278,7 @@ def test_game_worker_runs_narration_only_with_the_flag(tmp_path, monkeypatch):
         worker, narration, talkers = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
         assert (worker.service_factory.director_template_hash is not None) == (expected is not None)
         assert (type(narration) if narration is not None else None) is expected
-        assert [type(talker) for talker in talkers] == ([NightGroupTalk, NightTableCaller] if hears else []), 'the table is served only where the talk is on'
+        assert [type(talker) for talker in talkers] == [NightHousehold, *([NightGroupTalk, NightTableCaller] if hears else [])], 'the table is served only where the talk is on, the heroes always'
     monkeypatch.setattr('os.environ', {})
     worker, narration, talkers = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
-    assert (narration, talkers, worker.service_factory.director_template_hash) == (None, (), None)
+    assert (narration, [type(talker) for talker in talkers], worker.service_factory.director_template_hash) == (None, [NightHousehold], None)

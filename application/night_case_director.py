@@ -18,6 +18,7 @@ from domain.night_case_director import (
     AuthorizedSource, ContextUnavailable, SafeCast, SafeOffer, SafeRecord,
     audience_permitted, build_frozen_context,
 )
+from domain.night_case_heroes import shown_by
 from domain.night_case_projection import MenuChoice
 from domain.night_case_state import PlayerActor, event_scope
 from domain.night_case_text import Renderer, premise
@@ -174,7 +175,7 @@ def _observation_record(case_doc, doc, oid, account_id, parent):
     publisher=None
     if parent['kind']=='board':
         entry=next(b for b in doc['public']['board'] if b['id']==parent['payload']['board_id'])
-        owner=next((p['character_id'] for p in doc['players'] if p['account_id']==entry['owner_account_id']),None)
+        owner=shown_by(doc,entry['owner_account_id'])
         if owner is not None: publisher=_look_title(case_doc,doc,owner)
     return SafeRecord('observation',oid,item['kind'],text,_scope(parent),
                       parent['window_idx'],parent['event_id'],speaker,publisher)

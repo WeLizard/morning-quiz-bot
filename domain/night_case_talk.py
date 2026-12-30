@@ -13,8 +13,10 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from domain.night_case_heroes import check_calls, check_shows, shown_by
 from domain.night_case_house import check_plan
 from domain.night_case_tasks import board_in_order, check_tasks, check_traces, in_pockets, matches, on_board, open_deeds, question_of, shuffled
+from domain.night_case_time import moment_name, moments
 from domain.night_case_text import Renderer, foreign_letters, invented_hours, premise
 
 SCHEMA = 'night-voices/1'
@@ -80,6 +82,8 @@ def check_voices(doc: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any
             _texts(text, cid + ' tie')
         options = {o['id'] for d in case_doc['dialogues'] if d['character'] == cid for n in d['nodes'] for o in n['options']}
         _need(set(hero['talks']) <= options, cid + ' talks')
+        if 'calls' in hero:
+            check_calls(cid, hero['calls'], case_doc, _need)
         ids = set()
         for secret in hero['hides']:
             _need(secret['id'] not in ids, cid + ' secret ids')
@@ -104,6 +108,8 @@ def check_voices(doc: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any
             _need('{' not in text, cid + ' silence is shown as it is written')
     if 'tasks' in doc:
         check_tasks(doc['tasks'], case_doc, _need)
+    if 'shows' in doc:
+        check_shows(doc['shows'], case_doc, _need)
     if 'traces' in doc:
         check_traces(doc['traces'], case_doc, _need)
     if 'plan' in doc:
@@ -296,7 +302,8 @@ def news_of(case_doc, doc, renderer, oid) -> str | None:
     """The find just laid before everybody and who laid it: told only of the find, the host gave it to whoever it speaks of."""
     note = next(iter(board_notes(case_doc, doc, renderer, (oid,))), None) if oid in on_board(doc) else None
     row = next((row for row in reversed(board_in_order(doc)) if row['observation_id'] == oid), None)
-    who = row and next((_with_name(renderer.looks[p['character_id']]) for p in doc['players'] if p['account_id'] == row.get('owner_account_id')), None)
+    who = row and row.get('owner_account_id') and shown_by(doc, row['owner_account_id'])
+    who = who and _with_name(renderer.looks[who])
     return note and (f'Показывает столу: {who}. {note}' if who else note)
 
 
@@ -411,10 +418,11 @@ _OWN_MATTER = ('Всё о тебе самом: где был той ночью, 
                'Ничего из этого не подтверждаешь и не отрицаешь, даже шуткой: ни «это я», ни «это не я». Говоришь, что расскажешь об этом сам и позже, и переводишь разговор на другое.')
 
 
-def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tasks=None, stands_in=False) -> dict[str, Any]:
+def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tasks=None, stands_in=False, call=None) -> dict[str, Any]:
     """Everything a model learns to speak for one hero. Nothing closed is here: see ``open_secrets``.
 
-    ``shown`` — the id of the find held out to him, see ``shown_find``. ``stands_in`` — he is the hero of a player who is away."""
+    ``shown`` — the id of the find held out to him, see ``shown_find``. ``stands_in`` — he is the hero of a player who is away.
+    ``call`` — he has called the very person he answers aside (``night_case_heroes.calls_of``) and is still waiting."""
     renderer = Renderer(case_doc, doc)
     look = renderer.looks[hero['character']]
     kept, told = open_secrets(hero, doc['sealed']['variant_id'], on_board(doc))
@@ -425,6 +433,8 @@ def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tas
     # 'x': the hero admits holding the master, so the confession guard of check_reply lets the words through.
     knows += [('x' if row['confesses'] else 'k', f"Раньше ты это скрывал{'а' if look['gender'] == 'f' else ''}, теперь признаёшь "
                f"({renderer.text(row['topic'])}): {renderer.text(row['words'])}") for row in told]
+    waits = [f"Зачем ты зовёшь этого человека к себе. Ты сказал{'а' if look['gender'] == 'f' else ''} ему с глазу на глаз: «{call['text']}» При всех об этом не говоришь. "
+             f"Отвечаешь, что ждёшь у себя ({call['place']}) и там всё расскажешь."] if call else []
     age = f", {look['age']} лет" if look.get('age') else ''
     return {
         'request_token': token, 'kind': 'hero_reply',
@@ -437,7 +447,7 @@ def hero_request(*, token: str, case_doc, doc, hero, line, talk, shown=None, tas
         'story': _story(case_doc, renderer), 'diary': diary(case_doc, doc, renderer, tasks),
         'household': household(renderer),
         'you_know': [{'id': f'{mark}{i:02d}', 'text': text} for i, (mark, text) in enumerate(knows, 1)],
-        'you_keep': [renderer.text(f"{row['topic']}. {row['cover']}") for row in kept] or ([_OWN_MATTER] if stands_in else []),
+        'you_keep': waits + ([renderer.text(f"{row['topic']}. {row['cover']}") for row in kept] or ([_OWN_MATTER] if stands_in else [])),
         'board': board_notes(case_doc, doc, renderer, numbered=True, hero=hero['character']),
         'shown': shown_find(case_doc, doc, renderer, shown, talk, hero['character']), 'talk': talk, 'line': line,
     }
@@ -452,16 +462,16 @@ def how_to_play(case_doc: dict[str, Any], rules: dict[str, Any], *, tasks: bool 
     ask = _FINAL_ASK.get(case_doc['meta'].get('crime_type'), 'кто виновен')
     return [
         f'Всё идёт к одному вопросу: {ask}. В конце стол ответит на него голосованием.',
-        f"Игра идёт окнами: новое открывается утром и вечером. В каждом у человека дел: {rules['ap_per_window']}. Дело — это "
+        f"Новые дела приходят людям по часам: в {', '.join(rules['slots'])}. Каждый раз у человека дел: {rules['ap_per_window']}, неистраченные пропадают. Дело — это "
         'осмотреть вещь, сличить находки или расспросить героя. Ходить по дому можно сколько угодно, дел это не тратит. Всё это на вкладке «Место».',
-        *(['В каждом окне у стола один общий вопрос, а у каждого человека своё задание к нему. Задание видит только он сам: '
+        *(['Каждый раз у стола один общий вопрос, а у каждого человека своё задание к нему. Задание видит только он сам: '
            'в личных сообщениях от бота и здесь, над полем для слов. Чужих заданий ты не знаешь.'] if tasks else []),
         'Находку видит только тот, кто нашёл. Остальные узнают о ней, когда он покажет её столу: вкладка «Улики», кнопка «Показать столу». '
         'Дел это не тратит, показать можно и тогда, когда они кончились.',
         'Находки можно сличать между собой: одна бумага мало что говорит, а рядом с другой выдаёт руку, печать или время. Нужные находки должны лежать '
         'на столе или у тебя. Тогда в одной из комнат, на вкладке «Место», появится дело «Сличить находки». Сличить может любой, не только тот, кто нашёл.',
         'Говорить за столом можно сколько угодно, дел это не тратит. Герои, за которых отвечает игра, отвечают прямо здесь.',
-        f"Обвинить можно с окна {rules['first_accusation_window']}. Нужны находки, которые уже показали столу, и согласие большинства.",
+        f"Обвинить можно, когда новые дела придут в {rules['first_accusation_window']}-й раз, не раньше. Нужны находки, которые уже показали столу, и согласие большинства.",
     ]
 
 
@@ -470,12 +480,14 @@ def table_now(case_doc, doc, rules, renderer, tasks=None) -> list[str]:
     clock, hearing, shown = doc['clock'], doc.get('hearing'), len(on_board(doc))
     last = clock['window_idx'] >= rules['window_count']
     closes = clock['closes_at'] and datetime.fromisoformat(clock['closes_at'].replace('Z', '+00:00')).astimezone(ZoneInfo(rules['timezone']))
-    rows = [f"Идёт окно {clock['window_idx']} из {rules['window_count']}."
-            + (f" {'Дело закроется' if last else 'Следующее откроется'} в {closes:%H:%M} по часам живых людей." if closes else ''),
+    here, left = moments(doc).get(clock['window_idx']), rules['window_count'] - clock['window_idx']
+    rows = [(f'Сейчас {moment_name(here)}.' if here else 'Дело идёт.')
+            + (f" {'Дело закроется' if last else 'Новые дела у людей появятся'} в {closes:%H:%M} по часам живых людей." if closes else '')
+            + (f' До развязки они придут ещё {left} раз.' if left > 1 else ' Это развязка.' if last else ' Следующий раз — развязка.'),
             f'Находок показали столу: {shown}.' if shown else 'Столу ещё не показали ни одной находки.']
     question = question_of(case_doc, doc, tasks)
     if question:
-        rows.append(f'Вопрос этого окна для всего стола: «{question}»')
+        rows.append(f'Вопрос, который сейчас выясняет весь стол: «{question}»')
     rooms = {row['location'] for row in matches(case_doc, doc, set(on_board(doc)))}
     if rooms:
         rows.append('Среди показанных находок есть те, что уже можно сличить между собой. Делают это в комнатах: '
@@ -495,7 +507,6 @@ def diary(case_doc, doc, renderer, tasks=None) -> list[str]:
     """How the case has gone, one row for every window: the question of the table, what happened in the house, who laid what before
     everybody, whose guess it was, whom the table accused. Read from the public chronicle alone, so it holds nothing a player keeps
     to himself; the text of a find is on the board."""
-    who = {row['account_id']: renderer.looks[row['character_id']]['title'] for row in doc['players']}
     titles, laid = {row['id']: _title_of(row) for row in case_doc['observations']}, {row['id']: row for row in doc['public']['board']}
     windows: dict[int, list[str]] = {}
     finds: dict[int, dict[str, list[str]]] = {}
@@ -505,7 +516,8 @@ def diary(case_doc, doc, renderer, tasks=None) -> list[str]:
             rows.append(_short(renderer.text(said['body']['text']), 160).rstrip('.'))
         elif kind == 'board' and said['board_id'] in laid:
             row = laid.pop(said['board_id'])
-            owner = who.get(row['owner_account_id'], 'Кто-то за столом')
+            who = shown_by(doc, row['owner_account_id'])
+            owner = renderer.looks[who]['title'] if who else 'Кто-то за столом'
             if row['observation_id'] is None:
                 rows.append(f"догадка, {owner}: «{_short(row['text'] or '', 160)}»")
             else:
@@ -514,29 +526,30 @@ def diary(case_doc, doc, renderer, tasks=None) -> list[str]:
             suspect = renderer.looks[said['suspect']]['title']
             rows.append(f'слушание, обвиняют: {suspect}' if said['stage'] == 'opened'
                         else f"слушание закрыто, {suspect}: {_VERDICTS.get(said['resolution'], 'обвинение не прошло')}")
-    result = []
+    result, when = [], moments(doc)
     for window, rows in sorted(windows.items()):
         rows += [f"показали столу: {'; '.join(f'{owner} — ' + ', '.join(shown) for owner, shown in finds[window].items())}"] if window in finds else []
         question = question_of(case_doc, {**doc, 'final': None, 'clock': {**doc['clock'], 'window_idx': window, 'phase': 'investigation'}}, tasks)
         if question or rows:
-            result.append(f'Окно {window}. ' + (f'Вопрос стола: «{question}» ' if question else '') + '; '.join(rows))
+            name = moment_name(when[window]) if window in when else 'Раньше'
+            result.append(f'{name[0].upper()}{name[1:]}. ' + (f'Вопрос стола: «{question}» ' if question else '') + '; '.join(rows))
     return result
 
 
 def forgotten(case_doc, doc, renderer, talk, seed: str) -> str | None:
     """A find or a guess of an earlier window that the talk going on does not mention, for the host to start from: left to himself
     he goes on with his own last words. Another one every time; None when there is nothing to recall."""
-    who = {row['account_id']: renderer.looks[row['character_id']]['title'] for row in doc['players']}
     titles, laid = {row['id']: _title_of(row) for row in case_doc['observations']}, {row['id']: row for row in doc['public']['board']}
     heard, rows = {_stem(word) for line in talk for word in _WORD.findall(line)}, []
     for event in doc['public']['chronicle']:
         row = laid.pop(event['payload']['board_id'], None) if event['kind'] == 'board' else None
-        if row is None or event['window_idx'] >= doc['clock']['window_idx'] or row['owner_account_id'] not in who:
+        who = row and shown_by(doc, row['owner_account_id'])
+        if not who or event['window_idx'] >= doc['clock']['window_idx']:
             continue
         said = titles.get(row['observation_id']) if row['observation_id'] else row['text']
         words = {_stem(word) for word in _WORD.findall(said or '') if len(word) > 4}
         if words and len(words & heard) * 2 < len(words):
-            rows.append(f"{who[row['owner_account_id']]} раньше " + (f'показывает столу находку «{said}»' if row['observation_id']
+            rows.append(f"{renderer.looks[who]['title']} раньше " + (f'показывает столу находку «{said}»' if row['observation_id']
                         else f'высказывает догадку: «{_short(said, 160)}»') + '. Сейчас за столом о ней не вспоминают.')
     return shuffled(rows, seed, str)[0] if rows else None
 

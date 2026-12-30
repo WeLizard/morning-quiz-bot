@@ -87,6 +87,12 @@ def gives_of(action) -> set[str]:
     return {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
 
 
+def only_tells(action) -> bool:
+    """A look that gives a find and changes nothing else."""
+    return action['kind'] == 'examine' and not action.get('personal_step') and all(
+        effect['kind'] == 'grant_observation' for outcome in action['outcomes'] for effect in outcome['effects'])
+
+
 def _pockets(doc, *, but=None) -> set[str]:
     """What the players who are in the game have found by their own hands."""
     here = {row['account_id'] for row in doc['players'] if row['status'] == 'active'} - {but}
@@ -102,9 +108,10 @@ def in_pockets(case_doc, doc, traces) -> set[str]:
 def taken_things(case_doc, doc, traces, account_id: str) -> dict[str, dict[str, Any]]:
     """Things this player cannot pick up because somebody else has: action -> its room, the trace left there, and the find if the table has it.
 
-    ``traces`` (voices of the case) names what can be carried away; what cannot (a lock, footprints, talk) everybody looks at for
-    himself. A thing in somebody's pocket is a trump: it stays with him until he shows it. When he drops out of the game (out of
-    sight, removed or gone for good) it lies in its place again. Who took it is never told. (The owner, 2026-12-29.)"""
+    ``traces`` (voices of the case) names what can be carried away. A thing in somebody's pocket is a trump: it stays with him until
+    he shows it. When he drops out of the game (out of sight, removed or gone for good) it lies in its place again. Who took it is
+    never told. (The owner, 2026-12-29.) What cannot be carried (a lock, footprints, words) everybody looks at for himself, until the
+    table has it: from then on it would cost an action and tell nothing new (players' survey, 2026-12-30)."""
     if not traces:
         return {}
     shown, held = set(on_board(doc)), _pockets(doc, but=account_id)
@@ -112,12 +119,13 @@ def taken_things(case_doc, doc, traces, account_id: str) -> dict[str, dict[str, 
     used = {row['action_key'] for row in doc['action_uses'] if row['account_id'] == account_id}
     result = {}
     for action in case_doc['actions']:
-        if action['id'] not in traces or action['id'] in used:
+        carried = action['id'] in traces
+        if action['id'] in used or not carried and not only_tells(action):
             continue
         gives = gives_of(action)
         laid = sorted(gives & shown)
-        if laid or gives & held and not gives & own:
-            result[action['id']] = {'location': action['location'], 'text': traces[action['id']], 'observation_id': laid[0] if laid else None}
+        if laid or carried and gives & held and not gives & own:
+            result[action['id']] = {'location': action['location'], 'text': traces.get(action['id']), 'observation_id': laid[0] if laid else None}
     return result
 
 
@@ -132,8 +140,7 @@ def check_traces(traces, case_doc, need) -> None:
     need(type(traces) is dict and traces, 'traces')
     actions = {row['id']: row for row in case_doc['actions']}
     for key, text in traces.items():
-        need(key in actions and actions[key]['kind'] == 'examine' and not actions[key].get('personal_step'), f'trace {key}')
-        need(all(effect['kind'] == 'grant_observation' for outcome in actions[key]['outcomes'] for effect in outcome['effects']), f'trace {key} does more than a find')
+        need(key in actions and only_tells(actions[key]), f'trace {key} does more than a find')
         need(type(text) is str and 0 < len(text.strip()) <= TEXT_LIMIT and '{' not in text, f'trace {key} text')
 
 

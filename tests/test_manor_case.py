@@ -403,6 +403,29 @@ class ManorCommandAcceptance(unittest.TestCase):
         with self.assertRaises(ValueError):
             quote_action(CASE, RULES, p.t.state, actor, CommandIntent("talk", talk), now_utc=p.now)
 
+    def test_the_same_words_are_not_sold_twice(self):
+        """Most questions bring no find, only words: heard once, such a question is gone; what may slip out later is asked again later."""
+        p = Play(4)
+        p.go("investigator", "kitchen_wing")
+        p.ap("investigator")
+        actor = PlayerActor(p.player("investigator")["account_id"])
+        offered = lambda: {json.loads(row.quote.params)["option_id"] for row in available_actions(CASE, RULES, p.t.state, actor, now_utc=p.now)
+                           if row.kind == "choice" and row.quote.kind == "talk" and "talk_watchman" in row.quote.params}
+        ask = lambda option: {"dialogue_id": "talk_watchman", "node_id": "opening", "option_id": option}
+        self.assertEqual(offered(), {"ask_night", "ask_household", "ask_ice"})
+        p.cmd("investigator", "talk", ask("ask_household"))
+        self.assertEqual(offered(), {"ask_night", "ask_ice"})
+        with self.assertRaises(ValueError):
+            quote_action(CASE, RULES, p.t.state, actor, CommandIntent("talk", ask("ask_household")), now_utc=p.now)
+        p.cmd("investigator", "talk", ask("ask_night"))
+        slip = next(topic["slip"]["observation"] for topic in RAW["npc_delivery"]["topics"] if topic["npc"] == "watchman")
+        self.assertEqual(offered(), {"ask_ice"}, "the hero says no more in this window")
+        p.tick()
+        p.go("investigator", next(row["location"] for row in p.doc["npcs"] if row["character_id"] == "watchman"))
+        p.ap("investigator")
+        knows = slip in {row["observation_id"] for row in p.doc["knowledge"] if row["account_id"] == actor.account_id}
+        self.assertEqual(offered(), {"ask_ice"} if knows else {"ask_night", "ask_ice"})
+
     def test_texts_do_not_leak_the_variant_or_the_conclusion(self):
         titles = {o["id"]: o["title"].lower() for o in RAW["observations"]}
         for action in RAW["actions"]:

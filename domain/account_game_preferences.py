@@ -1,6 +1,6 @@
 """Shared optional sound, motion and reminder preferences for account-owned game settings."""
 
-# night_case_notifications: «Ночной город» reminders in Telegram (application/night_case_nudges.py); absent = on.
+# night_case_notifications: «Ночной город» messages in Telegram (application/night_case_nudges.py); absent = all, 'main' = only the main ones, False = none.
 GAME_PREFERENCE_KEYS = frozenset({'sound_effects', 'music', 'music_volume', 'animations', 'night_case_notifications'})
 
 
@@ -43,7 +43,7 @@ def parse_game_preferences_patch(value):
         if item is None:
             result[key] = None
         elif key in {'sound_effects', 'music', 'animations', 'night_case_notifications'}:
-            if not isinstance(item, bool):
+            if not isinstance(item, bool) and not (key == 'night_case_notifications' and item == 'main'):
                 raise ValueError('game_preferences')
             result[key] = item
         elif key == 'music_volume':

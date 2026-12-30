@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from domain.frozen_json import FrozenDict
+from domain.night_case_heroes import hero_of, plain_find
 from domain.night_case_seats import joined_windows, late_accounts
 
 ID = re.compile(r"[a-z][a-z0-9_]{1,31}\Z", re.ASCII)
@@ -189,6 +190,15 @@ RULE_DEFAULTS = {
 }
 # Values a party may have been sealed with before the current ones: it plays by them to its end.
 EARLIER_RULES = {"afk_depart_windows": (4,)}
+# How often a party gives new actions; the host picks before the gathering (the players' survey, owner 2026-12-30: twice a day
+# was too rare). The case itself is the same: as many windows and actions, only the days are fewer. What missed windows cost is
+# counted in days, so it takes a whole day away to drop out of sight and three idle days to stop the table, whatever the pace.
+CALM, STEADY, BRISK = "calm", "steady", "brisk"
+PACES = {
+    CALM: {key: RULE_DEFAULTS[key] for key in ("slots", "afk_notice_windows", "afk_fog_windows", "freeze_after_idle_windows")},
+    STEADY: {"slots": ["09:00", "13:00", "19:00"], "afk_notice_windows": 1, "afk_fog_windows": 3, "freeze_after_idle_windows": 9},
+    BRISK: {"slots": ["09:00", "13:00", "17:00", "21:00"], "afk_notice_windows": 2, "afk_fog_windows": 4, "freeze_after_idle_windows": 12},
+}
 
 
 class _Snapshot:
@@ -238,7 +248,9 @@ class RulesSnapshot(_Snapshot):
                 _int(doc[key], key)
             elif type(expected) is str:
                 _str(doc[key], key)
-        if not allow_custom and any(type(doc[key]) is not type(expected) or doc[key] not in (expected, *EARLIER_RULES.get(key, ())) for key, expected in RULE_DEFAULTS.items()):
+        paced = next((pace for pace in PACES.values() if all(doc[key] == value for key, value in pace.items())), None)
+        if not allow_custom and (paced is None or any(type(doc[key]) is not type(expected) or doc[key] not in (expected, *EARLIER_RULES.get(key, ()))
+                                                      for key, expected in {**RULE_DEFAULTS, **paced}.items())):
             raise ValueError("unsupported core rules")
         return cls(doc)
 
@@ -247,8 +259,8 @@ class RulesSnapshot(_Snapshot):
         return hashlib.sha256(self._bytes).hexdigest()
 
 
-def rules_snapshot(timezone: str) -> RulesSnapshot:
-    return RulesSnapshot.from_document({"timezone": timezone, **RULE_DEFAULTS})
+def rules_snapshot(timezone: str, pace: str = CALM) -> RulesSnapshot:
+    return RulesSnapshot.from_document({"timezone": timezone, **RULE_DEFAULTS, **PACES[pace]})
 
 
 class Clock(_Snapshot):
@@ -323,7 +335,8 @@ PLAYER_PARAMS = {
     "final_vote": {"suspect", "citations"},
     "ghost_share": {"observation_id"}, "forfeit": set(),
 }
-SYSTEM_PARAMS = {"system.tick": {"expected_due_at"}, "system.resume": {"outage_id", "unavailable_from", "resumed_at"}}
+SYSTEM_PARAMS = {"system.tick": {"expected_due_at"}, "system.resume": {"outage_id", "unavailable_from", "resumed_at"},
+                 "system.hero_act": {"character_id", "action_id"}}   # a hero run by the game lays a find on the board (night_case_heroes)
 MODULE_PLAYER_PARAMS = {"archive_request": {"query_id"}, "version_mark": {"version_id", "state"}, "story_reply": {"offer_event_id", "accept"}, "say": {"channel", "recipients", "text"},
                         # Removed-player modules (MANOR_MODULES_V2 §9); each case enables them explicitly.
                         "ghost_whisper": {"observation_id", "recipient"}, "testimony_ask": {"ghost", "text"},
@@ -1137,8 +1150,11 @@ def _validate_state(doc, case, rules):
     for row in board:
         _obj(row, {"id", "owner_account_id", "kind", "observation_id", "text", "source"}, "board entry")
         _str(row["id"], "board.id", 1, 128)
-        if row["owner_account_id"] not in accounts:
+        hero = hero_of(row["owner_account_id"])
+        if hero is None and row["owner_account_id"] not in accounts:
             raise ValueError("unknown board owner")
+        if hero is not None and (hero not in character_ids or row["observation_id"] is None or row["source"] is None):
+            raise ValueError("a hero of the game shows finds alone")
         _enum(row["kind"], {"proof", "claim"}, "board.kind")
         if row["observation_id"] is not None:
             if not observation_exists(row["observation_id"]) or row["text"] is not None or row["source"] is None:
@@ -1304,6 +1320,8 @@ def _validate_state(doc, case, rules):
                 raise ValueError("unauthored initial public observation")
     published_board = set()
     grounded_proofs = set()
+    hero_windows = set()
+    actions_by_id = {row["id"]: row for row in case_doc["actions"]}
     public_observation_by_id = {item["observation_id"]: item for item in public["observations"]}
     for event in public["chronicle"]:
         if event["kind"] != "board":
@@ -1323,7 +1341,14 @@ def _validate_state(doc, case, rules):
             if public_root and source["kind"] == "event":
                 grant = all_event_by_id.get(source["source_id"])
                 public_root = grant is not None and grant["audience_seq"] <= event["audience_seq"]
-            if not (own_knowledge or public_root or signature in grounded_proofs):
+            hero = hero_of(entry["owner_account_id"])
+            if hero is not None:
+                action = actions_by_id.get(source["source_id"])
+                if (event["window_idx"] in hero_windows or action is None or plain_find(action) != observation_id
+                        or source != {"kind": "action", "source_id": action["id"], "actor_character": hero, "location": action["location"], "window_idx": event["window_idx"]}):
+                    raise ValueError("a hero of the game shows what it has not found")
+                hero_windows.add(event["window_idx"])
+            elif not (own_knowledge or public_root or signature in grounded_proofs):
                 raise ValueError("authored board entry has no prior visible source")
             grounded_proofs.add(signature)
         published_board.add(board_id)

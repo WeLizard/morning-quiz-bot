@@ -124,7 +124,7 @@ test('the room says what this player can do now and leads there: act, show a fin
 
     const done = state(); done.self.ap = 0; done.public.clock.closes_at = at(59);
     game = table({data: done}); await settle();
-    assert.match(move(), /Новые действия в \d\d:\d\d, а говорить можно сейчас/);
+    assert.match(move(), /^Новые действия придут (завтра )?в \d\d:\d\d\. Говорить можно сейчас$/);
     await chip(game.host, 'Сторож').click();
     assert.match(game.host.textContent, /Сторож ответит при всех/);
     game.handle.close();
@@ -421,7 +421,7 @@ test('the errand of the window stands over the talk, opens in full and leads to 
     assert.match(stepLine(game), /Твоё задание, 3 действия\. В саду лежит шарф\. Чья это вещь\?\s*Открыть/);
     await button(game.host, 'Открыть').click(); await settle();
     assert.match(dialog(game).textContent, /Чья это вещь\?[\s\S]*Где: Зимний сад\.[\s\S]*«Где сейчас хозяин\?»[\s\S]*увидишь только ты/);
-    await button(dialog(game), 'Осмотреть шарф идти: Зимний сад · 1 ОД').click(); await settle();
+    await button(dialog(game), 'Осмотреть шарф идти: Зимний сад · 1 действие').click(); await settle();
     assert.equal(intents[0].selection_id, 'sel-garden');
     assert.equal(dialog(game), undefined, 'the sheet does not cover the question «Перейти»');
     assert.ok(button(game.host, 'Перейти'));
@@ -451,14 +451,14 @@ test('the errand is walked to room by room, and only while the actions left reac
     };
     let game = table({data: far(3)}); await settle();
     await button(game.host, 'Открыть').click(); await settle();
-    assert.ok(button(dialog(game), 'Осмотреть шарф идти: Зимний сад · 2 ОД'), 'the price is of the whole way');
-    await button(dialog(game), 'Осмотреть шарф идти: Зимний сад · 2 ОД').click(); await settle();
+    assert.ok(button(dialog(game), 'Осмотреть шарф идти: Зимний сад · 2 действия'), 'the price is of the whole way');
+    await button(dialog(game), 'Осмотреть шарф идти: Зимний сад · 2 действия').click(); await settle();
     assert.match(game.host.textContent, /Перейти: Большой зал · 1 действие из 3/, 'a paid walk is confirmed door by door');
     game.handle.close();
     game = table({data: far(2)}); await settle();
     assert.doesNotMatch(stepLine(game), /задание/, 'two walks and a look do not fit into two actions');
     await button(game.host, 'Место').click(); await settle();
-    assert.match(game.host.textContent, /Твоё задание[\s\S]*действий уже не хватит/);
+    assert.match(game.host.textContent, /Твоё задание[\s\S]*Действий на это уже не хватит\. Новое задание придёт/);
     game.handle.close();
 });
 
@@ -493,13 +493,13 @@ test('deeds the host lays are played right under his words: here, in the next ro
         if (url.endsWith('/intent')) { intents.push(init.body); return {kind: 'proposal', proposal: {proposal_id: 'prop', selection_id: init.body.selection_id, cost: 1}}; }
     }});
     await settle();
-    assert.deepEqual(inBubble(game, 'h'), ['Осмотреть полки · 1 ОД', 'Осмотреть кадку идти: Зимний сад · 1 ОД', 'Спросить: Сторож']);
-    await button(game.host, 'Осмотреть полки · 1 ОД').click(); await settle();
+    assert.deepEqual(inBubble(game, 'h'), ['Осмотреть полки · 1 действие', 'Осмотреть кадку идти: Зимний сад · 1 действие', 'Спросить: Сторож']);
+    await button(game.host, 'Осмотреть полки · 1 действие').click(); await settle();
     assert.deepEqual([intents[0].selection_id, intents[0].text], ['sel-shelves', null]);
     assert.match(game.host.textContent, /Осмотреть полки · 1 действие из 3/, 'nothing is spent before «Подтвердить»');
     assert.deepEqual(inBubble(game, 'h'), [], 'one decision at a time');
     await button(game.host, 'Отмена').click(); await settle();
-    await button(game.host, 'Осмотреть кадку идти: Зимний сад · 1 ОД').click(); await settle();
+    await button(game.host, 'Осмотреть кадку идти: Зимний сад · 1 действие').click(); await settle();
     assert.equal(intents[1].selection_id, 'sel-garden');
     assert.match(game.host.textContent, /Перейти: Зимний сад · 1 действие из 3/);
     await button(game.host, 'Отмена').click(); await settle();
@@ -517,11 +517,11 @@ test('a deed just played cannot be pressed again while the fresh view is on its 
         if (late && url.includes('/view')) return new Promise(done => { arrive = () => { const next = state(); next.menu = garden(next).menu.filter(row => row.quote?.kind !== 'act'); next.self.ap = 2; done(next); }; });
     }});
     await settle();
-    await button(game.host, 'Осмотреть полки · 1 ОД').click(); await settle();
+    await button(game.host, 'Осмотреть полки · 1 действие').click(); await settle();
     button(game.host, 'Подтвердить').click(); await settle();
-    assert.equal(button(game.host, 'Осмотреть полки · 1 ОД').disabled, true, 'the old choice is still drawn, and it is dead');
+    assert.equal(button(game.host, 'Осмотреть полки · 1 действие').disabled, true, 'the old choice is still drawn, and it is dead');
     arrive(); late = false; await settle();
-    assert.equal(button(game.host, 'Осмотреть полки · 1 ОД'), undefined);
+    assert.equal(button(game.host, 'Осмотреть полки · 1 действие'), undefined);
     assert.ok(!button(game.host, 'Спросить: Сторож').disabled, 'and the table is live again');
     game.handle.close();
 });
@@ -534,13 +534,13 @@ test('a laid deed is offered only while this player can do it', async () => {
         return rows;
     };
     const without = kind => data => { data.menu = data.menu.filter(row => row.quote?.kind !== kind); };
-    assert.deepEqual((await shown(without('act'))).h, ['Осмотреть кадку идти: Зимний сад · 1 ОД', 'Спросить: Сторож'], 'looked at already');
-    assert.deepEqual((await shown(data => { data.self.ap = 1; })).h, ['Осмотреть полки · 1 ОД', 'Спросить: Сторож'], 'the last one would be spent on the walk');
+    assert.deepEqual((await shown(without('act'))).h, ['Осмотреть кадку идти: Зимний сад · 1 действие', 'Спросить: Сторож'], 'looked at already');
+    assert.deepEqual((await shown(data => { data.self.ap = 1; })).h, ['Осмотреть полки · 1 действие', 'Спросить: Сторож'], 'the last one would be spent on the walk');
     assert.deepEqual((await shown(data => { data.self.ap = 0; data.menu = data.menu.filter(row => !row.quote); })).h, ['Спросить: Сторож'], 'talk is free');
-    assert.deepEqual((await shown(without('move'))).h, ['Осмотреть полки · 1 ОД', 'Спросить: Сторож'], 'no way there from here');
-    assert.deepEqual((await shown(data => { data.self.house = [room('library', []), room('garden', null)]; })).h, ['Осмотреть полки · 1 ОД', 'Спросить: Сторож'], 'the room is locked');
+    assert.deepEqual((await shown(without('move'))).h, ['Осмотреть полки · 1 действие', 'Спросить: Сторож'], 'no way there from here');
+    assert.deepEqual((await shown(data => { data.self.house = [room('library', []), room('garden', null)]; })).h, ['Осмотреть полки · 1 действие', 'Спросить: Сторож'], 'the room is locked');
     assert.deepEqual((await shown(data => { data.self.status = 'ghost'; })).h, []);
-    assert.deepEqual(await shown(() => {}, [host('old', 4, {offers: LAID}), host('h', 5, {offers: [LAID[2]]}), line('p', 6, {text: 'Ну, я пошёл'})]), {old: ['Осмотреть полки · 1 ОД', 'Осмотреть кадку идти: Зимний сад · 1 ОД'], h: ['Спросить: Сторож'], p: ['']}, 'the newest word (the empty label is the portrait that opens the card of a hero) is the one to answer; the deeds stay under the words that brought them');
+    assert.deepEqual(await shown(() => {}, [host('old', 4, {offers: LAID}), host('h', 5, {offers: [LAID[2]]}), line('p', 6, {text: 'Ну, я пошёл'})]), {old: ['Осмотреть полки · 1 действие', 'Осмотреть кадку идти: Зимний сад · 1 действие'], h: ['Спросить: Сторож'], p: ['']}, 'the newest word (the empty label is the portrait that opens the card of a hero) is the one to answer; the deeds stay under the words that brought them');
     assert.deepEqual(await shown(() => {}, [host('old', 4, {offers: LAID}), host('h', 5, {offers: LAID})]).then(rows => rows.old), [], 'newer deeds take the place of the old ones');
 });
 
@@ -663,5 +663,62 @@ test('who may not speak reads the room without a box', async () => {
     game.room.can_write = false; await settle();
     assert.match(game.host.textContent, /Бедный садовник\./);
     assert.equal(box(game.host), undefined);
+    game.handle.close();
+});
+
+// A hero run by the game wants a word with this player (domain/night_case_heroes.py).
+const called = (data, extra = {}) => { data.self.call = {character_id: 'watchman', option_id: 'ask_night', question: 'Что было ночью?', text: 'Зайди ко мне. Скажу про лишнюю тарелку.', location: 'garden', place: 'Зимний сад', at: at(12), state: 'open', ...extra}; return data; };
+const asking = (npc, id) => ({kind: 'choice', label: 'Что было ночью?', npc_character_id: npc, npc_title: npc, quote: {kind: 'talk', params: {dialogue_id: npc, option_id: 'ask_night'}, selection_id: id, cost: 1}});
+
+test('a hero of the game calls the player aside: a line of the room for his eyes, the way there, then the question itself', async () => {
+    const intents = [], data = called(garden(state()));
+    const game = table({data, lines: [line('early', 10, {voice: 'host', character_id: null, text: 'Доброе утро.'}), line('late', 14, {character_id: 'maid', text: 'Кто видел шарф?'})], hook: (url, init) => {
+        if (url.endsWith('/intent')) { intents.push(init.body.selection_id); return {kind: 'proposal', proposal: {proposal_id: 'prop', selection_id: init.body.selection_id, cost: 1}}; }
+    }});
+    await settle();
+    assert.match(stepLine(game), /Сторож зовёт тебя\. «Зайди ко мне\. Скажу про лишнюю тарелку\.»\s*Открыть/);
+    const own = find(game.host, node => node.className === 'ncase-own');
+    assert.match(own.textContent, /Видишь только ты[\s\S]*«Зайди ко мне\. Скажу про лишнюю тарелку\.»[\s\S]*Где: Зимний сад\. Ответ услышишь только ты/);
+    const order = find(game.host, node => /ncase-feed/.test(node.className || '')).children.map(node => node === own ? 'call' : node.dataset?.line).filter(Boolean);
+    assert.deepEqual(order, ['early', 'call', 'late'], 'it stands where it was said');
+    await button(own, 'Что было ночью? идти: Зимний сад · 1 действие').click(); await settle();
+    assert.deepEqual(intents, ['sel-garden']);
+    game.handle.close();
+    // Beside him: the same words lead to his question, not to the same question of somebody else.
+    const near = called(garden(state())); near.self.location = 'garden'; near.menu.push(asking('priest', 'sel-priest'), asking('watchman', 'sel-watchman'));
+    const beside = table({data: near, hook: (url, init) => {
+        if (url.endsWith('/intent')) { intents.push(init.body.selection_id); return {kind: 'proposal', proposal: {proposal_id: 'prop', selection_id: init.body.selection_id, cost: 1}}; }
+    }});
+    await settle();
+    await button(beside.host, 'Открыть').click(); await settle();
+    await button(dialog(beside), 'Что было ночью? · 1 действие').click(); await settle();
+    assert.equal(intents.at(-1), 'sel-watchman');
+    beside.handle.close();
+});
+
+test('the errand goes before the call; a call that is answered or out of reach is not offered', async () => {
+    const both = table({data: errand(called(garden(state())))}); await settle();
+    assert.match(stepLine(both), /Твоё задание/);
+    both.handle.close();
+    const tired = called(garden(state())); tired.self.ap = 0;
+    for (const data of [called(garden(state()), {state: 'heard'}), tired]) {
+        const game = table({data}); await settle();
+        assert.doesNotMatch(game.host.textContent, /зовёт|лишнюю тарелку/);
+        game.handle.close();
+    }
+});
+
+test('a find laid by a hero of the game: his words, no player beside his name', async () => {
+    const data = state(), words = 'Вот, лежало за печкой.';
+    data.public.board = [{id: 'b1', owner_account_id: 'hero:watchman', kind: 'proof', observation_id: 'key'}];
+    data.hero_words = {b1: words};
+    data.public.chronicle = [{event_id: 'p1', kind: 'board', window_idx: 5, payload: {board_id: 'b1'}}];
+    const game = table({data, hook: url => url.includes('/history?') ? {items: url.includes('stream=public') ? [{event_id: 'p1', kind: 'board', window_idx: 5, at: at(9), payload: {board_id: 'b1'}}] : [], next_cursor: null} : undefined});
+    await settle();
+    const card = find(game.host, node => /ncase-pub$/.test(node.className || ''));
+    assert.match(card.textContent, /Сторож[\s\S]*ведёт игра[\s\S]*показывает улику[\s\S]*Ключ от будки[\s\S]*«Вот, лежало за печкой\.»/);
+    assert.match(card.attrs['aria-label'], /Сторож: Вот, лежало за печкой\./);
+    await card.click(); await settle();
+    assert.match(dialog(game).textContent, /Ключ от будки[\s\S]*Сторож[\s\S]*Сторож: «Вот, лежало за печкой\.»/);
     game.handle.close();
 });

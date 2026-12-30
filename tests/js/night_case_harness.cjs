@@ -101,4 +101,13 @@ function controller(view, requestHook, options = {}) {
     return {host, handle, calls, nodes, intervals, doc, listeners, zoneApi, menu, kit};
 }
 
-module.exports = {Node, find, settle, shellPrefs, controller, VIEWER, source};
+/* The days of a case as the server tells them (domain/night_case_time.py, calendar_of): twice a day, mornings and evenings, with
+   window ``now`` open on 2026-11-16; the windows to come open at 09:00 and 19:00 in Moscow. */
+function calendar(now, count = 14) {
+    const day = idx => Math.ceil(idx / 2), part = idx => idx % 2 ? 'morning' : 'evening', all = Array.from({length: count}, (_, i) => i + 1);
+    const at = idx => new Date(Date.UTC(2026, 10, 16 + day(idx) - day(now), idx % 2 ? 6 : 16)).toISOString();
+    return {slots: ['09:00', '19:00'], count, accuse_from: 3, past: Object.fromEntries(all.filter(idx => idx <= now).map(idx => [idx, {day: day(idx), part: part(idx), again: false}])),
+        ahead: Object.fromEntries(all.filter(idx => idx > now).map(idx => [idx, {at: at(idx), day: day(idx), part: part(idx)}]))};
+}
+
+module.exports = {calendar, Node, find, settle, shellPrefs, controller, VIEWER, source};

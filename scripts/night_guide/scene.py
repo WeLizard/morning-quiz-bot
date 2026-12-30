@@ -7,9 +7,14 @@ from __future__ import annotations
 
 import json
 import pathlib
+import sys
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from domain.night_case_state import STEADY, rules_snapshot
+from domain.night_case_time import calendar_of
+
 SITE = 'https://quiz.mr-lizard.ru'
 HOST = 'https://guide.local'
 PACK = '4ee9aee8bc6a3c8ad50a200ad42379a037f11384fc1da87b4a8ec02c4716e52b'
@@ -80,6 +85,19 @@ def house(at, **more):
             for key, _name, _words, cell, _doors, waits in HOUSE]
 
 
+RULES = rules_snapshot('Europe/Moscow', STEADY)
+OPENED = ['2026-11-30T16:00:00Z', '2026-12-01T06:00:00Z', '2026-12-01T10:00:00Z', '2026-12-01T16:00:00Z', '2026-12-02T06:00:00Z', '2026-12-02T10:00:00Z', '2026-12-02T16:00:00Z',
+          '2026-12-03T06:00:00Z', '2026-12-03T10:00:00Z', '2026-12-03T16:00:00Z', '2026-12-04T06:00:00Z', '2026-12-04T10:00:00Z', '2026-12-04T16:00:00Z', '2026-12-05T06:00:00Z']
+
+
+def calendar(clock):
+    """The days of the case as the server counts them, with new actions three times a day."""
+    now = clock['window_idx']
+    windows = [{'kind': 'window', 'payload': {'window_idx': i + 1, 'opened_at': at}} for i, at in enumerate(OPENED[:now])]
+    closes = clock.get('closes_at') or (OPENED[now] if now < len(OPENED) else None)
+    return calendar_of({'clock': {'window_idx': now, 'closes_at': closes, 'timezone': 'Europe/Moscow'}, 'public': {'chronicle': windows}}, RULES)
+
+
 def party(**changes):
     """The view of the player as the server gives it."""
     view = {
@@ -114,6 +132,7 @@ def party(**changes):
         for step in way:
             spot = spot[step]
         spot[last] = value
+    view['calendar'] = calendar(view['public']['clock'])
     return view
 
 
@@ -121,7 +140,7 @@ def lobby():
     who = lambda key, name, age: {'id': key, 'title': LOOKS[key][0], 'multiple': False, 'looks': [
         {'id': 'base', 'gender': LOOKS[key][1], 'age': age, 'title': LOOKS[key][0], 'name': name, 'art': {'asset_id': f'manor_char_{key}', 'alt': LOOKS[key][0]}}]}
     return {'game_id': 'game', 'mode': 'night_case', 'server_now': NOW, 'runtime_status': 'ok', 'public': {'world': 'manor_lake', 'style_pack': None, 'art': ART},
-            'lobby': {'lobby_revision': 1, 'seating': 'open', 'case': {'title': 'Учебное дело'}, 'timezone': 'Europe/Moscow', 'windows': {'slots': ['09:00', '19:00'], 'count': 14},
+            'lobby': {'lobby_revision': 1, 'seating': 'open', 'case': {'title': 'Учебное дело'}, 'timezone': 'Europe/Moscow', 'windows': {'slots': list(RULES.slots), 'count': 14},
                       'allowed_counts': list(range(3, 13)), 'can_start': False, 'self_seat': '1', 'self': {'name': 'Ты', 'address_form': 'm', 'ready': False},
                       'seats': [{'seat': '1', 'name': 'Ты', 'ready': False, 'character_id': None, 'look_id': None}, {'seat': '2', 'name': 'Маша', 'ready': True, 'character_id': 'maid', 'look_id': None},
                                 {'seat': '3', 'name': 'Олег', 'ready': True, 'character_id': 'cook', 'look_id': None}],

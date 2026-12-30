@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
+from domain.night_case_heroes import hero_of
 from domain.night_case_seats import joined_windows
 
 
@@ -33,6 +34,11 @@ def _integer(value, low, high, label):
 
 def _string(value, low, high, label):
     _require(type(value) is str and low <= len(value) <= high, label + " string")
+
+
+def _publisher(board):
+    """The player who has laid it, or None: a hero run by the game."""
+    return None if hero_of(board["owner_account_id"]) else board["owner_account_id"]
 
 
 def _content_id(value):
@@ -202,6 +208,8 @@ def validate_personal_state(case_doc, state_doc) -> None:
                 _require(transition in {"close_" + str(window), "close_" + str(window - 1)} and transition != "close_0", "system close cursor")
                 old_window = int(transition.removeprefix("close_"))
                 transition_windows = {old_window, old_window + 1} & set(range(1, state_doc["clock"]["window_idx"] + 1))
+            elif transition.startswith("hero_"):
+                _require(transition == "hero_" + str(window), "hero act batch")
             else:
                 _require(transition == "forget_" + str(window) and state_doc["final"] is not None and state_doc["final"]["code"] == "forgotten", "system terminal cause")
             cause_key = ("system", cause["transition_key"])
@@ -351,7 +359,7 @@ def validate_personal_state(case_doc, state_doc) -> None:
             if event["kind"] == "board":
                 board = next(b for b in state_doc["public"]["board"] if b["id"] == event["payload"]["board_id"])
                 observation = board["observation_id"]
-                _require(publisher == board["owner_account_id"], "board publisher")
+                _require(publisher == _publisher(board), "board publisher")
             else:
                 _require(event["kind"] in {"observation_granted", "authored_card_delivered"}, "non-publication reveal witness")
                 observation = event["payload"]["observation_id"]
@@ -459,7 +467,7 @@ def validate_personal_state(case_doc, state_doc) -> None:
             board = next(b for b in state_doc["public"]["board"] if b["id"] == event["payload"]["board_id"])
             for topic in topics.values():
                 if board["observation_id"] in topic["observations"]:
-                    require_reveal(topic["id"], board["owner_account_id"], event)
+                    require_reveal(topic["id"], _publisher(board), event)
         elif event["kind"] == "observation_granted":
             for topic in topics.values():
                 if event["payload"]["observation_id"] in topic["observations"]:

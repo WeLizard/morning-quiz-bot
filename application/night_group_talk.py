@@ -36,7 +36,7 @@ POLL = 0.7                                  # seconds: a person in the group loo
 HEARD_IN_TIME = timedelta(minutes=2)        # an older question was asked while the game was down: nobody waits for it
 STILL_NEWS = REPLY_WAITS + LATE + timedelta(minutes=2)
 NOTICES = {
-    'window_closed': 'Часы игры сейчас закрыты, в доме разошлись по комнатам. Спроси, когда откроется новое окно.',
+    'window_closed': 'Сейчас в доме все разошлись по комнатам. Спроси немного позже.',
     'rate_limited': 'Столько вопросов сразу в доме не слышат. Подожди минуту и спроси снова.',
     'silent': 'Герои сегодня больше не отвечают. Ходить и говорить между собой можно в деле.',
     'late': 'Вопрос потерялся: игра была недоступна. Спроси ещё раз.',

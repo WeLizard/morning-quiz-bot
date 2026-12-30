@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from .night_case_narrative import LegalAction
-from .night_case_delivery import dialogue_topic, say_audience, sent_count
+from .night_case_delivery import dialogue_topic, heard_answers, say_audience, sent_count
 from .night_case_personal import story_index, story_predicate, completed_steps, open_offers, original_state, step_visible, work_progress
 from .night_case_state import WALK_COST, KernelState, PlayerActor, _case_doc, canonical_hash, parse_command
 from .night_case_text import Renderer, premise, public_look
@@ -124,14 +124,24 @@ def _ghost_eligibility(case_doc, doc, player, kind, params):
     return "action_unavailable", player, None
 
 
-def _talk_exhausted(c, doc, account, params, option):
-    """A talk option that can no longer tell this player anything new is not offered (it would only burn AP)."""
+def outcome_now(c, doc, player, target):
+    """What a look or a question brings this player at the moment; None: only its fallback."""
+    selected = [o for o in target["outcomes"] if (o["guard"]["variants"] == "all" or doc["sealed"]["variant_id"] in o["guard"]["variants"]) and _predicates(o["guard"]["when"], doc, player, c)]
+    if len(selected) > 1: raise ValueError("overlapping authored outcomes")
+    return selected[0] if selected else None
+
+
+def _talk_exhausted(c, doc, player, params, option):
+    """A talk option that can no longer tell this player anything new is not offered (it would only burn AP).
+
+    The same words are not sold twice; a hero with a slip of the tongue ahead may be asked again in the next window, when it is drawn anew."""
+    known, topic = _known(doc, player["account_id"]), dialogue_topic(c, params)
+    answer = (outcome_now(c, doc, player, option) or {"body": option["fallback"]})["body"]["text"]
+    heard = {idx for idx, text in heard_answers(doc, player["account_id"]) if answer in text}
+    if topic is not None and topic["slip"] is not None and topic["slip"]["observation"] not in known:
+        return doc["clock"]["window_idx"] in heard
     grants = {e["observation"] for o in option["outcomes"] for e in o["effects"] if e["kind"] == "grant_observation"}
-    if not grants: return False
-    known = _known(doc, account)
-    topic = dialogue_topic(c, params)
-    if topic is not None and topic["slip"] is not None and topic["slip"]["observation"] not in known: return False
-    return grants <= known
+    return bool(heard) or bool(grants) and grants <= known
 
 
 def _flag(doc, name):
@@ -226,7 +236,7 @@ def _eligibility(case_doc, doc, actor, kind, params, now_utc):
             cursor = next((c["node_id"] for c in doc["dialogue_cursors"] if c["account_id"] == actor.account_id and c["dialogue_id"] == dialogue["id"]), dialogue["entry_node"])
             node = next((n for n in dialogue["nodes"] if n["id"] == cursor == params["node_id"]), None)
             option = next((o for o in node["options"] if o["id"] == params["option_id"]), None) if node else None
-            if option and _predicates(option["available_when"], doc, player, case_doc) and not _talk_exhausted(case_doc, doc, actor.account_id, params, option): return "accepted", player, option
+            if option and _predicates(option["available_when"], doc, player, case_doc) and not _talk_exhausted(case_doc, doc, player, params, option): return "accepted", player, option
     elif kind == "story_reply":
         if "personal_tasks" not in case_doc: return "action_unavailable", player, None
         offer = next((o for o in open_offers(case_doc, doc) if o["offer_event_id"] == params["offer_event_id"] and o["recipient_account_id"] == actor.account_id), None)
@@ -397,7 +407,7 @@ def available_actions(case, rules, state, viewer, *, now_utc):
                 for value, label in (("yes", "Ответить «да»"), ("no", "Ответить «нет»")): intents.append(("testimony_answer", {"question_event_id": question["event_id"], "answer": value}, label))
         for sign in _module(c, "ghost_visions").get("signs", []):
             if sign["character"] == player["character_id"]: intents.append(("ghost_sign", {"sign_id": sign["id"]}, sign["label"]))
-    intents += [("seen", {}, "Я здесь"), ("finish_window", {}, "Завершить окно"), ("forfeit", {}, "Покинуть дело")]
+    intents += [("seen", {}, "Я здесь"), ("finish_window", {}, "Идём дальше"), ("forfeit", {}, "Покинуть дело")]
     entries = []
     for kind, params, label in intents:
         try: quote = _quote_from_documents(rules, doc, c, viewer, CommandIntent(kind, params), now_utc=now_utc)

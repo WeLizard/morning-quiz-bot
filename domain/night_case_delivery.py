@@ -41,6 +41,12 @@ def dialogue_topic(c, params):
     return next((t for t in c.get("npc_delivery", {}).get("topics", []) if (t["dialogue"], t["node"], t["option"]) == (params["dialogue_id"], params["node_id"], params["option_id"])), None)
 
 
+def heard_answers(doc, account_id: str) -> list[tuple[int, str]]:
+    """What the looks and the questions of this player have told, each with its window."""
+    return [(event["window_idx"], event["payload"]["body"]["text"]) for event in doc["private_events"]
+            if event["kind"] == "action_result" and event["audience"]["ids"] == [account_id]]
+
+
 def resolve_dialogue(c, doc, topic, body, *, slip_eligible):
     if topic is None: return body, []
     runtime = doc["npc_delivery"]

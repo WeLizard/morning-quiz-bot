@@ -288,7 +288,7 @@ class TalkPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('«Показать столу»', line['text'])
 
     async def call(self):
-        return await NightTableCaller(self.base.db, lambda session: self.base.service(session), clock=lambda: self.base.now).run_once()
+        return await NightTableCaller(self.base.db, lambda session: self.base.service(session)).run_once()
 
     async def answered(self):
         """Lets the model give everything it was asked for; returns the last request of the talk."""

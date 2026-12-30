@@ -7,6 +7,7 @@ from domain.night_case_house import check_plan, rooms_of, ways_from
 from domain.night_case_projection import could_do
 from domain.night_case_state import KernelState, PlayerActor
 from domain.night_case_talk import VoicesError, check_voices
+from domain.night_case_tasks import taken_things
 from tests.test_night_case_engine import player_cmd
 from tests.test_night_case_seating import CASE, RAW, ROOT, RULES, START, begin, seat
 from domain.night_case_engine import step
@@ -53,12 +54,13 @@ class House(unittest.TestCase):
                 continue
             state = party(hero)
             promised, seen = could_do(CASE, RULES, state, ME, now_utc=START), set()
+            told = set(taken_things(RAW, state.document(), VOICES['traces'], ME.account_id))   # the table knows it already
             for room, row in the_map(state).items():
                 walker = state
                 for number, stop in enumerate(row['way']):
                     walker = step(CASE, RULES, walker, ME, player_cmd(walker, ME.account_id, 'move', {'location': stop}, f'walk{room[:3]}{number:02d}'), now_utc=START).state
                 self.assertEqual(next(p['location'] for p in walker.players if p['account_id'] == ME.account_id), room)
-                self.assertEqual({deed['id'] for deed in promised[room]}, offered(walker), f'{hero}: {room}')
+                self.assertEqual({deed['id'] for deed in promised[room]} - told, offered(walker), f'{hero}: {room}')
                 seen.add(room)
             self.assertEqual(seen, set(ROOMS))
 

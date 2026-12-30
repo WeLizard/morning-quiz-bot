@@ -211,8 +211,9 @@ class NightCaseSurveyPostgresTests(unittest.IsolatedAsyncioTestCase):
             async with self.db.transaction() as session:   # the party's clock is not the clock of the queue; only this question is due
                 await session.execute(update(NotificationOutbox).where(NotificationOutbox.status == 'pending')   # and no letter of another test
                     .values(available_at=datetime.now(timezone.utc) + timedelta(days=1)))
+                # Before anything else that is due: the base is shared, and one pass takes only the oldest letters.
                 await session.execute(update(NotificationOutbox).where(NotificationOutbox.dedupe_key == f'night:{game}:survey:{event}:{user}')
-                    .values(available_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+                    .values(available_at=datetime(2000, 1, 1, tzinfo=timezone.utc)))
             await mail._deliver_notifications(context)
             async with self.db.transaction() as session:
                 return await session.scalar(select(NotificationOutbox.status).where(NotificationOutbox.dedupe_key == f'night:{game}:survey:{event}:{user}'))

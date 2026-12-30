@@ -160,6 +160,29 @@ class FreeSeatingLobbyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(running["self"]["character_id"], "person_00")
         self.assertEqual(second["self"]["character_id"], "person_01")
 
+    async def test_the_host_picks_the_pace_and_an_older_page_gets_the_old_one(self):
+        """The players' survey of 2026-12-30: twice a day was too rare. The pace is sealed with the rules when the gathering starts."""
+        from application.night_case import NightCaseError
+        from storage.models import NightGameSealed, Room, RoomMembership
+        params = {"case_id": self.ref.case_id, "case_version": self.ref.case_version, "timezone": "Europe/Berlin"}
+        async with self.db.transaction() as session:
+            offered = next(row for row in (await self.service(session).list_cases(account_id=self.owner))["cases"] if row["id"] == self.ref.case_id)
+        self.assertEqual([(row["id"], len(row["slots"])) for row in offered["paces"]], [("calm", 2), ("steady", 3), ("brisk", 4)])
+        with self.assertRaises(NightCaseError):
+            async with self.db.transaction() as session:
+                await self.service(session).create_lobby(account_id=self.owner, room_id=self.room, command=self.cmd(0, {**params, "pace": "hourly"}))
+        async with self.db.transaction() as session:
+            view = (await self.service(session).create_lobby(account_id=self.owner, room_id=self.room, command=self.cmd(0, {**params, "pace": "brisk"})))["view"]
+            rules = (await session.get(NightGameSealed, view["game_id"])).rules
+        self.assertEqual((view["windows"]["slots"], rules["afk_fog_windows"]), (["09:00", "13:00", "17:00", "21:00"], 4))
+        other = uuid4().hex
+        async with self.db.transaction() as session:
+            session.add(Room(id=other, kind="standalone", title="Второй стол", owner_account_id=self.owner)); await session.flush()
+            session.add(RoomMembership(room_id=other, account_id=self.owner, role="owner"))
+        async with self.db.transaction() as session:
+            view = (await self.service(session).create_lobby(account_id=self.owner, room_id=other, command=self.cmd(0, params)))["view"]
+        self.assertEqual(view["windows"]["slots"], ["09:00", "19:00"])
+
     async def test_my_cases_list_companies_with_the_case_and_my_hero(self):
         """Mockup 1 «Твои дела»: each company of mine with its current case, the window and the hero I took; nothing secret."""
         from storage.models import Room, RoomMembership
@@ -195,6 +218,8 @@ class FreeSeatingLobbyTests(unittest.IsolatedAsyncioTestCase):
         row = (await mine(self.accounts[1]))[self.room]
         self.assertEqual((row["status"], row["hero"]["character_id"], row["self_status"], row["window"]["count"]), ("running", "person_01", "active", 14))
         self.assertGreaterEqual(row["window"]["idx"], 0)
+        if row["window"]["idx"]:
+            self.assertEqual((row["window"]["moment"]["day"], row["window"]["moment"]["again"]), (1, False))
         self.assertEqual(set(row), {"room_id", "title", "members", "game_id", "status", "window", "hero", "case_title", "world", "art",
                                     "phase", "seated", "players", "self_status"}, "no side, truth or other accounts")
         self.assertEqual(set(row["hero"]["look"]) - {"name", "public"}, {"id", "gender", "age", "title", "title_forms", "art"})

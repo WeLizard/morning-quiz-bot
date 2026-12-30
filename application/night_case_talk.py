@@ -7,7 +7,6 @@ the answers given in between. It is kept with the reply from that moment (``keep
 """
 from __future__ import annotations
 
-import asyncio
 import copy
 from datetime import timedelta
 import hashlib
@@ -21,15 +20,16 @@ from sqlalchemy.orm import aliased
 from application.night_case import NightCaseError, _atomic, _parse, _stamp, historical_aliases
 from application.night_case_director import assigned_binding, stable_job_id
 from application.night_case_nudges import after_quiet_hours, enqueue_called
+from application.night_case_runtime import NightTableRounds
 from config.night_case_voices import voices_of
 from domain.night_case_delivery_state import normalize_say_text
+from domain.night_case_heroes import calls_of, shown_by
 from domain.night_case_host import Said, next_turn
 from domain.night_case_projection import npc_visible
 from domain.night_case_talk import (EVERYONE, HOST, MAX_LINE, TALK_LINES, addressed, addressee_of, answering, asks_how_to_play, call_words,
     find_marks, hero_request, host_request, how_to_play, news_of, laid_offers, on_board, talk_note, trim_request, deal_offers, offers_for)
 from domain.night_case_talk_limits import CHATTER, FLOOD_WINDOW, OWN_WORDS_PER_DAY, closed_to, closed_words, day_start, words_and_note
 from domain.night_case_text import Renderer, chosen_looks
-from storage.admin_actions import operation_fence
 from storage.models import GamePlayer, NightGameSealed, NightRenderJob, NightRendering, NightTalkLine, NightTalkTable
 from storage.night_ai_models import NightAIGameControl, NightAIJobBinding
 from storage.night_cases import canonical_json, json_hash
@@ -53,7 +53,6 @@ LATE = timedelta(seconds=15)
 # Of the 200 requests a party has per day, talk may take this many: the scenes and recaps must not fall silent.
 REPLIES_PER_DAY = 140
 ASKED_ONLY = 40                              # the last of them answer people: the host adds nothing of its own
-CALL_POLL = 30                               # seconds between two looks at the tables: may the host have a word?
 LOOKS_BACK = 60                              # lines read for that
 REQUEST_BYTES = 24000                        # with the instructions and the envelope it stays under the 32 KB of a request
 PHASES = frozenset({'investigation', 'final_hearing'})
@@ -62,7 +61,7 @@ HERO_SYSTEM = '''Ты играешь одного героя детективн�
 
 Что тебе дано:
 you — кто ты: имя, пол, внешность и речь, манера, чего ты хочешь, твоя жизнь, что ты думаешь о людях.
-story — что случилось. diary — как шло дело при всех, по окнам: какой был вопрос, что случилось в доме, кто какую находку показал, кто что предположил, кого обвиняли. household — кто есть в доме.
+story — что случилось. diary — как шло дело при всех, день за днём: какой был вопрос, что случилось в доме, кто какую находку показал, кто что предположил, кого обвиняли. household — кто есть в доме.
 you_know — что ты знаешь о деле. Это можно рассказать, если об этом спросили. Говори своими словами, смысл не меняй: имена, время и «не» остаются такими же.
 you_keep — о чём ты не хочешь говорить и как уходишь от ответа. Сам эту тему не поднимай. Если спросили прямо, уходи от ответа именно так, и пусть будет видно, что вопрос тебе неприятен.
 board — что уже нашли и показали всем; каждая находка начинается со своего номера (b01, b02…), а пометка в квадратных скобках значит, что это не вещь, а чьи-то слова. shown — находка, которую тебе показывают прямо сейчас; null, если не показывают. В ней id — её номер, title и text — всё, что по ней видно, whose — чьи это слова, если показывают не вещь, а чьё-то утверждение (null, если это вещь или бумага), not_seen — приметы, которые есть у других находок, а у этой не указаны.
@@ -87,8 +86,8 @@ HOST_SYSTEM = '''Ты — ведущий детективной игры. За �
 Что тебе дано:
 manner — как ты говоришь. why — почему слово дали тебе сейчас. move — приём, с которого начать реплику; null, если приёма нет.
 offers — дела, которые можно предложить кнопкой прямо под твоей репликой: человек нажмёт и сделает. У каждого свой номер id. Пустой список — кнопок не будет. how — как устроена игра. now — что происходит прямо сейчас.
-story — что случилось. diary — как шло дело, по окнам от первого к нынешнему: какой был вопрос стола, что произошло у всех на глазах, кто какую находку показал, кто что предположил, кого обвиняли. board — что нашли и показали столу, от старого к новому. Пометка в квадратных скобках значит, что это не вещь, а чьи-то слова: они могут быть неверны.
-household — кто есть в доме. players — герои, за которых играют люди. silent — кто из них в этом окне ещё ничего не сказал за столом. answers — герои, за которых отвечает игра: такого можно расспросить прямо за столом, и он ответит. id — номер героя, name и called — как его назвать.
+story — что случилось. diary — как шло дело, утро за вечером от начала до нынешнего часа: какой был вопрос стола, что произошло у всех на глазах, кто какую находку показал, кто что предположил, кого обвиняли. board — что нашли и показали столу, от старого к новому. Пометка в квадратных скобках значит, что это не вещь, а чьи-то слова: они могут быть неверны.
+household — кто есть в доме. players — герои, за которых играют люди. silent — кто из них сегодня ещё ничего не сказал за столом. answers — герои, за которых отвечает игра: такого можно расспросить прямо за столом, и он ответит. id — номер героя, name и called — как его назвать.
 places — комнаты дома. leads — что можно осмотреть и в какой комнате; этого столу ещё никто не показал.
 news — находка, которую только что показали столу, и кто её показал; null, если не показывали. Выложил её только он, о ком бы в ней ни говорилось.
 talk — что говорили за столом. line — что написали тебе сейчас; null, если ты заговариваешь сам. start_from — мысль, от которой оттолкнуться; может быть null.
@@ -104,7 +103,7 @@ host_reply — ответь на line по существу и поверни о
    Человек не понимает, как играть или что делать, — говори без загадок: простыми словами, к чему всё идёт и как тут действуют (из how и now), и предложи первый шаг из offers. Здесь можно до шести коротких фраз.
    Человек запутался в самом деле — напомни две-три главные вещи и покажи, где между ними щель. Человек шутит — подхвати и верни к делу.
    Человек хочет сам что-то сделать в доме — подведи его к самому мигу и остановись раньше, чем он коснулся вещи или разглядел её: рука ещё тянется, дверь ещё закрыта. Покажи людей и дом вокруг и скажи, почему это дело не даёт покоя, — только из board, diary и talk. Что он увидит, скажет игра.
-host_opening — открылось новое окно. Покажи, каково сейчас в доме, задай столу вопрос, на который трудно промолчать, и дай шаг. Возьми за основу start_from и свяжи с тем, что есть в talk и board. Пока столу не показали ни одной находки, скажи и о том, что находку видит только нашедший, пока он не покажет её остальным.
+host_opening — в доме наступила новая часть дня (она названа в now), и у людей снова есть дела. Покажи, каково сейчас в доме, задай столу вопрос, на который трудно промолчать, и дай шаг. Возьми за основу start_from и свяжи с тем, что есть в talk и board. Пока столу не показали ни одной находки, скажи и о том, что находку видит только нашедший, пока он не покажет её остальным.
 host_clue — столу показали news. Столкни её с тем, что уже есть в board или сказано в talk, и укажи на того, кто может её объяснить: к человеку из players обратись сам, а героя из answers предложи спросить.
 host_event — случилось то, о чём говорит why. Сделай из этого маленькую сцену, скажи, что это меняет для стола, и дай шаг.
 host_remark — люди говорят между собой. Подхвати последнее: вопрос, который повис, или слова, которые не сходятся, — и дай шаг, который это проверит. Не пересказывай то, что они уже сказали.
@@ -230,8 +229,10 @@ async def build_request(session, *, case, rules, doc, job) -> dict:
         hero = next((row for row in _voices_here(voices, case, doc) if row['character'] == line.character_id), None)
         if hero is None or said is None:
             raise ValueError('talk_source_closed')
+        call = next((row for account, row in calls_of(case_doc, doc, rules, voices['heroes']).items() if row['character_id'] == line.character_id
+                     and shown_by(doc, account) == asked.character_id and row['state'] == 'open' and not row['aloud'] and row['at'] <= line.created_at), None)
         payload = hero_request(token=token, case_doc=case_doc, doc=doc, hero=hero, line=said, talk=talk, shown=asked.shown_observation, tasks=voices.get('tasks'),
-                               stands_in=line.character_id in absent(doc))
+                               stands_in=line.character_id in absent(doc), call=call)
     else:
         clue = job.frozen_view.get('clue')
         news = news_of(case_doc, doc, Renderer(case_doc, doc), clue)
@@ -593,37 +594,11 @@ class TransitionHooks:
                 logger.warning('Night talk could not hear the turn of the game: %s', type(error).__name__)
 
 
-class NightTableCaller:
+class NightTableCaller(NightTableRounds):
     """The game worker's side: looks at every table with an AI host all the time and gives the host the word."""
 
-    def __init__(self, database, service_factory, *, clock):
-        self.database, self.service_factory, self.clock = database, service_factory, clock
+    def tables(self):
+        return super().tables().join(NightAIGameControl, NightAIGameControl.game_id == NightGameSealed.game_id).where(NightAIGameControl.current_binding_id.is_not(None))
 
-    async def run_once(self) -> int:
-        async with self.database.transaction() as session:
-            tables = list((await session.scalars(select(NightGameSealed.game_id).join(NightAIGameControl, NightAIGameControl.game_id == NightGameSealed.game_id)
-                .where(NightGameSealed.lifecycle == 'running', NightAIGameControl.current_binding_id.is_not(None)).order_by(NightGameSealed.game_id))).all())
-        called = 0
-        for game_id in tables:
-            try:
-                async with self.database.transaction() as session:
-                    await operation_fence(session)
-                    called += await NightCaseTalk(session, self.service_factory(session)).look_around(game_id)
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:   # one broken party must not keep the others waiting
-                logger.warning('Night table could not be looked at: %s', type(error).__name__)
-        return called
-
-    async def run_forever(self, stopping: asyncio.Event, *, interval=CALL_POLL):
-        while not stopping.is_set():
-            try:
-                await self.run_once()
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                logger.warning('Night table pass failed (%s); will retry after the interval', type(error).__name__)
-            try:
-                await asyncio.wait_for(stopping.wait(), timeout=interval)
-            except TimeoutError:
-                pass
+    async def visit(self, session, game_id) -> bool:
+        return await NightCaseTalk(session, self.service_factory(session)).look_around(game_id)

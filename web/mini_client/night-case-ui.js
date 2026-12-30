@@ -11,7 +11,7 @@ const arr = value => Array.isArray(value) ? value : [];
 const copy = value => JSON.parse(JSON.stringify(value));
 const pick = (value, keys) => Object.fromEntries(keys.filter(key => value && Object.hasOwn(value, key)).map(key => [key, value[key]]));
 function playerView(value) {
-    const safe = pick(value, ['game_id', 'mode', 'server_now', 'runtime_status', 'final_summary', 'lobby', 'late', 'menu', 'history_seats', 'selected_original_account_id']);
+    const safe = pick(value, ['game_id', 'mode', 'server_now', 'calendar', 'runtime_status', 'final_summary', 'lobby', 'late', 'menu', 'history_seats', 'selected_original_account_id', 'hero_words']);
     safe.public = pick(value?.public, ['case_id', 'clock', 'world', 'art', 'locations', 'players', 'npcs', 'board', 'observations', 'modules', 'hearing', 'final_hearing', 'final', 'flags', 'locks', 'looks', 'crime_type']);
     // Only shared scenes leave the public chronicle: id, window, text and picture.
     safe.public.scenes = arr(value?.public?.chronicle).filter(entry => entry?.kind === 'scene')
@@ -21,10 +21,10 @@ function playerView(value) {
         .map(entry => ({window_idx: entry.window_idx, suspect: entry.payload.suspect}));
     safe.premise = pick(value?.premise, ['title', 'blurb', 'crime']);
     safe.public.chronicle_count = arr(value?.public?.chronicle).length;
-    // The window in which each board record was published (screen 10 signs it «герой · игрок · окно N»).
+    // The window in which each board record was published (screen 10 signs it «герой · игрок · вечер 3-го дня»).
     safe.public.board_windows = Object.fromEntries(arr(value?.public?.chronicle).filter(entry => entry?.kind === 'board' && entry.payload?.board_id)
         .map(entry => [entry.payload.board_id, entry.window_idx]));
-    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window', 'task', 'matches', 'traces', 'house']) : null;
+    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window', 'task', 'call', 'matches', 'traces', 'house']) : null;
     // Who sat down at the running case is told what the table knew before them: the public events up to their own arrival.
     const events = arr(value?.public?.chronicle), came = safe.self ? events.findIndex(event => event?.kind === 'player_joined' && event.payload?.character_id === safe.self.character_id) : -1;
     safe.public.before = came < 0 ? null : events.slice(0, came).map(event => pick(event, ['event_id', 'kind', 'window_idx', 'payload']));
@@ -63,7 +63,7 @@ async function verifiedManifest(value, world, binding) {
 }
 const errors = {
     actor_stale: 'Состояние изменилось. Обнови дело и выбери действие снова.',
-    window_closed: 'Окно завершилось. Доступные действия обновлены.',
+    window_closed: 'Время вышло, пришли новые действия. Выбери ещё раз.',
     thing_taken: 'Кто-то успел раньше: этой вещи здесь уже нет. Действие не потрачено.', proposal_stale: 'Предложение устарело. Выбери действие снова.',
     command_conflict: 'Запрос уже использован. Обнови дело перед новым действием.',
     unavailable: 'Эта партия или запись тебе недоступна.',
@@ -248,7 +248,7 @@ function open(options) {
     function showButton(key) {
         const row = showRow(key), title = observationTitle(key) || 'находка';
         if (!row) return null;
-        const node = kit.button(`Показать столу${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => Promise.resolve(selectAction(row, `Показать столу: ${title}`)).catch(fail),
+        const node = kit.button(`Показать столу${row.quote.cost ? ` · ${costWords(row.quote.cost)}` : ''}`, () => Promise.resolve(selectAction(row, `Показать столу: ${title}`)).catch(fail),
             {kind: 'secondary', compact: true, disabled: busy()});
         node.setAttribute('aria-label', `Показать столу: ${title}`);
         return node;
@@ -262,16 +262,49 @@ function open(options) {
         const own = view.self, clock = view.public.clock || {}, ap = Number(own.ap) || 0;
         if (own.status !== 'active' || view.public.final || clock.phase !== 'investigation') return null;
         if (taskOpen() && offerButton(own.task)) return {words: `Твоё задание, ${plural(ap, 'действие', 'действия', 'действий')}. ${own.task.text}`, label: 'Открыть', run: () => openSheet('task'), long: true};
+        if (callOpen() && offerButton(callRow())) return {words: `${heroTitle(own.call.character_id)} зовёт тебя. «${own.call.text}»`, label: 'Открыть', run: () => openSheet('call'), long: true};
         const kept = keptFinds().filter(key => !weighed.has(key));
         if (kept.length) return {words: `Стол не знает ${findsWord(kept.length)}`, label: 'Показать', run: () => showTab('board')};
         if (ap > 0 && !own.finished_window) return {words: `У тебя ${plural(ap, 'действие', 'действия', 'действий')}`, label: 'На «Место»', run: () => showTab('place')};
-        return {words: opensAt() ? `Новые действия ${opensAt()}, а говорить можно сейчас` : 'Твои действия кончились'};
+        return {words: `${upper(nextWords())}. Говорить можно сейчас`};
     }
-    // «в 19:00»: when the next window gives new actions; '' when it is not known.
-    function opensAt() {
-        const at = new Date(view?.public?.clock?.closes_at || NaN);
-        return Number.isNaN(at.getTime()) ? '' : `в ${at.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})}`;
+    /* Nobody at the table counts windows (survey, 2026-12-30). What has been is told by the days of the case, «вечером 3-го дня»; what
+       is to come — by the clock of this device, «завтра в 09:00». Both come from the server (domain/night_case_time.py, calendar_of). */
+    const DAY_PARTS = {morning: ['утро', 'утром'], noon: ['полдень', 'в полдень'], afternoon: ['после полудня', 'после полудня'], evening: ['вечер', 'вечером'], night: ['ночь', 'ночью']};
+    const upper = value => text(value).charAt(0).toLocaleUpperCase('ru') + text(value).slice(1);
+    const calendar = () => view?.calendar || view?.late?.calendar || {};
+    const nowWindow = () => Number(view?.public?.clock?.window_idx) || 1;
+    const momentWords = (moment, when = false) => DAY_PARTS[moment?.part] ? `${DAY_PARTS[moment.part][when ? 1 : 0]} ${moment.day}-го дня${moment.again ? ', позже' : ''}` : '';
+    const partOf = idx => momentWords(calendar().past?.[idx]);
+    const whenOf = idx => momentWords(calendar().past?.[idx], true) || 'раньше';
+    // The days of the case, each with its windows; a hurried table may need fewer of them than the timetable says.
+    function caseDays() {
+        const days = new Map(), {past = {}, ahead = {}} = calendar();
+        for (const [idx, {day}] of Object.entries({...past, ...ahead})) days.set(day, [...(days.get(day) || []), Number(idx)]);
+        return [...days].sort((a, b) => a[0] - b[0]).map(([day, windows]) => ({day, windows}));
     }
+    const dayOf = idx => calendar().past?.[idx]?.day || 1;
+    const dayLine = (idx = nowWindow()) => { const days = caseDays(); return days.length ? `День ${dayOf(idx)} из ${days.at(-1).day}` : 'Дело идёт'; };
+    function clockWords(stamp) {
+        const at = new Date(stamp || NaN), now = new Date(view?.server_now || Date.now());
+        if (Number.isNaN(at.getTime())) return '';
+        const midnight = value => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+        const days = Math.round((midnight(at) - midnight(now)) / 864e5);
+        return `${days < 1 ? '' : days === 1 ? 'завтра ' : `${dateWords(stamp)} `}в ${at.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})}`;
+    }
+    const dateWords = stamp => new Date(stamp).toLocaleDateString('ru-RU', {day: 'numeric', month: 'long'});
+    // When a window to come opens and when a window ends; '' when it is not known.
+    const startOf = idx => clockWords(calendar().ahead?.[idx]?.at);
+    const endOf = idx => Number(idx) <= nowWindow() ? clockWords(view?.public?.clock?.closes_at) : startOf(Number(idx) + 1);
+    const opensAt = () => endOf(nowWindow());
+    // What comes when the time is over: new actions, and after the last of them the final hearing.
+    const lastActions = () => nowWindow() >= (Number(calendar().count) || 14) - 1;
+    const nextWords = () => lastActions() ? `${opensAt() || 'скоро'} начнётся итоговое слушание, новых действий не будет` : `новые действия придут ${opensAt() || 'позже'}`;
+    const costWords = cost => plural(Number(cost) || 0, 'действие', 'действия', 'действий');
+    // «в 09:00, 13:00 и 19:00»: when new actions come every day, by the time zone of the case.
+    const slotWords = slots => { const list = arr(slots); return list.length ? `в ${list.length > 1 ? `${list.slice(0, -1).join(', ')} и ${list.at(-1)}` : list[0]}` : 'утром и вечером'; };
+    // How long a case lasts at a pace: as many windows as there are, so many a day.
+    const paceDays = (slots, count = 14) => Math.ceil(count / (arr(slots).length || 2));
     // Walking costs an action too, so a player without actions stays in the room. It looked like a trap (family test, 2026-12-25).
     const spent = () => view?.self?.status === 'active' && !(Number(view.self.ap) > 0);
     /* The errand of the window (domain/night_case_tasks.py): one own thing to look into, open until its find is known. */
@@ -293,24 +326,45 @@ function open(options) {
         if (tab === 'place') { render(); scrollPage(0); }
     }
     const taskWords = () => { const task = view.self.task; return [el('p', 'ncase-tale', task.text), p(`Где: ${task.place}. Весь стол сейчас выясняет: «${task.question}»`)]; };
+    const nextTask = () => lastActions() ? '' : ` Новое задание придёт ${opensAt() || 'вместе с новыми действиями'}.`;
     function taskCard() {
         const task = view.self.task;
         if (!task || view.public.final || view.self.status !== 'active') return null;
-        if (task.state === 'gone') return card('hourglass', 'Тебя опередили', '', p(`Твоё задание было здесь: ${task.place}. Но кто-то забрал эту вещь раньше тебя. Действия можно потратить на другое, а новое задание будет в следующем окне.`));
-        if (task.state !== 'open') return card('check', 'Задание выполнено', '', p(`${task.state === 'shown' ? 'Находка на доске, её видит весь стол.' : 'Находку видишь только ты. Рассказать столу или промолчать, решать тебе.'} Новое задание будет в следующем окне.`));
+        if (task.state === 'gone') return card('hourglass', 'Тебя опередили', '', p(`Твоё задание было здесь: ${task.place}. Но кто-то забрал эту вещь раньше тебя. Действия можно потратить на другое.${nextTask()}`));
+        if (task.state !== 'open') return card('check', 'Задание выполнено', '', p(`${task.state === 'shown' ? 'Находка на доске, её видит весь стол.' : 'Находку видишь только ты. Рассказать столу или промолчать, решать тебе.'}${nextTask()}`));
         const way = taskOpen() ? offerButton(task) : null;
         return card('lens', 'Твоё задание', 'видишь только ты', ...taskWords(),
-            way ? put(el('div', 'ncase-offers'), way) : p('На это окно действий уже не хватит. В следующем будет новое задание.'));
+            way ? put(el('div', 'ncase-offers'), way) : p(`Действий на это уже не хватит.${nextTask()}`));
     }
+    /* A hero run by the game wants a word with this player (domain/night_case_heroes.py): his words, where he waits and the way to
+       the question. The answer costs an action as any other and closes the call. */
+    const callOpen = () => Boolean(view?.self?.call?.state === 'open' && view.self.status === 'active' && !view.self.finished_window && !view.public.final);
+    const callRow = () => { const {character_id: npc, option_id, location, question: label} = view.self.call; return {npc, option_id, location, label}; };
+    function callWords() {
+        const {character_id: char, text: words, place: where} = view.self.call;
+        return [put(el('div', 'ncase-call'), face(char, 'ncase-face'), el('p', 'ncase-tale', `«${words}»`)), p(`Где: ${where}. Ответ услышишь только ты.`)];
+    }
+    function callCard() {
+        if (!callOpen()) return null;
+        const way = offerButton(callRow());
+        return card('talk', 'Тебя зовут', 'видишь только ты', ...callWords(), way ? put(el('div', 'ncase-offers'), way) : p(`Действий на разговор уже не хватит, ${nextWords()}.`));
+    }
+    function callSheet() {
+        const way = callOpen() ? offerButton(callRow()) : null;
+        if (!way) { closeSheet(false); return []; }
+        return sheet('Тебя зовут', ...callWords(), put(el('div', 'ncase-offers'), way));
+    }
+    // The same in the common room, at the moment he called: a line nobody else sees.
+    const callLine = () => put(el('article', 'ncase-own'), el('span', 'nc-eyebrow', 'Видишь только ты'), ...callWords(), put(el('div', 'ncase-offers'), offerButton(callRow())));
     // Things somebody has carried away: seen on the spot and free of charge, so nobody spends an action on what the table already has.
     function tracesCard() {
         const rows = arr(view.self.traces), missing = rows.filter(row => !row.observation_id), laid = rows.filter(row => row.observation_id && observationOf(row.observation_id));
         if (!rows.length) return null;
         const records = laid.map(row => [row, arr(view.public.board).find(entry => entry.observation_id === row.observation_id)]);
-        return card('eye', 'Здесь уже кто-то был', '',
+        return card(missing.length ? 'eye' : 'lens', missing.length ? 'Здесь уже кто-то был' : 'Это уже на столе', '',
             ...(missing.length ? [put(el('ul', 'ncase-traces'), ...missing.map(row => el('li', null, row.text))),
                 el('p', 'nc-muted', 'Кто забрал, неизвестно. Вещь останется у него, пока он не покажет её столу. Если он пропадёт из игры, она вернётся на место.')] : []),
-            ...(records.length ? [p('Отсюда уже лежит на столе, искать заново не нужно:'),
+            ...(records.length ? [p(missing.length ? 'Отсюда уже лежит на столе, искать заново не нужно:' : 'Это отсюда, и весь стол это уже видел. Осматривать заново не нужно:'),
                 put(el('div', 'ncase-offers'), ...records.map(([row, entry]) => kit.button(observationTitle(row.observation_id), () => { showTab('board'); if (entry) openSheet(boardKey(entry)); }, {kind: 'secondary', compact: true})))] : []));
     }
     // From the talk: the same errand over the conversation; the chosen step closes it (selectAction).
@@ -319,7 +373,7 @@ function open(options) {
         if (!way) { closeSheet(false); return []; }   // done or out of reach meanwhile: nothing is left open behind «Назад»
         return sheet('Твоё задание', ...taskWords(), put(el('div', 'ncase-offers'), way), p('Что найдёшь, увидишь только ты. Рассказать столу или промолчать, решать тебе.'));
     }
-    const actionButton = (row, label = deed(row)) => button(`${label}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => selectAction(row, label));
+    const actionButton = (row, label = deed(row)) => button(`${label}${row.quote.cost ? ` · ${costWords(row.quote.cost)}` : ''}`, () => selectAction(row, label));
     const female = () => view?.self?.role?.gender === 'f';
     const said = (male, fem) => female() ? fem : male;
     // A record the viewer may know: public ones, own finds and what is published on the board.
@@ -334,11 +388,11 @@ function open(options) {
     const ghostKinds = new Set(['ghost_share', 'ghost_whisper', 'testimony_answer', 'ghost_sign']);
     const questions = () => arr(view?.public?.modules?.ghost_testimony?.questions);
     const placeName = location => arr(view?.public?.locations).find(item => item.id === location)?.name || 'Усадьба';
-    // Zero-cost bookkeeping needs no «Стоимость: 0 ОД» step: the proposal is confirmed right away.
+    // Zero-cost bookkeeping needs no «Это бесплатно» step: the proposal is confirmed right away.
     const instant = new Set(['seen', 'finish_window', 'story_reply']);
     let info = '';
     const receipts = {claim: 'Версия на доске: её видит весь стол.', accuse: 'Обвинение предъявлено: открыто слушание.', vote: 'Твой голос на слушании записан.',
-        pin: 'Показано: находку видит весь стол, она на доске.', finish_window: 'Окно завершено.', archive_request: 'Запрос отправлен. Ответ придёт в следующем окне — в архиве и в «Досье».', seen: 'Отмечено: ты за столом.',
+        pin: 'Показано: находку видит весь стол, она на доске.', finish_window: 'Записано: ты за то, чтобы идти дальше.', archive_request: 'Запрос отправлен. Ответ придёт вместе с новыми действиями — в архиве и в «Досье».', seen: 'Отмечено: ты за столом.',
         ghost_share: 'Воспоминание опубликовано на доске.', ghost_whisper: 'Воспоминание передано лично.', testimony_answer: 'Ответ записан на доске.', ghost_sign: 'Знак явлен всем за столом.',
         testimony_ask: 'Вопрос задан. Ответ «да» или «нет» появится на доске.'};
 
@@ -545,7 +599,7 @@ function open(options) {
     }
     async function selectAction(row, label = row.label) {
         if (row.quote.kind === 'forfeit') return confirmForfeit();
-        if (sheetKey === 'task') closeSheet(false);
+        if (['task', 'call'].includes(sheetKey)) closeSheet(false);
         sending = label; info = '';
         try {
             const value = await mutate(api('intent'), {request_id: id(), selection_id: row.quote.selection_id, text: null});
@@ -591,8 +645,8 @@ function open(options) {
         if (proposal.sending) return panel(proposal.label || 'Подтвердить действие', status('Отправляем…'));
         return panel(proposal.label || 'Подтвердить действие',
             p(proposal.forfeit ? 'Ты прекратишь участие. Назад в эту партию вернуться нельзя; ранее разрешённая история сохранится.'
-                : ghostKinds.has(proposal.kind) ? 'Это твоё единственное действие в этом окне. До подтверждения оно не применяется.'
-                : `Стоимость: ${Number(proposal.cost) || 0} ОД. До подтверждения действие не применяется.`),
+                : ghostKinds.has(proposal.kind) ? `Это твоё единственное действие${opensAt() ? `, новое придёт ${opensAt()}` : ''}. Пока ты не подтвердишь, ничего не произойдёт.`
+                : `${Number(proposal.cost) ? `Это потратит ${costWords(proposal.cost)}.` : 'Это бесплатно.'} Пока ты не подтвердишь, ничего не произойдёт.`),
             kit.row(button('Отмена', () => { proposal = null; render(); }), button('Подтвердить', async () => {
                 if (proposal.forfeit) { proposal = null; await command('forfeit', {}); }
                 else await confirmProposal();
@@ -607,13 +661,13 @@ function open(options) {
         if (proposal.forfeit) return kit.dock({layout: 'row', hint: 'Ты прекратишь участие. Вернуться в эту партию нельзя; твоя история до выхода сохранится.',
             buttons: [cancel, button('Покинуть дело', async () => { proposal = null; await command('forfeit', {}); }, 'danger')]});
         const cost = Number(proposal.cost) || 0, left = Number(view?.self?.ap) || 0;
-        const price = ghostKinds.has(proposal.kind) ? 'твоё единственное действие в этом окне'
-            : cost ? `${plural(cost, 'действие', 'действия', 'действий')} из ${left}` : 'без траты действий';
+        const price = ghostKinds.has(proposal.kind) ? `твоё единственное действие${opensAt() ? `, новое придёт ${opensAt()}` : ''}`
+            : cost ? `${costWords(cost)} из ${left}` : 'без траты действий';
         const split = /^([^:]{2,24}):\s/.exec(proposal.label || '');
         // Own words (screen 20) are confirmed as such: the label names what the host understood, the verb stays plain.
         const verb = proposal.free ? 'Подтвердить' : CONFIRM_VERB[proposal.kind] || (split ? split[1] : 'Подтвердить');
         const lastWalk = proposal.kind === 'move' && cost > 0 && left - cost <= 0
-            ? ` Это последнее действие: осмотреться там получится только в следующем окне${opensAt() ? `, ${opensAt()}` : ''}.` : '';
+            ? ` Это последнее действие: осмотреться там уже не получится, ${nextWords()}.` : '';
         return kit.dock({layout: 'row', hint: `${proposal.label || 'Действие'} · ${price}${lastWalk ? '.' : ''}${lastWalk}`,
             buttons: [cancel, button(verb, () => confirmProposal().catch(fail), 'primary')]});
     }
@@ -874,8 +928,8 @@ function open(options) {
         const about = room?.telegram, chats = arr(about?.chats);
         if (!about) return null;
         return kit.panel({icon: 'talk', title: 'Чаты в Telegram', count: chats.length ? String(chats.length) : null},
-            p(chats.length ? 'Сюда ведущий пишет о новых окнах, слушаниях и итоге дела.'
-                : 'Сейчас ведущий не пишет ни в один чат. Подключи чат друзей: туда придут новые окна, слушания и итог дела. Роли, тайны и письма остаются в игре.'),
+            p(chats.length ? 'Сюда ведущий пишет о новостях дела, слушаниях и развязке.'
+                : 'Сейчас ведущий не пишет ни в один чат. Подключи чат друзей: туда придут новости дела, слушания и развязка. Роли, тайны и письма остаются в игре.'),
             chats.length ? put(el('ul', 'nc-list ncase-chats'), ...chats.map(name => put(el('li'), el('span', 'ttl', text(name) || 'Чат без названия')))) : null,
             about.link ? kit.row(button(chats.length ? 'Подключить ещё чат' : 'Подключить чат', () => linkChat(about.link)))
                 : p('Чтобы подключить чат, войди в игру через Telegram: так бот узнает в тебе хозяина компании.'),
@@ -914,22 +968,22 @@ function open(options) {
         return url ? Object.assign(el('img', cls), {src: url, alt: ''}) : el('span', `${cls} blank`);
     };
     const popFlow = () => { Q.nav.pop?.('night-case-case'); Q.nav.pop?.('night-case-new'); };
-    // «6 человек · идёт дело, окно 5» (mockup 1, «Твои компании»).
+    // «6 человек · идёт дело, вечер 3-го дня» (mockup 1, «Твои компании»).
     function companyLine(row, item = null) {
         const people = plural(Number(row?.members) || 1, 'человек', 'человека', 'человек');
         const state = item?.game === 'mafia' ? 'идёт быстрая партия'
             : !row || ['none', 'stopped'].includes(row.status) ? 'свободна'
             : row.status === 'lobby' ? `сбор на дело, за столом ${row.players || 1}`
-            : row.status === 'running' ? `идёт дело, окно ${row.window?.idx || 1}${row.can_sit ? ' · можно сесть' : ''}`
+            : row.status === 'running' ? `идёт дело, ${momentWords(row.window?.moment) || 'первый день'}${row.can_sit ? ' · можно сесть' : ''}`
             : row.status === 'finished' ? 'дело закрыто' : row.status === 'interrupted' ? 'дело на паузе' : 'дело недоступно';
         return `${people} · ${state}`;
     }
     // A case I sit in (mockup 1, «Твои дела»): the world cover with my hero's portrait, where it stands, «Вернуться».
     function myCase(item, row, art) {
-        const look = row.hero?.look, count = Number(row.window?.count) || 14, idx = Number(row.window?.idx) || 1;
+        const look = row.hero?.look, when = upper(momentWords(row.window?.moment)) || 'Первый день';
         const where = row.status === 'lobby' ? `Сбор · за столом ${row.players || 1}`
-            : row.phase === 'frozen' ? `Окно ${idx} из ${count} · стол ждёт возвращения`
-            : row.phase === 'final_hearing' ? `Окно ${idx} из ${count} · итоговое слушание` : `Окно ${idx} из ${count}`;
+            : row.phase === 'frozen' ? `${when} · стол ждёт возвращения`
+            : row.phase === 'final_hearing' ? `${when} · итоговое слушание` : when;
         const who = [look ? text(look.title) : row.status === 'lobby' ? 'персонаж не выбран' : null, item.title].filter(Boolean).join(' · ');
         return [put(el('div', 'ncase-mycase'), put(el('span', 'art'), thumbImg(row.world, 'cover'), look ? artImage(art, look.art, 'ncase-face sm') : null),
                 put(el('div'), el('strong', null, row.case_title || 'Дело'), el('span', 'nc-muted', who),
@@ -1019,7 +1073,7 @@ function open(options) {
         const next = !chosen ? null : adultOnly && !fresh.adult
             ? button('Мне есть 18', () => { fresh.adult = true; return showCase(); }, 'primary')
             : button(`Дальше: ${chosen.title}`, () => showCase(), 'primary');
-        frame([kit.panel({cls: 'nc-span'}, el('p', 'nc-lead', 'Миры между собой не связаны: своё место, эпоха и правила о мистике. В каждом — свои дела на неделю.'), grid)],
+        frame([kit.panel({cls: 'nc-span'}, el('p', 'nc-lead', 'Миры между собой не связаны: своё место, эпоха и правила о мистике. В каждом — свои дела на несколько дней.'), grid)],
             'Выбери мир', 'Ночной город · новое дело',
             kit.dock({hint: !chosen ? 'Дела пока недоступны' : adultOnly && !fresh.adult ? 'В этом мире есть сцены для взрослых' : '', buttons: next ? [next] : []}));
     }
@@ -1034,9 +1088,9 @@ function open(options) {
         try { deviceZone = Intl.DateTimeFormat('en', {timeZone: deviceZone}).resolvedOptions().timeZone || deviceZone; } catch { deviceZone = 'UTC'; }
         const stored = Object.hasOwn(boot || {}, 'account_timezone');
         const preferredZone = stored ? (boot.account_timezone || deviceZone) : root.QW?.prefs?.resolvedTimezone?.() || deviceZone;
-        const zone = root.QW?.prefs?.timezonePicker?.({zones, selected: fresh?.zone || preferredZone, label: 'Часовой пояс окон', searchLabel: 'Найти часовой пояс окон', fieldClass: 'ncase-field'});
+        const zone = root.QW?.prefs?.timezonePicker?.({zones, selected: fresh?.zone || preferredZone, label: 'Часовой пояс дела', searchLabel: 'Найти часовой пояс дела', fieldClass: 'ncase-field'});
         if (!zone) throw new Error('timezone_picker_unavailable');
-        const line = p(`Окна дела откроются по поясу ${zone.input.value || preferredZone}: он взят с твоего ${stored && boot.account_timezone ? 'аккаунта' : 'устройства'}.`);
+        const line = p(`Время считаем по поясу ${zone.input.value || preferredZone}: он взят с твоего ${stored && boot.account_timezone ? 'аккаунта' : 'устройства'}.`);
         zone.node.hidden = !fresh?.zone;
         line.hidden = Boolean(fresh?.zone);
         zone.input.addEventListener?.('change', () => { if (fresh) fresh.zone = zone.input.value; });
@@ -1044,6 +1098,7 @@ function open(options) {
         change.hidden = Boolean(fresh?.zone);
         return {nodes: [line, put(el('div', 'qw-btn-row ncase-left'), change), zone.node], value: () => zone.input.value};
     }
+    const PACE_NAMES = {calm: 'Утром и вечером', steady: 'Утром, днём и вечером', brisk: 'Четыре раза в день'};
     async function renderCase() {
         if (!fresh) return;
         const cases = casesOf(fresh.world), item = cases.find(row => `${row.id}:${row.version}` === fresh.key) || cases[0];
@@ -1054,8 +1109,9 @@ function open(options) {
         if (!live() || generation !== epoch || !fresh) return;
         if (pack) { worldPack = pack; kit.useWorld(pack); }
         const entry = kit.worldEntry?.(item.world);
+        const paces = arr(item.paces), pace = paces.find(row => row.id === fresh.pace) || paces.find(row => row.id === 'steady') || paces[0] || null;
         const facts = put(el('div', 'ncase-facts'), item.players ? kit.tag(`${item.players.min}–${item.players.max} игроков`, {icon: 'people'}) : null,
-            kit.tag('неделя: утро и вечер', {icon: 'calendar'}));
+            kit.tag(`около ${paceDays(pace?.slots)} дней`, {icon: 'calendar'}));
         const heroes = arr(item.heroes), npcs = arr(item.npc_heroes);
         const cast = heroes.length ? kit.panel({icon: 'people', title: 'Действующие лица', count: String(heroes.length)},
             p('Каждый выбирает себе персонажа. Кого не взяли, ведёт игра. Кто на чьей стороне, решит правда дела при старте.'),
@@ -1064,10 +1120,20 @@ function open(options) {
         const step = (slot, title, body) => put(el('li'), Object.assign(el('img'), {src: kit.sceneUrl?.({slot, time: slot === 'night' ? 'night' : 'day', shell: 'table'}) || '', alt: ''}),
             put(el('div'), el('strong', null, title), el('span', null, body)));
         const how = kit.panel({icon: 'story', title: 'Как идёт дело'}, put(el('ol', 'ncase-how'),
-            step('day', 'Ходи по местам дела', 'Утром и вечером открывается окно. Осмотры и расспросы тратят его действия, ходить можно бесплатно.'),
+            step('day', 'Ходи по местам дела', 'Каждый день приходят новые действия, по три за раз. Их тратят осмотры и расспросы, ходить можно бесплатно.'),
             step('night', 'Находи улики', 'Находки видишь только ты, пока не выложишь их на доску дела.'),
-            step('vote', 'Докажи на слушании', 'В конце недели каждый называет виновного и прикладывает улики.')));
+            step('vote', 'Докажи на слушании', 'В конце дела каждый называет виновного и прикладывает улики.')));
         const zone = zoneControl(arr(item.timezones));
+        const tempo = paces.length > 1 ? kit.panel({icon: 'calendar', title: 'Как часто приходят действия'},
+            p('Чем чаще, тем живее игра и тем короче дело. После начала сбора это не меняется.'),
+            put(el('div', 'ncase-cites'), ...paces.map(row => {
+                const on = row === pace, node = put(el('button', 'ncase-cite ncase-pace'),
+                    put(el('span'), el('span', 'nm', PACE_NAMES[row.id] || plural(row.slots.length, 'раз в день', 'раза в день', 'раз в день')), el('span', 'sub', `${slotWords(row.slots)} · дело займёт около ${paceDays(row.slots)} дней`)),
+                    put(el('span', 'box'), on ? tick() : null));
+                node.type = 'button'; pressToggle(node, on);
+                node.addEventListener('click', () => { if (fresh) { fresh.pace = row.id; render(); } });
+                return node;
+            }))) : null;
         const name = fresh.room ? null : field('Название компании', fresh.name);
         name?.input.addEventListener('input', () => { if (fresh) fresh.name = name.input.value; });
         const company = kit.panel({icon: 'table', title: fresh.room ? `Компания «${fresh.room.title || 'Компания'}»` : 'Твоя компания'},
@@ -1080,7 +1146,7 @@ function open(options) {
             const target = fresh?.room;
             if (!target || !live()) return;
             const result = await mutate(`/api/rooms/${encodeURIComponent(target.id)}/night-case/lobby`, {command_id: id(), expected_lobby_revision: 0,
-                params: {case_id: item.id, case_version: item.version, timezone: zone.value()}});
+                params: {case_id: item.id, case_version: item.version, timezone: zone.value(), ...(pace ? {pace: pace.id} : {})}});
             if (!result?.view || !live()) return;
             fresh = null; popFlow(); room = target; game = result.view.game_id;
             Q.nav.push?.({id: 'night-case-room', onBack: () => { entry().catch(fail); return true; }});
@@ -1088,7 +1154,7 @@ function open(options) {
             await refresh();
         };
         frame([kit.scene({slot: 'cover', size: 'tall', eyebrow: [entry?.title, entry?.era].filter(Boolean).join(' · ') || 'Дело недели', title: item.title, text: item.summary || '', body: [facts]}),
-            put(el('div', 'nc-col'), cast), put(el('div', 'nc-col'), how, company)],
+            put(el('div', 'nc-col'), cast), put(el('div', 'nc-col'), how, tempo, company)],
         item.title, `${entry?.title || 'Ночной город'} · дело`, kit.dock({buttons: [button(fresh.room ? 'Начать сбор' : 'Собрать компанию', start, 'primary')]}));
     }
     // Open lobbies of other companies: look at the table without a code; the hero is chosen in the lobby.
@@ -1215,13 +1281,12 @@ function open(options) {
         try { return new Intl.DateTimeFormat('en', {timeZone: zone, timeZoneName: 'shortOffset'}).formatToParts(new Date()).find(part => part.type === 'timeZoneName')?.value || ''; }
         catch { return ''; }
     }
-    // What missed windows cost (domain/night_case_state.py RULE_DEFAULTS: afk_fog_windows 2, afk_depart_windows 0 — never).
-    const ABSENCE_RULE = 'Заглядывай в дело хотя бы раз в сутки. Пропустишь два окна подряд — твой герой уйдёт в тень: на вопросы за него ответит ИИ, но действовать и голосовать он не будет. Вернуться можно в любой день до развязки.';
+    // What missed windows cost (domain/night_case_state.py PACES: afk_fog_windows is one day at any pace; afk_depart_windows 0 — never).
+    const ABSENCE_RULE = 'Заглядывай в дело хотя бы раз в сутки. Не зайдёшь целый день — твой герой уйдёт в тень: на вопросы за него ответит ИИ, но действовать и голосовать он не будет. Вернуться можно в любой день до развязки.';
     function windowsCard(data) {
         const slots = arr(data.windows?.slots), count = Number(data.windows?.count) || 14, zone = text(data.timezone) || 'UTC', offset = zoneOffset(zone);
-        const when = slots.length === 2 ? `Утро в ${slots[0]}, вечер в ${slots[1]}` : slots.length ? `Окна открываются в ${slots.join(', ')}` : 'Окна открываются утром и вечером';
-        return kit.panel({icon: 'calendar', title: 'Окна дела'}, el('p', 'nc-lead', `${when} по поясу ${zone}${offset && offset !== 'GMT' ? ` (${offset})` : ''}.`),
-            p(`Пояс задал хозяин стола, когда собирал его. Неделя — ${plural(count, 'окно', 'окна', 'окон')}.`), p(ABSENCE_RULE));
+        return kit.panel({icon: 'calendar', title: 'Когда приходят действия'}, el('p', 'nc-lead', `Каждый день ${slotWords(slots)}, по три за раз.`),
+            p(`Время по поясу ${zone}${offset && offset !== 'GMT' ? ` (${offset})` : ''}. Всё дело займёт около ${paceDays(slots, count)} дней: так выбрал хозяин стола. Неистраченные действия пропадают.`), p(ABSENCE_RULE));
     }
     // Lobby talk (mockup 4, «Обсуждение»): the hero's portrait and title, the player as a plate; own lines on the right.
     // Everyone in the company reads it; only players at the table write. The draft outlives the poll re-render.
@@ -1274,19 +1339,18 @@ function open(options) {
     /* The case goes on and this member of the company has no seat: whoever missed the start takes over a hero the game has
        played so far. The page shows only what everybody in the house knows: what happened, who sits here, who is free. */
     let lateHero = null, lateName = null;
-    const dayOf = idx => Math.ceil((Number(idx) || 1) / 2);
     const lookLine = look => [look?.name, years(look?.age)].filter(Boolean).join(', ');
     function lateScreen() {
         const data = view.late, heroes = arr(data.heroes), players = arr(data.players), phase = view.public.clock?.phase;
         const chosen = heroes.find(hero => hero.id === lateHero) || null;
         if (lateHero && !chosen) { lateHero = null; if (heroes.length) notice = errors.seat_taken; }   // taken while this player was deciding
         const now = Number(data.window?.idx) || 1, last = Number(data.window?.last_entry) || now, closed = now > last;
-        const why = closed ? `За идущее дело садятся в первые два дня, а сейчас день ${dayOf(now)}. Стол знает уже слишком много: догнать его было бы нечестно. Зови компанию на новое дело, когда это закроется.`
-            : phase === 'frozen' ? 'Стол остановился: все пропустили окна. Сесть можно будет, когда кто-то из игроков вернётся.'
+        const why = closed ? `За идущее дело садятся только в самом начале, а сейчас уже ${partOf(now) || 'поздно'}. Стол знает слишком много: догнать его было бы нечестно. Зови компанию на новое дело, когда это закроется.`
+            : phase === 'frozen' ? 'Стол остановился: никто давно не заходил. Сесть можно будет, когда кто-то из игроков вернётся.'
             : 'Свободных героев не осталось.';
-        const scene = kit.scene({slot: 'lobby', size: 'short', eyebrow: `Дело уже идёт · окно ${now} из ${data.window?.count || 14}`,
+        const scene = kit.scene({slot: 'lobby', size: 'short', eyebrow: ['Дело уже идёт', partOf(now)].filter(Boolean).join(' · '),
             title: heroes.length ? 'Место за столом есть' : closed ? 'Стол уже закрыт' : 'Сесть сейчас нельзя',
-            text: heroes.length ? `Выбери героя. До сих пор его вела игра, дальше поведёшь ты: у тебя те же три действия на окно и своя тайна. Что было до тебя, расскажем сразу. ${now === last ? 'Это последнее окно, когда можно сесть.' : 'Сесть можно в первые два дня дела.'}` : why});
+            text: heroes.length ? `Выбери героя. До сих пор его вела игра, дальше поведёшь ты: у тебя те же три действия, что и у всех, и своя тайна. Что было до тебя, расскажем сразу.${endOf(last) ? ` Сесть можно не позже чем ${endOf(last)}.` : ''}` : why});
         const cards = heroes.map(hero => {
             const picked = hero.id === lateHero, sub = lookLine(hero.look);
             const node = put(el('button', 'ncase-hero'), put(el('span', 'pic'), lookPortrait(hero.look), picked ? tick() : null),
@@ -1475,7 +1539,7 @@ function open(options) {
         const secrets = arr(own.secrets).length ? card('seal', 'Тайна', '', put(el('div', 'ncase-secrets'), ...arr(own.secrets).map(item => kit.secret(bodyText(item))))) : null;
         const truth = own.truth ? card('eye', 'Что ты знаешь о случившемся', '', put(el('div', 'ncase-secrets'), kit.secret(bodyText(own.truth.motive)), kit.secret(bodyText(own.truth.method)))) : null;
         const archive = arr(own.modules?.archive_requests?.requests).length ? card('papers', 'Запросы в архив', '', ...arr(own.modules.archive_requests.requests)
-            .map(item => p(item.status === 'pending' ? 'Запрос отправлен. Ответ придёт в следующем игровом окне.' : 'Архивный ответ — в твоих событиях.'))) : null;
+            .map(item => p(item.status === 'pending' ? `Запрос отправлен. Ответ придёт ${opensAt() || 'вместе с новыми действиями'}.` : 'Архивный ответ — в твоих событиях.'))) : null;
         const column = (...children) => put(el('div', 'nc-col'), ...children.filter(Boolean));
         return [column(me, goal, secrets, truth), column(notes(), view.public.before ? beforeCard() : null, ownEvents(), archive)];
     }
@@ -1488,7 +1552,7 @@ function open(options) {
             const char = charOfAccount(row.sender_account_id), seat = arr(view.public.players).find(item => item.account_id === row.sender_account_id);
             return put(el('article', 'ncase-note'), put(el('div', 'from'), char ? portraitFrame(char, face(char, 'ncase-face xs')) : null,
                 put(el('span', 'ncase-who'), el('span', 'nm', char ? `от ${heroAs(char, 'gen')}` : 'от участника'), seat ? el('span', 'ncase-tag', seatName(seat)) : null),
-                row.window_idx ? el('span', 'nc-muted', `окно ${row.window_idx}`) : null), p(row.text));
+                partOf(row.window_idx) ? el('span', 'nc-muted', partOf(row.window_idx)) : null), p(row.text));
         }), el('p', 'nc-muted', 'Записку видишь только ты. Ответить можно в «Гостиной» — «Приватно», если вы в одном месте.'));
     }
     /* What the case opens with (the owner's note of 2026-12-24: the game began without a word of what had happened): where
@@ -1515,7 +1579,7 @@ function open(options) {
                 proofs.length ? `На доску легли улики: ${proofs.join(', ')}.` : '',
                 ...laid.filter(row => row.kind === 'claim').map(row => `Версия, ${by(row)}: «${text(row.text)}»`),
                 ...events.filter(event => event.window_idx === idx && ['hearing', 'status', 'npc_revealed', 'player_joined'].includes(event.kind)).map(eventText)].filter(Boolean);
-            return lines.length ? put(el('li'), el('span', 'nc-eyebrow', `Окно ${idx} · день ${dayOf(idx)}`), ...lines.map(line => el('p', 'ncase-tale', line))) : null;
+            return lines.length ? put(el('li'), el('span', 'nc-eyebrow', upper(partOf(idx)) || 'До тебя'), ...lines.map(line => el('p', 'ncase-tale', line))) : null;
         }).filter(Boolean);
         const quiet = !events.some(event => ['board', 'scene', 'hearing'].includes(event.kind));
         return card('calendar', 'Что было до тебя', '', rows.length ? put(el('ul', 'ncase-before'), ...rows) : null,
@@ -1523,14 +1587,17 @@ function open(options) {
             view.public.hearing && !view.public.final ? p('Это слушание решают те, кто сидел за столом, когда его открыли. В следующем голосуешь и ты.') : null,
             p(hosted() ? 'Разговор стола сохранился целиком: он в «Гостиной», листай вверх. Улики лежат во вкладке «Улики».' : 'Улики лежат во вкладке «Улики».'));
     }
+    // The day of the final hearing, if nobody hurries the game.
+    const finaleDay = () => { const at = calendar().ahead?.[calendar().count]?.at; return at ? dateWords(at) : ''; };
     function firstSteps() {
         const step = (lead, words) => put(el('li'), el('b', null, lead), ` ${words}`);
         return card('story', 'Что делать', '', put(el('ol', 'ncase-next'),
-            view.self?.task ? step('Начни с задания.', 'В каждом окне у тебя своё: что проверить и где. Другие его не видят.') : null,
-            step('Ищи.', 'На вкладке «Место» переходи из комнаты в комнату, осматривай вещи, расспрашивай людей. На одно окно у тебя три действия, а ходить можно сколько угодно.'),
+            view.self?.task ? step('Начни с задания.', 'Оно у тебя своё: что проверить и где. Другие его не видят. Вместе с новыми действиями придёт и новое задание.') : null,
+            step('Ищи.', 'На вкладке «Место» переходи из комнаты в комнату, осматривай вещи, расспрашивай людей. На это уходят действия, их приходит по три. Ходить можно сколько угодно.'),
+            step('Прислушивайся.', 'Героев, которых никто не взял, ведёт игра. Они сами приносят находки на стол, а иногда зовут тебя поговорить наедине.'),
             step('Говори.', hosted() ? 'В «Гостиной» сидят все игроки, ведущий и герои дома. Спрашивай и спорь сколько хочешь: действий это не тратит.' : 'В «Гостиной» собираются все игроки. Спрашивай, спорь, договаривайся.'),
             step('Показывай.', 'Находку видишь только ты, пока не нажмёшь «Показать столу». Это бесплатно, даже если действия кончились.'),
-            step('Не спеши.', `Окна открываются утром и вечером, заходи, когда удобно. Через неделю стол ответит на вопрос: «${finalAsk()[0]}»`)));
+            step('Не спеши.', `Новые действия приходят каждый день ${slotWords(calendar().slots)}. Заходи, когда удобно. ${finaleDay() ? `Развязка ${finaleDay()}` : 'В конце дела'}: стол ответит на вопрос «${finalAsk()[0]}»`)));
     }
     function premiseScreen(eyebrow) {
         const hero = pictureHero({img: kit.sceneUrl?.({slot: 'lobby', time: 'evening'}) || placeUrl(view.self.location), pos: '50% 55%', cls: 'short',
@@ -1552,7 +1619,7 @@ function open(options) {
     const hasPlayed = () => Number(view.self.ap) < 3 || view.self.finished_window === true;
     const roleSeen = () => options.revealRole === false || seenRoles.has(game) || hasPlayed();
     function revealRole(clock) {
-        const eyebrow = `Окно ${clock.window_idx || 1} из 14`;
+        const eyebrow = dayLine(clock.window_idx || 1);
         if ((premiseTold() || view.public.before) && !premiseRead.has(game) && !turned) return premiseScreen(eyebrow);
         if (!turned) {
             const open = () => { turned = flipping = true; render(); flipping = false; };
@@ -1741,8 +1808,8 @@ function open(options) {
     /* The map: the rooms stand as on the drawing of the author (`cell`), doors between them. Pressing a room tells what is there
        and leads to it. Without a drawing the rooms stand in two columns. */
     let mapRoom = null;
-    const MAP_SIGNS = {task: ['lens', 'твоё задание'], match: ['papers', 'есть что сличить'], goal: ['seal', 'твоя личная цель']};
-    const signsOf = row => ['task', 'match', 'goal'].filter(key => key === 'task' ? taskOpen() && view.self.task.location === row.id : key === 'match' ? row.match : arr(row.goal).length);
+    const MAP_SIGNS = {task: ['lens', 'твоё задание'], call: ['talk', 'тебя зовут'], match: ['papers', 'есть что сличить'], goal: ['seal', 'твоя личная цель']};
+    const signsOf = row => ['task', 'call', 'match', 'goal'].filter(key => key === 'task' ? taskOpen() && view.self.task.location === row.id : key === 'call' ? callOpen() && view.self.call.location === row.id : key === 'match' ? row.match : arr(row.goal).length);
     const waitsIn = row => arr(row.look).length + arr(row.goal).length + (Number(row.match) || 0);
     const sign = key => put(el('i', `sign ${key}`), icon(MAP_SIGNS[key][0]));
     // The deeds of the room one stands in are further down the same screen.
@@ -1784,16 +1851,16 @@ function open(options) {
         return drawn;
     }
     function roomNote(row) {
-        const here = row.id === view.self.location, way = arr(row.way), task = signsOf(row).includes('task'), things = arr(row.look), left = Number(view.self.ap) || 0;
+        const here = row.id === view.self.location, way = arr(row.way), signs = signsOf(row), things = arr(row.look), left = Number(view.self.ap) || 0;
         const where = here ? 'ты здесь' : !row.way ? 'заперто, сейчас туда не попасть' : way.length > 1 ? `идти через: ${way.slice(0, -1).map(placeName).join(', ')}` : 'соседняя комната';
-        const list = [task ? ['task', 'Здесь твоё задание.'] : null, row.match ? ['match', 'Здесь можно сличить находки.'] : null, ...arr(row.goal).map(label => ['goal', `К твоей цели: ${label}`])].filter(Boolean);
+        const list = [signs.includes('task') ? ['task', 'Здесь твоё задание.'] : null, signs.includes('call') ? ['call', `Здесь ждёт ${heroTitle(view.self.call.character_id)}.`] : null, row.match ? ['match', 'Здесь можно сличить находки.'] : null, ...arr(row.goal).map(label => ['goal', `К твоей цели: ${label}`])].filter(Boolean);
         const walk = here || !way.length ? null : kit.button('Идти сюда', () => walkTo(row.id).catch(fail), {kind: 'secondary', disabled: busy()});
         return put(el('div', 'ncase-roomnote'), put(el('div', 'head'), el('strong', null, placeName(row.id)), el('span', 'nc-muted', where)),
             list.length ? put(el('ul', 'ncase-traces'), ...list.map(([key, words]) => put(el('li'), sign(key), el('span', null, words)))) : null,
             here ? p('Осматривать здесь больше нечего.')
                 : !row.way ? null : things.length ? p(`${things.slice(0, 5).join(' · ')}${things.length > 5 ? ` · и ещё ${things.length - 5}` : ''}`)
                 : list.length ? null : p('Осматривать там больше нечего. Кто в комнате, увидишь на месте.'),
-            !here && row.way && waitsIn(row) && !left ? el('p', 'nc-muted', `Действия кончились: дойти можно, а осмотреть получится в следующем окне${opensAt() ? `, ${opensAt()}` : ''}.`) : null,
+            !here && row.way && waitsIn(row) && !left ? el('p', 'nc-muted', `Действия кончились: дойти можно, а осмотреть пока нет, ${nextWords()}.`) : null,
             walk ? kit.row(walk) : null);
     }
     function mapCard(moves) {
@@ -1801,7 +1868,7 @@ function open(options) {
         if (!rows.length || !moves.length) return null;
         const plan = put(el('div', `ncase-plan${planned ? '' : ' plain'}`), ...(planned ? doors(rows) : []), ...rows.map(roomTile));
         plan.dataset.qwPlan = '';
-        const known = ['task', 'match', 'goal'].filter(key => rows.some(row => signsOf(row).includes(key)));
+        const known = ['task', 'call', 'match', 'goal'].filter(key => rows.some(row => signsOf(row).includes(key)));
         return card('house', 'Карта', cost ? `шаг: ${cost}` : 'ходить бесплатно', plan, asked ? roomNote(asked)
             : put(el('div', 'ncase-legend'), el('p', 'nc-muted', 'Нажми на комнату: узнаешь, что в ней, и сможешь туда пойти. Своя комната ведёт к делам, которые ждут здесь.'),
                 put(el('div', 'keys'), rows.some(waitsIn) ? put(el('span'), el('i', 'count', '3'), 'сколько там дел') : null, ...known.map(key => put(el('span'), sign(key), MAP_SIGNS[key][1])))));
@@ -1875,7 +1942,7 @@ function open(options) {
         if (over) return [scene];
         const window_ = view.public.clock?.window_idx;
         const current = arr(view.public.scenes).filter(entry => entry.window_idx === window_).at(-1);
-        const shared = current ? put(el('section', 'nc-card'), put(el('div', 'ncase-event'), sceneArt(current.art, 'Сцена окна'),
+        const shared = current ? put(el('section', 'nc-card'), put(el('div', 'ncase-event'), sceneArt(current.art, 'Сцена дела'),
             put(el('div'), el('span', 'nc-eyebrow', 'Сейчас в усадьбе'), ...told(pages.public.items.find(item => item.event_id === current.event_id), bodyText(current.body))))) : null;
         if (ghost) return removedScreen(shared, recap());
         // Finding 7: a player who left the case reads the place and the window's event, nothing to do or go to.
@@ -1888,17 +1955,17 @@ function open(options) {
         const stuck = spent() && !moves.length && !acts.length && !talks.length;
         const free = hostListens() && !stuck ? field('Что ты хочешь сделать?', freeText, true) : null;
         free?.input.addEventListener('input', () => { freeText = free.input.value; freeNote = ''; });
-        return [scene, taskCard(), mapCard(moves), shared, recap(), found, letterCard(), people,
+        return [scene, taskCard(), callCard(), mapCard(moves), shared, recap(), found, letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
             tracesCard(),
             archiveEntry(acts.filter(row => row.quote.kind === 'archive_request')),
             talks.length ? card('talk', 'Поговорить', costLine(talks), put(el('div', 'ncase-acts'), ...talkTiles(talks))) : null,
             acts.length || talks.length ? null : stuck ? card('hourglass', 'Действия кончились', '',
-                    p(`Действия этого окна потрачены, а переход тоже стоит действия. Поэтому до следующего окна ты остаёшься здесь: ${opensAt() ? `оно откроется ${opensAt()}` : 'дождись его'}, и можно будет идти дальше.`),
+                    p(`Все действия потрачены, а переход тоже стоит действия. Поэтому пока ты остаёшься здесь: ${nextWords()}.`),
                     p('Сейчас можно бесплатно говорить за столом и показывать находки.'),
                     kit.row(...[hosted() ? button('В «Гостиную»', () => showTab('feed')) : null, button('К находкам', () => showTab('board'))].filter(Boolean)))
-                : spent() ? card('hourglass', 'Действия кончились', '', p(`Осмотры и расспросы продолжатся в следующем окне${opensAt() ? `, ${opensAt()}` : ''}. Ходить по дому, говорить за столом и показывать находки можно и сейчас.`))
-                : card('lens', 'Действия', '', p(moves.length ? 'Здесь больше нечего осмотреть. Где ещё есть дела, показывает карта.' : 'Здесь пока нет доступных действий. Дождись следующего окна.')),
+                : spent() ? card('hourglass', 'Действия кончились', '', p(`${upper(nextWords())}. Ходить по дому, говорить за столом и показывать находки можно и сейчас.`))
+                : card('lens', 'Действия', '', p(moves.length ? 'Здесь больше нечего осмотреть. Где ещё есть дела, показывает карта.' : 'Здесь пока нечего делать.')),
             ...(free ? freeIntent(free) : [])];
     }
     // Free words need a server that can read them and an AI host in this very case that answers this very player.
@@ -1930,7 +1997,7 @@ function open(options) {
         try { result = await hearWords(words.trim()); }
         finally {
             asking = false;
-            note(result?.kind !== 'clarification' ? '' : spent() ? `Действия этого окна кончились, поэтому сделать это сейчас нельзя. Новые будут ${opensAt() || 'в следующем окне'}.`
+            note(result?.kind !== 'clarification' ? '' : spent() ? `Действия кончились, поэтому сделать это сейчас нельзя: ${nextWords()}.`
                 : result.code === 'intent_pending' ? 'Ведущий сейчас занят. Попробуй ещё раз через минуту или выбери действие кнопкой. Ничего не потрачено.'
                 : 'Ведущий не понял. Напиши точнее или выбери одну из доступных кнопок. Ничего не потрачено.');
         }
@@ -1959,10 +2026,10 @@ function open(options) {
         const own = view.self, rows = choiceList().filter(row => ghostKinds.has(row.quote.kind));
         const can = [mystic() ? 'показать знак' : null, 'выложить воспоминание на доску', 'передать его одному игроку лично', 'ответить «да» или «нет» на вопрос'].filter(Boolean);
         const intro = el('p', 'nc-muted', rows.length ? `Выбери одно: ${can.join(', ')}. Ты отдаёшь только то, что знал твой персонаж.`
-            : 'Сейчас действовать нечем: действие этого окна уже сделано или в памяти пока нет того, что можно передать.');
+            : `Сейчас действовать нечем: ты уже ${said('сделал', 'сделала')} своё действие или в памяти пока нет того, что можно передать.${opensAt() ? ` Следующее придёт ${opensAt()}.` : ''}`);
         const asked = questions().filter(q => q.ghost_character === own.character_id && q.status === 'open').map(q => {
             const answers = rows.filter(row => row.quote.kind === 'testimony_answer' && row.quote.params.question_event_id === q.question_event_id);
-            return panel(`Вопрос от ${heroAs(q.asker_character, 'gen')}`, p(`«${q.text}»`), p(`Ответ увидят все. Ответить можно до окна ${q.answer_by}.`),
+            return panel(`Вопрос от ${heroAs(q.asker_character, 'gen')}`, p(`«${q.text}»`), p(`Ответ увидят все.${endOf(q.answer_by) ? ` Срок — ${endOf(q.answer_by)}.` : ''}`),
                 answers.length ? kit.row(...answers.map(row => button(row.quote.params.answer === 'yes' ? 'Да' : 'Нет', () => selectAction(row, `Ответить «${row.quote.params.answer === 'yes' ? 'да' : 'нет'}»`)))) : null);
         });
         const memories = new Map();
@@ -1986,7 +2053,7 @@ function open(options) {
             return evidenceCard(observation, 'Твоё воспоминание. На доске его увидят все, лично — только тот, кому передашь.', buttons, to?.node);
         });
         const signs = rows.filter(row => row.quote.kind === 'ghost_sign');
-        const sent = arr(own.modules?.ghost_whisper?.sent).map(row => p(`Окно ${row.window_idx}: «${observationTitle(row.observation_id) || 'воспоминание'}» — ${heroAs(row.recipient_character, 'dat')}`));
+        const sent = arr(own.modules?.ghost_whisper?.sent).map(row => p(`${partOf(row.window_idx) ? `${upper(partOf(row.window_idx))}: ` : ''}«${observationTitle(row.observation_id) || 'воспоминание'}» — ${heroAs(row.recipient_character, 'dat')}`));
         return [intro, ...asked, cards.length ? card('papers', 'Твои воспоминания', plural(cards.length, 'запись', 'записи', 'записей'), ...cards) : null,
             signs.length ? panel('Явление', p('Знак увидят все за столом. Каждый знак — один раз за дело.'), kit.row(...signs.map(row => button(row.label, () => selectAction(row, `Явление: ${row.label}`))))) : null,
             sent.length ? panel(said('Ты уже передал лично', 'Ты уже передала лично'), ...sent) : null];
@@ -2015,7 +2082,7 @@ function open(options) {
     // Before the window is left: a find kept in the pocket helps nobody, but keeping it is a move of its own.
     function keptNote(finished = false) {
         const kept = keptFinds();
-        return kept.length ? [p(`Стол пока не знает ${findsWord(kept.length)}. Показать можно и сейчас, это бесплатно.${finished ? ' После этого заверши окно ещё раз.' : ''}`),   // any command reopens it
+        return kept.length ? [p(`Стол пока не знает ${findsWord(kept.length)}. Показать можно и сейчас, это бесплатно.${finished ? ' После этого нажми «Идём дальше» ещё раз.' : ''}`),   // any command reopens it
             kit.row(kept.length === 1 ? showButton(kept[0]) : kit.button('Выбрать, что показать', () => showTab('board'), {kind: 'secondary', compact: true}))] : [];
     }
     // Shown on every tab. Who else has finished stays private: the kernel keeps it out of the public view.
@@ -2023,13 +2090,13 @@ function open(options) {
         const own = view.self, pub = view.public, clock = pub.clock || {};
         if (pub.final || view.final_summary || own.status !== 'active' || !['investigation', 'final_hearing'].includes(clock.phase)) return null;
         // The server lets a finished player act again (that action un-finishes the window), so the place says so plainly.
-        if (own.finished_window) return panel(said('Ты завершил окно', 'Ты завершила окно'),
-            p('Ждём остальных. Новое окно откроется, когда все завершат своё или выйдет время.'), ...keptNote(true),
-            tab !== 'place' ? null : actingAgain() ? p('Действия снова открыты: первое же из них вернёт тебя в окно.')
-                : put(el('div'), p('Действия закрыты до следующего окна.'),
+        if (own.finished_window) return panel(said('Ты готов идти дальше', 'Ты готова идти дальше'),
+            p(`Ждём остальных: ${nextWords()}. Если так скажут все, это случится раньше.`), ...keptNote(true),
+            tab !== 'place' ? null : actingAgain() ? p('Действия снова открыты. Первое же из них отменит твоё «Идём дальше».')
+                : put(el('div'), p('Остальные твои действия закрыты.'),
                     kit.stack(button('Ещё действовать', () => { reopened = windowKey(); render(); }))));
         const finish = choiceList().find(row => row.quote.kind === 'finish_window');
-        return finish ? card('hourglass', 'Окно', '', p(`${said('Сделал', 'Сделала')} всё, что ${said('хотел', 'хотела')}? Заверши окно: когда завершат все, следующее откроется раньше. Это не выход из игры: говорить за столом можно и дальше.`), ...keptNote(), kit.stack(actionButton(finish))) : null;
+        return finish ? card('hourglass', 'Идём дальше?', '', p(`${upper(nextWords())}. ${said('Сделал', 'Сделала')} всё, что ${said('хотел', 'хотела')}? Нажми «Идём дальше»: если так скажут все, ждать не придётся. Это не выход из игры, говорить за столом можно и потом.`), ...keptNote(), kit.stack(actionButton(finish))) : null;
     }
     // One record in the world's evidence frame (mockup screen 10): proof — found by the game, claim — words, may be false.
     // The item's picture when the pack has it, otherwise a sign on the plate.
@@ -2080,7 +2147,7 @@ function open(options) {
         return tile;
     }
     const tileGrid = entries => put(el('div', 'ncase-evi-grid'), ...entries.map(evidenceTile));
-    // Screen 10 «Улики»: the board of the case (what the table has published, signed «герой · игрок · окно») and the own
+    // Screen 10 «Улики»: the board of the case (what the table has published, signed «герой · игрок · вечер 3-го дня») and the own
     // finds that are not on the board yet, both as tiles; the accusation and a new version below.
     const boardKey = row => row.observation_id ? `obs:${row.observation_id}` : `row:${row.id}`;
     // Every record this player may read, by the key of its sheet: the board of the table and the own finds.
@@ -2094,7 +2161,7 @@ function open(options) {
         const lost = new Set(arr(view.self.personal?.lost_observations));
         // A short button in the sheet names the find for screen readers and in the confirmation; it closes the sheet first.
         const publish = (row, short, full) => {
-            const node = kit.button(`${short}${row.quote.cost ? ` · ${row.quote.cost} ОД` : ''}`, () => { closeSheet(false); return Promise.resolve(selectAction(row, full)).catch(fail); },
+            const node = kit.button(`${short}${row.quote.cost ? ` · ${costWords(row.quote.cost)}` : ''}`, () => { closeSheet(false); return Promise.resolve(selectAction(row, full)).catch(fail); },
                 {kind: 'secondary', compact: true, disabled: busy()});
             node.setAttribute('aria-label', full);
             return node;
@@ -2109,7 +2176,7 @@ function open(options) {
         const ownWhere = item => {
             const source = item.source || {};
             return source.kind === 'ghost' ? `Передано лично от ${heroAs(source.actor_character, 'gen')} — ${mystic() ? 'призрака дела' : 'выбывшего из дела'}`
-                : [source.location ? placeName(source.location) : null, source.window_idx ? `окно ${source.window_idx}` : null].filter(Boolean).join(' · ') || 'Твоя находка';
+                : [source.location ? placeName(source.location) : null, partOf(source.window_idx)].filter(Boolean).join(' · ') || 'Твоя находка';
         };
         const mine = new Map(arr(view.self.observations).map(item => [item.observation_id, item]));
         // One tile per published observation: a second publisher is a name on it, not a second copy.
@@ -2123,7 +2190,7 @@ function open(options) {
         // The newest publications first: what the table found last is what a player opens the tab for.
         const newestFirst = [...groups].map((group, i) => ({group, i, w: Number(windowOf(group[1].row)) || 0})).sort((a, b) => b.w - a.w || a.i - b.i).map(item => item.group);
         const publicEntries = newestFirst.map(([key, {row, owners}]) => {
-            const when = windowOf(row) ? `окно ${windowOf(row)}` : '';
+            const when = partOf(windowOf(row));
             if (row.kind === 'claim') return {key, item: {kind: 'claim', title: text(row.text) || 'Версия игрока'}, line: ['версия', when].filter(Boolean).join(' · '),
                 source: ['Версия: ' + (owners.join('; ') || 'игрок'), when].filter(Boolean).join(' · '), actions: []};
             const observation = row.observation || observations.get(row.observation_id);
@@ -2131,6 +2198,7 @@ function open(options) {
             return {key, item: observation || {kind: row.kind, title: 'Улика', text: row.text}, line: when,
                 // «герой · игрок» pairs: a comma inside «Дочь от первого брака, …» would blur where one ends, so «;» between them.
                 source: [owners.join('; ') || 'Опубликовано на доске', when].filter(Boolean).join(' · '),
+                said: arr(view.public.board).filter(item => boardKey(item) === key && wordsOn(item)).map(item => el('p', 'ncase-said', `${heroTitle(gameHero(item.owner_account_id))}: «${wordsOn(item)}»`))[0] || null,
                 state: own && lost.has(own.observation_id) ? 'Оригинала больше нет: от него остался пепел.' : '', actions: own ? ownActions(own) : []};
         });
         const ownEntries = arr(view.self.observations).filter(item => !onBoard(item.observation_id)).map(item => {
@@ -2140,13 +2208,13 @@ function open(options) {
         });
         return {publicEntries, ownEntries};
     }
-    const recordSheet = open => sheet(open.item.title || 'Улика', evidenceCard(open.item, [open.source, open.state].filter(Boolean).join(' · '), open.actions));
+    const recordSheet = open => sheet(open.item.title || 'Улика', evidenceCard(open.item, [open.source, open.state].filter(Boolean).join(' · '), open.actions, open.said));
     // The card of a hero: what everybody at the table may know. The sheet of the own hero sends to «Досье».
     function heroSheet(char) {
         const look = lookOf(char), seat = seatOf(char), own = char === view.self.character_id;
         if (!look && !seat) return [];
         const who = [text(look?.name), look?.age ? plural(Number(look.age), 'год', 'года', 'лет') : ''].filter(Boolean).join(', '), line = bodyText(look?.public) || text(look?.public);
-        const laid = seat ? records().publicEntries.filter(entry => arr(view.public.board).some(row => boardKey(row) === entry.key && row.owner_account_id === seat.account_id)) : [];
+        const laid = records().publicEntries.filter(entry => arr(view.public.board).some(row => boardKey(row) === entry.key && charOfAccount(row.owner_account_id) === char));
         const reachable = hosted() && talk.can_write && company().includes(char);
         return sheet(heroTitle(char), put(el('div', 'ncase-herocard'), put(el('div', 'ncase-me'), looks(portraitFrame(char, face(char, 'ncase-face lg')), assets.get(look?.art?.asset_id)?.url, heroTitle(char)),
                 put(el('div'), who ? el('strong', null, who) : null, plateFor(char), seenLine(char), removed(char) ? el('span', 'nc-muted', 'Выбыл из дела') : null)),
@@ -2193,8 +2261,8 @@ function open(options) {
         const form = formList().find(row => row.command_kind === 'testimony_ask');
         if (!questions().length && !form) return [];
         const rows = questions().slice().reverse().map(q => put(el('article', 'ncase-event'),
-            el('strong', null, `Окно ${q.window_idx} · вопрос от ${heroAs(q.asker_character, 'gen')} — ${heroAs(q.ghost_character, 'dat')}`), p(`«${q.text}»`),
-            p(q.status === 'answered' ? `Ответ: ${q.answer === 'yes' ? 'да' : 'нет'}.` : q.status === 'open' ? `Ждёт ответа до окна ${q.answer_by}.` : 'Ответа не было.')));
+            el('strong', null, `${partOf(q.window_idx) ? `${upper(partOf(q.window_idx))} · вопрос` : 'Вопрос'} от ${heroAs(q.asker_character, 'gen')} — ${heroAs(q.ghost_character, 'dat')}`), p(`«${q.text}»`),
+            p(q.status === 'answered' ? `Ответ: ${q.answer === 'yes' ? 'да' : 'нет'}.` : q.status === 'open' ? `Ждёт ответа${endOf(q.answer_by) ? `, срок — ${endOf(q.answer_by)}` : ''}.` : 'Ответа не было.')));
         let ask = [];
         if (form) {
             const ghosts = arr(form.subject_ids);
@@ -2203,7 +2271,7 @@ function open(options) {
             question.input.maxLength = 200;
             who.input.addEventListener('change', () => { askGhost = who.input.value; });
             question.input.addEventListener('input', () => { askText = question.input.value; });
-            ask = [who.node, question.node, kit.row(button(`Спросить · ${Number(form.cost) || 0} ОД`, async () => {
+            ask = [who.node, question.node, kit.row(button(`Спросить · ${costWords(form.cost)}`, async () => {
                 const result = await command('testimony_ask', {ghost: who.input.value, text: question.input.value.trim()});
                 if (result?.receipt?.accepted === true) { askText = ''; render(); }
             }))];
@@ -2212,18 +2280,21 @@ function open(options) {
     }
     function signsSeen() {
         const signs = arr(view.public.modules?.ghost_visions?.signs);
-        return signs.length ? [panel('Явления', ...signs.slice().reverse().map(sign => p(`Окно ${sign.window_idx} · ${placeName(sign.location)}: ${bodyText(sign.body)}`)))] : [];
+        return signs.length ? [panel('Явления', ...signs.slice().reverse().map(sign => p(`${[upper(partOf(sign.window_idx)), placeName(sign.location)].filter(Boolean).join(' · ')}: ${bodyText(sign.body)}`)))] : [];
     }
     // Hearings (mockup screens 12–13): who accuses whom by portrait, the attached evidence in its frame,
     // the suspect as a portrait tile, sources as rows to tick. Claims are shown but do not count, so they cannot be ticked.
     const seatOf = char => arr(view.public.players).find(row => row.character_id === char);
-    const charOfAccount = account => arr(view.public.players).find(row => row.account_id === account)?.character_id || null;
-    function plateFor(char) {
-        const seat = seatOf(char);
+    // A row of the board belongs to a player or to a hero run by the game («hero:maid», domain/night_case_heroes.py).
+    const gameHero = owner => text(owner).startsWith('hero:') ? owner.slice(5) : null;
+    const charOfAccount = account => gameHero(account) || arr(view.public.players).find(row => row.account_id === account)?.character_id || null;
+    const wordsOn = row => gameHero(row?.owner_account_id) ? text(view.hero_words?.[row.id]) : '';
+    function plateFor(char, byGame = false) {
+        const seat = byGame ? null : seatOf(char);
         if (!seat) return el('span', 'ncase-tag game', 'ведёт игра');
         return char === view.self?.character_id ? el('span', 'ncase-tag me', 'ты') : el('span', 'ncase-tag', seatName(seat));
     }
-    const heroWho = char => put(el('span', 'ncase-who'), el('span', 'nm', heroTitle(char)), nameNode(char), plateFor(char));
+    const heroWho = (char, byGame) => put(el('span', 'ncase-who'), el('span', 'nm', heroTitle(char)), nameNode(char), plateFor(char, byGame));
     const tick = () => put(el('span', 'tick'), icon('check'));
     const boardObservation = entry => entry.observation || [...arr(view.public.observations), ...arr(view.self.observations)].find(item => item.observation_id === entry.observation_id);
     const pressToggle = (node, on) => node.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -2234,7 +2305,7 @@ function open(options) {
         const attached = arr(view.public.board).filter(entry => arr(hearing.initial_citations).includes(entry.id)).map(entry => {
             const obs = boardObservation(entry);
             return evidenceCard(obs ? {...obs, kind: entry.kind} : {kind: entry.kind, title: entry.kind === 'claim' ? 'Версия игрока' : 'Улика', text: entry.text},
-                entry.kind === 'claim' ? 'утверждение' : `доказательство${windowOfBoard(entry) ? ` · окно ${windowOfBoard(entry)}` : ''}`);
+                entry.kind === 'claim' ? 'утверждение' : ['доказательство', partOf(windowOfBoard(entry))].filter(Boolean).join(' · '));
         });
         const suspectRole = lookOf(hearing.suspect)?.gender === 'f' ? 'обвиняемая' : 'обвиняемый';
         return {faces: put(el('div', 'ncase-accuse'), accuser ? side(accuser, 'обвиняет') : null, put(el('span', 'ncase-scales'), icon('scales')), side(hearing.suspect, suspectRole)), attached};
@@ -2249,7 +2320,7 @@ function open(options) {
         return arr(view.public.board).filter(item => arr(form?.board_ids).includes(item.id))
             .filter(item => !item.observation_id || !seen.has(item.observation_id) && seen.add(item.observation_id)).map(entry => {
             const obs = boardObservation(entry), claim = entry.kind === 'claim', art = assets.get(obs?.art?.asset_id);
-            const owner = entry.owner_account_id === view.self.account_id ? 'ты' : arr(view.public.players).find(row => row.account_id === entry.owner_account_id)?.name;
+            const hero = gameHero(entry.owner_account_id), owner = hero ? heroTitle(hero) : entry.owner_account_id === view.self.account_id ? 'ты' : arr(view.public.players).find(row => row.account_id === entry.owner_account_id)?.name;
             const pic = art ? Object.assign(el('img'), {src: art.url, alt: ''}) : put(el('span', 'sign'), icon(claim ? 'story' : 'lens'));
             const on = picked.has(entry.id);
             const row = put(el('button', `ncase-cite${claim ? ' claim' : ''}`), pic,
@@ -2306,7 +2377,7 @@ function open(options) {
         const lead = !form ? 'На этом слушании ты не голосуешь. Итог объявят, когда слушание закроется.'
             : mine ? 'Обвиняют тебя. Возрази и приложи улики в свою защиту: поддержать обвинение против себя нельзя.'
             : 'Поддержи обвинение или возрази. Голос тайный; итог объявят, когда слушание закроется.';
-        return [pictureHero({img: voteUrl(), pos: '50% 58%', cls: 'short', eyebrow: `Слушание · окно ${h.opened_window || pub.clock?.window_idx || '—'} · решение в окне ${h.resolve_window || '—'}`,
+        return [pictureHero({img: voteUrl(), pos: '50% 58%', cls: 'short', eyebrow: `Слушание${endOf(h.resolve_window) ? ` · решение ${endOf(h.resolve_window)}` : ''}`,
                 title: accuser ? `${heroTitle(accuser)} обвиняет ${heroAs(h.suspect, 'acc')}` : `Обвиняют ${heroAs(h.suspect, 'acc')}`, text: lead}),
             put(el('div', 'nc-col'), card(null, '', '', faces)),
             put(el('div', 'nc-col'), card('lens', 'Приложенные улики', attached.length ? String(attached.length) : '', ...(attached.length ? attached : [p('Обвинение предъявили без улик с доски.')])),
@@ -2345,13 +2416,10 @@ function open(options) {
     // Screen 9 «Гостиная у камина»: the week, then one feed of the table — what the case showed everyone (a new window,
     // a scene, a publication, a hearing) and what the players said, in time order; the reply box is the dock.
     function track() {
-        const now = Number(view.public.clock?.window_idx) || 1, node = el('div', 'ncase-track');
-        node.setAttribute('aria-label', `Окно ${now} из 14`);
-        for (let day = 1; day <= 7; day++) {
-            const cell = el('span', `day${Math.ceil(now / 2) === day ? ' now' : ''}`);
-            for (const idx of [day * 2 - 1, day * 2]) cell.append(el('i', idx < now ? 'done' : idx === now ? 'cur' : ''));
-            node.append(put(cell, el('b', null, day)));
-        }
+        const now = nowWindow(), node = el('div', 'ncase-track');
+        node.setAttribute('role', 'img'); node.setAttribute('aria-label', dayLine());
+        for (const {day, windows} of caseDays())
+            node.append(put(el('span', `day${dayOf(now) === day ? ' now' : ''}`), put(el('span', 'parts'), ...windows.map(idx => el('i', idx < now ? 'done' : idx === now ? 'cur' : ''))), el('b', null, day)));
         return node;
     }
     function sayLine(row) {
@@ -2375,9 +2443,9 @@ function open(options) {
         const source = exact && exactInside ? put(el('details', 'ncase-exact'), el('summary', null, 'Точный текст дела'), p(exact)) : null;
         return [put(el('div', 'ncase-host'), el('span', 'nc-muted', 'Рассказывает ведущий-ИИ'), ...lines), source];
     }
-    // The window that has closed is told to each player apart, and it is the first thing to read after coming back: it
+    // What has been since the last actions is told to each player apart, and it is the first thing to read after coming back: it
     // stands on «Место», not only among the records of «Досье».
-    const digestTitle = item => `Итог окна ${Number(item.payload?.window_idx) || item.window_idx - 1}`;
+    const digestTitle = item => `Что было ${whenOf(Number(item.payload?.window_idx) || item.window_idx - 1)}`;
     function recap() {
         const item = pages.self.items.find(row => row.kind === 'window_digest' && row.window_idx === view.public.clock?.window_idx);
         return item && (hostReady(item).length || hostWaits(item)) ? card('calendar', digestTitle(item), 'видишь только ты', ...told(item, '')) : null;
@@ -2385,31 +2453,31 @@ function open(options) {
     function feedEvent(item) {
         const payload = item.payload || {}, pub = view.public;
         if (item.kind === 'window') {
-            const words = payload.phase === 'final_hearing' ? 'Началось итоговое слушание' : payload.phase === 'frozen' ? 'Стол остановился: все пропустили окна'
-                : `Открылось окно ${payload.window_idx || item.window_idx} · ${TIME_WORDS[timeOf(payload.opened_at)].toLowerCase()}`;
+            const words = payload.phase === 'final_hearing' ? 'Началось итоговое слушание' : payload.phase === 'frozen' ? 'Стол остановился: никто давно не заходил'
+                : [upper(partOf(payload.window_idx || item.window_idx)), 'у всех новые действия'].filter(Boolean).join(' · ');
             return sysLine(timeOf(payload.opened_at) === 'night' || timeOf(payload.opened_at) === 'evening' ? 'moon' : 'sun', words);
         }
         if (item.kind === 'scene') {
-            const art = sceneArt(sceneOf(item.event_id)?.art, 'Событие окна');
-            return put(el('article', 'ncase-report'), art, put(el('div'), el('span', 'nc-eyebrow', `Событие · окно ${item.window_idx}`), ...told(item, eventText(item))));
+            const art = sceneArt(sceneOf(item.event_id)?.art, 'Событие дела');
+            return put(el('article', 'ncase-report'), art, put(el('div'), el('span', 'nc-eyebrow', ['Событие', partOf(item.window_idx)].filter(Boolean).join(' · ')), ...told(item, eventText(item))));
         }
         if (item.kind === 'board') {
             const entry = arr(pub.board).find(row => row.id === payload.board_id);
             if (entry) {
                 const claim = entry.kind === 'claim', obs = claim ? null : boardObservation(entry), art = assets.get(obs?.art?.asset_id);
                 const pic = art ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'ncase-pub-sign'), icon(claim ? 'story' : 'lens'));
-                const char = charOfAccount(entry.owner_account_id);
+                const char = charOfAccount(entry.owner_account_id), words = wordsOn(entry);
                 const title = claim ? text(entry.text) || 'версия' : obs?.title || 'Улика';
-                return put(opens(pic, boardKey(entry), `Открыть: ${title}`, 'ncase-pub'), put(el('span', 'words'), char ? heroWho(char) : el('span', 'ncase-who', 'Участник'),
+                return put(opens(pic, boardKey(entry), `Открыть: ${title}${words ? `. ${heroTitle(char)}: ${words}` : ''}`, 'ncase-pub'), put(el('span', 'words'), char ? heroWho(char, Boolean(gameHero(entry.owner_account_id))) : el('span', 'ncase-who', 'Участник'),
                     el('span', 'nc-muted', claim ? 'выкладывает версию' : entry.kind === 'proof' ? 'показывает улику' : 'выкладывает показание'),
-                    el('strong', null, claim ? text(entry.text) : obs?.title || 'Улика')));
+                    el('strong', null, claim ? text(entry.text) : obs?.title || 'Улика'), words ? el('span', 'ncase-said', `«${words}»`) : null));
             }
         }
         if (item.kind === 'hearing' && payload.stage === 'opened' && pub.hearing?.id === payload.hearing_id) {
             const accuser = charOfAccount(pub.hearing.accuser), suspect = payload.suspect;
             return put(el('article', 'ncase-hearing-note'), put(el('span', 'faces'), accuser ? portraitFrame(accuser, face(accuser, 'ncase-face sm')) : null, icon('scales'), portraitFrame(suspect, face(suspect, 'ncase-face sm'))),
                 put(el('div'), el('strong', null, accuser ? `${heroTitle(accuser)} обвиняет ${heroAs(suspect, 'acc')}` : `Обвиняют ${heroAs(suspect, 'acc')}`),
-                    el('span', 'nc-muted', `Идёт слушание · решение в окне ${payload.resolve_window || item.window_idx + 1}`)),
+                    el('span', 'nc-muted', `Идёт слушание · решение ${endOf(payload.resolve_window || item.window_idx + 1) || 'скоро'}`)),
                 button('К слушанию', () => showTab('hearing')));
         }
         return sysLine(EVENT_SIGN[item.kind] || 'calendar', eventText(item));
@@ -2443,7 +2511,7 @@ function open(options) {
     }
     function feed() {
         const clock = view.public.clock || {}, now = Number(clock.window_idx) || 1;
-        const week = card('calendar', 'Неделя дела', `день ${Math.ceil(now / 2)} из 7`, track());
+        const week = card('calendar', 'Дни дела', dayLine(now).toLowerCase(), track(), startOf(calendar().count) ? el('p', 'nc-muted', `Итоговое слушание ${startOf(calendar().count)} или раньше, если стол поторопится.`) : null);
         week.classList.add('ncase-week');
         const whisper = formList().some(row => row.command_kind === 'say' && row.channel === 'whisper');
         const intro = view.self.status === 'ghost' ? ghostChatLine()
@@ -2466,7 +2534,8 @@ function open(options) {
         const rows = [...pages.public.items.map((item, i) => ({item, i, at: item.at, window: item.window_idx, node: feedEvent})),
             ...pages.messages.items.map((item, i) => ({item, i: 1e6 + i, at: item.at, window: item.window_idx, node: sayLine})),
             ...(hosted() ? pages.self.items.filter(item => OWN_IN_FEED.has(item.kind)).map((item, i) => ({item, i: 2e6 + i, at: item.at, window: item.window_idx, node: ownLine})) : []),
-            ...arr(hosted() ? talk.lines : []).map((item, i) => ({item, i: 3e6 + i, at: item.at, window: item.window_idx, node: talkLine}))];
+            ...arr(hosted() ? talk.lines : []).map((item, i) => ({item, i: 3e6 + i, at: item.at, window: item.window_idx, node: talkLine})),
+            ...(callOpen() && offerButton(callRow()) ? [{item: view.self.call, i: 4e6, at: view.self.call.at, window: nowWindow(), node: callLine}] : [])];
         // At one moment the opened window goes first: its scene and finds belong under it.
         const opens = row => row.node === feedEvent && row.item.kind === 'window' ? 0 : 1;
         rows.sort((a, b) => (a.at && b.at ? a.at.localeCompare(b.at) : (a.window || 0) - (b.window || 0)) || opens(a) - opens(b) || a.i - b.i);
@@ -2608,12 +2677,13 @@ function open(options) {
         const make = (label, run) => kit.button(label, run, {kind: 'secondary', compact: true, disabled: busy()});
         if (row.character_id) return arr(talk.voices).includes(row.character_id) && talk.can_write ? make(`Спросить: ${heroTitle(row.character_id)}`, () => { turnTo(row.character_id); room_?.input?.focus?.(); }) : null;
         const go = (choice, label, about) => make(label, () => Promise.resolve(selectAction(choice, about)).catch(fail));
-        const price = choice => choice.quote.cost ? ` · ${choice.quote.cost} ОД` : '';
-        const act = choiceList().find(choice => choice.quote.kind === 'act' && choice.quote.params.action_id === row.action_id);
+        const price = choice => choice.quote.cost ? ` · ${costWords(choice.quote.cost)}` : '';
+        const act = choiceList().find(choice => row.option_id ? choice.quote.kind === 'talk' && choice.npc_character_id === row.npc && choice.quote.params.option_id === row.option_id
+            : choice.quote.kind === 'act' && choice.quote.params.action_id === row.action_id);
         if (act) return go(act, `${row.label}${price(act)}`, row.label);
         const way = arr(roomOf(row.location)?.way), first = way.length ? stepTo(way[0]) : null, cost = Number(first?.quote.cost) || 0;
         if (!first || ap <= cost * way.length) return null;   // done already, too far, or nothing would be left to do it with
-        return make(put(el('span', null, `${row.label} `), el('small', null, `идти: ${placeName(row.location)}${cost ? ` · ${cost * way.length} ОД` : ''}`)), () => walkTo(row.location).catch(fail));
+        return make(put(el('span', null, `${row.label} `), el('small', null, `идти: ${placeName(row.location)}${cost ? ` · ${costWords(cost * way.length)}` : ''}`)), () => walkTo(row.location).catch(fail));
     }
     function talkOffers(line) {
         if (!arr(line.offers).length || proposal || view.self?.status !== 'active') return null;
@@ -2759,7 +2829,7 @@ function open(options) {
             unsent = error.network || error.status >= 500 ? body : null;
             talkNote = error.network ? 'Не отправилось: нет связи. Нажми «Сказать» ещё раз — реплика не повторится.'
                 : error.code === 'rate_limited' ? 'Не так быстро: подожди немного и скажи снова.'
-                : error.code === 'window_closed' ? 'Окно закрылось. Подожди, пока откроется следующее.' : errorText(error);
+                : error.code === 'window_closed' ? 'Время вышло. Подожди минуту: сейчас придут новые действия.' : errorText(error);
             paintTop();
         } finally { speaking = false; if (room_?.send) room_.send.disabled = false; talkLater(); }
     }
@@ -2772,7 +2842,7 @@ function open(options) {
         if (!forms.some(row => row.channel === channel)) channel = forms[0].channel;
         const form = forms.find(row => row.channel === channel), left = view.self.communication?.remaining;
         const reads = channel === 'whisper' ? 'Приватно — только тем, кого ты выбрал' : channel === 'ghost' ? `Видят только ${removedWord().toLowerCase()}` : 'Гостиную видят все за столом';
-        const hint = el('p', 'nc-dock-hint', `${reads}${left == null ? '' : ` · осталось ${plural(Number(left), 'реплика', 'реплики', 'реплик')} в этом окне`}`);
+        const hint = el('p', 'nc-dock-hint', `${reads}${left == null ? '' : ` · осталось ${plural(Number(left), 'реплика', 'реплики', 'реплик')}${opensAt() ? `, новые ${opensAt()}` : ''}`}`);
         const channels = hosted() && talk.can_write ? talkTargets() : forms.length > 1 ? put(el('div', 'qw-btn-group ncase-channels'), ...forms.map(row => {
             const chip = el('button', 'qw-btn', {square: 'Всем', whisper: 'Приватно', ghost: removedWord()}[row.channel] || row.label); chip.type = 'button';
             chip.setAttribute('aria-pressed', row.channel === channel ? 'true' : 'false');
@@ -2798,17 +2868,17 @@ function open(options) {
         const payload = item.payload || {}, own = view.self;
         const player = character => heroTitle(character), as = heroAs;
         const boardRow = arr(view.public.board).find(row => row.id === payload.board_id);
-        const who = account => account === own.account_id ? 'Ты' : arr(view.public.players).find(row => row.account_id === account)?.name || 'Участник';
+        const who = account => gameHero(account) ? player(gameHero(account)) : account === own.account_id ? 'Ты' : arr(view.public.players).find(row => row.account_id === account)?.name || 'Участник';
         // The giver's own receipt carries the offer text, which the case writes to the one who receives it
         // («…протягивает тебе… Взять его?»): the giver is told in their own words that the answer is pending.
         if (item.kind === 'story_result' && payload.disposition === 'offered')
             return said('Ты предложил отдать письмо. Ответ придёт, когда его примут или откажутся.', 'Ты предложила отдать письмо. Ответ придёт, когда его примут или откажутся.');
         if (bodyText(payload.body)) return bodyText(payload.body);
         switch (item.kind) {
-        case 'window': return payload.phase === 'final_hearing' ? 'Началось итоговое слушание: каждый называет, кто скрывал хозяина.' : payload.phase === 'frozen' ? 'Стол остановился: все пропустили окна.' : `Открылось окно ${payload.window_idx || item.window_idx}.`;
+        case 'window': return payload.phase === 'final_hearing' ? 'Началось итоговое слушание: каждый называет, кто скрывал хозяина.' : payload.phase === 'frozen' ? 'Стол остановился: никто давно не заходил.' : 'У всех новые действия.';
         case 'board': return boardRow ? `${who(boardRow.owner_account_id)}: на доске ${boardRow.observation_id ? `улика «${observationTitle(boardRow.observation_id) || 'без названия'}»` : 'новая версия'}.` : 'На доске появилась запись.';
         case 'observation_granted': return `Находка: «${observationTitle(payload.observation_id) || 'запись'}».`;
-        case 'archive_requested': return `Архивный запрос отправлен. Ответ — в окне ${payload.due_window}.`;
+        case 'archive_requested': return `Архивный запрос отправлен.${startOf(payload.due_window) ? ` Ответ придёт ${startOf(payload.due_window)}.` : ''}`;
         case 'hearing': return payload.stage === 'opened' ? `Открыто слушание: обвиняют ${as(payload.suspect, 'acc')}.` : `Слушание закрыто${payload.resolution === 'cancelled' ? ' без решения' : ''}: обвиняли ${as(payload.suspect, 'acc')}.`;
         case 'status': return {ghost: `${player(payload.character_id)} теперь наблюдает за делом.`, fog: `${player(payload.character_id)} уходит в тень. Пока игрока нет, на вопросы за героя отвечает ИИ.`, removed: `${player(payload.character_id)} покидает дело.`, active: `${player(payload.character_id)} снова за столом.`}[payload.status] || 'Состав стола изменился.';
         case 'player_joined': return `За столом новый игрок: ${player(payload.character_id)}.`;
@@ -2820,8 +2890,8 @@ function open(options) {
         case 'testimony_asked': return `Вопрос от ${as(payload.asker_character, 'gen')} — ${as(payload.ghost_character, 'dat')}: «${text(payload.text)}»`;
         case 'testimony_answered': { const q = questions().find(row => row.question_event_id === payload.question_event_id); return `${q ? player(q.ghost_character) : 'Выбывший'} отвечает: ${payload.answer === 'yes' ? 'да' : 'нет'}.`; }
         case 'final': return 'Дело закрыто.';
-        case 'afk_notice': return `Окно ${payload.window_idx} прошло без тебя. ${ABSENCE_RULE}`;
-        case 'window_digest': return 'Итог окна готов.';
+        case 'afk_notice': return `Тебя не было ${whenOf(payload.window_idx)}. ${ABSENCE_RULE}`;
+        case 'window_digest': return 'Рассказ о том, что было, готов.';
         case 'story_return_closed': return payload.decision === 'accepted' ? 'Письмо передано.' : 'Письмо не передано.';
         default: return 'Событие дела.';
         }
@@ -2836,8 +2906,8 @@ function open(options) {
             const payload = item.payload || {};
             const art = assets.get(found.get(payload.observation_id || arr(payload.observation_ids)[0])?.art?.asset_id);
             const pic = art ? Object.assign(el('img', 'obj'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'sign'), icon(EVENT_SIGN[item.kind] || 'calendar'));
-            return put(el('li'), pic, put(el('div'), el('span', 'when', item.kind === 'window_digest' ? digestTitle(item) : `Окно ${item.window_idx}`),
-                // «Итог окна готов.» says nothing beside the host's own account of that window.
+            return put(el('li'), pic, put(el('div'), el('span', 'when', item.kind === 'window_digest' ? digestTitle(item) : upper(partOf(item.window_idx)) || 'До начала'),
+                // «Рассказ готов» says nothing beside the host's own account of that window.
                 ...told(item, eventText(item), {exactInside: item.kind !== 'window_digest'})));
         };
         const items = pages.self.items.slice().reverse();
@@ -2878,7 +2948,7 @@ function open(options) {
     function verdictCard(verdict) {
         if (!verdict) return null;
         const proofs = arr(verdict.key_proofs), had = proofs.filter(item => item.on_board), missed = proofs.filter(item => !item.on_board);
-        const lead = verdict.via === 'hearing' ? `Стол отстранил ${heroAs(verdict.suspect, 'acc')} на слушании окна ${verdict.window_idx}.`
+        const lead = verdict.via === 'hearing' ? `Стол отстранил ${heroAs(verdict.suspect, 'acc')} на слушании ${whenOf(verdict.window_idx)}.`
             : verdict.via === 'final' ? (verdict.suspect ? `Стол назвал ${heroAs(verdict.suspect, 'acc')}: ${plural(verdict.votes, 'голос', 'голоса', 'голосов')} из ${verdict.voters}.`
                 : verdict.ballots ? 'Стол никого не назвал: все сданные голоса — воздержались.' : 'На итоговом слушании голосов не было.')
             : 'До итогового слушания дело не дошло.';
@@ -2949,14 +3019,14 @@ function open(options) {
         const own = view.self, char = own.character_id;
         const closed = arr(view.public.removals).filter(row => row.suspect === char).at(-1);
         const hero = pictureHero({img: placeUrl(own.location, 'night') || placeUrl(own.location), pos: '50% 40%', cls: 'ncase-out', node: face(char, 'ncase-out-face'),
-            eyebrow: closed ? `Слушание закрыто · окно ${closed.window_idx}` : removedWord(),
+            eyebrow: closed ? ['Слушание закрыто', partOf(closed.window_idx)].filter(Boolean).join(' · ') : removedWord(),
             title: closed ? `Стол отстранил ${heroAs(char, 'acc')}` : removedTitle(),
             text: `${closed ? `Обвинение поддержали, но ${said('ты не виновен', 'ты не виновна')}. ` : ''}Ходить, говорить и голосовать ты больше не можешь. Дело ты видишь до развязки.`});
         const can = (on, line) => put(el('li', on ? 'on' : 'off'), icon(on ? 'check' : 'lock'), el('span', null, line));
-        const left = card('eye', 'Что тебе осталось', '', put(el('ul', 'ncase-can'), can(true, 'Одно действие за окно'), can(true, 'Читать Гостиную у камина'),
+        const left = card('eye', 'Что тебе осталось', '', put(el('ul', 'ncase-can'), can(true, 'Одно действие каждый раз, когда остальные получают новые'), can(true, 'Читать Гостиную у камина'),
             can(true, 'Смотреть доску улик'), can(true, 'Своё досье и находки'), can(true, `Переписка: ${removedWord().toLowerCase()}`), can(true, 'Развязка и итог дела'),
             can(false, 'Ходить, говорить, обвинять, голосовать')));
-        const act = put(el('div', 'nc-col'), card('share', 'Раз в окно', choiceList().some(row => ghostKinds.has(row.quote.kind)) ? '1 из 1' : '', ...removedActions()));
+        const act = put(el('div', 'nc-col'), card('share', 'Твоё действие', choiceList().some(row => ghostKinds.has(row.quote.kind)) ? '1 из 1' : '', ...removedActions()));
         const chat = card('talk', removedWord(), '', put(el('div', 'ncase-free ncase-empty'), stateObj('chair'),
             el('p', 'nc-muted', `Сюда пишут те, кого стол отстранил; за столом этого не видят.`)),
             kit.row(button('К переписке', async () => { channel = 'ghost'; showTab('feed'); await loadTab('feed'); render(); })));
@@ -2965,11 +3035,11 @@ function open(options) {
     // Screen 16 «Стол на паузе» (mockup 16): nobody came for many windows; the first «Я здесь» opens the next one.
     function frozenScreen() {
         const hero = pictureHero({img: kit.sceneUrl?.({slot: 'lobby', time: 'evening'}) || placeUrl(view.self.location), pos: '50% 55%', cls: 'tall',
-            obj: stateObj('clock', 'ncase-hero-obj'), eyebrow: 'Стол ждёт возвращения', title: 'Окна остановились',
-            text: 'Несколько окон подряд никто не заходил. Всё сохранено: места, находки, записки. Следующее окно откроется, когда кто-нибудь вернётся.'});
+            obj: stateObj('clock', 'ncase-hero-obj'), eyebrow: 'Стол ждёт возвращения', title: 'Дело остановилось',
+            text: 'Несколько дней никто не заходил. Всё сохранено: места, находки, записки. Дело пойдёт дальше, когда кто-нибудь вернётся.'});
         const next = card('calendar', 'Что будет дальше', '', put(el('div', 'ncase-free'), stateObj('bell'), el('p', 'nc-muted', 'Стол не потерял ничего. Чтобы продолжить, хватит одного человека.')),
-            put(el('ol', 'ncase-next'), el('li', null, 'Первый, кто нажмёт «Я здесь», откроет следующее окно. Действия за это не тратятся.'),
-                el('li', null, 'Остальные успеют вернуться в этом же окне. Кто не вернётся, того персонажа со временем поведёт игра.')));
+            put(el('ol', 'ncase-next'), el('li', null, 'Первый, кто нажмёт «Я здесь», запустит дело дальше: у всех появятся новые действия.'),
+                el('li', null, 'Остальные успеют вернуться следом. Кто не вернётся, того персонажа со временем поведёт игра.')));
         const seats = arr(view.public.players);
         const table = card('people', 'За столом', plural(seats.length, 'место', 'места', 'мест'), put(el('ul', 'ncase-people'), ...seats.map(seat => {
             const row = person({character_id: seat.character_id, name: seat.name, controller: 'player'});
@@ -2979,8 +3049,8 @@ function open(options) {
     }
     function frozenDock() {
         const seen = choiceList().find(row => row.quote.kind === 'seen');
-        return seen ? kit.dock({hint: 'Первый вернувшийся открывает следующее окно', buttons: [button('Я здесь', () => selectAction(seen, 'Я здесь'), 'primary')]})
-            : kit.dock({hint: 'Ты здесь · ждём, когда откроется окно', buttons: []});
+        return seen ? kit.dock({hint: 'Первый вернувшийся запускает дело дальше', buttons: [button('Я здесь', () => selectAction(seen, 'Я здесь'), 'primary')]})
+            : kit.dock({hint: 'Ты здесь · сейчас придут новые действия', buttons: []});
     }
     // Screen 21 «Архив» (mockup 21): copies from the archive fund; paid now, the answer comes in the next window.
     function archiveRequests() { return arr(view.self.modules?.archive_requests?.requests); }
@@ -2988,27 +3058,27 @@ function open(options) {
         if (!rows.length && !archiveRequests().length) return null;
         const waiting = archiveRequests().filter(item => item.status === 'pending').length;
         return card('papers', 'Архив', waiting ? `в пути: ${waiting}` : '', put(el('div', 'ncase-free'), stateObj('drawer'),
-            el('p', 'nc-muted', rows.length ? 'Копии из архивного фонда усадьбы. Ответ приходит в следующем окне.' : 'Твои запросы и ответы архива.')),
+            el('p', 'nc-muted', rows.length ? 'Копии из архивного фонда усадьбы. Ответ приходит вместе с новыми действиями.' : 'Твои запросы и ответы архива.')),
             kit.row(button('Открыть архив', () => showTab('archive'))));
     }
     function archiveScreen() {
         const own = view.self, rows = choiceList().filter(row => row.quote.kind === 'archive_request'), requests = archiveRequests();
         const hero = pictureHero({img: placeUrl(own.location), pos: '50% 40%', cls: 'short', obj: stateObj('drawer', 'ncase-hero-obj'),
-            eyebrow: 'Архивный фонд', title: 'Запросить копию', text: 'Ответ придёт в следующем окне — сюда и в досье.'});
+            eyebrow: 'Архивный фонд', title: 'Запросить копию', text: `Ответ придёт ${opensAt() || 'вместе с новыми действиями'} — сюда и в досье.`});
         const ask = rows.length ? card('papers', 'Запросить в архиве', costLine(rows), put(el('div', 'ncase-acts one'), ...rows.map(row => actTile(row, row.label, {sign: 'papers'}))),
             el('p', 'nc-muted', 'Каждую копию можно запросить один раз за дело.'))
             : card('papers', 'Запросить в архиве', '', p(own.status === 'active' ? 'Здесь запросить нечего: копии запрашивают в месте, где хранится архив, или все они уже запрошены.' : 'Запросы в архив тебе сейчас недоступны.'));
         const list = requests.length ? card('hourglass', 'Запросы', String(requests.length), put(el('ul', 'ncase-chron'), ...requests.slice().reverse().map(item => {
             const pic = itemUrl(arr(item.observation_ids)[0]) || kit.art?.('state_drawer');
             return put(el('li'), pic ? Object.assign(el('img', 'obj'), {src: pic, alt: ''}) : null, put(el('div'),
-                el('span', 'when', item.status === 'pending' ? `В пути · ответ в окне ${item.due_window || Number(item.requested_window) + 1 || '—'}` : `Получено · окно ${item.answered_window || '—'}`),
+                el('span', 'when', item.status === 'pending' ? ['В пути', startOf(item.due_window || Number(item.requested_window) + 1)].filter(Boolean).join(' · ответ ') : ['Получено', partOf(item.answered_window)].filter(Boolean).join(' · ')),
                 p(item.label || 'Архивный запрос')));
         }))) : null;
         const answered = requests.filter(item => item.status !== 'pending').at(-1);
-        const answer = answered ? card('envelope', 'Ответ архива', answered.answered_window ? `окно ${answered.answered_window}` : '',
+        const answer = answered ? card('envelope', 'Ответ архива', partOf(answered.answered_window),
             bodyText(answered.body) ? el('p', 'nc-lead', bodyText(answered.body)) : null,
             ...arr(answered.observation_ids).map(oid => observationOf(oid)).filter(Boolean).map(obs => evidenceCard(obs,
-                `архив${answered.answered_window ? ` · окно ${answered.answered_window}` : ''} · видишь только ты`,
+                ['архив', partOf(answered.answered_window), 'видишь только ты'].filter(Boolean).join(' · '),
                 choiceList().filter(row => row.quote.kind === 'pin' && row.quote.params.observation_id === obs.observation_id)
                     .map(row => kit.button('Показать столу', () => Promise.resolve(selectAction(row, `Показать столу: ${obs.title || 'копия'}`)).catch(fail), {compact: true, disabled: busy()}))))) : null;
         return [hero, put(el('div', 'nc-col'), ask, list), answer ? put(el('div', 'nc-col'), answer) : null].filter(Boolean);
@@ -3081,11 +3151,12 @@ function open(options) {
         return node;
     }
     function rules() {
-        return [firstSteps(), ...(premiseTold() ? premiseCards() : []), panel('Как идёт дело', p('Четырнадцать окон на семь дней. Окна открывает сервер; заходи в удобное время. Осмотры и расспросы тратят действия, ходить можно бесплатно.'),
+        const zone = view.public.clock?.timezone || 'UTC';
+        return [firstSteps(), ...(premiseTold() ? premiseCards() : []), panel('Как идёт дело', p(`Дело идёт ${plural(caseDays().at(-1)?.day || paceDays(calendar().slots), 'день', 'дня', 'дней')}. Новые действия приходят каждый день ${slotWords(calendar().slots)}${zoneOffset(zone) === zoneOffset(undefined) ? '' : ` по поясу ${zone}`}, по три за раз. Их тратят осмотры и расспросы; неистраченные пропадают. Ходить, говорить и показывать находки можно бесплатно.`),
             p(ABSENCE_RULE),
-            p('Личные находки известны только тебе. Показывай доказательства столу, сравнивай документы и проверяй показания. Архивные запросы приходят в следующее окно.'),
-            p('Обвинение обсуждается на слушании. Найти хозяина — ещё не значит доказать, кто его вывел и скрывал. Личная цель указана в твоём досье и засчитывается сервером.'),
-            p(`Кого стол отстранил по ошибке, тот остаётся в игре: раз в окно выкладывает воспоминание на доску, передаёт его одному игроку лично или отвечает «да» или «нет» на вопрос. Вопрос выбывшему стоит 1 ОД; его ответ — слова, а не доказательство.`))];
+            p('Личные находки известны только тебе. Показывай доказательства столу, сравнивай документы и проверяй показания. Ответ архива приходит вместе с новыми действиями.'),
+            p(`Обвинить можно ${calendar().past?.[calendar().accuse_from] ? 'уже сейчас' : startOf(calendar().accuse_from) || 'не сразу'}, одно обвинение на всю игру. Оно обсуждается на слушании. Найти хозяина — ещё не значит доказать, кто его вывел и скрывал. Личная цель указана в твоём досье и засчитывается сервером.`),
+            p(`Кого стол отстранил по ошибке, тот остаётся в игре: каждый раз, когда приходят новые действия, он может одно из трёх — выложить воспоминание на доску, передать его одному игроку лично или ответить «да» или «нет» на вопрос. Вопрос выбывшему стоит 1 действие; его ответ — слова, а не доказательство.`))];
     }
     function render() {
         if (!live()) return;
@@ -3112,8 +3183,8 @@ function open(options) {
         const own = view.self, pub = view.public, clock = pub.clock || {};
         if (own.status === 'active' && (clock.window_idx || 1) <= (own.joined_window || 1) && !pub.final && !view.final_summary && !selectedOriginal && !roleSeen()) return revealRole(clock);
         const frozen = clock.phase === 'frozen' && !pub.final && !view.final_summary;
-        const stateNotice = frozen ? (tab === 'place' ? null : panel('Стол ждёт возвращения', p('Окна остановились. Отметь возвращение на вкладке «Место», чтобы продолжить.'),
-            kit.row(button('К столу', () => showTab('place'))))) : own.status === 'departed' ? panel('Участие завершено', p('Тебе доступна собственная разрешённая история до выхода и итог дела.')) : own.status === 'ghost' && tab !== 'place' ? panel(removedTitle(), p('Твоё действие окна — во вкладке «Место».')) : null;
+        const stateNotice = frozen ? (tab === 'place' ? null : panel('Стол ждёт возвращения', p('Дело остановилось. Отметь возвращение на вкладке «Место», чтобы продолжить.'),
+            kit.row(button('К столу', () => showTab('place'))))) : own.status === 'departed' ? panel('Участие завершено', p('Тебе доступна собственная разрешённая история до выхода и итог дела.')) : own.status === 'ghost' && tab !== 'place' ? panel(removedTitle(), p('Твоё действие — во вкладке «Место».')) : null;
         const final = own.postmortem;
         const over = pub.final || view.final_summary;
         const finale = !over ? null : tab === 'place' ? finaleScreen(final)
@@ -3148,10 +3219,10 @@ function open(options) {
         }
         const onFeed = tab === 'feed' ? sheetKey || '' : '', record = /^(obs|row):/.test(onFeed) ? records().publicEntries.find(entry => entry.key === onFeed) : null;
         if (/^(obs|row):/.test(onFeed) && !record) closeSheet(false);   // it has left the board
-        const showing = record ? recordSheet(record) : onFeed.startsWith('hero:') ? heroSheet(onFeed.slice(5)) : tab !== 'feed' || !hosted() ? [] : sheetKey === 'talk:show' ? showSheet() : sheetKey === 'talk:who' ? whoSheet() : sheetKey === 'task' ? taskSheet() : [];
+        const showing = record ? recordSheet(record) : onFeed.startsWith('hero:') ? heroSheet(onFeed.slice(5)) : tab !== 'feed' || !hosted() ? [] : sheetKey === 'talk:show' ? showSheet() : sheetKey === 'talk:who' ? whoSheet() : sheetKey === 'task' ? taskSheet() : sheetKey === 'call' ? callSheet() : [];
         frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'chats', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar(), ...showing].filter(Boolean),
             over ? caseTitle || 'Дело закрыто' : arr(pub.locations).find(item => item.id === own.location)?.name || 'Усадьба',
-            over ? `Дело закрыто · окно ${clock.window_idx || '—'} из 14` : `Окно ${clock.window_idx || '—'} из 14 · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,
+            over ? `Дело закрыто · день ${dayOf(clock.window_idx)}` : `${dayLine()} · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,
             lostDock() || confirmDock() || (over ? (tab === 'place' ? finaleDock() : null) : talking() ? talkDock() : tab === 'hearing' ? hearingDock()
                 : frozen && tab === 'place' ? frozenDock() : tab === 'feed' ? composeDock() : tab === 'place' ? letterDock() : null), tab === 'feed' ? 'ncase-chatmain' : '');
         // The page was redrawn under a player who is writing: the caret returns to the same letter.

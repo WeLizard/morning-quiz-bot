@@ -269,6 +269,59 @@ class NightAIDispatchAttempt(Base):
     )
 
 
+class NightAIOffer(Base):
+    """An AI host on sale: what the players see of an operator's profile and what one party costs."""
+    __tablename__ = 'night_ai_offers'
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    profile_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey('night_ai_profiles.id', ondelete='RESTRICT'))
+    title: Mapped[str] = mapped_column(String(60))
+    about: Mapped[str] = mapped_column(String(200))
+    sample: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))   # {asked, answer}: a real answer of the model
+    stars: Mapped[int] = mapped_column(Integer)
+    max_requests: Mapped[int] = mapped_column(Integer)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default='false')
+    created_by_subject: Mapped[str] = mapped_column(String(96))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint('stars BETWEEN 1 AND 10000 AND max_requests BETWEEN 50 AND 1200', name='ck_nai_offer_price'),
+        CheckConstraint("length(title) BETWEEN 1 AND 60", name='ck_nai_offer_title'),
+        CheckConstraint("sample IS NULL OR (jsonb_typeof(sample)='object' AND octet_length(sample::text)<=4096)", name='ck_nai_offer_sample'),
+    )
+
+
+class NightAIPurchase(Base):
+    """One invoice for one party, and what became of the money (application/night_case_purchase.py).
+
+    invoice -> paid -> active -> done; a paid one that could not serve goes refund_due -> refunded."""
+    __tablename__ = 'night_ai_purchases'
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    game_id: Mapped[str] = mapped_column(String(64), game_fk())
+    account_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey('accounts.id', ondelete='RESTRICT'))
+    offer_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey('night_ai_offers.id', ondelete='RESTRICT'))
+    profile_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey('night_ai_profiles.id', ondelete='RESTRICT'))
+    title: Mapped[str] = mapped_column(String(60))
+    stars: Mapped[int] = mapped_column(Integer)
+    max_requests: Mapped[int] = mapped_column(Integer)
+    method: Mapped[str] = mapped_column(String(8), default='stars', server_default='stars')
+    status: Mapped[str] = mapped_column(String(12))
+    payer_id: Mapped[int | None] = mapped_column(BigInteger)   # the Telegram user who paid: the refund goes there
+    charge_id: Mapped[str | None] = mapped_column(String(256))
+    binding_id: Mapped[UUID | None] = mapped_column(Uuid)
+    reason: Mapped[str | None] = mapped_column(String(32))   # why the money goes back
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint("method='stars' AND status IN ('invoice','cancelled','paid','active','done','refund_due','refunded')", name='ck_nai_purchase_status'),
+        CheckConstraint("(status IN ('invoice','cancelled')) = (charge_id IS NULL) AND (charge_id IS NULL) = (payer_id IS NULL) AND (charge_id IS NULL) = (paid_at IS NULL)", name='ck_nai_purchase_paid'),
+        CheckConstraint("(status IN ('refund_due','refunded')) = (reason IS NOT NULL) AND (status IN ('cancelled','done','refunded')) = (closed_at IS NOT NULL)", name='ck_nai_purchase_closed'),
+        Index('uq_nai_purchase_charge', 'charge_id', unique=True, postgresql_where=text('charge_id IS NOT NULL')),
+        Index('uq_nai_purchase_live', 'game_id', unique=True, postgresql_where=text("status IN ('paid','active')")),
+        Index('ix_nai_purchase_status', 'status', 'created_at'),
+    )
+
+
 # Retained 0049 set; migration tests use this to verify that nine historical tables
 # survive independently of the additive dispatch migration.
 AI_MODELS = (NightAICredential, NightAIProfile, NightAIProfileRevision, NightAIBinding,

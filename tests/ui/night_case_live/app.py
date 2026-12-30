@@ -5,6 +5,7 @@
 Open it as http://localhost:4287 (not 127.0.0.1): guest cookies are shared by all ports of a host, and another
 stand's guest cookie on 127.0.0.1 breaks the entry.
 """
+import asyncio
 import json
 import os
 import sys
@@ -46,6 +47,41 @@ def stand_jump(to: str = Body(embed=True)):
     return {'now': stand.vnow().isoformat()}
 
 
+class StandStars:
+    """Telegram for the stand: a link that leads nowhere. What the bot writes after a payment is written by /stand/pay."""
+    asked = None
+
+    async def link(self, **asked):
+        self.asked = asked
+        return 'https://t.me/$stand-' + asked['payload'][:8]
+
+
+# Every model of the operator's list (config/night_ai_manifest.json) that sells through one key: the screen as the players will see it.
+SHOP = (('GPT-6 Luna', 100, 'Отвечает быстро и коротко.', 'Чайник остыл час назад, а на подносе всё ещё три чашки. Кто-то пил здесь после полуночи. Заглянете в буфетную?'),
+        ('DeepSeek V4.1 Flash', 100, 'Хорошо держит нить разговора.', 'Чай подадут. Только сначала скажите: вы слышали, как ночью скрипнула дверь библиотеки?'),
+        ('GLM-5.3 Flash', 100, '', None), ('Qwen4 35B', 100, '', None),
+        ('GigaChat 4', 200, 'Российская нейросеть. Пишет спокойно и подробно.', None), ('Gemini 3.1 Flash Lite', 200, '', None),
+        ('Claude Haiku 4.5', 600, 'Самая живая речь в этом списке.', 'Чай — это мысль. Только сахарница почему-то полна сухого песка, а горничная отводит глаза.'))
+
+
+async def open_shop(database, wiring):
+    """What the owner does on the admin screen to sell AI hosts: prices on the profile of the stub, and no free host for everybody."""
+    from uuid import uuid4
+    from sqlalchemy import select
+    from application.night_case_ai import AdminPrincipal
+    from application.night_case_purchase import NightCasePurchases
+    from storage.night_ai_models import NightAIOffer, NightAIProfile
+    operator = AdminPrincipal('live-stand')
+    async with database.transaction() as session:
+        control = wiring.control(session)
+        profile = await session.scalar(select(NightAIProfile.id).where(NightAIProfile.scope == 'admin'))
+        if not await session.scalar(select(NightAIOffer.id).limit(1)):
+            for title, stars, about, answer in SHOP:
+                await NightCasePurchases(control).save_offer(operator=operator, offer_id=None, profile_id=profile, title=title, about=about, stars=stars,
+                    max_requests=1200, enabled=True, sample=answer and {'asked': 'Скучно что-то. Может, чаю?', 'answer': answer})
+        await control.set_default_profile(operator=operator, profile_id=None, client_request_id=uuid4().hex)
+
+
 async def telegram_player(app):
     """A player signed in through Telegram, without Telegram: the same synthetic one as in web/dev_mini_app.py."""
     from hashlib import sha256
@@ -65,6 +101,16 @@ def create():
     settings = NightCaseSettings.from_env(os.environ)
     database = Database(DatabaseSettings.from_env())
     wiring = stand.narrator_wiring()
+    if wiring is not None:
+        # The screens see an open cloud, so a player can bring a key; every gateway stays closed and nothing leaves this machine.
+        from web.night_case_ai_wiring import NightAIWiring
+        honest = NightAIWiring.views
+
+        def views(self, session, service):
+            view = honest(self, session, service)
+            view.external_enabled = True
+            return view
+        NightAIWiring.views = views
     app = create_app(database=database, night_ai_wiring=wiring, settings=MiniAppSettings('123456:LOCAL_TEST_ONLY_012345678901234567890', ORIGIN, offline=True),
                      dev_guest_access=True, night_case_settings=settings, clock=stand.vtime)
     # The robot may run on another machine than the stand: it asks for the jump over HTTP and gets its answer once the worker has served it.
@@ -73,6 +119,31 @@ def create():
     @app.post('/stand/telegram')
     async def as_telegram_player():
         return await telegram_player(app)
+
+    app.state.telegram_stars = StandStars()
+
+    shop_lock = asyncio.Lock()
+
+    @app.post('/stand/shop')
+    async def shop():
+        async with shop_lock:   # two robots may open it at once
+            await open_shop(database, wiring)
+        return {}
+
+    @app.post('/stand/pay')
+    async def pay():
+        """The last invoice is paid: exactly what the bot does (handlers/night_purchase_handlers.py)."""
+        from uuid import UUID, uuid4
+        from application.night_case_purchase import check_payment, record_payment
+        asked = app.state.telegram_stars.asked
+        purchase, now = UUID(asked['payload']), stand.vnow()
+        async with database.transaction() as session:
+            refused = await check_payment(session, purchase_id=purchase, stars=asked['stars'], now=now)
+        if refused:
+            return {'refused': refused}
+        async with database.transaction() as session:
+            row = await record_payment(session, purchase_id=purchase, payer_id=700100200, stars=asked['stars'], charge_id=uuid4().hex, now=now)
+            return {'status': row.status}
 
     original = app.router.lifespan_context
 

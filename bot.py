@@ -561,6 +561,9 @@ async def main() -> None:
             night_survey = NightSurveyHandlers(data_manager.postgres_storage.database)
             application_instance.add_handlers(night_survey.get_handlers())
             application_instance.add_handler(night_survey.get_listener(), group=LISTENER_GROUP)
+            from handlers.night_purchase_handlers import NightPurchaseHandlers
+            night_purchase = NightPurchaseHandlers(data_manager.postgres_storage.database)
+            application_instance.add_handlers(night_purchase.get_handlers())
         from handlers.farm_widget_handlers import FarmWidgetHandlers, farm_enabled
         farm_card = bool(data_manager.postgres_storage and farm_enabled())
         if farm_card:
@@ -652,6 +655,7 @@ async def main() -> None:
             await quiz_manager.restore_all_active_quizzes()
             if mafia_handlers:
                 mafia_handlers.install_notification_delivery(application_instance.job_queue)
+                night_purchase.install(application_instance.job_queue)
         
         # Запускаем планировщики после инициализации
         if data_manager.postgres_storage:

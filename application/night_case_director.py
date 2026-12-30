@@ -23,6 +23,7 @@ from domain.night_case_projection import MenuChoice
 from domain.night_case_state import PlayerActor, event_scope
 from domain.night_case_text import Renderer, premise
 from storage.models import NightEvent, NightRenderJob
+from storage.night_ai_control import narrator_owner
 from storage.night_ai_models import (
     NightAIBinding, NightAIGameControl, NightAIJobBinding, NightAIProfile,
     NightAIProfileRevision,
@@ -336,7 +337,7 @@ async def assigned_binding(session, game_id, audience, now):
     if (binding is None or binding.game_id!=game_id or binding.epoch!=epoch or binding.status!='active'
             or binding.health!='ok' or binding.valid_until<=now):
         return epoch,None,'binding_unavailable'
-    if not audience_permitted(binding.mode,str(control.starter_account_id),audience):
+    if not audience_permitted(binding.mode,str(narrator_owner(control,binding)),audience):
         return epoch,None,'byok_audience_denied'
     profile=await get(NightAIProfile,NightAIProfile.id==binding.profile_id)
     revision=await get(NightAIProfileRevision,NightAIProfileRevision.profile_id==binding.profile_id,

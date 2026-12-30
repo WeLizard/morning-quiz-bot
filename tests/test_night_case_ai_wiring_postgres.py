@@ -135,7 +135,8 @@ class AIWiringPostgresTests(unittest.IsolatedAsyncioTestCase):
             json={'expected_epoch': starter['epoch'], 'client_request_id': uuid4().hex})
         self.assertEqual(off.status_code, 200, off.text)
         self.assertEqual((await self.game.get(path, headers=self.as_player(1))).json(),
-                         {'status': 'authored', 'model_label': None})
+                         {'status': 'authored', 'model_label': None, 'epoch': starter['epoch'] + 1, 'own_key': False, 'can_bring_key': True},
+                         'with no host anybody at the table may bring a key')
         async with self.db.sessions() as session:
             self.assertEqual((await session.scalars(select(NightAIRequest.status))).all(), ['approved'])
 

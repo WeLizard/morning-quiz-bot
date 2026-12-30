@@ -32,14 +32,19 @@ def _night_workers(database, night_settings, logger):
     factory = NightCaseServiceFactory(night_settings, director_template_hash=director, talk=wiring is not None and wiring.talk_enabled)
     worker = NightCaseDeadlineWorker(database, night_settings, service_factory=factory)
     household = NightHousehold(database, factory)
-    if director is None:
+    if wiring is None:
         return worker, None, (household,)
+    # Purchases are settled while the narration is off too: the money of a silent host has to come back.
+    from application.night_case_purchase import NightPurchaseKeeper
+    keeper = NightPurchaseKeeper(database, lambda session: wiring.control(session, original_starter_resolver=factory(session).prove_original_starter))
+    if director is None:
+        return worker, None, (household, keeper)
     from application.night_case_ai_narration import NightAINarrationWorker
     logger.info('Night AI narration worker enabled')
     from application.night_case_talk import NightTableCaller
     from application.night_group_talk import NightGroupTalk
     return (worker, NightAINarrationWorker(database, wiring.dispatcher(database, factory), clock=wiring.clock, talk=wiring.talk_enabled),
-            (household, *((NightGroupTalk(database, factory, clock=wiring.clock), NightTableCaller(database, factory)) if wiring.talk_enabled else ())))
+            (household, keeper, *((NightGroupTalk(database, factory, clock=wiring.clock), NightTableCaller(database, factory)) if wiring.talk_enabled else ())))
 
 
 async def main() -> None:

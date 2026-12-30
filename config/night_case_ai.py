@@ -27,6 +27,7 @@ class Preset:
     optional_fields: tuple[str, ...] = ()
     required_fields: tuple[str, ...] = ()
     api_version: str | None = None
+    title: str | None = None   # the name a player knows it by; None shows the id
 
 
 _PRESETS = {
@@ -34,14 +35,16 @@ _PRESETS = {
     'anthropic': Preset('https://api.anthropic.com', ('anthropic_messages',), ('bearer', 'anthropic_api_key'), required_fields=('workspace_id',), api_version='2026-10-21'),
     'gemini': Preset('https://generativelanguage.googleapis.com/v1beta/openai', ('openai_chat',)),
     'openrouter': Preset('https://openrouter.ai/api/v1', ('openai_chat',)),
-    'deepseek': Preset('https://api.deepseek.com', ('openai_chat',)),
+    'deepseek': Preset('https://api.deepseek.com', ('openai_chat',), title='DeepSeek'),
+    # One rouble account for the models of many makers: Qwen, GigaChat, GLM, GPT, Gemini, Claude, DeepSeek.
+    'cloudru': Preset('https://foundation-models.api.cloud.ru/v1', ('openai_chat',), title='Cloud.ru'),
     'xai': Preset('https://api.x.ai/v1', ('openai_responses',)),
     'mistral': Preset('https://api.mistral.ai/v1', ('openai_chat',)),
     'groq': Preset('https://api.groq.com/openai/v1', ('openai_chat',)),
     'together': Preset('https://api.together.ai/v1', ('openai_chat',)),
     'fireworks': Preset('https://api.fireworks.ai/inference/v1', ('openai_chat',)),
     'huggingface': Preset('https://router.huggingface.co/v1', ('openai_chat',)),
-    'yandex': Preset('https://ai.api.cloud.yandex.net/v1', ('openai_chat',), required_fields=('folder_id',)),
+    'yandex': Preset('https://ai.api.cloud.yandex.net/v1', ('openai_chat',), required_fields=('folder_id',), title='Yandex AI Studio'),
     'gigachat': Preset('https://api.giga.chat/v1', ('gigachat_chat',), ('gigachat_oauth_basic',), required_fields=('scope',)),
     **{name: Preset(None, ('openai_chat',), ('none', 'bearer')) for name in
        ('ollama', 'lmstudio', 'vllm', 'llama_cpp', 'generic_openai')},
@@ -189,7 +192,7 @@ class ProfileRegistry:
         return cls(policies, models, manual_presets)
 
     def byok_catalog(self):
-        return [{'id': name, 'preset_version': 1,
+        return [{'id': name, 'title': PRESETS[name].title or name, 'preset_version': 1,
                  'required_fields': list(PRESETS[name].required_fields),
                  'optional_fields': list(PRESETS[name].optional_fields),
                  'routing_required': name in ROUTED_PRESETS} for name in CLOUD_PRESETS]

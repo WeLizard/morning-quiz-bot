@@ -23,7 +23,7 @@ from config.night_case_ai import ProfileRevision, build_profile
 from storage.admin_actions import operation_fence
 from storage.models import Account, Game, GamePlayer, Room, RoomMembership, NightRenderJob
 from storage.night_ai import CredentialContext, Fingerprint, SealedSecret, VaultUnavailable, canonical, subject
-from storage.night_ai_control import LockedAIControl, NightAIControlRepository
+from storage.night_ai_control import LockedAIControl, NightAIControlRepository, narrator_owner, narrator_working
 from storage.night_ai_dispatch import NightAIDispatchRepository, ACTIVE
 from storage.night_ai_models import (
     NightAIBinding, NightAICredential, NightAIGameControl, NightAIProfile,
@@ -239,7 +239,11 @@ class NightAIControlService:
             raise NightAIControlError('not_found', 404)
         return locked
 
-    async def _running_starter(self, locked, account_id, expected_epoch):
+    async def _running_starter(self, locked, account_id, expected_epoch, *, key='none'):
+        """The control row of a running party for the one who began it.
+
+        ``key`` opens it to the other players for their own key: 'free' — they may bring one while nobody else's AI
+        host works, 'own' — they may take back only the key they brought."""
         control = locked.control
         if control is None and expected_epoch==0:
             if self.original_starter_resolver is None or locked.sealed.lifecycle!='running':
@@ -248,13 +252,21 @@ class NightAIControlService:
                 starter=await self.original_starter_resolver(locked)
             except ValueError:
                 raise NightAIControlError('starter_unproven') from None
-            if starter!=account_id: raise NightAIControlError('not_found',404)
+            if starter!=account_id and key!='free': raise NightAIControlError('not_found',404)
             control=NightAIGameControl(game_id=locked.game.id,starter_account_id=starter,
                 epoch=0,current_binding_id=None,updated_at=self._now())
             self.session.add(control)
             await self.session.flush()
-        if control is None or control.starter_account_id != account_id:
+        if control is None:
             raise NightAIControlError('not_found', 404)
+        if control.starter_account_id != account_id:
+            current = await self.repo.binding(control.current_binding_id, lock=False) if control.current_binding_id else None
+            mine = (current is not None and current.status == 'active' and current.mode == 'byok'
+                    and narrator_owner(control, current) == account_id)
+            if key == 'none' or key == 'own' and not mine:
+                raise NightAIControlError('not_found', 404)
+            if not mine and narrator_working(current, self._now()):
+                raise NightAIControlError('narrator_taken')
         if control.epoch != _epoch(expected_epoch):
             raise NightAIControlError('stale_epoch')
         if locked.sealed.lifecycle != 'running' or locked.game.status != 'running':
@@ -422,7 +434,7 @@ class NightAIControlService:
             raise NightAIControlError('config_unavailable', 503)
         if mode == 'byok' and (profile.scope != 'game' or profile.game_id != control.game_id or credential is None
                 or credential.scope != 'game' or credential.game_id != control.game_id
-                or credential.owner_subject != 'account:' + str(control.starter_account_id)):
+                or credential.owner_subject != granted_by):
             raise NightAIControlError('not_found', 404)
         if mode == 'admin' and profile.scope != 'admin':
             raise NightAIControlError('not_found', 404)
@@ -467,7 +479,7 @@ class NightAIControlService:
         if replay:
             return replay
         locked = await self._locked(game_id)
-        control = await self._running_starter(locked, account_id, expected_epoch)
+        control = await self._running_starter(locked, account_id, expected_epoch, key='own')
         now = self._now()
         await self._switch(control, now)
         return await self._finish(operation, {'epoch': control.epoch, 'status': 'authored'}, now)
@@ -625,7 +637,7 @@ class NightAIControlService:
             if control.epoch != expected_epoch:
                 raise NightAIControlError('stale_epoch')
         else:
-            control = await self._running_starter(locked, account_id, expected_epoch)
+            control = await self._running_starter(locked, account_id, expected_epoch, key='free')
         if type(settings) is not dict or type(settings.get('preset')) is not str:
             raise NightAIControlError('invalid_config', 422)
         credential = await self._new_credential(scope='game', owner='account:' + str(account_id), game_id=game_id,
@@ -759,7 +771,7 @@ class NightAIControlService:
                 or locked.game.started_at != now or not isinstance(now, datetime)
                 or now.tzinfo is None or now.utcoffset() != timedelta(0)):
             raise NightAIControlError('start_context_invalid', 503)
-        if mode not in {'admin', 'authored', 'byok'} or (mode == 'byok') != (staged_credential_id is not None):
+        if mode not in {'admin', 'authored', 'byok', 'bought'} or (mode == 'byok') != (staged_credential_id is not None):
             raise NightAIControlError('invalid_config', 422)
         await self._account(account_id)
         await self._lobby_owner(locked, account_id)
@@ -774,9 +786,13 @@ class NightAIControlService:
             await self._rate_request(control.game_id, now)
         control.starter_account_id = account_id
         await self._switch(control, now)
+        from application.night_case_purchase import NightCasePurchases   # it stands on this service
+        bought = await NightCasePurchases(self).at_start(control, mode, now)
+        if bought is not None:
+            return {'epoch': control.epoch, 'binding_id': str(bought.id), 'status': 'ai', 'expires_at': bought.valid_until.isoformat()}
         if mode == 'admin':
             return await self._new_request(control, account_id, now)
-        if mode == 'authored':
+        if mode in {'authored', 'bought'}:   # a paid host that could not be granted: the stars go back
             return {'epoch': control.epoch, 'status': 'authored'}
         _uuid(staged_credential_id)
         # Profile lock precedes credential lock. Staged expiry is immutable;
@@ -832,7 +848,7 @@ class NightAIControlService:
         closed = 0
         for candidate in bindings:
             binding = await self.repo.binding(candidate.id)
-            reason = self._cleanup_reason(locked, binding, starter_usable, now)
+            reason = self._cleanup_reason(locked, binding, await self._owner_usable(locked.control, binding), now)
             if reason:
                 await self._close_binding(binding, 'expired' if reason == 'expired' else 'closed', now)
                 closed += 1
@@ -842,13 +858,14 @@ class NightAIControlService:
         for candidate in credentials:
             # No profile changes here. Canonical lifecycle/expiry decides erase.
             credential = await self.repo.credential(candidate.id)
-            unusable_owner = False
-            if credential.status == 'staged':
-                owner = await self.session.get(Account, UUID(credential.owner_subject[8:]), populate_existing=True)
+            owner_id = UUID(credential.owner_subject[8:])
+            if credential.status == 'staged':   # before the start its owner may have no seat yet
+                owner = await self.session.get(Account, owner_id, populate_existing=True)
                 unusable_owner = owner is None or owner.archived or owner.bot_blocked or owner.merged_into_id is not None
+            else:
+                unusable_owner = not await self._seat_usable(owner_id, game_id)
             if (locked.sealed.lifecycle not in {'lobby', 'running'} or credential.expires_at <= now
-                    or credential.status == 'revoked' or unusable_owner
-                    or (credential.status != 'staged' and not starter_usable)):
+                    or credential.status == 'revoked' or unusable_owner):
                 await self._erase(credential, now)
                 erased += 1
         pending = await self.repo.pending(game_id)
@@ -859,21 +876,44 @@ class NightAIControlService:
         return await self._finish(operation, {'closed_bindings': closed, 'erased_credentials': erased}, now)
 
     async def _starter_usable(self, control, game_id):
+        return (control is not None and control.starter_account_id is not None
+                and await self._seat_usable(control.starter_account_id, game_id))
+
+    async def _owner_usable(self, control, binding):
+        """Whether the one this AI host depends on still plays; a bought host depends on nobody."""
         if control is None or control.starter_account_id is None:
             return False
-        account = await self.session.get(Account, control.starter_account_id, populate_existing=True)
-        seat = await self.repo.row(GamePlayer, GamePlayer.game_id == game_id, GamePlayer.account_id == control.starter_account_id)
+        owner = narrator_owner(control, binding)
+        return owner is None or await self._seat_usable(owner, binding.game_id)
+
+    async def _voice_account(self, control, binding):
+        """The player in whose name the host speaks by itself to the whole table, or None."""
+        owner = narrator_owner(control, binding)
+        if owner is not None:
+            return owner
+        if await self._starter_usable(control, binding.game_id):
+            return control.starter_account_id
+        seats = (await self.session.scalars(select(GamePlayer.account_id).where(GamePlayer.game_id == binding.game_id,
+            GamePlayer.status.in_(AI_PARTICIPATING_STATUSES)).order_by(GamePlayer.account_id))).all()
+        for account_id in seats:
+            if await self._seat_usable(account_id, binding.game_id):
+                return account_id
+        return None
+
+    async def _seat_usable(self, account_id, game_id):
+        account = await self.session.get(Account, account_id, populate_existing=True)
+        seat = await self.repo.row(GamePlayer, GamePlayer.game_id == game_id, GamePlayer.account_id == account_id)
         return account is not None and not account.archived and not account.bot_blocked and account.merged_into_id is None and seat is not None and seat.status in AI_PARTICIPATING_STATUSES
 
     @staticmethod
-    def _cleanup_reason(locked, binding, starter_usable, now):
+    def _cleanup_reason(locked, binding, owner_usable, now):
         if binding.status != 'active':
             return None
         if locked.sealed.lifecycle == 'interrupted':
             return 'interrupted'
         if locked.sealed.lifecycle != 'running':
             return 'terminal'
-        if not starter_usable:
+        if not owner_usable:
             return 'starter_unusable'
         if binding.valid_until <= now:
             return 'expired'
@@ -893,7 +933,7 @@ class NightAIControlService:
         if binding is None or binding.game_id != pointer.game_id:
             raise NightAIControlError('not_found', 404)
         now = self._now()
-        reason = self._cleanup_reason(locked, binding, await self._starter_usable(locked.control, pointer.game_id), now)
+        reason = self._cleanup_reason(locked, binding, await self._owner_usable(locked.control, binding), now)
         if reason:
             await self._close_binding(binding, 'expired' if reason == 'expired' else 'closed', now)
         return await self._finish(operation, {'binding_id': str(binding.id), 'closed': reason is not None}, now)

@@ -231,7 +231,7 @@ class DirectorHookTests(unittest.IsolatedAsyncioTestCase):
                     starter_account_id=UUID(IDS[0])),
               NightAIBinding:SimpleNamespace(id=binding_id,game_id='testgame',epoch=1,status='active',
                     health='ok',valid_until=NOW+timedelta(hours=1),mode='byok',profile_id=profile_id,
-                    profile_revision=1,config_hash=config_hash),
+                    profile_revision=1,config_hash=config_hash,granted_by_subject='account:'+IDS[0]),
               NightAIProfile:SimpleNamespace(id=profile_id,enabled=True,scope='game',game_id='testgame'),
               NightAIProfileRevision:SimpleNamespace(profile_id=profile_id,revision=1,config_hash=config_hash,
                     config=config,credential_id=credential_id)}

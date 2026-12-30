@@ -167,7 +167,7 @@ def talk(lines=TALK):
 
 
 STYLES = ('shell/qw-tokens.css', 'shell/qw-shell.css', 'styles.css', 'night-city.css', 'night-case.css')
-SCRIPTS = ('shell/qw-shell.js', 'night-city-kit.js', 'night-guide.js', 'night-case-ui.js')
+SCRIPTS = ('shell/qw-shell.js', 'night-city-kit.js', 'night-guide.js', 'night-host.js', 'night-case-ui.js')
 PAGE = ('<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,viewport-fit=cover">'
         + ''.join(f'<link rel=stylesheet href=/app/{name}>' for name in STYLES) + '<body><div class=shell><main id=content></main></div>'
         + ''.join(f'<script src=/app/{name}></script>' for name in SCRIPTS))

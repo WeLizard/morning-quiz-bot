@@ -13,6 +13,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from application.night_case_ai import AdminPrincipal, BindingCaps, ControlPointer, NightAIControlError, NightAIControlService, byok_audience_allowed
+from storage.night_ai_control import narrator_owner
 from config.night_case_ai import ModelCapabilities, ProfileRegistry
 from storage.models import Account, Game, GameDeadline, GamePlayer, NightGameSealed, NightRenderJob, NotificationOutbox, Room, RoomMembership
 from storage.night_ai import CredentialContext, KeyRing, ReceiptFingerprinter, SealedSecret, SecretVault
@@ -370,6 +371,54 @@ class NightAIControlPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(binding.status, 'closed')
             self.assertEqual((await session.get(NightAICredential, revision.credential_id)).status, 'erased')
 
+    async def test_any_player_brings_a_key_of_their_own_and_takes_back_only_it(self):
+        game, _ = await self.start('authored')
+        guest, other = self.accounts[1], self.accounts[2]
+        key = lambda who, epoch: self.call('stage_or_activate_byok', account_id=who, game_id=game, expected_epoch=epoch,
+            settings=self.settings, secret=b'synthetic-guest', client_request_id=uuid4().hex)
+        off = lambda who, epoch: self.call('use_authored', account_id=who, game_id=game, expected_epoch=epoch, client_request_id=uuid4().hex)
+        async def refused(call, code):
+            with self.assertRaises(NightAIControlError) as caught:
+                await call
+            self.assertEqual(caught.exception.code, code)
+        await refused(key(uuid4(), 1), 'account_unavailable')
+        brought = await key(guest, 1)
+        async with self.db.transaction() as session:
+            ai, control = self.ai(session), await session.get(NightAIGameControl, game)
+            binding = await session.get(NightAIBinding, UUID(brought['result']['binding_id']))
+            self.assertEqual((control.starter_account_id, narrator_owner(control, binding)), (self.owner, guest))
+            self.assertEqual(await ai._voice_account(control, binding), guest)
+        # Another player neither replaces it nor takes it back; asking for the operator's host stays with the starter.
+        await refused(key(other, 2), 'narrator_taken')
+        await refused(off(other, 2), 'not_found')
+        await refused(self.call('request_admin', account_id=guest, game_id=game, expected_epoch=2, client_request_id=uuid4().hex), 'not_found')
+        await off(guest, 2)
+        async with self.db.transaction() as session:
+            credentials = (await session.scalars(select(NightAICredential).where(NightAICredential.game_id == game))).all()
+            self.assertEqual([(row.owner_subject, row.status, row.ciphertext) for row in credentials], [('account:' + str(guest), 'erased', None)])
+        # A host that has broken down gives up its place; the one who began the case may take over at any time.
+        broken = await key(guest, 3)
+        async with self.db.transaction() as session:
+            (await session.get(NightAIBinding, UUID(broken['result']['binding_id']))).health = 'auth_error'
+        await key(other, 4)
+        await key(self.owner, 5)
+
+    async def test_the_key_of_a_player_ends_with_their_seat_and_not_with_the_starters(self):
+        game, _ = await self.start('authored')
+        guest = self.accounts[1]
+        brought = await self.call('stage_or_activate_byok', account_id=guest, game_id=game, expected_epoch=1,
+            settings=self.settings, secret=b'synthetic-guest', client_request_id=uuid4().hex)
+        clean = lambda: self.call('cleanup_game', operator=self.admin, game_id=game, client_request_id=uuid4().hex)
+        for gone, left in ((self.owner, {'closed_bindings': 0, 'erased_credentials': 0}), (guest, {'closed_bindings': 1, 'erased_credentials': 1})):
+            async with self.db.transaction() as session:
+                await session.execute(update(GamePlayer).where(GamePlayer.game_id == game, GamePlayer.account_id == gone).values(status='left'))
+            result = (await clean())['result']
+            self.assertEqual(result['closed_bindings'], left['closed_bindings'])
+        async with self.db.transaction() as session:
+            binding = await session.get(NightAIBinding, UUID(brought['result']['binding_id']))
+            revision = await session.get(NightAIProfileRevision, (binding.profile_id, binding.profile_revision))
+            self.assertEqual((binding.status, (await session.get(NightAICredential, revision.credential_id)).status), ('closed', 'erased'))
+
     async def test_request_cooldown_day_cap_secret_fingerprint_and_nonstarter_acl(self):
         game, _ = await self.start('admin')
         with self.assertRaises(NightAIControlError) as caught:
@@ -387,7 +436,7 @@ class NightAIControlPostgresTests(unittest.IsolatedAsyncioTestCase):
         accepted = await self.call('stage_or_activate_byok', **kwargs)
         await self.synthetic_render_jobs(game)
         for changed, code in (({**kwargs, 'secret': b'changed-synthetic'}, 'idempotency_conflict'),
-                              ({**kwargs, 'account_id': self.accounts[1]}, 'not_found')):
+                              ({**kwargs, 'account_id': self.accounts[1]}, 'narrator_taken')):
             with self.assertRaises(NightAIControlError) as caught:
                 await self.call('stage_or_activate_byok', **changed)
             self.assertEqual(caught.exception.code, code)

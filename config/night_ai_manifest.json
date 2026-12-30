@@ -30,6 +30,20 @@
       ],
       "inventory_route": "none",
       "local_model_allowlist": []
+    },
+    {
+      "policy_id": "cloud:cloudru",
+      "policy_version": 1,
+      "label": "Cloud.ru",
+      "base_url": "https://foundation-models.api.cloud.ru/v1",
+      "network_class": "cloud",
+      "allowed_cidrs": [],
+      "ca_ref": null,
+      "presets": [
+        "cloudru"
+      ],
+      "inventory_route": "none",
+      "local_model_allowlist": []
     }
   ],
   "models": [
@@ -55,6 +69,62 @@
       "label": "DeepSeek V4.1 Flash — сам DeepSeek: до $0,30 и $1,20 за миллион",
       "provider": null,
       "json_output": "json_object",
+      "supports_temperature": true
+    },
+    {
+      "preset": "cloudru",
+      "model_id": "openai/gpt-6-luna",
+      "label": "GPT-6 Luna — Cloud.ru: 18 и 89 ₽ за миллион токенов, партия ≈40 ₽",
+      "provider": null,
+      "json_output": "json_schema",
+      "supports_temperature": false
+    },
+    {
+      "preset": "cloudru",
+      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash-Latest",
+      "label": "DeepSeek V4.1 Flash — Cloud.ru: 24 и 122 ₽, партия ≈50 ₽",
+      "provider": null,
+      "json_output": "json_schema",
+      "supports_temperature": true
+    },
+    {
+      "preset": "cloudru",
+      "model_id": "z-ai/glm-5.3-flash",
+      "label": "GLM-5.3 Flash — Cloud.ru: 27 и 89 ₽, партия ≈55 ₽",
+      "provider": null,
+      "json_output": "json_schema",
+      "supports_temperature": true
+    },
+    {
+      "preset": "cloudru",
+      "model_id": "Qwen/Qwen4-35B-A3B",
+      "label": "Qwen4 35B — Cloud.ru: 30 и 118 ₽, партия ≈60 ₽",
+      "provider": null,
+      "json_output": "json_schema",
+      "supports_temperature": true
+    },
+    {
+      "preset": "cloudru",
+      "model_id": "GigaChat/GigaChat-4-37B-A3",
+      "label": "GigaChat 4 — Cloud.ru: 45 и 185 ₽, партия ≈95 ₽",
+      "provider": null,
+      "json_output": "json_schema",
+      "supports_temperature": true
+    },
+    {
+      "preset": "cloudru",
+      "model_id": "google/gemini-3.1-flash-lite",
+      "label": "Gemini 3.1 Flash Lite — Cloud.ru: 43 и 256 ₽, партия ≈95 ₽",
+      "provider": null,
+      "json_output": "json_schema",
+      "supports_temperature": true
+    },
+    {
+      "preset": "cloudru",
+      "model_id": "anthropic/claude-haiku-4.5",
+      "label": "Claude Haiku 4.5 — Cloud.ru: 196 и 982 ₽, партия ≈420 ₽",
+      "provider": null,
+      "json_output": "json_schema",
       "supports_temperature": true
     }
   ]

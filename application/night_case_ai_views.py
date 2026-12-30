@@ -18,6 +18,7 @@ from application.night_case_ai import (AI_PARTICIPATING_STATUSES, BindingCaps,
                                        NightAIControlError)
 from config.night_case_ai import ProfileRevision
 from storage.models import Account, Game, GamePlayer, Room
+from storage.night_ai_control import PURCHASE, narrator_owner, narrator_working
 from storage.night_ai_models import (NightAIBinding, NightAICredential,
                                      NightAIGameControl, NightAIProfile,
                                      NightAIProfileRevision, NightAIRequest)
@@ -45,12 +46,14 @@ class NightCaseAIViews:
 
     Constructor flags are trusted deployment readiness, default OFF. ``ai`` and
     ``app`` are the real services with the exact same caller-owned session.
-    Non-starter game status has exactly ``status,model_label`` and, while the AI host speaks, ``own_words``. Admin list
+    The status of a game tells every player ``status,model_label`` and, while the AI host speaks, ``own_words``; who may
+    bring a key or has paid also sees ``epoch,own_key,can_bring_key`` and ``purchase``. Admin list
     methods (profiles, profile revisions, requests, bindings) return
     ``{items,has_more}``; no raw config or credential is exposed.
     """
 
-    def __init__(self, session, app, ai, *, runtime_enabled=False, external_enabled=False, vault_ready=False):
+    def __init__(self, session, app, ai, *, runtime_enabled=False, external_enabled=False, vault_ready=False,
+                 ready_models=()):
         if session is not app.session or session is not ai.session:
             raise ValueError('night_ai_session_mismatch')
         if any(type(flag) is not bool for flag in (runtime_enabled, external_enabled, vault_ready)):
@@ -59,6 +62,15 @@ class NightCaseAIViews:
         self.runtime_enabled = runtime_enabled
         self.external_enabled = external_enabled
         self.vault_ready = vault_ready
+        self.ready_models = tuple(ready_models)   # described by the operator: a name people read and the settings it works with
+
+    def model_name(self, config) -> str:
+        """The model as people call it. The folder in a Yandex address belongs to the owner of the key: the table never sees it."""
+        tail = lambda model_id: model_id.rsplit('/', 1)[-1]
+        for model in self.ready_models:
+            if model.preset == config['preset'] and tail(model.settings['model_id']) == tail(config['model_id']):
+                return model.label.split(' — ')[0]
+        return tail(config['model_id']) if config['preset'] in {'yandex', 'cloudru'} else config['model_id']
 
     async def list_presets(self, account_id: UUID) -> dict:
         """Authenticated public BYOK catalog; never endpoint or admin model IDs."""
@@ -70,10 +82,19 @@ class NightCaseAIViews:
         for row in items:
             row['models'] = sorted(model for preset, model in registry.models if preset == row['id'])
             row['manual_model_id'] = row['id'] in registry.manual_presets
+            row['ready'] = [{'label': model.label, 'settings': model.settings} for model in self.ready_models if model.preset == row['id']]
         # Readiness is reported before the form is submitted (§4): BYOK keys are cloud-only.
         reason = ('ai_disabled' if not self.runtime_enabled else 'egress_disabled' if not self.external_enabled
                   else 'vault_unavailable' if not self.vault_ready else 'no_presets' if not items else None)
         return {'items': items, 'byok_ready': reason is None, 'reason': reason}
+
+    async def list_offers(self, account_id: UUID) -> dict:
+        """AI hosts on sale with their prices; empty where a bought host could not work."""
+        from application.night_case_purchase import NightCasePurchases
+        offers = await NightCasePurchases(self.ai).offers(account_id)
+        if not self.runtime_enabled or not self.external_enabled or not self.vault_ready:
+            offers['items'] = []
+        return offers
 
     async def _credential_meta(self, credential_id: UUID | None):
         if credential_id is None:
@@ -130,7 +151,7 @@ class NightCaseAIViews:
         else:
             is_starter = starter == account.id
         own_active = False
-        if is_starter and running:
+        if running:
             own_active = await self.session.scalar(select(GamePlayer.game_id).where(
                 GamePlayer.game_id == game_id, GamePlayer.account_id == account.id,
                 GamePlayer.status.in_(AI_PARTICIPATING_STATUSES)).limit(1)) is not None
@@ -162,7 +183,7 @@ class NightCaseAIViews:
                      (credential.expires_at is None or credential.expires_at > now) and
                      credential.preset == config['preset'] and credential.scope == profile.scope and
                      credential.game_id == profile.game_id and
-                     (binding.mode != 'byok' or credential.owner_subject == 'account:' + str(starter))))
+                     (binding.mode != 'byok' or credential.owner_subject == binding.granted_by_subject)))
                 network_ready = (config['endpoint']['network_class'] == 'trusted_local'
                                  or self.external_enabled)
                 secret_ready = config['auth_mode'] == 'none' or self.vault_ready
@@ -173,16 +194,26 @@ class NightCaseAIViews:
                     and ((binding.mode == 'admin' and profile.scope == 'admin' and profile.game_id is None)
                          or (binding.mode == 'byok' and profile.scope == 'game' and profile.game_id == game_id)))
                 if active:
-                    # The folder in a Yandex address belongs to the owner of the key; the table sees the model alone.
-                    model_label = config['model_id'].rsplit('/', 1)[-1] if config['preset'] == 'yandex' else config['model_id']
+                    model_label = self.model_name(config)
             if not active:
                 reason = 'binding_unavailable'
         status = 'ai' if active else 'fallback' if binding is not None else 'pending' if pending else 'authored'
         result = {'status': status, 'model_label': model_label}
+        own_key = binding is not None and binding.mode == 'byok' and binding.status == 'active' and narrator_owner(control, binding) == account.id
         if active:
-            # Whether the host reads this viewer's free words: the starter's own key answers the starter alone.
-            result['own_words'] = binding.mode == 'admin' or is_starter
+            # Whether the host reads this viewer's free words: an own key answers its owner alone.
+            result['own_words'] = binding.mode == 'admin' or own_key
+        # What was bought for this party, for the one who runs it and the one who paid; ``can_buy`` — the place is free.
+        from application.night_case_purchase import NightCasePurchases
+        bought = await NightCasePurchases(self.ai).of_game(game_id, account.id)
+        if bought is not None and active and binding.granted_by_subject.startswith(PURCHASE):
+            result['model_label'] = bought['title']
+        if bought is not None and (is_starter or bought['mine']):
+            result['purchase'] = bought
         if not is_starter:
+            # Any player may bring a key of their own while nobody else's AI host works, and take back only that key.
+            if running and own_active and (own_key or not narrator_working(binding, now)):
+                result.update(epoch=epoch, own_key=own_key, can_bring_key=True)
             return result
         # True: "AI host" starts at once on the operator's default profile. False: it is a request.
         standing = await self.session.scalar(select(NightAIProfile.id).where(NightAIProfile.is_default.is_(True),
@@ -198,7 +229,7 @@ class NightCaseAIViews:
             expires_at = staged.expires_at
         elif pending:
             mode = 'admin'
-        result.update({'mode': mode, 'epoch': epoch, 'request_id': str(request.id) if request else None,
+        result.update({'mode': mode, 'epoch': epoch, 'own_key': own_key, 'request_id': str(request.id) if request else None,
             'request_status': request.status if request else None, 'expires_at': _iso(expires_at),
             'credential_configured': staged is not None or (binding is not None and binding.mode == 'byok' and active),
             # Own staged reference only; the start command must name it explicitly.
@@ -297,7 +328,7 @@ class NightCaseAIViews:
         rows = (await self.session.execute(select(NightAIBinding.id, NightAIBinding.game_id,
             NightAIBinding.epoch, NightAIBinding.mode, NightAIBinding.status,
             NightAIBinding.valid_until, NightAIBinding.health, NightAIBinding.caps,
-            NightAIBinding.created_at).order_by(NightAIBinding.created_at.desc(),
+            NightAIBinding.created_at, NightAIBinding.granted_by_subject).order_by(NightAIBinding.created_at.desc(),
             NightAIBinding.id.desc()).offset(offset).limit(limit+1))).all()
         items = []
         for row in rows[:limit]:
@@ -306,7 +337,7 @@ class NightCaseAIViews:
             except NightAIControlError:
                 raise NightAIControlError('config_unavailable', 503) from None
             items.append({'binding_id': str(row.id), 'game_id': row.game_id, 'epoch': row.epoch,
-                'mode': row.mode, 'status': row.status, 'valid_until': _iso(row.valid_until),
-                'health': row.health, 'caps': copy.deepcopy(caps),
+                'mode': 'bought' if row.granted_by_subject.startswith(PURCHASE) else row.mode, 'status': row.status,
+                'valid_until': _iso(row.valid_until), 'health': row.health, 'caps': copy.deepcopy(caps),
                 'created_at': _iso(row.created_at)})
         return {'items': items, 'has_more': len(rows) > limit}

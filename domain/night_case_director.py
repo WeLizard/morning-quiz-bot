@@ -180,12 +180,12 @@ class SafeOffer:
         _text(self.choice.label, limit=256)
 
 
-def audience_permitted(mode: str, starter_account_id: str, audience_key: str) -> bool:
+def audience_permitted(mode: str, owner_account_id: str, audience_key: str) -> bool:
     """Pure transport scope decision; caller still checks live binding and ACL."""
     try: _audience(audience_key)
     except ValueError: return False
     if mode == 'admin': return True
-    return mode == 'byok' and (audience_key == 'public' or audience_key == 'account:' + starter_account_id)
+    return mode == 'byok' and (audience_key == 'public' or audience_key == 'account:' + owner_account_id)
 
 
 _CAST_LABEL = {'case': 'дело', 'reader': 'слушатель', 'hero': 'герой', 'item': 'предмет', 'place': 'место'}

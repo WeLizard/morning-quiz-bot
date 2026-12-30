@@ -89,6 +89,7 @@ MERGE_POLICY = {
     ('admin_actions', 'target_account_id'): 'history',
     ('night_ai_game_control', 'starter_account_id'): 'history',
     ('night_ai_requests', 'requester_account_id'): 'history',
+    ('night_ai_purchases', 'account_id'): 'history',
     ('night_ai_intent_requests', 'requester_account_id'): 'history',
 }
 

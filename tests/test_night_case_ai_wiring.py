@@ -266,6 +266,7 @@ def test_game_worker_runs_narration_only_with_the_flag(tmp_path, monkeypatch):
     import logging
     from scripts.run_game_worker import _night_workers
     from application.night_case_ai_narration import NightAINarrationWorker
+    from application.night_case_purchase import NightPurchaseKeeper
     from application.night_case_runtime import NightHousehold
     from application.night_case_talk import NightTableCaller
     from application.night_group_talk import NightGroupTalk
@@ -278,7 +279,24 @@ def test_game_worker_runs_narration_only_with_the_flag(tmp_path, monkeypatch):
         worker, narration, talkers = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
         assert (worker.service_factory.director_template_hash is not None) == (expected is not None)
         assert (type(narration) if narration is not None else None) is expected
-        assert [type(talker) for talker in talkers] == [NightHousehold, *([NightGroupTalk, NightTableCaller] if hears else [])], 'the table is served only where the talk is on, the heroes always'
+        assert [type(talker) for talker in talkers] == [NightHousehold, NightPurchaseKeeper, *([NightGroupTalk, NightTableCaller] if hears else [])], 'the table is served only where the talk is on, the heroes and the purchases always'
     monkeypatch.setattr('os.environ', {})
     worker, narration, talkers = _night_workers(SimpleNamespace(), settings, logging.getLogger('test'))
     assert (narration, [type(talker) for talker in talkers], worker.service_factory.director_template_hash) == (None, [NightHousehold], None)
+
+
+def test_players_read_the_names_of_the_operators_models():
+    """The status of a party and the saved key name a model as people do; the folder of a Yandex address stays with its owner."""
+    from types import SimpleNamespace
+    from application.night_case_ai_views import NightCaseAIViews
+    from config.night_case_ai_runtime import load_manifest_file
+    path = Path(__file__).resolve().parents[1] / 'config' / 'night_ai_manifest.json'
+    models = load_manifest_file(path, expected_environment_id='mqb-rehearsal').ready_models
+    views = SimpleNamespace(ready_models=models)
+    assert len(models) > 5
+    for row in models:
+        config = {'preset': row.preset, 'model_id': row.settings['model_id'].replace('{folder_id}', 'b1gsecretfolder')}
+        name = NightCaseAIViews.model_name(views, config)
+        assert name == row.label.split(' — ')[0] and '₽' not in name and 'b1g' not in name, row
+    unknown = NightCaseAIViews.model_name(views, {'preset': 'yandex', 'model_id': 'gpt://b1gsecretfolder/new-model'})
+    assert unknown == 'new-model'

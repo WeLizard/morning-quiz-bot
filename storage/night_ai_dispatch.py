@@ -252,11 +252,12 @@ async def revoke_account_night_ai_in(session,account_id,*,now):
 
 Caller already holds EXCLUSIVE operation_fence and owns rollback (including
 invalid moderation revision/order). No application imports/game interruption.
-Only blocked starter grants close; another starter's grant stays active while
+Only what the blocked player's place keeps working closes (storage.night_ai_control.narrator_owner); another
+player's grant and a host bought for the table stay active while
 the blocked recipient's own private permit is cancelled. Reusable admin keys
 are never erased. Unblock does not revive the retained revoked bindings.
 """
-    from storage.night_ai_control import NightAIControlRepository
+    from storage.night_ai_control import NightAIControlRepository, narrator_owner
     from storage.notifications import NotificationQueue
     if type(account_id) is not UUID:raise ValueError('invalid_account_target')
     _instant(now)
@@ -277,13 +278,14 @@ are never erased. Unblock does not revive the retained revoked bindings.
         .order_by(Game.id).with_for_update().execution_options(populate_existing=True))).all())
     for game in games:
         locked=await control_repo.lock_game(game.id)
-        closes_grant=locked.control is not None and locked.control.starter_account_id==account_id
+        began=locked.control is not None and locked.control.starter_account_id==account_id
         bindings=list((await session.scalars(select(NightAIBinding).where(NightAIBinding.game_id==game.id,NightAIBinding.status=='active')
             .order_by(NightAIBinding.id).with_for_update().execution_options(populate_existing=True))).all())
         credentials=list((await session.scalars(select(NightAICredential).where(NightAICredential.game_id==game.id,
             NightAICredential.scope=='game',NightAICredential.owner_subject==subject,NightAICredential.status!='erased')
             .order_by(NightAICredential.id).with_for_update().execution_options(populate_existing=True))).all())
         for binding in bindings:
+            closes_grant=locked.control is not None and narrator_owner(locked.control,binding)==account_id
             attempt=await session.scalar(select(NightAIDispatchAttempt).where(NightAIDispatchAttempt.binding_id==binding.id,
                 NightAIDispatchAttempt.status.in_(ACTIVE)))
             source=None;owns_private=False
@@ -306,7 +308,7 @@ are never erased. Unblock does not revive the retained revoked bindings.
         for credential in credentials:
             credential.status,credential.erased_at='erased',now
             credential.key_id=credential.nonce=credential.ciphertext=credential.aad_version=None
-        if closes_grant:
+        if began:
             pending=await control_repo.pending(game.id)
             if pending is not None:pending.status,pending.reason,pending.decided_at='cancelled','starter_unusable',now
         await session.flush()

@@ -49,7 +49,7 @@ def talk(payload):
         return {**reply, 'text': f'(стенд) {words}'[:600], 'used': [row] if score and row else []}
     acts = bool(said & {word[:5] for word in MOVES})
     # A note in square brackets («это не доказательство») is for the model alone.
-    about = re.sub(r' \[[^\]]*\]', '', payload['news'] or (payload['board'] or payload['happened'] or [payload['story']])[-1])
+    about = re.sub(r' \[[^\]]*\]', '', payload['news'] or (payload['board'] or payload['diary'] or [payload['story']])[-1])
     # The stand has no imagination: it only marks the place where a real model plays the scene.
     text = 'Тут живой ведущий подведёт к находке.' if acts else payload['start_from'] or f"{'На столе новое' if payload['news'] else 'Вот что уже известно'}: {about}"
     if payload['offers'] and not acts:

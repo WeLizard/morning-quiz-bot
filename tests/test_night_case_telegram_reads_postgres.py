@@ -29,6 +29,7 @@ PATHS = {
     '/api/night-case/bootstrap': [({}, {})],
     '/api/night-case/mine': [({}, {})],
     '/api/night-case/ai/presets': [({}, {})],
+    '/api/night-case/ai/offers': [({}, {})],
     '/api/rooms/{room_id}/night-case/current': [({}, {})],
     GAME + '/view': [({}, {})],
     GAME + '/talk': [({}, {})],

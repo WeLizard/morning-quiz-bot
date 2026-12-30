@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 
 from application.night_case import NightCaseError
 from application.night_case_ai import NightAIControlError
+from application.night_case_purchase import NightCasePurchases
 from web.night_case_routes import night_viewer_matches
 
 
@@ -22,7 +23,8 @@ _PUBLIC = frozenset({'auth_required','forbidden','not_found','idempotency_confli
     'stale_revision','request_stale','profile_disabled','game_not_running','game_not_lobby','invalid_config',
     'unsupported_preset','unsupported_model_contract','rate_limited','provider_unavailable',
     'account_unavailable','request_limit','request_cooldown','credential_unavailable',
-    'ai_unavailable','starter_unproven','profile_changed'})
+    'ai_unavailable','starter_unproven','profile_changed','narrator_taken',
+    'off_sale','price_changed','already_bought','purchase_missing','purchase_spent','payment_unavailable'})
 
 
 def _unique(pairs):
@@ -102,11 +104,12 @@ def _reply(value):
 
 
 def register_night_case_ai_routes(app, *, principal, identity_for, read_body,
-                                  service_factory=None, views_factory=None, enabled=False):
+                                  service_factory=None, views_factory=None, enabled=False, invoice=None):
     """Game API: presets/status/byok/request/off. Requires real principal context.
 
     Caller injects ``service_factory(session)`` and ``views_factory(session)``;
     both must use that same SQL session. No service or secret is constructed here.
+    ``invoice`` asks Telegram for the payment link of a purchase (web.telegram_stars); without it nothing is sold.
     """
     def write_boundary(request,identity):
         if not enabled: raise HTTPException(404,'Unavailable')
@@ -142,6 +145,46 @@ def register_night_case_ai_routes(app, *, principal, identity_for, read_body,
     async def presets(request: Request, identity: str | None = Query(None)):
         return await run(request,identity,write=False,pin=False,
                          operation=lambda view,actor:view.list_presets(actor))
+
+    @app.get('/api/night-case/ai/offers')
+    async def offers(request: Request, identity: str | None = Query(None)):
+        return await run(request,identity,write=False,pin=False,
+                         operation=lambda view,actor:view.list_offers(actor))
+
+    @app.post('/api/night-case/games/{game_id}/ai/purchase')
+    async def purchase(request: Request,game_id: str,identity: str | None = Query(None)):
+        write_boundary(request,identity)
+        opened=None
+        try:
+            body=await bounded_json(request,required={'offer_id','stars'},read_body=read_body)
+            offer_id,stars=_uuid(body['offer_id']),_integer(body['stars'],zero=False)
+            if invoice is None: raise NightAIControlError('payment_unavailable',503)
+        except NightAIControlError as exc:
+            return _error(exc)
+        async def operation(service,actor):
+            nonlocal opened
+            opened=await NightCasePurchases(service).open(account_id=actor,game_id=game_id,offer_id=offer_id,stars=stars)
+            return {}
+        reply=await run(request,identity,write=True,operation=operation)
+        if opened is None: return reply
+        # Telegram is asked after the row is kept: a payment can never come for a purchase nobody knows.
+        link=await invoice(title=f'ИИ-ведущий {opened.title}',description=('Одна партия «Ночного города», комната «%s». Отвечает всем за столом.'%opened.case_title)[:255],
+                           payload=str(opened.purchase_id),stars=opened.stars)
+        if link is None: return _error(NightAIControlError('payment_unavailable',503))
+        return _reply({'purchase_id':str(opened.purchase_id),'link':link})
+
+    @app.post('/api/night-case/games/{game_id}/ai/purchase/cancel')
+    async def cancel_purchase(request: Request,game_id: str,identity: str | None = Query(None)):
+        return await run(request,identity,write=True,operation=lambda service,actor:
+            NightCasePurchases(service).cancel(account_id=actor,game_id=game_id))
+
+    @app.post('/api/night-case/games/{game_id}/ai/purchase/resume')
+    async def resume_purchase(request: Request,game_id: str,identity: str | None = Query(None)):
+        write_boundary(request,identity)
+        try: epoch=_integer((await bounded_json(request,required={'expected_epoch'},read_body=read_body))['expected_epoch'])
+        except NightAIControlError as exc: return _error(exc)
+        return await run(request,identity,write=True,operation=lambda service,actor:
+            NightCasePurchases(service).resume(account_id=actor,game_id=game_id,expected_epoch=epoch))
 
     @app.get('/api/night-case/games/{game_id}/ai')
     async def status(request: Request,game_id: str,identity: str | None = Query(None)):

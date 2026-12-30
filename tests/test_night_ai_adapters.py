@@ -61,8 +61,9 @@ def test_all_eighteen_preset_wire_metadata_are_explicit(preset):
     assert headers[b'authorization']==b'Bearer '+(b'synthetic-access' if preset=='gigachat' else b'synthetic-key')
     if preset=='openrouter':assert doc['provider']=={'only':['provider-a'],'allow_fallbacks':False}
     # Thinking is switched off in each provider's own words, and an unknown word is never sent to the others.
-    switches={'openrouter':{'reasoning':{'enabled':False}},'deepseek':{'thinking':{'type':'disabled'}},'yandex':{'reasoning_effort':'none'}}
-    assert {k:v for k,v in doc.items() if k in {'reasoning','thinking','reasoning_effort'}}==switches.get(preset,{})
+    switches={'openrouter':{'reasoning':{'enabled':False}},'deepseek':{'thinking':{'type':'disabled'}},'yandex':{'reasoning_effort':'none'},
+        'cloudru':{'reasoning_effort':'none','chat_template_kwargs':{'reasoning':False,'enable_thinking':False}}}
+    assert {k:v for k,v in doc.items() if k in {'reasoning','thinking','reasoning_effort','chat_template_kwargs'}}==switches.get(preset,{})
     if preset=='huggingface':assert doc['model'].endswith(':provider-a') and ':auto' not in doc['model']
     if preset=='yandex':assert headers[b'openai-project']==b'synthetic-folder' and headers[b'x-data-logging-enabled']==b'false'
     if preset=='anthropic':

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {runInNewContext} = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../../web/mini_client/night-case-ui.js'), 'utf8');
+const hostSource = fs.readFileSync(path.resolve(__dirname, '../../web/mini_client/night-host.js'), 'utf8');
 const kitSource = fs.readFileSync(path.resolve(__dirname, '../../web/mini_client/night-city-kit.js'), 'utf8');
 // The kit is a stub, but which link an owner sends is a rule: the real functions are run.
 const inviteSource = kitSource.slice(kitSource.indexOf('kit.inviteUrl ='), kitSource.indexOf('const CODE ='));
@@ -84,6 +85,7 @@ function controller(view, requestHook, options = {}) {
     const listeners = new Map();
     const doc = {createElement: make, documentElement: new Node('html'), body: new Node('body'), hidden: false,
         addEventListener(kind, listener, {signal} = {}) { listeners.set(kind, listener); signal?.addEventListener('abort', () => listeners.delete(kind)); }};
+    runInNewContext(hostSource, {window: win, document: doc, setTimeout: options.wait || setTimeout, clearTimeout});
     runInNewContext(source, {window: win, document: doc, AbortController, setTimeout, clearTimeout, TextEncoder, Intl: options.Intl || Intl,
         setInterval(fn) { intervals.add(fn); return fn; }, clearInterval(fn) { intervals.delete(fn); }});
     const request = async (url, init) => {

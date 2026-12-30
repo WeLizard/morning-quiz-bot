@@ -120,7 +120,7 @@ class DispatchApplicationPostgresTests(unittest.IsolatedAsyncioTestCase):
             def guards(sync):
                 with Operations.context(MigrationContext.configure(sync)):
                     migration('0045').install_guards();migration('0047').upgrade()
-                    migration('0049').upgrade();migration('0050').upgrade()
+                    migration('0049').upgrade();migration('0050').upgrade();migration('0060').upgrade()
             await c.run_sync(guards)
         self.now=datetime.now(timezone.utc);self.accounts=[uuid4() for _ in range(5)];self.owner=self.accounts[0];self.room=uuid4().hex
         self.doc=json.loads((Path(__file__).parent/'fixtures/night_city/runtime_case_v2.json').read_text(encoding='utf8'))

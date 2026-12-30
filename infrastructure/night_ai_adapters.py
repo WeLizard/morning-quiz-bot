@@ -223,6 +223,9 @@ def build_inference(profile: ProfileRevision, registry: ProfileRegistry, *, syst
             body['reasoning']={'enabled':False}
         elif name=='deepseek':body['thinking']={'type':'disabled'}
         elif name=='yandex':body['reasoning_effort']='none'
+        elif name=='cloudru':
+            # Each maker has its own switch; the service skips the one a model does not know.
+            body.update(reasoning_effort='none',chat_template_kwargs={'reasoning':False,'enable_thinking':False})
         encoded=canonical(body,limit=65536)
         return WireRequest(family,name,endpoint['policy_id'],endpoint['policy_version'],endpoint['base_url'],suffix,
             doc['config_hash'],fields['scope'] if name=='gigachat' else None,

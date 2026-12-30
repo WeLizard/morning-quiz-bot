@@ -393,7 +393,7 @@ GUIDE_ASSET_PATHS = frozenset('/app/guide/' + name for name in GUIDE_ASSETS)
 NIGHT_ASSET_PATHS = frozenset('/app/night/' + name for name in NIGHT_ASSETS)
 CLIENT_ASSETS = frozenset({'app.js', 'address.js', 'telegram-ui.js', 'play-ui.js', 'rating-ui.js', 'styles.css',
                            'privacy.css', 'privacy.js',
-                           'night-city-kit.js', 'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'night-guide.js', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp',
+                           'night-city-kit.js', 'night-city-ui.js', 'night-city.css', 'night-case-ui.js', 'night-case.css', 'night-guide.js', 'night-host.js', 'host-card.webp', 'mafia-card.webp', 'farm-card-v2.webp',
                            'telegram-login.js', 'app.webmanifest', 'app-icon-180.png', 'app-icon-192.png', 'app-icon-512.png'})
 
 
@@ -546,6 +546,8 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
     from web.telegram_share import TelegramShare
     app.state.telegram_share = (None if settings.offline or not settings.bot_token
                                 else TelegramShare(settings.bot_token, proxy=settings.telegram_proxy))
+    from web.telegram_stars import TelegramStars
+    app.state.telegram_stars = app.state.telegram_share and TelegramStars(settings.bot_token, client=app.state.telegram_share.client)
     from application import room_limits as _room_limits
     _room_limits.configure_code_secret(settings.bot_token)  # persistent HMAC key for short invite codes
     mini_cookie = 'mqb_mini'
@@ -599,7 +601,7 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         public_page = public_page or (request.method in {'GET', 'HEAD'} and
             (request.url.path == '/app/farm' or request.url.path.startswith('/app/farm/assets/')
              or request.url.path in SHELL_ASSET_PATHS or request.url.path in NIGHT_ASSET_PATHS or request.url.path in GUIDE_ASSET_PATHS
-             or request.url.path in {'/app/night-city-kit.js', '/app/night-city-ui.js', '/app/night-city.css', '/app/night-case-ui.js', '/app/night-case.css', '/app/night-guide.js',
+             or request.url.path in {'/app/night-city-kit.js', '/app/night-city-ui.js', '/app/night-city.css', '/app/night-case-ui.js', '/app/night-case.css', '/app/night-guide.js', '/app/night-host.js',
                                      '/app/app.webmanifest', '/app/app-icon-180.png', '/app/app-icon-192.png', '/app/app-icon-512.png'}))
         # Файлы интерфейса — не API: их качает каждый клиент при каждом открытии, и за общим
         # NAT/VPN они съедали лимит API. Персональный /app/alchemy (с гостевым cookie) ходит в БД,
@@ -1236,10 +1238,15 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
                                talk_factory=night_talk_factory if getattr(night_ai, 'talk_enabled', False) else None,
                                survey_factory=night_survey_factory)
     from web.night_case_ai_routes import register_night_case_ai_routes
+
+    async def night_invoice(**asked):
+        stars = app.state.telegram_stars
+        return await stars.link(**asked) if stars is not None else None
     register_night_case_ai_routes(app, principal=room_principal, identity_for=room_identity,
                                   read_body=bounded_request_body, enabled=night_ai is not None,
                                   service_factory=night_ai_factory if night_ai is not None else None,
-                                  views_factory=night_ai_views_factory if night_ai is not None else None)
+                                  views_factory=night_ai_views_factory if night_ai is not None else None,
+                                  invoice=night_invoice)
 
     @app.post('/api/guest/rooms')
     async def guest_create_room(request: Request, identity: str | None = Query(None)):

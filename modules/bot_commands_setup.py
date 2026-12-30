@@ -43,6 +43,7 @@ def command_menus(app_config: "AppConfig", farm: bool = False) -> dict:
         BotCommand(c.categories, "📚 Категории вопросов"),
         BotCommand(c.admin_settings, "⚙️ Настройки викторины"),
         BotCommand(c.stop_quiz, "🛑 Остановить викторину"),
+        BotCommand("paysupport", "⭐ Покупки и вопрос об оплате"),
         BotCommand(c.help, "ℹ️ Помощь"),
         BotCommand(c.cancel, "↩️ Отменить действие"),
     ]

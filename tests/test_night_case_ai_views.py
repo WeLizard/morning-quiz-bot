@@ -32,7 +32,7 @@ CASE=Path(__file__).parent/'fixtures'/'night_city'/'core_case_v2.json'
 
 
 def migration(revision):
-    path=next((Path(__file__).resolve().parents[1]/'alembic/versions').glob('20261116_'+revision+'_*.py'))
+    path=next((Path(__file__).resolve().parents[1]/'alembic/versions').glob('*_'+revision+'_*.py'))
     spec=importlib.util.spec_from_file_location('views_migration_'+revision,path)
     module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     return module
@@ -54,7 +54,7 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.sessions=async_sessionmaker(self.engine,expire_on_commit=False)
         async with self.engine.begin() as conn:
             await conn.run_sync(lambda sync:Base.metadata.create_all(sync,tables=[t for t in Base.metadata.sorted_tables if not t.name.startswith('night_ai_')]))
-        for revision in ('0049','0050'):
+        for revision in ('0049','0050','0060'):
             async with self.engine.begin() as conn:
                 def run(sync):
                     with Operations.context(MigrationContext.configure(sync)): migration(revision).upgrade()
@@ -218,11 +218,11 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
             status=await self.views(s,runtime_enabled=True,external_enabled=True,vault_ready=True).get_ai_status(self.ids[1],self.game)
             self.assertEqual(status,{'status':'fallback','model_label':None})
 
-    async def test_the_starters_own_key_reads_the_words_of_the_starter_only(self):
+    async def own_key(self,owner,*,health='ok'):
         await self.running()
         cred,profile=uuid4(),uuid4()
         config=build_profile(registry=self.registry,preset='openai',model_id='safe-model',credential_id=cred).document()
-        subject='account:'+str(self.ids[0])
+        subject='account:'+str(owner)
         async with self.sessions.begin() as s:
             s.add(NightAICredential(id=cred,scope='game',owner_subject=subject,game_id=self.game,preset='openai',status='usable',
                 key_id='canary-key-id',nonce=b'0'*12,ciphertext=b'SECRET_CIPHERTEXT_CANARY',aad_version=1,created_at=NOW,
@@ -235,14 +235,32 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
             await s.flush()
             binding=NightAIBinding(id=uuid4(),game_id=self.game,epoch=1,mode='byok',profile_id=profile,profile_revision=1,
                 config_hash=config['config_hash'],granted_by_subject=subject,status='active',valid_until=NOW+timedelta(days=1),
-                caps=BindingCaps().document(),health='ok',created_at=NOW)
+                caps=BindingCaps().document(),health=health,created_at=NOW)
             s.add(binding)
             control=await s.get(NightAIGameControl,self.game);control.epoch=1;control.current_binding_id=binding.id
+
+    def ready(self,s): return self.views(s,runtime_enabled=True,external_enabled=True,vault_ready=True)
+
+    async def test_the_starters_own_key_reads_the_words_of_the_starter_only(self):
+        await self.own_key(self.ids[0])
         async with self.sessions() as s:
-            views=self.views(s,runtime_enabled=True,external_enabled=True,vault_ready=True)
-            owner=await views.get_ai_status(self.ids[0],self.game)
-            self.assertEqual((owner['status'],owner['mode'],owner['own_words']),('ai','byok',True))
-            self.assertEqual(await views.get_ai_status(self.ids[1],self.game),{'status':'ai','model_label':'safe-model','own_words':False})
+            owner=await self.ready(s).get_ai_status(self.ids[0],self.game)
+            self.assertEqual((owner['status'],owner['mode'],owner['own_words'],owner['own_key']),('ai','byok',True,True))
+            self.assertEqual(await self.ready(s).get_ai_status(self.ids[1],self.game),{'status':'ai','model_label':'safe-model','own_words':False})
+
+    async def test_the_key_of_another_player_reads_their_words_and_only_they_replace_it(self):
+        await self.own_key(self.ids[1])
+        async with self.sessions() as s:
+            starter=await self.ready(s).get_ai_status(self.ids[0],self.game)
+            self.assertEqual((starter['status'],starter['own_words'],starter['own_key'],starter['can_configure']),('ai',False,False,True))
+            self.assertEqual(await self.ready(s).get_ai_status(self.ids[1],self.game),{'status':'ai','model_label':'safe-model','own_words':True,
+                'epoch':1,'own_key':True,'can_bring_key':True})
+
+    async def test_a_broken_key_frees_the_place_for_another_player(self):
+        await self.own_key(self.ids[0],health='auth_error')
+        async with self.sessions() as s:
+            self.assertEqual(await self.ready(s).get_ai_status(self.ids[1],self.game),
+                {'status':'fallback','model_label':None,'epoch':1,'own_key':False,'can_bring_key':True})
 
     async def test_local_anonymous_is_ready_without_external_or_vault(self):
         await self.install_local_binding()
@@ -293,7 +311,7 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
             owner=await views.get_ai_status(self.ids[0],self.game)
             other=await views.get_ai_status(self.ids[1],self.game)
             self.assertEqual((owner['status'],owner['mode'],owner['request_status']),('pending','admin','pending'))
-            self.assertEqual(other,{'status':'pending','model_label':None})
+            self.assertEqual(other,{'status':'pending','model_label':None,'epoch':other['epoch'],'own_key':False,'can_bring_key':True})
             inbox=await views.list_admin_requests(AdminPrincipal('test'),limit=1)
             self.assertEqual((len(inbox['items']),inbox['has_more']), (1,False))
             self.assertEqual((inbox['items'][0]['requester_display_name'],inbox['items'][0]['room_title']),
@@ -302,6 +320,8 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_starter_fog_and_ghost_can_configure_but_departed_cannot(self):
         await self.running()
+        # The place of the AI host is free: any other player may bring a key of their own.
+        free={'status':'authored','model_label':None,'epoch':0,'own_key':False,'can_bring_key':True}
         for seat_status,expected in (('fog',True),('ghost',True),('departed',False)):
             async with self.sessions.begin() as s:
                 seat=await s.get(GamePlayer,(self.game,self.ids[0]));seat.status=seat_status
@@ -310,7 +330,7 @@ class AIViewsPostgresTests(unittest.IsolatedAsyncioTestCase):
                 owner=await views.get_ai_status(self.ids[0],self.game)
                 other=await views.get_ai_status(self.ids[1],self.game)
                 self.assertEqual(owner['can_configure'],expected)
-                self.assertEqual(other,{'status':'authored','model_label':None})
+                self.assertEqual(other,free)
 
 
 if __name__=='__main__': unittest.main()

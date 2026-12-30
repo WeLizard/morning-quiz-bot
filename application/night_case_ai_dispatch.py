@@ -41,7 +41,7 @@ from infrastructure.night_ai_gateway import (CachedTokenRef, DispatchAuthorizati
 from storage.admin_actions import operation_fence
 from storage.models import Account, GameCommand, GamePlayer, NightEvent, NightNarratorLimit, NightRenderJob, NightRendering, NightTalkLine
 from storage.night_ai import CredentialContext, SealedSecret, VaultUnavailable
-from storage.night_ai_control import NightAIControlRepository
+from storage.night_ai_control import NightAIControlRepository, narrator_owner
 from storage.night_ai_dispatch import ACTIVE, TRANSIENT_ERRORS, DispatchConflict, DispatchSource, NightAIDispatchRepository, QuotaDebit, ReserveSpec
 from storage.night_ai_models import NightAIBinding, NightAICredential, NightAIDispatchAttempt, NightAIGameControl, NightAIIntentRequest, NightAIJobBinding, NightAIProfile, NightAIProfileRevision
 from storage.night_cases import canonical_json, json_hash
@@ -189,11 +189,12 @@ class NightCaseAIDispatcher:
         if type(actor) is not WorkerPrincipal or actor.worker_id!=worker_id or source.kind!='render':
             raise NightCaseError('unavailable',404)
         if row.audience_key=='public':
-            # A reply is asked for by the player who spoke; whatever the host says by itself stands on the starter.
+            # A reply is asked for by the player who spoke; whatever the host says by itself stands on the one it works for.
             account_id=await self._speaker(s,row) if row.kind==TALK_KIND else None
             if account_id is None:
                 control=await s.get(NightAIGameControl,row.game_id,populate_existing=True)
-                account_id=control.starter_account_id if control is not None else None
+                binding=await s.get(NightAIBinding,control.current_binding_id,populate_existing=True) if control is not None and control.current_binding_id else None
+                if binding is not None:account_id=await self.ai_factory(s)._voice_account(control,binding)
         else:
             try:account_id=UUID(row.audience_key.removeprefix('account:')) if row.audience_key.startswith('account:') else None
             except ValueError:account_id=None
@@ -267,7 +268,7 @@ class NightCaseAIDispatcher:
                 or binding.valid_until<=now or binding.health!='ok' or profile is None or revision is None or not profile.enabled):
             raise _Unavailable('stale')
         if row.expires_at<=now:raise _Unavailable('expired')
-        if not await ai._starter_usable(control,row.game_id):raise _Unavailable('acl_denied')
+        if not await ai._owner_usable(control,binding):raise _Unavailable('acl_denied')
         account=await app._principal(actor_id)
         seat=await s.get(GamePlayer,(row.game_id,account.id),populate_existing=True)
         if seat is None or seat.status not in AI_PARTICIPATING_STATUSES:raise _Unavailable('acl_denied')
@@ -288,11 +289,11 @@ class NightCaseAIDispatcher:
                     or credential.expires_at is not None and credential.expires_at<=now):raise ValueError()
             if binding.mode=='byok':
                 if (credential is None or profile.scope!='game' or profile.game_id!=row.game_id
-                        or credential.owner_subject!='account:'+str(control.starter_account_id)):raise ValueError()
+                        or credential.owner_subject!=binding.granted_by_subject):raise ValueError()
             elif binding.mode!='admin' or profile.scope!='admin':raise ValueError()
             audience='account:'+str(row.requester_account_id) if source.kind=='intent' else row.audience_key
             private=frozenset() if audience=='public' else frozenset({UUID(audience[8:])})
-            if binding.mode=='byok' and not byok_audience_allowed(control.starter_account_id,audience,private):raise _Unavailable('acl_denied')
+            if binding.mode=='byok' and not byok_audience_allowed(narrator_owner(control,binding),audience,private):raise _Unavailable('acl_denied')
             if source.kind=='intent':
                 if row.status!='prepared' or row.requester_account_id!=account.id or row.epoch!=binding.epoch:raise _Unavailable('stale')
                 token,legal=_decode(row)

@@ -32,7 +32,7 @@ CASE=Path(__file__).parent/'fixtures'/'night_city'/'core_case_v2.json'
 
 
 def migration(revision):
-    path=next((Path(__file__).resolve().parents[1]/'alembic/versions').glob('20261116_'+revision+'_*.py'))
+    path=next((Path(__file__).resolve().parents[1]/'alembic/versions').glob('*_'+revision+'_*.py'))
     spec=importlib.util.spec_from_file_location('director_migration_'+revision,path)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     return module
@@ -53,7 +53,7 @@ class DirectorPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.sessions=async_sessionmaker(self.engine,expire_on_commit=False)
         async with self.engine.begin() as conn:
             await conn.run_sync(lambda sync:Base.metadata.create_all(sync,tables=[t for t in Base.metadata.sorted_tables if not t.name.startswith('night_ai_')]))
-        for revision in ('0049','0050'):
+        for revision in ('0049','0050','0060'):
             async with self.engine.begin() as conn:
                 def run(sync):
                     with Operations.context(MigrationContext.configure(sync)): migration(revision).upgrade()

@@ -129,7 +129,7 @@ def parse_start_request(command) -> StartRequest:
             raise NightCaseError('invalid_command', 422)
         options = params['ai']
         if (set(options) != {'mode', 'expected_epoch', 'staged_credential_id'}
-                or type(options['mode']) is not str or options['mode'] not in {'authored', 'admin', 'byok'}
+                or type(options['mode']) is not str or options['mode'] not in {'authored', 'admin', 'byok', 'bought'}
                 or type(options['expected_epoch']) is not int or options['expected_epoch'] < 0):
             raise NightCaseError('invalid_command', 422)
         if options['mode'] == 'byok':

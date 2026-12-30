@@ -88,15 +88,16 @@ const errors = {
     game_not_running: 'Партия уже не идёт.',
     game_not_lobby: 'Сбор уже закончился — обнови дело.',
     removed_from_room: 'Хозяин убрал тебя из этой компании. Вернуться можно только по приглашению.',
+    narrator_taken: 'У этого дела уже есть ИИ-ведущий.',
+    off_sale: 'Этот ведущий больше не продаётся. Выбери другого.',
+    price_changed: 'Цена изменилась. Посмотри новую и нажми ещё раз.',
+    already_bought: 'Ведущий для этой партии уже оплачен.',
+    purchase_missing: 'Оплата ещё не пришла. Подожди немного или начни дело без ИИ.',
+    purchase_spent: 'Оплаченные ответы закончились. Дело ведёт игра.',
+    payment_unavailable: 'Telegram сейчас не выставил счёт. Попробуй через минуту.',
     age_confirm_required: 'Этот мир — 18+. Подтверди возраст, чтобы сесть за стол.',
     table_full: 'За этим столом мест больше нет.',
 };
-/* AI narrator (NIGHT_CASE_AI_ACCESS §7). The host's own key lives only in the password input until submit. */
-const narratorStatus = {authored: 'авторский текст', pending: 'авторский текст, ждём ответа администратора',
-    fallback: 'авторский текст (ИИ сейчас недоступен)'};
-const narratorReasons = {ai_disabled: 'ИИ выключен на сервере.', egress_disabled: 'Сервер сейчас не выходит в облако: свой ключ не подключить.',
-    vault_unavailable: 'Сервер не может безопасно сохранить ключ.', no_presets: 'Администратор не открыл ни одного провайдера.'};
-const narratorFields = {organization_id: 'Organization ID', project_id: 'Project ID', workspace_id: 'Workspace ID', folder_id: 'Folder ID', scope: 'Scope'};
 const errorText = error => error?.network ? 'Нет связи. Повтори тот же запрос — действие не применится дважды.' : errors[error?.code] || 'Действие сейчас недоступно. Обнови дело и попробуй снова.';
 
 async function http(path, {method = 'GET', body, identity = 'guest', signal, expectedViewer, key} = {}) {
@@ -190,7 +191,7 @@ function open(options) {
     const cursors = new Set(), controller = new AbortController();
     let assets = new Map(), assetWorld = null, worldPack = null;
     let selectedOriginal = '';
-    let ai = null, aiAt = 0, aiMode = null, aiPresets = null, aiKeyForm = false;
+    let ai = null, aiAt = 0;
     const aiOn = () => boot?.capabilities?.ai_narrator === true;
     const historySelection = () => selectedOriginal ? `&original_account_id=${encodeURIComponent(selectedOriginal)}` : '';
     function clearHistory() { cursors.clear(); for (const page of Object.values(pages)) { page.items.length = 0; page.next_cursor = null; } }
@@ -401,7 +402,7 @@ function open(options) {
         locked = true; epoch++; controller.abort(); clearInterval(poll); timer?.stop(); timer = null;
         view = proposal = room = game = boot = invitation = viewer = null;
         ownDraft = selectedOriginal = notice = askText = freeText = freeNote = ''; recipients = []; forgetTalk(); forgetSurvey(); channel = 'square'; fresh = null; lookPick = null; lobbyDraft = ''; askGhost = null; whisperTo.clear(); hearingPick.clear(); citePick.clear(); accuseOpen = false;
-        ai = aiPresets = aiMode = null; aiAt = 0; aiKeyForm = false;
+        ai = null; aiAt = 0; hosts?.reset();
         outbox.clear(); clearHistory(); assets.clear(); assetWorld = null; worldPack = null; kit.useWorld?.(null);
         Q.nav.pop?.('night-case-room'); Q.nav.pop?.('night-case-section'); Q.nav.pop?.('night-case-pick'); popFlow(); Q.menu.register([], 'Ночной город');
         const header = kit.header(); header.node.classList.add('ncase-bar');
@@ -541,7 +542,7 @@ function open(options) {
         Q.menu.register([
             ...(root.NightGuide ? [{id: 'night-case-guide', label: 'Как играть', icon: glyph('eye'), onSelect: () => openGuide()}] : []),
             {id: 'night-case-rules', label: 'Правила дела', icon: glyph('story'), onSelect: () => showTab('rules')},
-            ...(view?.self && !view.lobby && ai?.can_configure ? [{id: 'night-case-narrator', label: 'Ведущий партии', icon: glyph('vial'), onSelect: () => showTab('narrator')}] : []),
+            ...(view?.self && !view.lobby && hosts?.reachable() ? [{id: 'night-case-narrator', label: 'Кто ведёт дело', icon: glyph('vial'), onSelect: () => showTab('narrator')}] : []),
             ...(view?.self && !view.lobby && room?.telegram ? [{id: 'night-case-chats', label: 'Чаты в Telegram', icon: glyph('talk'), onSelect: () => showTab('chats')}] : []),
             ...(kit.musicOn ? [{id: 'night-case-music', label: 'Музыка', icon: glyph('music'), toggle: () => kit.musicOn(), onSelect: () => saveMusic(!kit.musicOn())},
                 {id: 'night-case-volume', label: 'Громкость музыки', icon: glyph('music'), hidden: () => !kit.musicOn(),
@@ -763,115 +764,16 @@ function open(options) {
         aiAt = Date.now();
         try { ai = await request(api('ai')); } catch { ai = null; /* Status is advisory: the game never waits for it. */ }
     }
-    const aiBody = extra => ({expected_epoch: Number(ai?.epoch) || 0, client_request_id: id(), ...extra});
-    async function aiCommand(path, label) {
-        sending = label;
-        try { const result = await mutate(api(path), aiBody()); if (result) info = label + '.'; }
-        finally { sending = ''; }
-        await loadAI(true); render();
-    }
-    async function sendKey(form) {
-        if (outbox.busy || outbox.pending) return;
-        const settings = {preset: form.preset.input.value, model_id: (form.manual?.input.value.trim() || form.model?.input.value || '').trim()};
-        const project = {};
-        for (const [name, item] of Object.entries(form.extra)) if (item.input.value.trim()) project[name] = item.input.value.trim();
-        if (Object.keys(project).length) settings.project_fields = project;
-        const secret = form.secret.input.value;
-        // Not through the outbox: a lost response must not keep the key in memory for a retry.
-        form.secret.input.value = '';
-        if (!settings.model_id || !secret) { notice = 'Нужны модель и ключ.'; render(); return; }
-        notice = ''; info = '';
-        try {
-            await request(api('ai/byok'), {method: 'POST', body: aiBody({settings, secret})});
-            info = view?.lobby ? 'Ключ сохранён для этой партии. Он сотрётся, когда партия закончится.' : 'Ключ подключён: новые сцены пишет ИИ.';
-            aiKeyForm = false; aiMode = 'byok';
-        } catch (error) { notice = errorText(error); }
-        await loadAI(true); render();
-    }
-    function keyForm() {
-        if (!aiPresets || aiPresets === 'loading') {
-            if (!aiPresets) {
-                aiPresets = 'loading';
-                request('/api/night-case/ai/presets').then(value => { aiPresets = value; render(); }).catch(error => { aiPresets = null; fail(error); });
-            }
-            return [p('Загружаем список провайдеров…')];
-        }
-        if (!aiPresets.byok_ready) return [p(narratorReasons[aiPresets.reason] || 'Свой ключ сейчас подключить нельзя.')];
-        const items = arr(aiPresets.items);
-        const preset = choose('Провайдер', items.map(row => ({id: row.id, label: row.id})), items[0]?.id);
-        const form = {preset, extra: {}};
-        const box = el('div', 'ncase-key-fields');
-        const fill = () => {
-            const row = items.find(item => item.id === preset.input.value) || {};
-            form.model = arr(row.models).length ? choose('Модель', arr(row.models).map(name => ({id: name, label: name.replace('gpt://{folder_id}/', '')}))) : null;
-            form.manual = row.manual_model_id ? field(form.model ? 'Или другая модель (ID у провайдера)' : 'Модель (ID у провайдера)') : null;
-            form.extra = {};
-            for (const name of [...arr(row.required_fields), ...arr(row.optional_fields)]) form.extra[name] = field(narratorFields[name] || name);
-            box.replaceChildren(...[form.model?.node, form.manual?.node, ...Object.values(form.extra).map(item => item.node)].filter(Boolean));
-        };
-        preset.input.addEventListener('change', fill); fill();
-        form.secret = field('Ключ API');
-        Object.assign(form.secret.input, {type: 'password', autocomplete: 'new-password', spellcheck: false, maxLength: 8192});
-        form.secret.input.setAttribute('data-lpignore', 'true'); form.secret.input.setAttribute('data-1p-ignore', '');
-        return [preset.node, box, form.secret.node,
-            p('Ключ видит только сервер, другие игроки его не видят. Оплату за запросы спишет сам провайдер с твоего аккаунта; приложение денег не берёт.'),
-            p('ИИ пишет общие сцены и твои личные; чужие личные сцены идут по авторскому тексту. Когда партия закончится, ключ сотрётся.'),
-            kit.row(...(aiKeyForm ? [button('Отмена', () => { aiKeyForm = false; render(); })] : []),
-                button('Подключить ключ', () => sendKey(form), 'primary'))];
-    }
-    function narratorLine() {
-        if (!aiOn() || !ai) return null;
-        return p(`Ведущий: ${ai.status === 'ai' ? `ИИ${ai.model_label ? ' · ' + ai.model_label : ''}` : narratorStatus[ai.status] || narratorStatus.authored}.`);
-    }
-    // host_ready: the server has a standing AI host, so "with AI" works at once; otherwise it is only a request.
-    const lobbyMode = () => aiMode || (ai?.mode === 'byok' ? 'byok' : ai?.host_ready ? 'admin' : 'authored');
-    function narratorLobby() {
-        if (!aiOn() || !ai?.can_configure) return null;
-        const mode = lobbyMode();
-        const options = [['authored', 'Без ИИ'], ['admin', 'С ИИ'], ['byok', 'Свой ключ']];
-        const group = put(el('div', 'qw-btn-group ncase-narrator-pick'), ...options.map(([key, label]) => {
-            // Plain segments: the core .qw-btn-group styles them, the noir .qw-btn frame would not glue.
-            const control = el('button', null, label); control.type = 'button';
-            control.addEventListener('click', () => { aiMode = key; aiKeyForm = false; render(); });
-            control.setAttribute('aria-pressed', String(mode === key)); return control;
-        }));
-        group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Кто ведёт партию');
-        const until = ai.expires_at ? ' до ' + (root.QW?.prefs?.formatDate?.(ai.expires_at, 'ru-RU', {hour: '2-digit', minute: '2-digit'}) || new Date(ai.expires_at).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})) : '';
-        const body = mode === 'admin' ? [p(ai.host_ready ? 'Сцены и ответы жителей пересказывает ИИ. Сюжет, улики и правила те же: ИИ получает только то, что уже случилось в деле, и ничего не решает. Если он не ответит, покажем авторский текст.'
-                : 'ИИ-ведущий пока не подключён. Партия начнётся на авторском тексте, а администратор увидит запрос и сможет включить ИИ по ходу дела.')]
-            : mode === 'authored' ? [p('Дело идёт по авторскому тексту от начала до конца. ИИ не участвует.')]
-            : ai.staged_credential_id && !aiKeyForm ? [p(`Ключ сохранён для этой партии${until}. Если не начать дело до этого времени, ключ придётся ввести снова.`),
-                kit.row(button('Заменить ключ', () => { aiKeyForm = true; render(); }))]
-            : keyForm();
-        return panel('Ведущий партии', group, ...body);
-    }
-    function startParams() {
-        if (!aiOn() || !ai?.can_configure) return {};
-        const mode = lobbyMode();
-        if (mode === 'byok' && !ai.staged_credential_id) return null;
-        return {ai: {mode, expected_epoch: Number(ai.epoch) || 0, staged_credential_id: mode === 'byok' ? ai.staged_credential_id : null}};
-    }
+    /* «Кто ведёт дело» lives in night-host.js: the game, a bought AI host or the key of a player. */
+    const hosts = root.NightHost?.create({kit, el, put, p, button, panel, field, choose, arr, request, api, id, fail, live, on: aiOn, ai: () => ai, game: () => game, viewer: () => viewer,
+        lobby: () => Boolean(view?.lobby), telegram: () => options.telegram?.(), reload: () => loadAI(true), render: () => { if (live()) render(); },
+        say: value => { notice = ''; info = value; }, warn: value => { info = ''; notice = typeof value === 'string' ? value : errorText(value); },
+        until: value => value ? ' до ' + (root.QW?.prefs?.formatDate?.(value, 'ru-RU', {hour: '2-digit', minute: '2-digit'}) || new Date(value).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})) : ''}) || null;
     function startGame() {
-        const params = startParams();
-        if (!params) { notice = 'Сначала подключи свой ключ или выбери другого ведущего.'; render(); return; }
+        const params = hosts?.startParams() || {};
+        if (params.error) { notice = params.error; render(); return; }
         aiAt = 0; // the start changes the narrator: the next view reads its fresh status
         return lobbyCommand('start', params);
-    }
-    function narratorTab() {
-        if (!ai) return [panel('Ведущий партии', p('Статус ведущего пока не загружен.'), kit.row(button('Обновить', async () => { await loadAI(true); render(); })))];
-        const pending = ai.status === 'pending';
-        const actions = ai.can_configure ? [
-            ...(!pending && ai.mode !== 'admin' ? [ai.host_ready ? button('Включить ИИ-ведущего', () => aiCommand('ai/request', 'ИИ-ведущий включён'))
-                : button('Запросить ИИ у администратора', () => aiCommand('ai/request', 'Запрос администратору отправлен'))] : []),
-            button(ai.mode === 'byok' ? 'Заменить свой ключ' : 'Подключить свой ключ', () => { aiKeyForm = true; render(); }),
-        ] : [];
-        // Leaving AI is set apart from the main actions (UI_RULES §9: danger zone).
-        const off = ai.can_configure && (ai.status !== 'authored' || ai.mode !== 'authored')
-            ? put(el('div', 'qw-danger-zone'), button('Вернуть авторский текст', () => aiCommand('ai/off', 'Партия вернулась к авторскому тексту'), 'danger')) : null;
-        return [panel('Ведущий партии', narratorLine(),
-            pending && ai.expires_at ? p(`Запрос ждёт решения до ${new Date(ai.expires_at).toLocaleString('ru-RU')}. Играть можно уже сейчас.`) : null,
-            ai.mode === 'byok' && ai.status === 'ai' ? p('Работает твой ключ. Чужие личные сцены идут по авторскому тексту.') : null,
-            ...(aiKeyForm ? keyForm() : []), actions.length && !aiKeyForm ? kit.stack(...actions) : null, aiKeyForm ? null : off)];
     }
     async function identityProbe() {
         if (!live() || !viewer || identityReading) return;
@@ -1334,7 +1236,7 @@ function open(options) {
             put(el('div', 'ncase-heroes'), ...arr(data.heroes).map(hero => heroCard(hero, data))), anySeat(data), npcRow(data));
         const place = mine ? kit.panel({icon: 'seal', title: 'Как тебя звать'}, p(mine.ready ? 'Готовность подтверждена. Чтобы сменить имя или место, сними её.' : 'Имя и обращение видят все за столом. Потом подтверди готовность внизу.'), name.node, address.node) : null;
         const leave = mine ? put(el('div', 'qw-danger-zone'), button('Покинуть сбор', () => { proposal = {leaveLobby: true, label: 'Покинуть сбор игроков?'}; render(); }, 'danger')) : null;
-        return [scene, table, put(el('div', 'nc-col'), lobbyChat(data), place, narratorLobby()), put(el('div', 'nc-col'), owner ? invitePanel() : null, chatsCard(), windowsCard(data), leave)];
+        return [scene, table, put(el('div', 'nc-col'), lobbyChat(data), place, hosts?.lobby()), put(el('div', 'nc-col'), owner ? invitePanel() : null, chatsCard(), windowsCard(data), leave)];
     }
     /* The case goes on and this member of the company has no seat: whoever missed the start takes over a hero the game has
        played so far. The page shows only what everybody in the house knows: what happened, who sits here, who is free. */
@@ -1428,7 +1330,7 @@ function open(options) {
             ...(data.can_start ? [button('Начать дело', () => startGame(), 'primary')] : [])] : [button('Присоединиться к столу', () => lobbyCommand('join'), 'primary')];
         return [kit.scene({slot: 'lobby', title: data.case?.title || 'Собираем стол', text: `${data.seats.length} из 12 игроков. Стартуют 4, 5, 8 или 12; каждый подтверждает готовность.`}),
             panel('Стол игроков', kit.seats(arr(data.seats).map(item => ({name: seatName(item), line: item.ready ? 'Готов' : 'Ещё не готов', me: item.seat === data.self_seat})))),
-            narratorLobby(),
+            hosts?.lobby(),
             panel('Твоё место', ...(data.self_seat ? [name.node, address.node] : []), kit.stack(...buttons)),
             ...(room?.role === 'owner' ? [invitePanel()] : []), chatsCard(),
             ...(data.self_seat ? [panel('Выход', kit.stack(button('Покинуть сбор', () => { proposal = {leaveLobby: true, label: 'Покинуть сбор игроков?'}; render(); }, 'danger')))] : [])];
@@ -1934,7 +1836,7 @@ function open(options) {
         const time = sceneTime(), ghost = own.status === 'ghost', departed = own.status === 'departed';
         const scene = put(el('section', 'nc-hero ncase-place'), put(el('div', 'copy'),
             el('span', 'nc-eyebrow', departed ? TIME_WORDS[time] : `${TIME_WORDS[time]} · ты здесь`), el('h2', null, location?.name || 'Усадьба'), p(bodyText(location?.body)),
-            over || ghost || departed ? null : put(el('div', 'ncase-hero-row'), apMeter(own.ap)), over || departed ? null : narratorLine()));
+            over || ghost || departed ? null : put(el('div', 'ncase-hero-row'), apMeter(own.ap)), over || departed ? null : hosts?.line()));
         const artwork = assets.get(location?.art?.asset_id);
         const placeArt = artwork && (artwork.variants?.[time] || artwork.url);
         scene.style?.setProperty('--img', placeArt ? `url(${placeArt})` : 'none');
@@ -3198,7 +3100,7 @@ function open(options) {
         if (conversation && !talking()) conversation = null;
         if (tab === 'hearing' && (over || !pub.hearing && !finalHearing)) tab = 'board';
         if (tab === 'archive' && (over || own.status === 'ghost')) tab = 'place';
-        const current = over && tab === 'place' ? [] : tab === 'self' ? role() : tab === 'board' ? board() : tab === 'feed' ? feed() : tab === 'hearing' ? hearingScreen() : tab === 'archive' ? archiveScreen() : tab === 'rules' ? rules() : tab === 'chats' ? [chatsCard()] : tab === 'narrator' ? narratorTab() : talking() ? talkScreen() : frozen ? frozenScreen() : place();
+        const current = over && tab === 'place' ? [] : tab === 'self' ? role() : tab === 'board' ? board() : tab === 'feed' ? feed() : tab === 'hearing' ? hearingScreen() : tab === 'archive' ? archiveScreen() : tab === 'rules' ? rules() : tab === 'chats' ? [chatsCard()] : tab === 'narrator' ? hosts?.tab() || [] : talking() ? talkScreen() : frozen ? frozenScreen() : place();
         let selector = null;
         if (['finished', 'stopped'].includes(view.runtime_status) && arr(view.history_seats).length > 1) {
             const choice = choose('Твои завершённые роли', [{id: '', label: 'Все твои роли'}, ...view.history_seats.map(seat => ({id: seat.original_account_id, label: `${seat.display_name} · ${seat.role_title}`}))], selectedOriginal);
@@ -3233,7 +3135,7 @@ function open(options) {
     }
     function close() {
         if (!alive) return;
-        stopLooking(); root.NightGuide?.close(); kit.header?.().node.querySelector?.('.ncase-ask')?.remove(); alive = false; epoch++; controller.abort(); clearInterval(poll); timer?.stop();
+        hosts?.reset(); stopLooking(); root.NightGuide?.close(); kit.header?.().node.querySelector?.('.ncase-ask')?.remove(); alive = false; epoch++; controller.abort(); clearInterval(poll); timer?.stop();
         view = proposal = room = game = boot = invitation = fresh = null; ownDraft = ''; recipients = []; forgetTalk(); forgetSurvey();
         outbox.clear(); cursors.clear(); for (const page of Object.values(pages)) page.items.length = 0;
         assets.clear(); assetWorld = null; worldPack = null;

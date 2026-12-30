@@ -78,7 +78,8 @@ class NightAIWiring:
         from application.night_case_ai_views import NightCaseAIViews
         ai = self.control(session, original_starter_resolver=app.prove_original_starter)
         return NightCaseAIViews(session, app, ai, runtime_enabled=self.settings.enabled and self.narration_ready,
-            external_enabled=self.settings.external_allowed, vault_ready=self.vault_ready)
+            external_enabled=self.settings.external_allowed, vault_ready=self.vault_ready,
+            ready_models=self.manifest.ready_models if self.manifest is not None else ())
 
     @property
     def director_template_hash(self) -> str | None:

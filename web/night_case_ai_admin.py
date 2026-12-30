@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request
 
 from application.night_case_ai import AdminPrincipal, NightAIControlError
+from application.night_case_purchase import NightCasePurchases
 from web.admin_auth import plain_http_allowed
 from web.night_case_ai_routes import (_error, _integer, _invalid, _reply,
                                       _text, _uuid, bounded_json)
@@ -188,6 +189,42 @@ def make_night_case_ai_admin_router(*, service_factory=None, views_factory=None,
         except NightAIControlError as exc: return _error(exc)
         return await run(request,write=True,operation=lambda service,operator:
             service.set_default_profile(operator=operator,profile_id=ident,client_request_id=request_id))
+
+    @router.get('/api/admin/night-case/ai/offers')
+    async def offers(request: Request):
+        return await run(request,write=False,operation=lambda view,operator:NightCasePurchases(view.ai).admin_offers(operator))
+
+    async def save_offer(request,offer_id):
+        fields={'profile_id','title','about','sample','stars','max_requests','enabled'}
+        try:
+            value=await body(request,fields)
+            value['profile_id']=_uuid(value['profile_id'])
+            ident=_uuid(offer_id) if offer_id is not None else None
+        except NightAIControlError as exc: return _error(exc)
+        return await run(request,write=True,operation=lambda service,operator:
+            NightCasePurchases(service).save_offer(operator=operator,offer_id=ident,**value))
+
+    @router.post('/api/admin/night-case/ai/offers')
+    async def create_offer(request: Request): return await save_offer(request,None)
+
+    @router.post('/api/admin/night-case/ai/offers/{offer_id}')
+    async def update_offer(request: Request,offer_id: str): return await save_offer(request,offer_id)
+
+    @router.get('/api/admin/night-case/ai/purchases')
+    async def purchases(request: Request):
+        authenticated(request,write=False)
+        try: limit,offset=_pagination(request)
+        except NightAIControlError as exc: return _error(exc)
+        return await run(request,write=False,operation=lambda view,operator:
+            NightCasePurchases(view.ai).admin_purchases(operator,limit=limit,offset=offset))
+
+    @router.post('/api/admin/night-case/ai/purchases/{purchase_id}/refund')
+    async def refund(request: Request,purchase_id: str):
+        authenticated(request,write=True)
+        try: ident=_uuid(purchase_id)
+        except NightAIControlError as exc: return _error(exc)
+        return await run(request,write=True,operation=lambda service,operator:
+            NightCasePurchases(service).refund(operator=operator,purchase_id=ident))
 
     @router.get('/api/admin/night-case/ai/requests')
     async def requests(request: Request):

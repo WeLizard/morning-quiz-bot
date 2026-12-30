@@ -23,7 +23,8 @@ def test_new_account_fks_are_history_not_automatically_moved():
             if table.name.startswith('night_ai_') for fk in table.foreign_keys if fk.target_fullname == 'accounts.id'}
     assert seen == {('night_ai_game_control', 'starter_account_id'),
                     ('night_ai_requests', 'requester_account_id'),
-                    ('night_ai_intent_requests', 'requester_account_id')}
+                    ('night_ai_intent_requests', 'requester_account_id'),
+                    ('night_ai_purchases', 'account_id')}
     assert all(MERGE_POLICY[item] == 'history' for item in seen)
 
 

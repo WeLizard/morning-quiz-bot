@@ -25,7 +25,7 @@ from domain.night_case_narrative import LegalAction
 from domain.night_case_text import Renderer
 from storage.admin_actions import operation_fence
 from storage.models import GamePlayer
-from storage.night_ai_control import NightAIControlRepository
+from storage.night_ai_control import NightAIControlRepository, narrator_owner
 from storage.night_ai_models import NightAIIntentRequest, NightAIGameControl
 from storage.night_cases import NightStorageConflict, canonical_json, json_hash
 
@@ -211,7 +211,7 @@ class NightCaseOrchestrator:
         if (binding is None or binding.game_id != locked.game.id or binding.epoch != control.epoch
                 or binding.status != 'active' or binding.health != 'ok' or binding.valid_until <= now):
             return control, None, None
-        if not await ai._starter_usable(control, locked.game.id): return control, None, None
+        if not await ai._owner_usable(control, binding): return control, None, None
         profile, revision = await repo.profile_revision(binding.profile_id, binding.profile_revision, lock=False)
         if profile is None or revision is None or not profile.enabled: return control, None, None
         try:
@@ -226,10 +226,9 @@ class NightCaseOrchestrator:
             if config.document()['credential_id'] != (str(revision.credential_id) if revision.credential_id else None): raise ValueError()
             if binding.mode == 'byok':
                 if (credential is None or credential.game_id != locked.game.id or profile.scope!='game'
-                    or profile.game_id!=locked.game.id or credential.owner_subject!='account:'+str(control.starter_account_id)):
+                    or profile.game_id!=locked.game.id or credential.owner_subject!=binding.granted_by_subject):
                     raise ValueError()
-                owner = UUID(credential.owner_subject[8:])
-                if not byok_audience_allowed(owner, 'account:' + str(account_id), frozenset({account_id})): raise ValueError()
+                if not byok_audience_allowed(narrator_owner(control, binding), 'account:' + str(account_id), frozenset({account_id})): raise ValueError()
             elif binding.mode != 'admin' or profile.scope != 'admin': raise ValueError()
         except (ValueError, TypeError, AttributeError):
             return control, None, None

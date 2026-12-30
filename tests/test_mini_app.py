@@ -6,6 +6,7 @@ from decimal import Decimal
 from hashlib import sha256
 import hmac
 import json
+import re
 from types import SimpleNamespace
 from urllib.parse import urlencode
 from unittest.mock import AsyncMock
@@ -705,6 +706,16 @@ def test_the_hub_remembers_what_the_player_opens(pg_env):
             assert (await opened('chess')).status_code == 400
             assert (await env.client.post('/api/account/game-opened?identity=telegram', json={'game': 'farm'},
                                           headers=proof)).status_code == 401
+    asyncio.run(run())
+
+
+def test_every_script_and_style_of_the_page_is_served(pg_env):
+    async def run():
+        async with environment(pg_env) as env:
+            assets = re.findall(r'(?:src|href)="(/app/[^"]+\.(?:js|css)[^"]*)"', (await env.client.get('/app')).text)
+            assert any(path.startswith('/app/night-host.js') for path in assets)
+            for path in assets:
+                assert (await env.client.get(path)).status_code == 200, path
     asyncio.run(run())
 
 

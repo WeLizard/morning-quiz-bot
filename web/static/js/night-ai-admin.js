@@ -1,4 +1,4 @@
-// Admin section "Ведущий «Ночного города»": narrator profiles, incoming requests, active bindings.
+// Admin section "Ведущий «Ночного города»": narrator profiles, their sale to players, incoming requests, active bindings.
 // The provider key is write-only: it lives in a password input until submit and is never read back.
 // Every server value is inserted with textContent.
 (() => {
@@ -18,6 +18,13 @@
     };
     const REQUEST = {pending: 'ждёт решения', approved: 'одобрен', denied: 'отказ', expired: 'истёк', cancelled: 'отменён', superseded: 'заменён'};
     const BINDING = {active: 'активна', revoked: 'отозвана', expired: 'истекла', closed: 'закрыта', superseded: 'заменена'};
+    const PURCHASE = {paid: 'оплачено, ждёт начала дела', active: 'ведёт дело', done: 'дело закончено', refund_due: 'звёзды возвращаются', refunded: 'звёзды возвращены'};
+    const MODES = {byok: 'свой ключ игрока', admin: 'твой профиль, бесплатно', bought: 'куплен игроком'};
+    const REFUND = {twice: 'за партию заплатили дважды', not_started: 'дело не началось', taken: 'в партии уже работал другой ИИ', unavailable: 'ведущий не подключился',
+        never_spoke: 'ни одного ответа', cancelled: 'отменил игрок', operator: 'вернул ты'};
+    // Roughly, on 2026-12-30: Telegram pays the author about 1.09 ₽ for a star; a player pays from 1.6 ₽ (Fragment, large packs) to 2.3 ₽ (small packs in the app).
+    const STAR = {author: 1.09, player: [1.6, 2.3]};
+    const ANSWERS = {min: 50, max: 1200};
     const FIELD = {organization_id: 'Organization ID', project_id: 'Project ID', workspace_id: 'Workspace ID', folder_id: 'ID каталога (Folder ID)', scope: 'Scope'};
     // Why a trial answer would not be shown in a party; the key is the server code or the HTTP status of the provider.
     const TRIAL = {
@@ -35,7 +42,9 @@
     // A Yandex model address begins with the customer's folder; the ready list has a placeholder there.
     const FOLDER = /^gpt:\/\/([^/]+)\//;
     const listed = (model) => (model || '').replace(FOLDER, 'gpt://{folder_id}/');
-    const state = {catalog: null, profiles: [], editing: null};
+    const shortName = (row) => row.label.split(' — ')[0];
+    const maker = (row) => (row.label.split(' — ')[1] || row.settings.preset).split(':')[0];
+    const state = {catalog: null, profiles: [], offers: [], editing: null};
 
     const el = (tag, text, className) => {
         const node = document.createElement(tag);
@@ -108,6 +117,13 @@
         if (value !== undefined) node.value = value;
         return node;
     }
+    const area = (value = '', limit = 900) => {
+        const node = el('textarea', undefined, 'form-input');
+        node.rows = 3;
+        node.maxLength = limit;
+        node.value = value;
+        return node;
+    };
     const input = (value = '', type = 'text') => {
         const node = el('input', undefined, 'form-input');
         node.type = type;
@@ -132,10 +148,14 @@
         // A ready model fills everything but the key; the rest of the form is for a model nobody has described yet.
         const ready = catalog.ready_models || [];
         const same = (row) => editing && row.settings.preset === editing.preset && row.settings.model_id === listed(editing.model_id);
-        const choice = select([...ready.map((row, index) => [String(index), row.label]), ['', 'Настроить вручную']],
-            editing?.available ? String(ready.findIndex(same)).replace('-1', '') : ready.length ? '0' : '');
-        const picked = () => choice.value === '' ? null : ready[Number(choice.value)];
-        const shortName = (row) => row.label.split(' — ')[0];
+        // One key of Cloud.ru opens every model of its list: the owner types it once and gets a profile for each.
+        const alike = (row) => ready.filter((item) => item.settings.preset === row.settings.preset);
+        const whole = editing ? [] : ready.filter((row, index) => alike(row).length > 2 && alike(row)[0] === row).map((row) => [`all:${ready.indexOf(row)}`,
+            `Все нейросети ${maker(row)} одним ключом: ${alike(row).length}`]);
+        const choice = select([...whole, ...ready.map((row, index) => [String(index), row.label]), ['', 'Настроить вручную']],
+            editing?.available ? String(ready.findIndex(same)).replace('-1', '') : whole[0]?.[0] || (ready.length ? '0' : ''));
+        const many = () => choice.value.startsWith('all:') ? alike(ready[Number(choice.value.slice(4))]) : null;
+        const picked = () => many()?.[0] || (choice.value === '' ? null : ready[Number(choice.value)]);
         const asked = el('div', undefined, 'night-ai-extra');
         const askedInputs = {};
         const manual = el('div', undefined, 'night-ai-extra');
@@ -178,6 +198,7 @@
         preset.addEventListener('change', sync);
         sync();
         let named = editing ? label.value : '';
+        const labelField = field('Название', label);
         const pick = () => {
             const row = picked();
             manual.hidden = Boolean(row);
@@ -188,12 +209,13 @@
                 return field(FIELD[name] || name, askedInputs[name], HINT[name] || 'обязательно');
             }));
             if (row && (!label.value.trim() || label.value === named)) label.value = named = shortName(row);
+            labelField.hidden = Boolean(many());
         };
         choice.addEventListener('change', pick);
         pick();
         manual.append(field('Провайдер', preset), field('Подключение', policy), localNote,
             field('Адаптер', adapter), field('Авторизация', auth), field('Модель', model), models, routeField, extra);
-        form.append(...(ready.length ? [field('Модель', choice)] : []), field('Название', label), asked, manual,
+        form.append(...(ready.length ? [field('Модель', choice)] : []), labelField, asked, manual,
             field('Ключ API', secret, editing ? (editing.credential_configured ? 'Ключ сохранён (••••). Оставь пустым, чтобы не менять.' : 'Ключа нет.') : 'Сохраняется зашифрованным, обратно не показывается.'));
         const save = el('button', editing ? 'Сохранить ревизию' : 'Создать профиль', 'btn btn-primary');
         save.type = 'submit';
@@ -220,6 +242,22 @@
                 }
             }
             if (!label.value.trim() || !settings.model_id) { say('Нужны название и модель.', true); return; }
+            if (many()) {
+                if (!secret.value) { say('Нужен ключ.', true); secret.focus(); return; }
+                save.disabled = true;
+                const names = [];
+                try {
+                    for (const row of many()) {
+                        const own = settings.project_fields ? {...row.settings, project_fields: settings.project_fields} : row.settings;
+                        await api('/profiles', {expected_revision: 0, label: shortName(row), settings: own, secret: secret.value, client_request_id: requestId()});
+                        names.push(shortName(row));
+                    }
+                    say(`Готово, профилей: ${names.length}. Нажми «Проверить» у любого, потом «Сравнить с другими моделями»: увидишь ответы всех сразу.`);
+                } catch (error) { say(`${error.message}${names.length ? ` Сохранены: ${names.join(', ')}.` : ''}`, true); }
+                finally { save.disabled = false; secret.value = ''; }
+                await load();
+                return;
+            }
             const body = {expected_revision: editing ? editing.current_revision : 0, label: label.value.trim(), settings, client_request_id: requestId()};
             if (secret.value) body.secret = secret.value;
             save.disabled = true;
@@ -227,7 +265,7 @@
                 await api(editing ? `/profiles/${editing.profile_id}/revisions` : '/profiles', body);
                 secret.value = '';
                 state.editing = null;
-                say('Профиль сохранён. Нажми «Проверить», а потом «Сделать ведущим».');
+                say('Профиль сохранён. Нажми «Проверить», а потом «Продавать игрокам».');
                 await load();
             } catch (error) { say(error.message, true); } finally { save.disabled = false; secret.value = ''; }
         });
@@ -238,11 +276,11 @@
             : el('p', 'Оператор не разрешил ни одного провайдера (манифест пуст).', 'night-ai-note'));
     }
 
-    const MODE = (item) => !item.available ? 'модели больше нет в списке: нажми «Изменить» и выбери другую' : !item.enabled ? 'выключен' : item.is_default ? 'ведущий: получают все новые партии' : 'включён, выдаётся по запросу';
+    const MODE = (item) => !item.available ? 'модели больше нет в списке: нажми «Изменить» и выбери другую' : !item.enabled ? 'выключен' : item.is_default ? 'бесплатный ведущий для всех, платишь ты' : 'включён';
     async function lead(item, on) {
         if (on && !item.enabled) await api(`/profiles/${item.profile_id}/enabled`, {enabled: true, client_request_id: requestId()});
         await api('/profiles/default', {profile_id: on ? item.profile_id : null, client_request_id: requestId()});
-        say(on ? 'Готово: в новых партиях с выбором «С ИИ» рассказывает эта модель.' : 'Новые партии получают ведущего только после твоего решения по запросу.');
+        say(on ? 'Готово: любая компания может бесплатно взять «ИИ-ведущего от автора игры». За его ответы платишь ты.' : 'Бесплатного ИИ-ведущего больше нет. Игроки покупают ведущего, подключают свой ключ или играют с самой игрой.');
         await load();
     }
     function profilesTable() {
@@ -255,8 +293,8 @@
             named(item), item.available ? item.masked_key || 'нет' : '—', MODE(item),
             actions(
                 ...(item.available ? [button('Проверить', 'btn-secondary', () => trial(item))] : []),
-                ...(item.is_default ? [button('Только по запросам', 'btn-secondary', () => lead(item, false))]
-                    : item.available ? [button('Сделать ведущим', 'btn-primary', () => lead(item, true))] : []),
+                ...(item.is_default ? [button('Больше не давать бесплатно', 'btn-secondary', () => lead(item, false))]
+                    : item.available ? [button('Продавать игрокам', 'btn-primary', () => sell(item)), button('Давать всем бесплатно', 'btn-secondary', () => lead(item, true))] : []),
                 ...(item.available || item.enabled ? [button(item.enabled ? 'Выключить' : 'Включить', 'btn-secondary', async () => {
                     await api(`/profiles/${item.profile_id}/enabled`, {enabled: !item.enabled, client_request_id: requestId()});
                     await load();
@@ -270,8 +308,86 @@
         ])));
     }
 
+    // Sale: a player pays with Telegram Stars for one party, the key of this profile does the work.
+    const roubles = (stars, rate) => Math.round(stars * rate).toLocaleString('ru-RU');
+    const offerOf = (profile) => state.offers.find((row) => row.profile_id === profile.profile_id);
+    // The first price on the form: half as much again as the party costs the owner, by steps of 50 stars.
+    const advised = (ready) => Math.max(100, Math.ceil((Number(ready?.label.match(/партия ≈(\d+)/)?.[1]) || 0) * 1.5 / STAR.author / 50) * 50);
+    const readyOf = (profile) => (state.catalog.ready_models || []).find((row) => row.settings.preset === profile.preset && row.settings.model_id === listed(profile.model_id));
+    async function saveOffer(offer, change) {
+        const body = {...offer, ...change};
+        const fields = ['profile_id', 'title', 'about', 'sample', 'stars', 'max_requests', 'enabled'];
+        await api(offer.id ? `/offers/${offer.id}` : '/offers', Object.fromEntries(fields.map((name) => [name, body[name]])));
+        await load();
+    }
+    function sell(profile, sample, known = offerOf(profile)) {
+        const ready = readyOf(profile);
+        const offer = known || {profile_id: profile.profile_id, title: profile.label, about: '', sample: null, stars: advised(ready), max_requests: ANSWERS.max, enabled: false};
+        const box = document.getElementById('nightAiForm');
+        const form = el('form', undefined, 'card night-ai-form');
+        form.noValidate = true;
+        const title = input(offer.title), about = area(offer.about, 200), stars = input(offer.stars, 'number'), answers = input(offer.max_requests, 'number');
+        const asked = input((sample || offer.sample)?.asked || ''), answer = area((sample || offer.sample)?.answer || '');
+        title.maxLength = 60;
+        asked.maxLength = 300;
+        Object.assign(stars, {min: 1, max: 10000, step: 1});
+        Object.assign(answers, {...ANSWERS, step: 1});
+        const worth = el('span', undefined, 'form-hint');
+        const count = () => {
+            const value = Number(stars.value) || 0;
+            worth.textContent = `Тебе придёт примерно ${roubles(value, STAR.author)} ₽, игрок потратит примерно ${roubles(value, STAR.player[0])}–${roubles(value, STAR.player[1])} ₽.`;
+        };
+        stars.addEventListener('input', count);
+        count();
+        const price = field('Цена за партию, звёзды', stars);
+        price.append(worth);
+        form.append(el('h3', `Продажа: «${profile.label}»`), ...(ready ? [el('p', `Расход: ${ready.label}.`, 'night-ai-note')] : []),
+            field('Название для игроков', title), field('Коротко о нейросети', about, 'Одна-две фразы: чем она отличается от других.'), price,
+            field('Ответов на партию', answers, `От ${ANSWERS.min} до ${ANSWERS.max}. Закончатся — дело продолжит сама игра.`),
+            field('Пример: слова игрока', asked), field('Пример: ответ нейросети', answer, 'Возьми настоящий ответ: нажми у модели «Проверить», потом «Взять в пример».'));
+        const send = (enabled) => async () => {
+            const row = {title: title.value.trim(), about: about.value.trim(), stars: Number(stars.value), max_requests: Number(answers.value), enabled,
+                sample: answer.value.trim() ? {asked: asked.value.trim(), answer: answer.value.trim()} : null};
+            if (!row.title) { say('Нужно название для игроков.', true); title.focus(); return; }
+            if (!Number.isInteger(row.stars) || row.stars < 1 || row.stars > 10000) { say('Цена — целое число звёзд от 1 до 10000.', true); stars.focus(); return; }
+            if (!Number.isInteger(row.max_requests) || row.max_requests < ANSWERS.min || row.max_requests > ANSWERS.max) { say(`Ответов на партию — от ${ANSWERS.min} до ${ANSWERS.max}.`, true); answers.focus(); return; }
+            if (enabled && !profile.enabled) await api(`/profiles/${profile.profile_id}/enabled`, {enabled: true, client_request_id: requestId()});
+            await saveOffer(offer, row);
+            say(enabled ? `«${row.title}» продаётся: игроки видят его на экране «Кто ведёт дело».` : `Сохранено. Игроки «${row.title}» не видят.`);
+        };
+        form.addEventListener('submit', (event) => event.preventDefault());
+        form.append(actions(button(offer.enabled ? 'Сохранить' : 'Выставить на продажу', 'btn-primary', send(true)), button(offer.enabled ? 'Снять с продажи' : 'Сохранить, не продавать', 'btn-secondary', send(false)),
+            button('Отмена', 'btn-secondary', async () => renderForm(box))));
+        state.editing = null;
+        box.replaceChildren(form);
+        form.scrollIntoView({block: 'nearest'});
+    }
+    function offersTable() {
+        return table(['Нейросеть', 'Цена', 'Ответов', 'Состояние', ''], state.offers.map((row) => {
+            const name = el('div'), profile = state.profiles.find((item) => item.profile_id === row.profile_id);
+            name.append(el('strong', row.title), el('div', row.about || `профиль «${row.profile_label}»`, 'form-hint'));
+            const sold = row.enabled && row.profile_enabled;
+            return cells([name, `${row.stars} ★ ≈ ${roubles(row.stars, STAR.author)} ₽ тебе`, `до ${row.max_requests}`,
+                sold ? 'продаётся' : row.enabled ? 'не продаётся: профиль выключен' : 'снята с продажи',
+                actions(...(profile?.available ? [button('Изменить', 'btn-secondary', () => sell(profile, null, row))] : []),
+                    ...(row.enabled ? [button('Снять с продажи', 'btn-secondary', async () => { await saveOffer(row, {enabled: false}); say(`«${row.title}» снята с продажи. Уже купленные партии доиграют.`); })] : []))]);
+        }));
+    }
+    function purchasesTable(sales) {
+        return table(['Когда', 'Кто купил', 'Нейросеть', 'Состояние', 'Ответов', ''], sales.items.map((row) => {
+            const back = ['paid', 'active', 'done'].includes(row.status) ? button('Вернуть звёзды', 'btn-secondary', async () => {
+                if (!confirm(`Вернуть ${row.stars} ★ игроку ${row.buyer}?\n\n${row.status === 'active' ? 'ИИ-ведущий в этой партии остановится, дальше её ведёт игра. ' : ''}Отменить возврат нельзя.`)) return;
+                await api(`/purchases/${row.id}/refund`, {});
+                say(`${row.stars} ★ вернутся игроку ${row.buyer} в течение минуты: возврат отправит бот.`);
+                await load();
+            }) : '';
+            const status = (PURCHASE[row.status] || row.status) + (REFUND[row.reason] ? `: ${REFUND[row.reason]}` : '');
+            return cells([when(row.paid_at), row.buyer, `${row.title}, ${row.stars} ★`, status, `${row.answers} из ${row.requests} запросов`, back]);
+        }));
+    }
+
     // Trial: moments of the case told by the model next to the authored text, and its answers to lines of the common room.
-    function trialResult(name, result, preset) {
+    function trialResult(name, result, preset, take) {
         const block = el('section', undefined, 'night-ai-trial');
         block.append(el('h4', name));
         for (const row of result.samples) {
@@ -285,6 +401,7 @@
             pair.append(...(row.asked ? [written, told] : [told, written]));
             block.append(el('h5', row.title), el('p', failed ? `${failed} В партии игрок увидел бы авторский текст.` : `Подходит${spent ? ' · ' + spent : ''}`,
                 failed ? 'night-ai-error' : 'night-ai-note'), pair);
+            if (take && row.asked && row.text && !failed) block.append(actions(button('Взять в пример', 'btn-secondary', () => take({asked: row.asked, answer: row.text}))));
         }
         return block;
     }
@@ -296,14 +413,18 @@
         box.replaceChildren(card);
         card.scrollIntoView({block: 'nearest'});
         const ask = (number) => api(`/profiles/${item.profile_id}/probe`, {ready_model: number});
-        try { wait.replaceWith(trialResult(item.model_id, await ask(null), item.preset)); } catch (error) { wait.replaceWith(el('p', error.message, 'night-ai-error')); return; }
+        try { wait.replaceWith(trialResult(item.model_id, await ask(null), item.preset, (sample) => sell(item, sample))); } catch (error) { wait.replaceWith(el('p', error.message, 'night-ai-error')); return; }
         const others = (state.catalog.ready_models || []).map((row, number) => ({...row, number}))
             .filter((row) => row.settings.preset === item.preset && row.settings.model_id !== listed(item.model_id));
         if (!others.length) return;
+        const takeFor = (row) => {   // the sample goes to the offer of that very model, once it has a profile
+            const other = state.profiles.find((profile) => profile.available && readyOf(profile) === (state.catalog.ready_models || [])[row.number]);
+            return other && ((sample) => sell(other, sample));
+        };
         const compare = button('Сравнить с другими моделями', 'btn-secondary', async () => {
             for (const row of others) {
                 compare.before(wait);
-                const block = await ask(row.number).then((result) => trialResult(row.label, result, item.preset), (error) => el('p', `${row.label}: ${error.message}`, 'night-ai-error'));
+                const block = await ask(row.number).then((result) => trialResult(row.label, result, item.preset, takeFor(row)), (error) => el('p', `${row.label}: ${error.message}`, 'night-ai-error'));
                 wait.replaceWith(block);
             }
             compare.remove();
@@ -342,7 +463,7 @@
 
     function bindingsTable(items) {
         return table(['С', 'Партия', 'Режим', 'Статус', 'До', ''], items.map((item) => cells([
-            when(item.created_at), item.game_id, item.mode === 'byok' ? 'свой ключ игрока' : 'профиль админа',
+            when(item.created_at), item.game_id, MODES[item.mode] || item.mode,
             `${BINDING[item.status] || item.status}${item.health && item.health !== 'ok' ? ' · ' + item.health : ''}`,
             when(item.valid_until),
             item.status === 'active' ? button('Отозвать', 'btn-secondary', async () => {
@@ -362,8 +483,8 @@
                 root.replaceChildren(el('p', 'Ведущий-ИИ выключен на этом сервере (NIGHT_NARRATOR_ENABLED). Партии идут на авторском тексте.', 'night-ai-note'));
                 return;
             }
-            const [profiles, requests, bindings] = await Promise.all([api('/profiles?limit=100'), api('/requests?limit=100'), api('/bindings?limit=100')]);
-            state.profiles = profiles.items;
+            const [profiles, offers, sales, requests, bindings] = await Promise.all(['/profiles?limit=100', '/offers', '/purchases?limit=100', '/requests?limit=100', '/bindings?limit=100'].map((path) => api(path)));
+            Object.assign(state, {profiles: profiles.items, offers: offers.items});
             const status = el('p', [
                 state.catalog.external_allowed ? 'Облачные провайдеры разрешены.' : 'Выход в облако запрещён: работают только локальные подключения.',
                 state.catalog.vault_ready ? 'Ключи шифруются.' : 'Ключи шифрования не настроены — профили с ключом сохранить нельзя.',
@@ -375,6 +496,9 @@
             const pending = requests.items.filter((item) => item.status === 'pending').length;
             root.replaceChildren(status,
                 el('h2', 'Профили'), profilesTable(), trialBox, formBox,
+                el('h2', 'Продажа игрокам'),
+                el('p', 'Игрок покупает ведущего на одну партию за звёзды Telegram. Ведущий включается сам, твой ключ тратится только в оплаченной партии.', 'night-ai-note'),
+                offersTable(), el('h2', `Покупки${sales.stars_total ? ` · ${sales.stars_total} ★` : ''}`), purchasesTable(sales),
                 el('h2', `Запросы${pending ? ` · ${pending} ждут` : ''}`), requestsTable(requests.items),
                 el('h2', 'Привязки к партиям'), bindingsTable(bindings.items));
             renderForm(formBox);

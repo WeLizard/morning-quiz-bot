@@ -31,7 +31,30 @@
 @media(prefers-reduced-motion:reduce) {.ncase-main * {scroll-behavior:auto}}
 .ncase-key-fields {display:flex;flex-direction:column;gap:var(--qw-s-3)}
 .ncase-key-fields:empty {display:none}
-.ncase-narrator-pick {margin-block:var(--qw-s-2)}
+/* «Кто ведёт дело» (night-host.js): one row per host with its price; the chosen one opens under its own row. */
+.ncase-leads {display:flex;flex-direction:column;gap:var(--qw-btn-gap)}
+.ncase-lead {display:flex;align-items:center;gap:var(--qw-s-3);width:100%;min-height:48px;padding:var(--qw-s-2) var(--qw-s-3);border:1px solid var(--nc-edge-soft);border-radius:var(--qw-r-control);
+  background:var(--nc-surface-2);color:inherit;font:inherit;font-size:var(--qw-fs-control);text-align:start;cursor:pointer}
+.ncase-lead b {flex:1;min-width:0;font-weight:650}
+.ncase-lead span {flex:none;color:var(--nc-accent-text);font-size:var(--qw-fs-small);white-space:nowrap}
+.ncase-lead::before {content:'';flex:none;box-sizing:border-box;width:20px;height:20px;border:2px solid var(--nc-edge);border-radius:50%}
+.ncase-lead[aria-pressed="true"]::before {border:6px solid var(--nc-accent)}
+.ncase-lead-open {border:1px solid var(--nc-accent);border-radius:var(--qw-r-control);background:var(--nc-surface-2)}
+.ncase-lead-open>.ncase-lead {border-color:transparent;background:none}
+.ncase-lead-more {display:flex;flex-direction:column;gap:var(--qw-s-3);padding:0 var(--qw-s-3) var(--qw-s-3)}
+.ncase-lead-more>* {margin:0}
+.ncase-sample {display:flex;flex-direction:column;gap:var(--qw-s-2)}
+.ncase-sample figcaption {color:var(--nc-muted);font-size:var(--qw-fs-caption);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.ncase-sample p {margin:0;max-width:88%;padding:var(--qw-s-2) var(--qw-s-3);border-radius:var(--qw-r-control);font-size:var(--qw-fs-body);line-height:1.45;white-space:pre-line}
+.ncase-sample .me {align-self:flex-end;background:var(--nc-accent);color:var(--nc-accent-ink);border-end-end-radius:4px}
+.ncase-sample .them {align-self:flex-start;background:var(--nc-page);border:1px solid var(--nc-edge-soft);border-end-start-radius:4px}
+.ncase-sample .none {max-width:none;padding:0;color:var(--nc-muted);font-size:var(--qw-fs-small)}
+.ncase-more summary {display:flex;align-items:center;min-height:44px;color:var(--nc-accent-text);font-size:var(--qw-fs-small);cursor:pointer}
+.ncase-more p,.ncase-more li {margin:0 0 var(--qw-s-2);font-size:var(--qw-fs-small);line-height:1.5}
+.ncase-more ol {margin:0;padding-inline-start:1.4em}
+.ncase-fine {font-size:var(--qw-fs-small)}
+.ncase-keep {display:flex;align-items:center;gap:var(--qw-s-3);min-height:44px;font-size:var(--qw-fs-body);cursor:pointer}
+.ncase-keep input {flex:none;width:22px;height:22px;margin:0;accent-color:var(--nc-accent)}
 
 /* ===== MQB-012 stage 1: the case screens of the mockups (docs/design/mockups/night-case/mock.css, 2026-11-21) =====
    Colours only through --nc-* / --qw-game-* (the world pack sets them); sizes, gaps and buttons stay the shell's. */
@@ -235,7 +258,10 @@
 .ncase-track b{display:block;margin-top:5px;font:700 var(--qw-fs-caption)/1 var(--qw-font);color:var(--qw-game-muted)}
 .ncase-track .now b{color:var(--nc-accent-text)}
 .ncase-chron{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
-.ncase-chron li{display:grid;grid-template-columns:56px minmax(0,1fr);gap:var(--qw-s-3);align-items:center;padding:10px 0;border-top:1px solid var(--nc-rule)}
+/* The sign stands in the corner and the text flows around it: a long account takes the whole width once it is past the sign. */
+.ncase-chron li{display:flow-root;padding:10px 0;border-top:1px solid var(--nc-rule)}
+.ncase-chron li>:is(img,.sign){float:left;margin:2px var(--qw-s-3) 2px 0}
+.ncase-chron .ncase-host{padding-left:0;border-left:0}
 .ncase-chron li:first-child{border-top:0;padding-top:0}
 .ncase-chron img{width:56px;height:56px;border-radius:8px;object-fit:cover;box-shadow:0 0 0 1px var(--nc-edge-soft)}
 .ncase-chron img.obj{object-fit:contain;padding:5px;box-sizing:border-box;background:var(--nc-tint)}

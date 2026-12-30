@@ -22,6 +22,24 @@ from storage.night_ai_models import (
 AI_CONFIG_LOCK = 7319480048
 
 
+PURCHASE = 'purchase:'
+
+
+def narrator_owner(control, binding) -> UUID | None:
+    """The player whose place at the table keeps this AI host working.
+
+    An own key works while its owner plays, a host given by the operator while the one who began the case plays.
+    A bought host is paid for the whole table and depends on nobody: None."""
+    if binding.mode == 'byok':
+        return UUID(binding.granted_by_subject.removeprefix('account:'))
+    return None if binding.granted_by_subject.startswith(PURCHASE) else control.starter_account_id
+
+
+def narrator_working(binding, now) -> bool:
+    """An AI host that is granted and has not broken down: nobody but its own player may take its place."""
+    return binding is not None and binding.status == 'active' and binding.health == 'ok' and binding.valid_until > now
+
+
 @dataclass(frozen=True)
 class LockedAIControl:
     game: Game

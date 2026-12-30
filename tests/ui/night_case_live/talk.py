@@ -99,8 +99,8 @@ class Room:
 
 
 class Party(Game):
-    def begin(self):
-        """Seats and the start with the AI host; the browser comes in after that."""
+    def gather(self):
+        """The company with its seats, everybody ready."""
         for pl in self.players:
             pl.guest()
         lead = self.lead
@@ -116,6 +116,11 @@ class Party(Game):
                 pl.lobby(self.game, 'join')
             pl.lobby(self.game, 'seat', {'character_id': hero, 'look_id': None})
             pl.lobby(self.game, 'ready', {'name': pl.name, 'address_form': pl.form, 'ready': True})
+
+    def begin(self):
+        """The start with the AI host; the browser comes in after that."""
+        self.gather()
+        lead = self.lead
         host = lead.req('GET', f'/api/night-case/games/{self.game}/ai?identity=guest')
         if not host.get('host_ready'):
             raise SystemExit('the stand has no AI host: start the app and the worker with NC_LIVE_NARRATOR=1')

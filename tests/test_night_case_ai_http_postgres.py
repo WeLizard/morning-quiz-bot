@@ -12,6 +12,7 @@ from sqlalchemy import select
 from application.night_case import NightCaseApplicationService
 from application.night_case_ai import NightAIControlService
 from application.night_case_ai_views import NightCaseAIViews
+from application.night_case_purchase import record_payment
 from storage.night_ai import KeyRing, ReceiptFingerprinter, SecretVault
 from storage.night_ai_models import NightAICredential, NightAIRequest
 from tests.test_night_case_ai_views import NOW
@@ -62,8 +63,12 @@ class AIHTTPPostgresTests(unittest.IsolatedAsyncioTestCase):
             app_service=NightCaseApplicationService(session,lambda:NOW,None)
             return NightCaseAIViews(session,app_service,ai(session),runtime_enabled=True,
                 external_enabled=True,vault_ready=True)
+        self.invoices=[];self.link='https://t.me/$invoice'
+        async def invoice(**asked):
+            self.invoices.append(asked)
+            return self.link
         register_night_case_ai_routes(app,principal=principal,identity_for=lambda r,i:i or 'guest',
-            read_body=read_body,enabled=True,service_factory=ai,views_factory=views)
+            read_body=read_body,enabled=True,service_factory=ai,views_factory=views,invoice=invoice)
         app.include_router(make_night_case_ai_admin_router(service_factory=ai,views_factory=views,
             deployment_id='test',enabled=True))
         self.client=httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='https://testserver')
@@ -133,7 +138,7 @@ class AIHTTPPostgresTests(unittest.IsolatedAsyncioTestCase):
             json={'profile_id':profile_id,'client_request_id':uuid4().hex},headers=self.admin_headers())
         self.assertEqual(default.status_code,200,default.text)
         still_pending=await self.client.get(path,headers=self.game_headers(self.db.ids[1]))
-        self.assertEqual(still_pending.json(),{'status':'pending','model_label':None})
+        self.assertEqual(still_pending.json(),{'status':'pending','model_label':None,'epoch':1,'own_key':False,'can_bring_key':True})
         self.assertNotIn('ADMIN_PG_KEY_CANARY',saved.text+enabled.text)
         inbox=await self.client.get('/api/admin/night-case/ai/requests',headers=self.admin_headers())
         self.assertEqual(inbox.json()['items'][0]['status'],'pending')
@@ -148,6 +153,57 @@ class AIHTTPPostgresTests(unittest.IsolatedAsyncioTestCase):
             rows=(await session.scalars(select(NightAIRequest))).all()
             self.assertEqual(len(rows),1)
             self.assertEqual(rows[0].status,'approved')
+
+    async def test_the_owner_sells_a_player_buys_and_the_owner_gives_the_stars_back(self):
+        admin='/api/admin/night-case/ai';path=f'/api/night-case/games/{self.db.game}/ai/purchase';buyer,guest=self.db.ids[:2]
+        profile=await self.client.post(admin+'/profiles',headers=self.admin_headers(),json={'expected_revision':0,'label':'Admin model',
+            'settings':{'preset':'openai','model_id':'safe-model'},'secret':'ADMIN_PG_KEY_CANARY','client_request_id':uuid4().hex})
+        offer={'profile_id':profile.json()['result']['profile_id'],'title':'Синтетик','about':'Отвечает быстро.',
+            'sample':{'asked':'Чаю?','answer':'Чайник на плите.'},'stars':100,'max_requests':700,'enabled':True}
+        asleep=await self.client.post(admin+'/offers',json=offer,headers=self.admin_headers())
+        self.assertEqual((asleep.status_code,asleep.json()['code']),(409,'profile_disabled'))
+        await self.client.post(f"{admin}/profiles/{offer['profile_id']}/enabled",headers=self.admin_headers(),
+            json={'enabled':True,'client_request_id':uuid4().hex})
+        self.assertEqual((await self.client.post(admin+'/offers',json={**offer,'stars':0},headers=self.admin_headers())).status_code,422)
+        self.assertEqual((await self.client.post(admin+'/offers',json=offer,headers=self.game_headers(buyer))).status_code,401)
+        saved=await self.client.post(admin+'/offers',json=offer,headers=self.admin_headers())
+        self.assertEqual(saved.status_code,200,saved.text)
+        shop=await self.client.get('/api/night-case/ai/offers',headers=self.game_headers(guest))
+        item=next(row for row in shop.json()['items'] if row['id']==saved.json()['offer_id'])
+        self.assertEqual((item['title'],item['stars'],item['answers'],item['sample']),('Синтетик',100,700,offer['sample']))
+        self.assertTrue(shop.json()['terms'])
+        self.assertNotIn('safe-model',shop.text)
+        wanted={'offer_id':item['id'],'stars':100}
+        # Before the case begins only the host of the room pays, and only the price they saw.
+        self.assertEqual((await self.client.post(path,json=wanted,headers=self.game_headers(guest))).status_code,404)
+        dearer=await self.client.post(path,json={**wanted,'stars':90},headers=self.game_headers(buyer))
+        self.assertEqual((dearer.status_code,dearer.json()['code']),(409,'price_changed'))
+        self.assertEqual(self.invoices,[])
+        self.link=None   # Telegram does not answer
+        silent=await self.client.post(path,json=wanted,headers=self.game_headers(buyer))
+        self.assertEqual((silent.status_code,silent.json()['code']),(503,'payment_unavailable'))
+        self.link='https://t.me/$invoice'
+        made=await self.client.post(path,json=wanted,headers=self.game_headers(buyer))
+        self.assertEqual((made.status_code,made.json()['link']),(200,self.link),made.text)
+        purchase=made.json()['purchase_id']
+        self.assertEqual((self.invoices[-1]['payload'],self.invoices[-1]['stars']),(purchase,100))
+        self.assertEqual((await self.client.get(admin+'/purchases',headers=self.admin_headers())).json()['items'],[])   # an invoice is not a purchase yet
+        async with self.db.sessions.begin() as session:
+            await record_payment(session,purchase_id=UUID(purchase),payer_id=700100200,stars=100,charge_id='charge-http',now=NOW)
+        own=(await self.client.get(path.removesuffix('/purchase'),headers=self.game_headers(buyer))).json()['purchase']
+        self.assertEqual((own['status'],own['mine'],own['title']),('paid',True,'Синтетик'))
+        sold=(await self.client.get(admin+'/purchases',headers=self.admin_headers())).json()
+        self.assertEqual((sold['stars_total'],[(row['id'],row['status'],row['stars']) for row in sold['items']]),(100,[(purchase,'paid',100)]))
+        self.assertNotIn('charge-http',str(sold))
+        back=await self.client.post(f'{admin}/purchases/{purchase}/refund',json={},headers=self.admin_headers())
+        self.assertEqual((back.status_code,back.json()['status']),(200,'refund_due'),back.text)
+        self.assertEqual((await self.client.get(admin+'/purchases',headers=self.admin_headers())).json()['stars_total'],0)
+        off=await self.client.post(f"{admin}/offers/{item['id']}",json={**offer,'enabled':False,'sample':None},headers=self.admin_headers())
+        self.assertEqual(off.status_code,200,off.text)
+        kept=(await self.client.get(admin+'/offers',headers=self.admin_headers())).json()['items']
+        self.assertEqual([(row['enabled'],row['sample']) for row in kept if row['id']==item['id']],[(False,None)])
+        shop=await self.client.get('/api/night-case/ai/offers',headers=self.game_headers(guest))
+        self.assertNotIn(item['id'],[row['id'] for row in shop.json()['items']])
 
     async def test_denial_replay_and_stale_decision(self):
         await self.db.running()
@@ -167,7 +223,7 @@ class AIHTTPPostgresTests(unittest.IsolatedAsyncioTestCase):
             headers=self.admin_headers())
         self.assertEqual((stale.status_code,stale.json()['code']),(409,'request_stale'))
         game=await self.client.get(path,headers=self.game_headers(self.db.ids[1]))
-        self.assertEqual(game.json(),{'status':'authored','model_label':None})
+        self.assertEqual(game.json(),{'status':'authored','model_label':None,'epoch':1,'own_key':False,'can_bring_key':True})
 
 
 if __name__=='__main__': unittest.main()

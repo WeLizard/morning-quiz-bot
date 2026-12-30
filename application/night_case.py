@@ -34,7 +34,7 @@ from domain.night_case_state import (KernelState, PlayerActor, SystemActor, Rule
 from domain.frozen_json import freeze, thaw
 from application import night_art
 from application.night_case_director import talk_question
-from application.night_case_menu import open_actions, traces_of
+from application.night_case_menu import house_of, open_actions, traces_of
 from application.night_case_nudges import enqueue_case_nudges
 from config.night_case_voices import voices_of
 from domain.night_case_v2_format import CompiledCase, compile_v2, load_v2
@@ -1232,6 +1232,8 @@ class NightCaseApplicationService:
             view['self']['matches']=matches_of(case.readonly(),state.document(),str(original)) if player['status']=='active' else None
             view['self']['traces']=traces_here(case.readonly(),state.document(),traces_of(case),str(original)) if player['status']=='active' else []
             view['self']['task']=task_of(case.readonly(),state.document(),(voices_of(case) or {}).get('tasks'),str(original),traces_of(case)) if player['status'] in {'active','fog'} else None
+            view['self']['house']=(house_of(case,rules,state,PlayerActor(str(original)),now_utc=now)
+                                   if player['status']=='active' and locked.sealed.lifecycle=='running' else None)
             # «в сети / был недавно» beside each hero: when the player last had the case open, to the minute.
             seen=await self._presence_of(game_id)
             for row in view['public'].get('players',[]):

@@ -40,7 +40,7 @@ def open_deeds(case_doc, doc) -> list[dict[str, Any]]:
     places, shown = {row['id']: row['name'] for row in case_doc['locations']}, {row['observation_id'] for row in (*public['observations'], *public['board'])}
     rows = []
     for action in case_doc['actions']:
-        gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
+        gives = gives_of(action)
         if action['kind'] == 'examine' and not action['available_when'] and not action.get('personal_step') and gives and not gives & shown:
             rows.append({'action': action['id'], 'label': action['label'], 'location': action['location'], 'place': places[action['location']], 'gives': gives})
     return rows
@@ -56,7 +56,7 @@ def matches(case_doc, doc, known) -> list[dict[str, Any]]:
     closed = {row['location'] for row in public.get('locks', ())}
     rows = []
     for action in case_doc['actions']:
-        gives = {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
+        gives = gives_of(action)
         needs = action['available_when']
         if (action['kind'] == 'interact' and needs and not action.get('personal_step') and all(row['kind'] == 'knows' and row['observation'] in known for row in needs)
                 and gives and not gives & shown and action['location'] not in closed):
@@ -64,16 +64,26 @@ def matches(case_doc, doc, known) -> list[dict[str, Any]]:
     return rows
 
 
+def known_to(doc, account_id: str) -> set[str]:
+    """Clues this player has seen: his own finds and what the table has been shown."""
+    return set(on_board(doc)) | {row['observation_id'] for row in doc['knowledge'] if row['account_id'] == account_id}
+
+
+def matches_for(case_doc, doc, account_id: str) -> list[dict[str, Any]]:
+    """Matches this player can still make, in any room of the house."""
+    known, done = known_to(doc, account_id), {row['action_key'] for row in doc['action_uses'] if row['account_id'] == account_id}
+    return [row for row in matches(case_doc, doc, known) if row['action'] not in done and not row['gives'] <= known]
+
+
 def matches_of(case_doc, doc, account_id: str) -> dict[str, list[str]]:
     """For one player's screen: ``rooms`` where there is something to match and the deeds of the room he is in (``here``)."""
     player = next(row for row in doc['players'] if row['account_id'] == account_id)
-    known = set(on_board(doc)) | {row['observation_id'] for row in doc['knowledge'] if row['account_id'] == account_id}
-    done = {row['action_key'] for row in doc['action_uses'] if row['account_id'] == account_id}
-    rows = [row for row in matches(case_doc, doc, known) if row['action'] not in done and not row['gives'] <= known]
+    rows = matches_for(case_doc, doc, account_id)
     return {'rooms': sorted({row['location'] for row in rows}), 'here': [row['action'] for row in rows if row['location'] == player['location']]}
 
 
-def _gives(action) -> set[str]:
+def gives_of(action) -> set[str]:
+    """What may be found by this deed, whatever the solution."""
     return {effect['observation'] for outcome in action['outcomes'] for effect in outcome['effects'] if effect['kind'] == 'grant_observation'}
 
 
@@ -86,7 +96,7 @@ def _pockets(doc, *, but=None) -> set[str]:
 def in_pockets(case_doc, doc, traces) -> set[str]:
     """Deeds that nobody can do now, because the thing is in somebody's pocket: the host does not send anybody for them."""
     held = _pockets(doc) if traces else set()
-    return {action['id'] for action in case_doc['actions'] if action['id'] in (traces or ()) and _gives(action) & held}
+    return {action['id'] for action in case_doc['actions'] if action['id'] in (traces or ()) and gives_of(action) & held}
 
 
 def taken_things(case_doc, doc, traces, account_id: str) -> dict[str, dict[str, Any]]:
@@ -104,7 +114,7 @@ def taken_things(case_doc, doc, traces, account_id: str) -> dict[str, dict[str, 
     for action in case_doc['actions']:
         if action['id'] not in traces or action['id'] in used:
             continue
-        gives = _gives(action)
+        gives = gives_of(action)
         laid = sorted(gives & shown)
         if laid or gives & held and not gives & own:
             result[action['id']] = {'location': action['location'], 'text': traces[action['id']], 'observation_id': laid[0] if laid else None}

@@ -120,7 +120,8 @@ SCANNER = r"""
   }
   const rows = new Map();
   for (const el of all) { if (!drawn(el) || el.closest('canvas,svg,[data-qw-ui-ignore]')) continue; const k = el.parentElement; if (!rows.has(k)) rows.set(k, []); rows.get(k).push(el); }
-  for (const [, list] of rows) {
+  for (const [parent, list] of rows) {
+    if (parent.hasAttribute('data-qw-plan')) continue;     // a drawing, not a row: a hall is taller than a pantry
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const ar = list[i].getBoundingClientRect(), br = list[j].getBoundingClientRect();
@@ -430,6 +431,10 @@ def run_gaps_selftest(pw_browser):
     c.ok(len(rounded) == 1 and 'Мне пишут' in rounded[0]['a'] + rounded[0]['b'], f'rounded buttons touching inside a group are caught, got {rounded}')
     uneven = [issue for issue in result['issues'] if issue['kind'] == 'uneven']
     c.ok(len(uneven) == 1 and 'Выше' in uneven[0]['b'], f'buttons of one row with different heights are caught, got {uneven}')
+    page.evaluate("""() => { document.getElementById('main').innerHTML = `
+      <div data-qw-plan style="display:flex;align-items:start"><button style="margin:0;height:44px">Кладовая</button><button style="margin:0;height:90px">Зал</button></div>`; }""")
+    kinds = [issue['kind'] for issue in page.evaluate(SCANNER, [MIN_GAP, MIN_TAP])['issues']]
+    c.ok(kinds == ['gap'], f'rooms of a floor plan may differ in height, not touch, got {kinds}')
     page.evaluate("""() => { document.getElementById('main').innerHTML = `
       <div style="position:fixed;left:0;top:0;width:200px;height:60px;background:#111;z-index:50">
         <button style="position:absolute;left:20px;top:0;width:160px;height:44px;min-height:44px;margin:0;padding:0">Clipped header</button>

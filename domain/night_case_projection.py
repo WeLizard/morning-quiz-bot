@@ -421,6 +421,25 @@ def available_actions(case, rules, state, viewer, *, now_utc):
     return tuple(entries)
 
 
+def could_do(case, rules, state, viewer, *, now_utc):
+    """Room by room, the deeds this player would be offered there with an action left to spend; the gate is the menu's own.
+
+    Talk is left out: it would tell where the people of the house are."""
+    doc, c = _validated(state, case, rules).document(), _case_doc(case)
+    player = _player(doc, viewer)
+    if player is None: return {}
+    offers = [("act", {"action_id": a["id"]}, a["label"]) for a in c["actions"]]
+    offers += [("archive_request", {"query_id": q["id"]}, q["label"]) for q in _module(c, "archive_requests").get("queries", [])]
+    if "personal_tasks" in c:
+        offers += [("story_reply", {"offer_event_id": o["offer_event_id"], "accept": True}, "Ответить на письмо") for o in open_offers(c, doc) if o["recipient_account_id"] == viewer.account_id]
+    rooms = {}
+    for room in c["locations"]:
+        there = {**doc, "players": [{**p, "location": room["id"], "ap": max(1, p["ap"])} if p is player else p for p in doc["players"]]}
+        rooms[room["id"]] = [{"kind": kind, "id": next(iter(params.values())), "label": label} for kind, params, label in offers
+                             if _eligibility(c, there, viewer, kind, params, now_utc)[0] == "accepted"]
+    return rooms
+
+
 def _verdict(c, rules, doc, selected, materialized):
     """Screen 14 «Итоговое слушание»: how the case was decided, opened only after the final.
 

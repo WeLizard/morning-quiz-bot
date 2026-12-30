@@ -383,6 +383,50 @@ def test_a_player_of_a_running_case_is_led_back_and_the_errand_goes_to_private(m
     assert 'задание' not in text.lower() and [button.text for button in buttons] == ['Вернуться в игру', 'Собрать ещё одну']
 
 
+def from_app(room_id=None, *, text=None, status='member'):
+    """«Подключить чат» of the app: Telegram says ``/start delo-<room id>`` in the picked group."""
+    update, api = group_message(text or f'/start@QuizzyBot delo-{room_id}'), bot()
+    update.effective_chat.title = 'Наши'
+    api.get_chat_member.return_value = SimpleNamespace(status=status)
+    try:
+        asyncio.run(NightGroupHandlers(Database()).link_from_app(update, SimpleNamespace(bot=api, args=[])))
+    except ApplicationHandlerStop:
+        pass
+    call = update.effective_message.reply_text.await_args
+    markup = call.kwargs.get('reply_markup')
+    return call.args[0], [button.text for row in (markup.inline_keyboard if markup else ()) for button in row]
+
+
+def test_the_button_of_the_app_links_the_very_company_it_was_pressed_in(monkeypatch):
+    asked = companies(monkeypatch, own=(FAMILY, OLD, PLAYS))
+    text, buttons = from_app(PLAYS.id, status='administrator')
+    assert asked == [('link', PLAYS.id, True)] and 'Готово' in text and 'окно 2 из 14' in text and buttons == ['Открыть дело']
+    asked = companies(monkeypatch, own=(FAMILY, OLD))
+    text, buttons = from_app(FAMILY.id)
+    assert asked == [('link', FAMILY.id, False)] and buttons == ['Сесть за стол'], 'no question which company: the button named it'
+    # A case that is running keeps its group: the people are called to the new table, the summaries stay where they are.
+    asked = companies(monkeypatch, own=(FAMILY, PLAYS), linked=PLAYS)
+    text, buttons = from_app(FAMILY.id)
+    assert asked == [] and 'Собираем ещё одну игру' in text and buttons == ['Сесть за стол']
+    # Somebody else's company, a deleted one, a stranger to the bot.
+    companies(monkeypatch, account=OTHER, own=(), refusal='Связать группу может только хозяин компании «Стол <1>».')
+    assert from_app(FAMILY.id) == ('Связать группу может только хозяин компании «Стол &lt;1&gt;».', [])
+    asked = companies(monkeypatch, account=None, own=())
+    assert from_app(FAMILY.id) == (handlers.NO_ACCOUNT, ['Открыть приложение']) and asked == []
+
+
+def test_the_link_of_the_app_is_heard_in_groups_only_and_is_the_one_the_app_gives():
+    from modules.mini_app_launch import group_link_url
+    link, made = NightGroupHandlers(Database()).get_group_link(), group_link_url('@QuizzyBot', ROOM)
+    assert made == f'https://t.me/QuizzyBot?startgroup=delo-{ROOM}' and len(made.partition('startgroup=')[2]) <= 64
+    assert group_link_url('', ROOM) is None and group_link_url('QuizzyBot', 'telegram:-100') is None and group_link_url('x', ROOM) is None
+    param = made.partition('startgroup=')[2]
+    assert start_caught(link, f'/start@QuizzyBot {param}', chat='supergroup') and start_caught(link, f'/start {param}', chat='group')
+    assert not start_caught(link, f'/start {param}') and not start_caught(link, '/start delo', chat='group') and not start_caught(link, '/start', chat='group')
+    from pathlib import Path
+    assert 'night_group.get_group_link(), group=LISTENER_GROUP' in Path('bot.py').read_text(encoding='utf-8')
+
+
 def test_only_the_owner_brings_a_chat_to_the_running_case(monkeypatch):
     def owner(linked=None, party=PLAYS, **more):
         asked = companies(monkeypatch, own=(party,), linked=linked, parties=(party,), **more)
@@ -467,18 +511,20 @@ def test_the_button_of_the_group_opens_the_errand_in_private(monkeypatch):
     assert private(monkeypatch, account=None)[0].await_args.args[0] == handlers.NOT_PLAYING
 
 
-def test_the_errand_link_is_not_the_ordinary_start():
+def start_caught(handler, text, chat='private'):
     from telegram import Update
-    link = NightGroupHandlers(Database()).get_errand_link()
+    body = {'message_id': 5, 'date': 1766500000, 'chat': {'id': 42, 'type': chat, 'title': 'Наши'}, 'from': {'id': 42, 'is_bot': False, 'first_name': 'И'},
+            'text': text, 'entities': [{'type': 'bot_command', 'offset': 0, 'length': len(text.split()[0])}]}
+    made = Update.de_json({'update_id': 1, 'message': body}, SimpleNamespace(username='QuizzyBot', defaults=None))
+    made.message.set_bot(SimpleNamespace(username='QuizzyBot'))
+    return bool(handler.check_update(made))
 
-    def caught(text, chat='private'):
-        body = {'message_id': 5, 'date': 1766500000, 'chat': {'id': 42, 'type': chat, 'title': 'Наши'}, 'from': {'id': 42, 'is_bot': False, 'first_name': 'И'},
-                'text': text, 'entities': [{'type': 'bot_command', 'offset': 0, 'length': 6}]}
-        made = Update.de_json({'update_id': 1, 'message': body}, SimpleNamespace(username='QuizzyBot', defaults=None))
-        made.message.set_bot(SimpleNamespace(username='QuizzyBot'))
-        return bool(link.check_update(made))
-    assert caught('/start delo')
-    assert not caught('/start') and not caught('/start farm') and not caught('/start delo', chat='supergroup')
+
+def test_the_errand_link_is_not_the_ordinary_start():
+    link = NightGroupHandlers(Database()).get_errand_link()
+    assert start_caught(link, '/start delo')
+    assert not start_caught(link, '/start') and not start_caught(link, '/start farm') and not start_caught(link, '/start delo', chat='supergroup')
+    assert not start_caught(link, f'/start delo-{ROOM}')
     from pathlib import Path
     assert 'night_group.get_errand_link(), group=LISTENER_GROUP' in Path('bot.py').read_text(encoding='utf-8')
 

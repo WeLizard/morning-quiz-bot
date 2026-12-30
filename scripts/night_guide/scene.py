@@ -55,10 +55,33 @@ def board(*things):
             for i, row in enumerate(things)]
 
 
+# The invented house stands as the real one is drawn: (id, name, words, cell on the map, neighbours, what waits there).
+HOUSE = [
+    ('library', 'Библиотека', 'Полки до потолка, кресло у камина и стол, заваленный бумагами.', [1, 3, 1, 1], ['main_hall'], {'look': ['Осмотреть стол', 'Осмотреть полку']}),
+    ('main_hall', 'Главный зал', 'Часы и лестница.', [2, 2, 1, 2], ['library', 'kitchen_wing', 'winter_garden', 'servants_quarters', 'tower_room'],
+     {'look': ['Осмотреть часы', 'Осмотреть вешалку', 'Заглянуть под лестницу']}),
+    ('winter_garden', 'Зимний сад', 'Пальмы за стеклом.', [3, 2, 1, 1], ['main_hall', 'boathouse'], {'look': ['Осмотреть кадку'], 'match': 1}),
+    ('kitchen_wing', 'Кухня', 'Пахнет хлебом.', [2, 4, 1, 1], ['main_hall', 'cellar'], {'look': ['Осмотреть буфет', 'Осмотреть плиту']}),
+    ('servants_quarters', 'Комнаты прислуги', 'Узкий коридор.', [1, 2, 1, 1], ['main_hall'], {'goal': ['Прочитать письмо у окна']}),
+    ('boathouse', 'Лодочный домик', 'Вёсла и лёд.', [3, 3, 1, 1], ['winter_garden'], {'look': ['Осмотреть лодку']}),
+    ('cellar', 'Погреб', 'Бочки.', [1, 4, 1, 1], ['kitchen_wing'], {}),
+    ('tower_room', 'Бельведер', 'Круглая комната.', [2, 1, 1, 1], ['main_hall'], None)]
+
+
+def house(at, **more):
+    """The map as the server tells it to one who stands in ``at``; a room with None behind it is locked. ``more`` — other deeds by room."""
+    rooms, ways, queue = {row[0]: row for row in HOUSE}, {at: []}, [at]
+    for room in queue:
+        for door in rooms[room][4]:
+            if door not in ways and rooms[door][5] is not None:
+                ways[door] = [*ways[room], door]
+                queue.append(door)
+    return [{'id': key, 'cell': cell, 'way': ways.get(key), 'look': [], 'goal': [], 'match': 0, **(waits or {}), **more.get(key, {})}
+            for key, _name, _words, cell, _doors, waits in HOUSE]
+
+
 def party(**changes):
     """The view of the player as the server gives it."""
-    places = [('library', 'Библиотека', 'Полки до потолка, кресло у камина и стол, заваленный бумагами.'), ('main_hall', 'Главный зал', 'Часы и лестница.'),
-              ('winter_garden', 'Зимний сад', 'Пальмы за стеклом.'), ('kitchen_wing', 'Кухня', 'Пахнет хлебом.')]
     view = {
         'game_id': 'game', 'mode': 'night_case', 'server_now': NOW, 'runtime_status': 'running',
         'public': {
@@ -66,7 +89,8 @@ def party(**changes):
                 {'character_id': who, 'status': 'active'} for who in ('housekeeper', 'watchman', 'butler')],
             'clock': {'window_idx': 4, 'window_seq': 4, 'phase': 'investigation', 'timezone': 'Europe/Moscow',
                       'opened_at': '2026-12-01T16:00:00Z', 'closes_at': '2026-12-02T06:00:00Z'},
-            'locations': [{'id': key, 'name': name, 'body': {'text': words}, 'connects': [], 'art': {'asset_id': f'manor_loc_{key}'}} for key, name, words in places],
+            'locations': [{'id': key, 'name': name, 'body': {'text': words}, 'connects': doors, 'art': {'asset_id': f'manor_loc_{key}'}}
+                          for key, name, words, _cell, doors, _waits in HOUSE],
             'players': [{'account_id': a, 'character_id': c, 'name': n, 'status': 'active'} for a, c, n in SEATS],
             'looks': {who: look(who) for who in LOOKS}},
         'self': {
@@ -75,7 +99,7 @@ def party(**changes):
                      'bio': {'text': 'Приехал по письму и задаёт вопросы, на которые в доме не любят отвечать.'}},
             'secrets': [{'text': 'Ты приехал раньше, чем всем сказал.'}],
             'goal': {'body': {'text': 'Узнай, кто написал письмо без подписи.'}, 'criteria': {'text': 'Письмо сличено с почерком автора.'}},
-            'observations': [KEY], 'communication': {'remaining': 4}, 'matches': {'rooms': [], 'here': []}, 'traces': [], 'joined_window': 1,
+            'observations': [KEY], 'communication': {'remaining': 4}, 'matches': {'rooms': [], 'here': []}, 'traces': [], 'joined_window': 1, 'house': house('library'),
             'nearby': [{'character_id': 'maid', 'controller': 'player', 'account_id': 'a1'}],
             'task': {'question': 'Кто написал письмо без подписи?', 'text': 'Осмотри стол в библиотеке: бумаги на нём кто-то перебирал.', 'action_id': 'desk',
                      'label': 'Осмотреть стол', 'location': 'library', 'place': 'Библиотека', 'state': 'open'}},
@@ -83,7 +107,7 @@ def party(**changes):
                  {'kind': 'form', 'command_kind': 'say', 'channel': 'square', 'label': 'Всем'},
                  {'kind': 'form', 'command_kind': 'pin', 'label': 'Показать столу'},
                  {'kind': 'choice', 'label': 'Показать', 'quote': {'kind': 'pin', 'params': {'observation_id': 'key'}, 'selection_id': 'pin', 'cost': 0}},
-                 move('main_hall', 'Главный зал'), move('winter_garden', 'Зимний сад')]}
+                 move('main_hall', 'Главный зал')]}
     for path, value in changes.items():
         spot = view
         *way, last = path.split('__')

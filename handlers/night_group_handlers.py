@@ -1,5 +1,6 @@
 """«Ночной город» in the company's group: ``/delo`` links the group and calls people to the table, then they talk to the
-host and the heroes there. Whoever writes ``/delo`` while they are in a running case is shown the way back to it and gets their
+host and the heroes there. The button «Подключить чат» of the app does the same for one company (``?startgroup=delo-<room id>``).
+Whoever writes ``/delo`` while they are in a running case is shown the way back to it and gets their
 errand of the window in private messages (``?start=delo`` asks for it from there): in the group only its open question is told.
 
 A Telegram adapter only: whose company it is decides ``application/room_group.py``, what is for the game and who may speak —
@@ -20,7 +21,7 @@ from telegram.constants import ChatAction, ChatType
 from telegram.error import TelegramError
 from telegram.ext import ApplicationHandlerStop, CallbackQueryHandler, CommandHandler, MessageHandler, filters
 
-from modules.mini_app_launch import room_invite_param, room_url, short_name_from_env, startapp_url
+from modules.mini_app_launch import GROUP_LINK_PARAM, room_invite_param, room_url, short_name_from_env, startapp_url
 from modules.telegram_menu import NIGHT_MENU, acknowledge, card
 
 logger = logging.getLogger(__name__)
@@ -317,6 +318,36 @@ class NightGroupHandlers:
         await link_company(session, account_id=account, chat_id=chat.id, chat_title=chat.title or '', room_id=own[0].id, sender_is_admin=admin)
         return await self._linked(session, context, account, own[0].id)
 
+    async def link_from_app(self, update: Update, context):
+        """«Подключить чат» of the app: Telegram has brought the bot to the picked group and says ``/start delo-<room id>`` in it."""
+        from application.room_group import GroupLinkRefused, company_of, group_room, link_company
+        message, user, chat = update.effective_message, update.effective_user, update.effective_chat
+        named = GROUP_LINK_PARAM.search(message.text or '') if message else None
+        if named is None or not user or not chat:
+            return
+        admin, rows = await self._is_admin(context, chat.id, user.id), []
+        async with self.database.transaction() as session:
+            account = await self._account(session, user.id)
+            company, room = await company_of(session, named[1]), await group_room(session, chat.id)
+            here = await company_of(session, room.id) if room is not None else None
+            if account is None:
+                text, rows = NO_ACCOUNT, self._app(context)
+            elif self._keeps(here, company) and company.case != 'running' and company.owner_account_id == account:
+                text, rows = await self._linked(session, context, account, company.id, beside=True)
+            else:
+                try:
+                    await link_company(session, account_id=account, chat_id=chat.id, chat_title=chat.title or '', room_id=named[1], sender_is_admin=admin)
+                    text, rows = await self._linked(session, context, account, named[1])
+                except GroupLinkRefused as refused:
+                    text = escape(refused.message)
+        await message.reply_text(text, parse_mode='HTML', reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+        raise ApplicationHandlerStop
+
+    @staticmethod
+    def _keeps(here, company) -> bool:
+        """The group follows another case that is running: a table that only gathers does not take it."""
+        return here is not None and company is not None and here.case == 'running' and here.id != company.id
+
     async def _linked(self, session, context, account, room_id, **more):
         from application.room_group import call_to_table, company_of
         company = await company_of(session, room_id)
@@ -349,7 +380,7 @@ class NightGroupHandlers:
                 refusal = 'Компанию подключает тот, кто её собрал.'
             elif key == 'list':
                 text, rows = WHICH, self._choice(own)
-            elif not move and here is not None and here.case == 'running' and here.id != key and any(company.id == key for company in own):
+            elif not move and self._keeps(here, next((company for company in own if company.id == key), None)):
                 text, rows = await self._linked(session, context, account, key, beside=True)     # a running case keeps its group
             else:
                 try:
@@ -458,6 +489,10 @@ class NightGroupHandlers:
     def get_errand_link(self):
         """Stands before the ordinary /start (``LISTENER_GROUP``)."""
         return CommandHandler('start', self.errand, filters=filters.ChatType.PRIVATE & filters.Regex(rf'^/start(?:@\w+)?\s+{ERRAND_LINK}$'))
+
+    def get_group_link(self):
+        """Stands there too: only the link of the app, never the ordinary /start of a group."""
+        return CommandHandler('start', self.link_from_app, filters=filters.ChatType.GROUPS & filters.Regex(rf'^/start(?:@\w+)?\s+{GROUP_LINK_PARAM.pattern}$'))
 
     async def menu(self, update: Update, context):
         """«Ночной город» in the menu of the bot: whoever plays goes straight to the table, whoever does not is told where to begin.

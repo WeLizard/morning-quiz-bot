@@ -24,7 +24,7 @@ function playerView(value) {
     // The window in which each board record was published (screen 10 signs it «герой · игрок · окно N»).
     safe.public.board_windows = Object.fromEntries(arr(value?.public?.chronicle).filter(entry => entry?.kind === 'board' && entry.payload?.board_id)
         .map(entry => [entry.payload.board_id, entry.window_idx]));
-    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window', 'task', 'matches', 'traces']) : null;
+    safe.self = value?.self ? pick(value.self, ['account_id', 'character_id', 'role', 'status', 'location', 'ap', 'actor_seq', 'faction', 'goal', 'secrets', 'truth', 'observations', 'nearby', 'personal', 'communication', 'modules', 'postmortem', 'finished_window', 'final_ballot', 'joined_window', 'task', 'matches', 'traces', 'house']) : null;
     // Who sat down at the running case is told what the table knew before them: the public events up to their own arrival.
     const events = arr(value?.public?.chronicle), came = safe.self ? events.findIndex(event => event?.kind === 'player_joined' && event.payload?.character_id === safe.self.character_id) : -1;
     safe.public.before = came < 0 ? null : events.slice(0, came).map(event => pick(event, ['event_id', 'kind', 'window_idx', 'payload']));
@@ -261,7 +261,7 @@ function open(options) {
     function nextMove() {
         const own = view.self, clock = view.public.clock || {}, ap = Number(own.ap) || 0;
         if (own.status !== 'active' || view.public.final || clock.phase !== 'investigation') return null;
-        if (taskOpen() && taskWay()) return {words: `Твоё задание, ${plural(ap, 'действие', 'действия', 'действий')}. ${own.task.text}`, label: 'Открыть', run: () => openSheet('task'), long: true};
+        if (taskOpen() && offerButton(own.task)) return {words: `Твоё задание, ${plural(ap, 'действие', 'действия', 'действий')}. ${own.task.text}`, label: 'Открыть', run: () => openSheet('task'), long: true};
         const kept = keptFinds().filter(key => !weighed.has(key));
         if (kept.length) return {words: `Стол не знает ${findsWord(kept.length)}`, label: 'Показать', run: () => showTab('board')};
         if (ap > 0 && !own.finished_window) return {words: `У тебя ${plural(ap, 'действие', 'действия', 'действий')}`, label: 'На «Место»', run: () => showTab('place')};
@@ -276,24 +276,21 @@ function open(options) {
     const spent = () => view?.self?.status === 'active' && !(Number(view.self.ap) > 0);
     /* The errand of the window (domain/night_case_tasks.py): one own thing to look into, open until its find is known. */
     const taskOpen = () => Boolean(view?.self?.task?.state === 'open' && view.self.status === 'active' && !view.self.finished_window && !view.public.final);
-    // The rooms to walk through to get there from here, the last one is the place itself; null when it is behind a closed way.
-    function pathTo(target) {
-        const rooms = new Map(arr(view.public.locations).map(row => [row.id, arr(row.connects)])), from = new Map([[view.self.location, null]]);
-        for (const at of from.keys()) {
-            if (at === target) { const path = []; for (let step = at; from.get(step) !== null; step = from.get(step)) path.unshift(step); return path; }
-            for (const next of rooms.get(at) || []) if (!from.has(next)) from.set(next, at);
+    /* The house as the server tells it to this player: every room, the way there on foot (null: behind a closed door) and what he
+       would find to do in it. Who is where is seen on the spot only. */
+    const houseRooms = () => arr(view?.self?.house);
+    const roomOf = id => houseRooms().find(row => row.id === id) || null;
+    const stepTo = id => choiceList().find(row => row.quote.kind === 'move' && row.quote.params.location === id) || null;
+    // Room after room to the very place. A walk that costs actions stops at its first door, where it is confirmed.
+    async function walkTo(target) {
+        for (const stop of arr(roomOf(target)?.way)) {
+            const row = stepTo(stop);
+            if (!row) break;
+            await selectAction(row, `Перейти: ${placeName(stop)}`);
+            if (!live() || view?.self?.location !== stop) return;
         }
-        return null;
-    }
-    /* The next step of the errand as one button: do it here, or walk to the next room on the way. Null when the actions left do not reach. */
-    function taskWay() {
-        const task = view.self.task, here = offerButton(task);
-        if (here) return here;
-        const path = pathTo(task.location), first = path?.length > 1 && choiceList().find(row => row.quote.kind === 'move' && row.quote.params.location === path[0]);
-        if (!first || (Number(first.quote.cost) || 0) * path.length >= (Number(view.self.ap) || 0)) return null;   // walking may be free: something must be left for the deed
-        const place = placeName(path[0]);
-        return kit.button(put(el('span', null, `Идти: ${place} `), el('small', null, ['по пути: ' + placeName(task.location), costLine([first])].filter(Boolean).join(' · '))),
-            () => Promise.resolve(selectAction(first, `Перейти: ${place}`)).catch(fail), {kind: 'secondary', compact: true, disabled: busy()});
+        mapRoom = null;
+        if (tab === 'place') { render(); scrollPage(0); }
     }
     const taskWords = () => { const task = view.self.task; return [el('p', 'ncase-tale', task.text), p(`Где: ${task.place}. Весь стол сейчас выясняет: «${task.question}»`)]; };
     function taskCard() {
@@ -301,7 +298,7 @@ function open(options) {
         if (!task || view.public.final || view.self.status !== 'active') return null;
         if (task.state === 'gone') return card('hourglass', 'Тебя опередили', '', p(`Твоё задание было здесь: ${task.place}. Но кто-то забрал эту вещь раньше тебя. Действия можно потратить на другое, а новое задание будет в следующем окне.`));
         if (task.state !== 'open') return card('check', 'Задание выполнено', '', p(`${task.state === 'shown' ? 'Находка на доске, её видит весь стол.' : 'Находку видишь только ты. Рассказать столу или промолчать, решать тебе.'} Новое задание будет в следующем окне.`));
-        const way = taskOpen() ? taskWay() : null;
+        const way = taskOpen() ? offerButton(task) : null;
         return card('lens', 'Твоё задание', 'видишь только ты', ...taskWords(),
             way ? put(el('div', 'ncase-offers'), way) : p('На это окно действий уже не хватит. В следующем будет новое задание.'));
     }
@@ -318,7 +315,7 @@ function open(options) {
     }
     // From the talk: the same errand over the conversation; the chosen step closes it (selectAction).
     function taskSheet() {
-        const way = taskOpen() ? taskWay() : null;
+        const way = taskOpen() ? offerButton(view.self.task) : null;
         if (!way) { closeSheet(false); return []; }   // done or out of reach meanwhile: nothing is left open behind «Назад»
         return sheet('Твоё задание', ...taskWords(), put(el('div', 'ncase-offers'), way), p('Что найдёшь, увидишь только ты. Рассказать столу или промолчать, решать тебе.'));
     }
@@ -491,6 +488,7 @@ function open(options) {
             ...(root.NightGuide ? [{id: 'night-case-guide', label: 'Как играть', icon: glyph('eye'), onSelect: () => openGuide()}] : []),
             {id: 'night-case-rules', label: 'Правила дела', icon: glyph('story'), onSelect: () => showTab('rules')},
             ...(view?.self && !view.lobby && ai?.can_configure ? [{id: 'night-case-narrator', label: 'Ведущий партии', icon: glyph('vial'), onSelect: () => showTab('narrator')}] : []),
+            ...(view?.self && !view.lobby && room?.telegram ? [{id: 'night-case-chats', label: 'Чаты в Telegram', icon: glyph('talk'), onSelect: () => showTab('chats')}] : []),
             ...(kit.musicOn ? [{id: 'night-case-music', label: 'Музыка', icon: glyph('music'), toggle: () => kit.musicOn(), onSelect: () => saveMusic(!kit.musicOn())},
                 {id: 'night-case-volume', label: 'Громкость музыки', icon: glyph('music'), hidden: () => !kit.musicOn(),
                     range: {min: 0, max: 100, step: 1, get: volumeNow, set: setVolume, text: value => value ? `${value} %` : 'без звука'}}] : []),
@@ -849,7 +847,39 @@ function open(options) {
         // starting another projection; otherwise one view per poll checks both.
         if (!game || reading) return identityProbe();
         const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-        return refresh({background: true, preserveUI: Boolean(editing || proposal || outbox.busy || outbox.pending)});
+        const read = refresh({background: true, preserveUI: Boolean(editing || proposal || outbox.busy || outbox.pending)});
+        return Date.now() < linkingUntil ? read.then(readChats) : read;
+    }
+    /* The chats the host writes to. The server names them to the owner of the company alone; Telegram itself asks which chat to
+       bring the bot to, so after the button the company is read again until the new chat is there. */
+    let linkingUntil = 0;
+    const LINKING = 5 * 60_000;
+    async function readChats() {
+        const id = room?.id, before = arr(room?.telegram?.chats).length;
+        const next = await request(`/api/guest/rooms/${encodeURIComponent(id)}`).catch(() => null);
+        if (!live() || !next || room?.id !== id) return;
+        room = {...room, telegram: next.telegram};
+        const chats = arr(next.telegram?.chats);
+        if (chats.length <= before || !linkingUntil) return;
+        linkingUntil = 0; info = `Чат «${text(chats[chats.length - 1]) || 'без названия'}» подключён: ведущий пишет и туда.`;
+        if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) render();
+    }
+    function linkChat(url) {
+        linkingUntil = Date.now() + LINKING;
+        const tg = options.telegram?.();
+        try { if (tg?.openTelegramLink) { tg.openTelegramLink(url); return; } } catch { /* fall back */ }
+        root.open?.(url, '_blank', 'noopener,noreferrer');
+    }
+    function chatsCard() {
+        const about = room?.telegram, chats = arr(about?.chats);
+        if (!about) return null;
+        return kit.panel({icon: 'talk', title: 'Чаты в Telegram', count: chats.length ? String(chats.length) : null},
+            p(chats.length ? 'Сюда ведущий пишет о новых окнах, слушаниях и итоге дела.'
+                : 'Сейчас ведущий не пишет ни в один чат. Подключи чат друзей: туда придут новые окна, слушания и итог дела. Роли, тайны и письма остаются в игре.'),
+            chats.length ? put(el('ul', 'nc-list ncase-chats'), ...chats.map(name => put(el('li'), el('span', 'ttl', text(name) || 'Чат без названия')))) : null,
+            about.link ? kit.row(button(chats.length ? 'Подключить ещё чат' : 'Подключить чат', () => linkChat(about.link)))
+                : p('Чтобы подключить чат, войди в игру через Telegram: так бот узнает в тебе хозяина компании.'),
+            about.link ? p('Telegram спросит, какой чат выбрать, и добавит туда бота. Если бот промолчал, напиши в чате /delo. Отключить чат: /delo стоп.') : null);
     }
     // A company and its case are one step below the root: BackButton / ‹ returns to the list.
     async function enterRoom(next) {
@@ -1054,6 +1084,7 @@ function open(options) {
             if (!result?.view || !live()) return;
             fresh = null; popFlow(); room = target; game = result.view.game_id;
             Q.nav.push?.({id: 'night-case-room', onBack: () => { entry().catch(fail); return true; }});
+            await readChats();
             await refresh();
         };
         frame([kit.scene({slot: 'cover', size: 'tall', eyebrow: [entry?.title, entry?.era].filter(Boolean).join(' · ') || 'Дело недели', title: item.title, text: item.summary || '', body: [facts]}),
@@ -1238,7 +1269,7 @@ function open(options) {
             put(el('div', 'ncase-heroes'), ...arr(data.heroes).map(hero => heroCard(hero, data))), anySeat(data), npcRow(data));
         const place = mine ? kit.panel({icon: 'seal', title: 'Как тебя звать'}, p(mine.ready ? 'Готовность подтверждена. Чтобы сменить имя или место, сними её.' : 'Имя и обращение видят все за столом. Потом подтверди готовность внизу.'), name.node, address.node) : null;
         const leave = mine ? put(el('div', 'qw-danger-zone'), button('Покинуть сбор', () => { proposal = {leaveLobby: true, label: 'Покинуть сбор игроков?'}; render(); }, 'danger')) : null;
-        return [scene, table, put(el('div', 'nc-col'), lobbyChat(data), place, narratorLobby()), put(el('div', 'nc-col'), owner ? invitePanel() : null, windowsCard(data), leave)];
+        return [scene, table, put(el('div', 'nc-col'), lobbyChat(data), place, narratorLobby()), put(el('div', 'nc-col'), owner ? invitePanel() : null, chatsCard(), windowsCard(data), leave)];
     }
     /* The case goes on and this member of the company has no seat: whoever missed the start takes over a hero the game has
        played so far. The page shows only what everybody in the house knows: what happened, who sits here, who is free. */
@@ -1335,7 +1366,7 @@ function open(options) {
             panel('Стол игроков', kit.seats(arr(data.seats).map(item => ({name: seatName(item), line: item.ready ? 'Готов' : 'Ещё не готов', me: item.seat === data.self_seat})))),
             narratorLobby(),
             panel('Твоё место', ...(data.self_seat ? [name.node, address.node] : []), kit.stack(...buttons)),
-            ...(room?.role === 'owner' ? [invitePanel()] : []),
+            ...(room?.role === 'owner' ? [invitePanel()] : []), chatsCard(),
             ...(data.self_seat ? [panel('Выход', kit.stack(button('Покинуть сбор', () => { proposal = {leaveLobby: true, label: 'Покинуть сбор игроков?'}; render(); }, 'danger')))] : [])];
     }
     function openToggle() {
@@ -1707,18 +1738,79 @@ function open(options) {
             return tile;
         });
     }
-    // A neighbouring place as a picture at this time of day.
-    function placeTile(row) {
-        const target = arr(view.public.locations).find(item => item.id === row.quote.params?.location);
-        const art = assets.get(target?.art?.asset_id), time = sceneTime();
-        const tile = el('button', 'ncase-go'); tile.type = 'button';
-        if (art) { const image = el('img'); image.src = art.variants?.[time] || art.url; image.alt = ''; image.loading = 'lazy'; tile.append(image); }
-        // Who is where stays private (the public view has no positions), so the tile shows only the place.
-        put(tile, put(el('span', 'cap'), el('span', 'nm', target?.name || row.label)));
-        if (pressed(row)) tile.setAttribute('aria-pressed', 'true');
-        if (busy()) tile.disabled = true;
-        tile.addEventListener('click', () => Promise.resolve(selectAction(row, `Перейти: ${target?.name || row.label}`)).catch(fail));
+    /* The map: the rooms stand as on the drawing of the author (`cell`), doors between them. Pressing a room tells what is there
+       and leads to it. Without a drawing the rooms stand in two columns. */
+    let mapRoom = null;
+    const MAP_SIGNS = {task: ['lens', 'твоё задание'], match: ['papers', 'есть что сличить'], goal: ['seal', 'твоя личная цель']};
+    const signsOf = row => ['task', 'match', 'goal'].filter(key => key === 'task' ? taskOpen() && view.self.task.location === row.id : key === 'match' ? row.match : arr(row.goal).length);
+    const waitsIn = row => arr(row.look).length + arr(row.goal).length + (Number(row.match) || 0);
+    const sign = key => put(el('i', `sign ${key}`), icon(MAP_SIGNS[key][0]));
+    // The deeds of the room one stands in are further down the same screen.
+    function toDeeds() {
+        const deeds = host.querySelector?.('.ncase-acts')?.closest?.('.nc-card');
+        deeds?.scrollIntoView({behavior: 'smooth', block: 'start'});
+        return Boolean(deeds);
+    }
+    function roomTile(row) {
+        const place = arr(view.public.locations).find(item => item.id === row.id), art = assets.get(place?.art?.asset_id), here = row.id === view.self.location;
+        const count = waitsIn(row), signs = signsOf(row), closed = !row.way, name = place?.name || 'Комната';
+        const tile = el('button', ['ncase-room', here && 'here', signs.includes('task') && 'task', closed && 'closed', !count && !here && !signs.length && 'quiet'].filter(Boolean).join(' '));
+        tile.type = 'button';
+        if (row.cell) { const [x, y, w, h] = row.cell; tile.style?.setProperty('grid-area', `${y} / ${x} / span ${h} / span ${w}`); }
+        if (art) tile.append(Object.assign(el('img'), {src: art.variants?.[sceneTime()] || art.url, alt: '', loading: 'lazy'}));
+        put(tile, put(el('span', 'marks'), here ? face(view.self.character_id, 'ncase-face xs') : null, ...signs.map(sign), closed ? put(el('i', 'sign'), icon('lock')) : null),
+            count ? el('span', 'count', String(count)) : null, el('span', 'nm', name));
+        tile.setAttribute('aria-pressed', String(mapRoom === row.id));
+        tile.setAttribute('aria-label', [name, here ? 'ты здесь' : closed ? 'заперто' : null, ...signs.map(key => MAP_SIGNS[key][1]), count ? `можно сделать: ${count}` : null].filter(Boolean).join(', '));
+        tile.addEventListener('click', () => {
+            mapRoom = mapRoom === row.id ? null : row.id;
+            if (here && count && toDeeds()) mapRoom = null; else render();
+        });
         return tile;
+    }
+    // A passage between two rooms side by side: it lies under both and is seen between their walls.
+    function doors(rows) {
+        const cells = new Map(rows.filter(row => row.cell).map(row => [row.id, row.cell])), drawn = [];
+        for (const place of arr(view.public.locations)) for (const next of arr(place.connects)) {
+            const a = cells.get(place.id), b = cells.get(next);
+            if (!a || !b || place.id > next) continue;
+            const across = Math.min(a[1] + a[3], b[1] + b[3]) > Math.max(a[1], b[1]), along = Math.min(a[0] + a[2], b[0] + b[2]) > Math.max(a[0], b[0]);
+            if (across === along) continue;
+            const x = across ? Math.min(a[0] + a[2], b[0] + b[2]) - 1 : Math.max(a[0], b[0]), y = across ? Math.max(a[1], b[1]) : Math.min(a[1] + a[3], b[1] + b[3]) - 1;
+            const door = el('i', `door ${across ? 'across' : 'along'}`);
+            door.style?.setProperty('grid-area', across ? `${y} / ${x} / span 1 / span 2` : `${y} / ${x} / span 2 / span 1`);
+            drawn.push(door);
+        }
+        return drawn;
+    }
+    function roomNote(row) {
+        const here = row.id === view.self.location, way = arr(row.way), task = signsOf(row).includes('task'), things = arr(row.look), left = Number(view.self.ap) || 0;
+        const where = here ? 'ты здесь' : !row.way ? 'заперто, сейчас туда не попасть' : way.length > 1 ? `идти через: ${way.slice(0, -1).map(placeName).join(', ')}` : 'соседняя комната';
+        const list = [task ? ['task', 'Здесь твоё задание.'] : null, row.match ? ['match', 'Здесь можно сличить находки.'] : null, ...arr(row.goal).map(label => ['goal', `К твоей цели: ${label}`])].filter(Boolean);
+        const walk = here || !way.length ? null : kit.button('Идти сюда', () => walkTo(row.id).catch(fail), {kind: 'secondary', disabled: busy()});
+        return put(el('div', 'ncase-roomnote'), put(el('div', 'head'), el('strong', null, placeName(row.id)), el('span', 'nc-muted', where)),
+            list.length ? put(el('ul', 'ncase-traces'), ...list.map(([key, words]) => put(el('li'), sign(key), el('span', null, words)))) : null,
+            here ? p('Осматривать здесь больше нечего.')
+                : !row.way ? null : things.length ? p(`${things.slice(0, 5).join(' · ')}${things.length > 5 ? ` · и ещё ${things.length - 5}` : ''}`)
+                : list.length ? null : p('Осматривать там больше нечего. Кто в комнате, увидишь на месте.'),
+            !here && row.way && waitsIn(row) && !left ? el('p', 'nc-muted', `Действия кончились: дойти можно, а осмотреть получится в следующем окне${opensAt() ? `, ${opensAt()}` : ''}.`) : null,
+            walk ? kit.row(walk) : null);
+    }
+    function mapCard(moves) {
+        const rows = houseRooms(), asked = roomOf(mapRoom), planned = rows.every(row => row.cell), cost = costLine(moves);
+        if (!rows.length || !moves.length) return null;
+        const plan = put(el('div', `ncase-plan${planned ? '' : ' plain'}`), ...(planned ? doors(rows) : []), ...rows.map(roomTile));
+        plan.dataset.qwPlan = '';
+        const known = ['task', 'match', 'goal'].filter(key => rows.some(row => signsOf(row).includes(key)));
+        return card('house', 'Карта', cost ? `шаг: ${cost}` : 'ходить бесплатно', plan, asked ? roomNote(asked)
+            : put(el('div', 'ncase-legend'), el('p', 'nc-muted', 'Нажми на комнату: узнаешь, что в ней, и сможешь туда пойти. Своя комната ведёт к делам, которые ждут здесь.'),
+                put(el('div', 'keys'), rows.some(waitsIn) ? put(el('span'), el('i', 'count', '3'), 'сколько там дел') : null, ...known.map(key => put(el('span'), sign(key), MAP_SIGNS[key][1])))));
+    }
+    // From another tab to a room on the map; to the deeds themselves when one stands in it.
+    function showOnMap(id) {
+        const here = id === view.self.location;
+        mapRoom = here ? null : id; showTab('place');
+        root.requestAnimationFrame?.(() => { if (!here || !toDeeds()) host.querySelector?.('.ncase-plan')?.scrollIntoView?.({block: 'center'}); });
     }
     const windowKey = () => `${game}:${view?.public?.clock?.window_seq}`;
     const actingAgain = () => reopened === windowKey();
@@ -1796,8 +1888,7 @@ function open(options) {
         const stuck = spent() && !moves.length && !acts.length && !talks.length;
         const free = hostListens() && !stuck ? field('Что ты хочешь сделать?', freeText, true) : null;
         free?.input.addEventListener('input', () => { freeText = free.input.value; freeNote = ''; });
-        const go = moves.length ? card('door', 'Куда пойти', costLine(moves), put(el('div', 'ncase-map'), ...moves.map(placeTile))) : null;
-        return [scene, taskCard(), shared, recap(), found, letterCard(), people,
+        return [scene, taskCard(), mapCard(moves), shared, recap(), found, letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
             tracesCard(),
             archiveEntry(acts.filter(row => row.quote.kind === 'archive_request')),
@@ -1807,8 +1898,7 @@ function open(options) {
                     p('Сейчас можно бесплатно говорить за столом и показывать находки.'),
                     kit.row(...[hosted() ? button('В «Гостиную»', () => showTab('feed')) : null, button('К находкам', () => showTab('board'))].filter(Boolean)))
                 : spent() ? card('hourglass', 'Действия кончились', '', p(`Осмотры и расспросы продолжатся в следующем окне${opensAt() ? `, ${opensAt()}` : ''}. Ходить по дому, говорить за столом и показывать находки можно и сейчас.`))
-                : card('lens', 'Действия', '', p(moves.length ? 'Здесь больше нечего осмотреть. Можно перейти в другое место.' : 'Здесь пока нет доступных действий. Дождись следующего окна.')),
-            go,
+                : card('lens', 'Действия', '', p(moves.length ? 'Здесь больше нечего осмотреть. Где ещё есть дела, показывает карта.' : 'Здесь пока нет доступных действий. Дождись следующего окна.')),
             ...(free ? freeIntent(free) : [])];
     }
     // Free words need a server that can read them and an AI host in this very case that answers this very player.
@@ -2079,10 +2169,11 @@ function open(options) {
         const left = kit.row(button('Опубликовать версию', () => command('claim', {text: draft.input.value})));
         left.classList?.add('ncase-left');
         const column = (...children) => put(el('div', 'nc-col'), ...children.flat().filter(Boolean));
-        const rooms = arr(view.self.matches?.rooms).map(placeName).filter(Boolean);
+        const rooms = arr(view.self.matches?.rooms);
         const match = rooms.length && view.self.status === 'active' ? card('papers', 'Есть что сличить', '',
             p('Одна находка мало что говорит. Рядом с другой она выдаёт руку, печать или время.'),
-            p(`Сличают их ${rooms.length === 1 ? 'здесь' : 'в разных комнатах'}: ${rooms.join(', ')}. Приди туда и открой «Место»: там будет «Сличить находки». Это стоит одного действия.`)) : null;
+            p('Нажми на комнату, и она откроется на карте. Когда придёшь, на «Месте» будет «Сличить находки». Это стоит одного действия.'),
+            put(el('div', 'ncase-offers'), ...rooms.map(id => kit.button(placeName(id), () => showOnMap(id), {kind: 'secondary', compact: true})))) : null;
         return [column(match, card('lens', 'Доска дела', publicEntries.length ? plural(publicEntries.length, 'запись', 'записи', 'записей') : '',
                 el('p', 'nc-muted', 'Здесь то, что видит весь стол. Для обвинения нужны доказательства с этой доски. Слова игроков, версии и показания остаются утверждениями. Нажми на улику, чтобы прочитать её.'),
                 publicEntries.length ? tileGrid(publicEntries) : p('Доска пока пуста: столу ещё ничего не показали. Нажми на свою находку и выбери «Показать столу».')),
@@ -2520,10 +2611,9 @@ function open(options) {
         const price = choice => choice.quote.cost ? ` · ${choice.quote.cost} ОД` : '';
         const act = choiceList().find(choice => choice.quote.kind === 'act' && choice.quote.params.action_id === row.action_id);
         if (act) return go(act, `${row.label}${price(act)}`, row.label);
-        const way = choiceList().find(choice => choice.quote.kind === 'move' && choice.quote.params.location === row.location);
-        if (!way || ap <= (Number(way.quote.cost) || 0)) return null;   // done already, too far, or nothing would be left to do it with
-        const place = placeName(row.location);
-        return go(way, put(el('span', null, `${row.label} `), el('small', null, `${place}${price(way) && `${price(way)} до места`}`)), `Перейти: ${place}`);
+        const way = arr(roomOf(row.location)?.way), first = way.length ? stepTo(way[0]) : null, cost = Number(first?.quote.cost) || 0;
+        if (!first || ap <= cost * way.length) return null;   // done already, too far, or nothing would be left to do it with
+        return make(put(el('span', null, `${row.label} `), el('small', null, `идти: ${placeName(row.location)}${cost ? ` · ${cost * way.length} ОД` : ''}`)), () => walkTo(row.location).catch(fail));
     }
     function talkOffers(line) {
         if (!arr(line.offers).length || proposal || view.self?.status !== 'active') return null;
@@ -3037,7 +3127,7 @@ function open(options) {
         if (conversation && !talking()) conversation = null;
         if (tab === 'hearing' && (over || !pub.hearing && !finalHearing)) tab = 'board';
         if (tab === 'archive' && (over || own.status === 'ghost')) tab = 'place';
-        const current = over && tab === 'place' ? [] : tab === 'self' ? role() : tab === 'board' ? board() : tab === 'feed' ? feed() : tab === 'hearing' ? hearingScreen() : tab === 'archive' ? archiveScreen() : tab === 'rules' ? rules() : tab === 'narrator' ? narratorTab() : talking() ? talkScreen() : frozen ? frozenScreen() : place();
+        const current = over && tab === 'place' ? [] : tab === 'self' ? role() : tab === 'board' ? board() : tab === 'feed' ? feed() : tab === 'hearing' ? hearingScreen() : tab === 'archive' ? archiveScreen() : tab === 'rules' ? rules() : tab === 'chats' ? [chatsCard()] : tab === 'narrator' ? narratorTab() : talking() ? talkScreen() : frozen ? frozenScreen() : place();
         let selector = null;
         if (['finished', 'stopped'].includes(view.runtime_status) && arr(view.history_seats).length > 1) {
             const choice = choose('Твои завершённые роли', [{id: '', label: 'Все твои роли'}, ...view.history_seats.map(seat => ({id: seat.original_account_id, label: `${seat.display_name} · ${seat.role_title}`}))], selectedOriginal);
@@ -3059,7 +3149,7 @@ function open(options) {
         const onFeed = tab === 'feed' ? sheetKey || '' : '', record = /^(obs|row):/.test(onFeed) ? records().publicEntries.find(entry => entry.key === onFeed) : null;
         if (/^(obs|row):/.test(onFeed) && !record) closeSheet(false);   // it has left the board
         const showing = record ? recordSheet(record) : onFeed.startsWith('hero:') ? heroSheet(onFeed.slice(5)) : tab !== 'feed' || !hosted() ? [] : sheetKey === 'talk:show' ? showSheet() : sheetKey === 'talk:who' ? whoSheet() : sheetKey === 'task' ? taskSheet() : [];
-        frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar(), ...showing].filter(Boolean),
+        frame([navigation(), selector, stateNotice, hearingNotice, ...[finale].flat(), ...current, ['rules', 'chats', 'feed', 'hearing'].includes(tab) || talking() || frozen || over ? null : windowBar(), ...showing].filter(Boolean),
             over ? caseTitle || 'Дело закрыто' : arr(pub.locations).find(item => item.id === own.location)?.name || 'Усадьба',
             over ? `Дело закрыто · окно ${clock.window_idx || '—'} из 14` : `Окно ${clock.window_idx || '—'} из 14 · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,
             lostDock() || confirmDock() || (over ? (tab === 'place' ? finaleDock() : null) : talking() ? talkDock() : tab === 'hearing' ? hearingDock()

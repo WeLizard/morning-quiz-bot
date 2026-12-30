@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from domain.night_case_house import check_plan
 from domain.night_case_tasks import board_in_order, check_tasks, check_traces, in_pockets, matches, on_board, open_deeds, question_of, shuffled
 from domain.night_case_text import Renderer, foreign_letters, invented_hours, premise
 
@@ -105,6 +106,8 @@ def check_voices(doc: dict[str, Any], case_doc: dict[str, Any]) -> dict[str, Any
         check_tasks(doc['tasks'], case_doc, _need)
     if 'traces' in doc:
         check_traces(doc['traces'], case_doc, _need)
+    if 'plan' in doc:
+        check_plan(doc['plan'], case_doc, _need)
     return doc
 
 

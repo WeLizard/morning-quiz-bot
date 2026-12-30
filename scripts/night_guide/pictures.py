@@ -56,11 +56,16 @@ def role(browser):
 
 
 def place(browser):
-    page = start(browser, party(self__traces=[{'text': 'На полке щель между книгами. Одну отсюда вынули.', 'observation_id': None}]), size=(WIDTH, 900))
+    page = start(browser, party(), size=(WIDTH, 836))
     tab(page, 'Место')
-    page.evaluate("() => [...document.querySelectorAll('.nc-card')].filter(node => /Кто рядом/.test(node.textContent)).forEach(node => node.remove())")
-    shoot(page, 'place', [(1, card(page, 'Твоё задание')), (2, card(page, 'Что сделать здесь')), (3, card(page, 'Здесь уже кто-то был')), (4, card(page, 'Куда пойти'))],
+    shoot(page, 'place', [(1, card(page, 'Твоё задание')), (2, page.locator('.ncase-room', has_text='Главный зал')), (3, page.locator('.ncase-room', has_text='Зимний сад'))],
           card(page, 'Твоё задание'))
+
+
+def acts(browser):
+    page = start(browser, party(self__traces=[{'text': 'На полке щель между книгами. Одну отсюда вынули.', 'observation_id': None}]), size=(WIDTH, 556))
+    tab(page, 'Место')
+    shoot(page, 'acts', [(1, card(page, 'Что сделать здесь')), (2, card(page, 'Здесь уже кто-то был'))], card(page, 'Что сделать здесь'))
 
 
 def finds(browser):
@@ -101,7 +106,7 @@ def back(browser):
 
 
 if __name__ == '__main__':
-    every = [company, role, place, finds, match, talk, hearing, back]
+    every = [company, role, place, acts, finds, match, talk, hearing, back]
     with sync_playwright() as driver:
         edge = driver.chromium.launch(channel='msedge')
         for make in every:

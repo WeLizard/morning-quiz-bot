@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import httpx
 import pytest
@@ -120,6 +121,33 @@ def test_guest_boundaries_and_secure_cookie():
         restricted = create_app(database=SimpleNamespace(), settings=MiniAppSettings('', ORIGIN, offline=True), allowed_user_ids={1})
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=restricted), base_url=ORIGIN) as client:
             assert (await client.post('/api/guest/start', headers=HEADERS)).status_code == 403
+    asyncio.run(run())
+
+
+def test_the_owner_alone_reads_which_chats_the_host_writes_to(guest_pg_url):
+    from application.room_group import link_company
+
+    async def run():
+        async with isolated_database(guest_pg_url) as (db, _):
+            app = create_app(database=db, settings=MiniAppSettings('', ORIGIN, offline=True, bot_username='QuizzyBot'))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN) as owner, \
+                    httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN) as friend:
+                account = UUID((await owner.post('/api/guest/start', headers=HEADERS)).json()['account_id'])
+                await friend.post('/api/guest/start', headers=HEADERS)
+                room_id = (await owner.post('/api/guest/rooms', headers=HEADERS, json={
+                    'request_id': '08f0b432-9c9f-4ae7-9f1e-b1fdc937d198', 'title': 'Friends'})).json()['id']
+                code = (await owner.post(f'/api/guest/rooms/{room_id}/invites', headers=HEADERS,
+                                         json={'expires_in_seconds': 3600, 'max_uses': 1})).json()['invite_code']
+                await friend.post('/api/guest/rooms/join', headers=HEADERS, json={'invite_code': code})
+
+                async def about(client):
+                    return (await client.get(f'/api/guest/rooms/{room_id}')).json().get('telegram')
+                assert await about(owner) == {'chats': [], 'known': False, 'link': None}, 'the bot could not tell that this is the owner'
+                async with db.transaction() as session:
+                    session.add(User(id=42, account_id=account))
+                    await link_company(session, account_id=account, chat_id=-100200, chat_title='Наши', room_id=room_id, sender_is_admin=False)
+                assert await about(owner) == {'chats': ['Наши'], 'known': True, 'link': f'https://t.me/QuizzyBot?startgroup=delo-{room_id}'}
+                assert await about(friend) is None
     asyncio.run(run())
 
 

@@ -1434,10 +1434,16 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
         identity = room_identity(request, identity)
         async with room_principal(request, identity) as (session, who):
             try:
-                return await RoomApplicationService(session).get_mine(
+                room = await RoomApplicationService(session).get_mine(
                     account_id=UUID(who.account_id), room_id=room_id)
             except LookupError as error:
                 raise MiniAppError(404, str(error)) from None
+            if room['role'] == 'owner':     # nobody else learns the names of the chats
+                from application.room_group import chats_of
+                from modules.mini_app_launch import group_link_url
+                about = await chats_of(session, UUID(who.account_id), room_id)
+                room['telegram'] = {**about, 'link': group_link_url(settings.bot_username, room_id) if about['known'] else None}
+            return room
 
     def guest_mafia_command_id(request: Request, identity=None) -> str:
         value = request.headers.get('idempotency-key')

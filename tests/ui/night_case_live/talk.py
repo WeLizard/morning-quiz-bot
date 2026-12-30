@@ -144,12 +144,12 @@ class Party(Game):
 def newcomer(game, room, shot):
     """From «как тут играть?» to a find on the table by the buttons under the host's words."""
     page, laid = room.page, lambda: room.page.locator('.ncase-offers button').all_inner_texts()
-    deed = lambda: page.locator('.ncase-offers button', has_text='ОД').first
+    deed = lambda: page.locator('.ncase-offers button', has_text=re.compile('ОД|идти:')).first
 
     def press(what):
         print('press:', deed().inner_text())
         deed().click()
-        yes = page.locator('.nc-dock button', has_text=re.compile('^(Подтвердить|Перейти)$'))
+        yes = page.locator('.nc-dock button', has_text='Подтвердить')
         try:
             yes.wait_for(timeout=15000)
         except Exception:
@@ -165,10 +165,11 @@ def newcomer(game, room, shot):
     print('laid:', laid())
     assert laid() and room.at_end(), 'the host lays deeds before the player, and they are on screen'
     shot(room, 't7_laid')
-    if 'до места' in deed().inner_text():
-        press('walk')
+    if 'идти:' in deed().inner_text():     # free: nothing to confirm
+        print('press:', deed().inner_text())
+        deed().click()
+        room.until(lambda: laid() and 'идти:' not in deed().inner_text(), 'the thing in the room it was walked to')
         print('there:', laid())
-        assert 'до места' not in deed().inner_text(), 'the thing is in this room now'
     name, left = deed().inner_text(), game.view(room.pl)['self']['ap']
     press('look')
     room.until(lambda: page.locator('.ncase-own').count(), 'the find among the lines')
@@ -185,7 +186,7 @@ def errand(game, room, shot):
     print('errand:', given['question'], '|', given['text'], '|', given['place'])
     assert given['state'] == 'open' and given['text'] in line.inner_text(), line.inner_text()
     shot(room, 'e1_line')
-    for step in range(1, 5):
+    for step in (1, 2):
         line.get_by_role('button', name='Открыть').click()
         page.locator('.nc-sheet').wait_for()
         assert given['text'] in page.locator('.nc-sheet').inner_text() and given['question'] in page.locator('.nc-sheet').inner_text()
@@ -193,11 +194,16 @@ def errand(game, room, shot):
             shot(room, 'e2_sheet', full=False)
         go, left = page.locator('.nc-sheet .ncase-offers button'), game.view(room.pl)['self']['ap']
         print('step:', go.inner_text())
+        walk = 'идти:' in go.inner_text()
         go.click()
-        page.locator('.nc-dock button', has_text=re.compile('^(Подтвердить|Перейти)$')).click(timeout=15000)
-        room.until(lambda: game.view(room.pl)['self']['ap'] < left, 'the action paid for')
+        if walk:         # free, through every room on the way
+            room.until(lambda: game.view(room.pl)['self']['location'] == given['location'], 'the room of the errand')
+        else:
+            page.locator('.nc-dock button', has_text='Подтвердить').click(timeout=15000)
+            room.until(lambda: game.view(room.pl)['self']['ap'] < left, 'the action paid for')
         if task()['state'] == 'found':
             break
+        assert walk, 'the deed itself brings the find'
         assert given['text'] in line.inner_text(), 'the errand stays until it is done'
         page.wait_for_timeout(1500)      # the page reads the new place before the next step is asked for
         if step == 1:      # the other way to it: the card at the top of «Место»
@@ -276,21 +282,27 @@ def people(game, first, second, shot, shots):
 
 
 def stranded(game, room, shot):
-    """All the actions of the window are spent, the last one on a walk: the room says why there is no way out and what is left."""
+    """All the actions of the window are spent: the map still leads through the house, one press for the whole way, and says when it can be searched."""
     pl, page = room.pl, room.page
-    while game.view(pl)['self']['ap'] > 1:
-        view = game.view(pl)
-        row = (game.quotes(view, 'act') or game.quotes(view, 'move'))[0]
-        pl.command(game.game, view, row['kind'], row['params'])
+    while (view := game.view(pl))['self']['ap']:
+        deeds = game.quotes(view, 'act')
+        if not deeds:
+            door = next(row for row in view['self']['house'] if row['way'] and row['look'])['way'][0]
+            deeds = [row for row in game.quotes(view, 'move') if row['params']['location'] == door]
+        pl.command(game.game, view, deeds[0]['kind'], deeds[0]['params'])
     pl.click('Место')
     page.wait_for_timeout(9000)
-    page.locator('.ncase-map button').first.click()
-    page.locator('.nc-dock', has_text='Это последнее действие').wait_for()
-    shot(room, 's1_last_walk', full=False)
-    page.locator('.nc-dock button', has_text='Перейти').click()
+    house, names = game.view(pl)['self']['house'], {row['id']: row['name'] for row in game.view(pl)['public']['locations']}
+    far = max((row for row in house if row['way'] and row['look']), key=lambda row: len(row['way']))
+    page.locator('.ncase-room', has_text=names[far['id']]).click()
+    page.locator('.ncase-roomnote', has_text='Действия кончились').wait_for()
+    shot(room, 's1_far_room')
+    print('walk:', far['way'])
+    page.get_by_role('button', name='Идти сюда').click()
+    room.until(lambda: game.view(pl)['self']['location'] == far['id'], 'the far room is reached')
     page.get_by_text('Действия кончились').first.wait_for(timeout=20000)
     shot(room, 's2_stranded')
-    page.get_by_role('button', name='В «Гостиную»').click()
+    pl.click('Гостиная')
     page.locator(BOX).wait_for()
     room.say('Я пока тут, подожду.', wait=False)
 
@@ -384,7 +396,7 @@ def main():
     parser.add_argument('--heroes', default='gardener,maid,investigator', help='everybody else stays with the game and answers')
     parser.add_argument('--newcomer', action='store_true', help='only the way of a newcomer by the buttons under the host\'s words')
     parser.add_argument('--errand', action='store_true', help='only the errand of the window: from its line over the text field to the find')
-    parser.add_argument('--stranded', action='store_true', help='only the last action spent on a walk')
+    parser.add_argument('--stranded', action='store_true', help='only a walk over the map with no actions left')
     parser.add_argument('--people', action='store_true', help='only one player speaking to another')
     parser.add_argument('--more', help='one more line in the party of this run')
     parser.add_argument('--to', default='Всем')

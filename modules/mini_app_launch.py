@@ -115,6 +115,23 @@ def room_open_param(room_id):
     return f'roomid_{room_id}'
 
 
+GROUP_LINK = 'delo'          # t.me/<bot>?startgroup=delo-<room id>: the picked group is linked to this company
+GROUP_LINK_PARAM = re.compile(rf'{GROUP_LINK}-([0-9a-f]{{8}}(?:-[0-9a-f]{{4}}){{3}}-[0-9a-f]{{12}})')
+
+
+def group_link_url(bot_username, room_id):
+    """Telegram asks for a group, brings the bot there and says ``/start delo-<room id>`` in it; None without a bot.
+
+    The id only names the company: who may link it decides ``application/room_group.py``."""
+    param, bot = f'{GROUP_LINK}-{room_id}', (bot_username or '').lstrip('@')
+    if not bot or not GROUP_LINK_PARAM.fullmatch(param):
+        return None
+    try:
+        return f'https://t.me/{_bot_username(bot)}?startgroup={param}'
+    except ValueError:
+        return None
+
+
 def room_url(bot_username, room_id):
     """Mini App link that opens one room (``startapp=roomid_<room id>``), or None."""
     try:

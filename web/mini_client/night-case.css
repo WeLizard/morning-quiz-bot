@@ -159,13 +159,40 @@
 :root.nc .ncase-act[aria-pressed="true"]{border-color:var(--nc-accent-text);box-shadow:inset 0 0 0 1px var(--nc-accent-text);background:var(--nc-tint)}
 .ncase-act .tick{position:absolute;left:38px;top:4px;width:22px;height:22px;box-sizing:border-box;padding:4px;border-radius:50%;background:var(--nc-accent);color:var(--nc-accent-ink);box-shadow:0 0 0 2px var(--nc-page)}
 .ncase-act .tick svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
-.ncase-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--qw-btn-gap)}
-:root.nc .ncase-go{position:relative;display:block;margin:0;padding:0;overflow:hidden;cursor:pointer;font:inherit;color:var(--qw-game-text);text-align:left;
-  aspect-ratio:3/2;border-radius:12px;border:1px solid var(--nc-edge);background:#08090b}
-.ncase-go img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%}
-.ncase-go .cap{position:absolute;left:0;right:0;bottom:0;padding:18px 10px 7px;background:linear-gradient(180deg,transparent,rgb(var(--nc-page-rgb)/.9) 45%)}
-.ncase-go .nm{display:block;font:700 var(--qw-fs-small)/1.2 var(--qw-font);text-shadow:0 1px 3px #000}
-.ncase-go .sub{display:block;font-size:var(--qw-fs-caption);color:var(--nc-accent-text);text-shadow:0 1px 3px #000}
+/* the map of the house: rooms as walls with pictures, doors between them (`cell` of the room is its place on the drawing) */
+.ncase-plan{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:clamp(72px,19vw,120px);gap:12px}
+.ncase-plan.plain{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:clamp(92px,26vw,150px)}
+.ncase-plan .door{background:var(--nc-edge-soft);border:0 solid var(--nc-edge)}
+.ncase-plan .door.across{align-self:center;height:22px;border-width:1.5px 0}
+.ncase-plan .door.along{justify-self:center;width:26px;border-width:0 1.5px}
+:root.nc .ncase-room{position:relative;z-index:1;display:block;min-width:0;margin:0;padding:0;overflow:hidden;cursor:pointer;font:inherit;color:var(--qw-game-text);text-align:left;
+  border-radius:8px;border:1.5px solid var(--nc-edge);background:var(--nc-field)}
+.ncase-room img:not(.ncase-face){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%}
+.ncase-room .nm{position:absolute;left:0;right:0;bottom:0;padding:16px 6px 5px;background:linear-gradient(180deg,transparent,rgb(var(--nc-page-rgb)/.92) 55%);
+  font:700 var(--qw-fs-caption)/1.15 var(--qw-font);text-shadow:0 1px 3px #000;overflow-wrap:anywhere;hyphens:auto}
+@media(max-width:340px){.ncase-room .nm{padding-inline:4px;letter-spacing:-.03em}}
+.ncase-room .marks{position:absolute;left:5px;top:5px;right:30px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.ncase-room .ncase-face.xs{width:28px;height:28px}
+:is(.ncase-room,.ncase-legend,.ncase-roomnote) .sign{display:inline-flex;flex:none;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;
+  background:rgb(var(--nc-page-rgb)/.86);color:var(--nc-accent-text);box-shadow:0 0 0 1px var(--nc-edge)}
+:is(.ncase-room,.ncase-legend,.ncase-roomnote) .sign .ic{--s:15px;color:inherit}
+:is(.ncase-room,.ncase-legend,.ncase-roomnote) .sign.task{background:var(--nc-accent);color:var(--nc-accent-ink);box-shadow:none}
+:is(.ncase-room,.ncase-legend) .count{display:inline-block;min-width:22px;height:22px;padding:0 5px;box-sizing:border-box;border-radius:11px;background:rgb(var(--nc-page-rgb)/.86);
+  box-shadow:0 0 0 1px var(--nc-edge);color:var(--qw-game-text);font:800 12px/22px var(--qw-font);text-align:center}
+.ncase-room .count{position:absolute;right:5px;top:5px}
+.ncase-room.quiet img:not(.ncase-face),.ncase-room.closed img:not(.ncase-face){filter:grayscale(.7) brightness(.55)}
+:root.nc .ncase-room.here{border-color:var(--nc-accent);box-shadow:0 0 0 1px var(--nc-accent)}
+:root.nc .ncase-room.task{border-color:var(--nc-accent-text);animation:ncase-call 2.6s ease-in-out infinite}
+:root.nc .ncase-room[aria-pressed="true"]{border-color:var(--nc-accent-text);box-shadow:0 0 0 2px var(--nc-accent-text)}
+@keyframes ncase-call{50%{box-shadow:0 0 0 4px rgb(var(--nc-page-rgb)/.2),0 0 14px 2px var(--nc-accent-text)}}
+@media(prefers-reduced-motion:reduce){:root.nc .ncase-room.task{animation:none}}
+.ncase-roomnote,.ncase-legend{display:flex;flex-direction:column;gap:var(--qw-s-2)}
+.ncase-roomnote{padding-top:var(--qw-s-3);border-top:1px solid var(--nc-edge-soft)}
+.ncase-roomnote .head strong{display:block;font:750 var(--qw-fs-body)/1.3 var(--qw-font)}
+.ncase-roomnote .ncase-traces li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:var(--qw-s-2);align-items:center;padding-left:0;border-left:0}
+:root.nc .ncase-main .nc-card:has(>.ncase-acts){scroll-margin-top:calc(var(--qw-header-h) + var(--qw-safe-top) + 76px)}
+.ncase-legend .keys{display:flex;flex-wrap:wrap;gap:var(--qw-s-2) var(--qw-s-4);font-size:var(--qw-fs-small);color:var(--qw-game-muted)}
+.ncase-legend .keys span{display:inline-flex;align-items:center;gap:6px}
 
 /* ---------- 05 dossier ---------- */
 .ncase-me{display:grid;grid-template-columns:76px minmax(0,1fr);gap:var(--qw-s-4);align-items:center}
@@ -485,12 +512,12 @@
 .ncase-letter .from{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 /* ===== contrast mode (UI_RULES §16): solid plates, 2 px outlines ===== */
-:root.nc[data-qw-contrast="1"] :is(.ncase-hero,.ncase-look,.ncase-suspect,.ncase-act,.ncase-cite,.ncase-go){border-width:2px}
+:root.nc[data-qw-contrast="1"] :is(.ncase-hero,.ncase-look,.ncase-suspect,.ncase-act,.ncase-cite,.ncase-room){border-width:2px}
 :root.nc[data-qw-contrast="1"] :is(.ncase-hero,.ncase-look,.ncase-suspect,.ncase-act,.ncase-cite)[aria-pressed="true"]{border-width:3px;box-shadow:none}
 :root.nc[data-qw-contrast="1"] :is(.ncase-plate,.ncase-rolecard .side,.ncase-side,.ncase-fac,.ncase-facts .nc-tag){background:var(--nc-page);border-width:2px}
 :root.nc[data-qw-contrast="1"] .ncase-hero.mine .ncase-plate{background:var(--nc-accent);color:var(--nc-accent-ink)}
 :root.nc[data-qw-contrast="1"] .ncase-hero.taken .pic img{filter:grayscale(.7) brightness(.45)}
-:root.nc[data-qw-contrast="1"] .ncase-go .cap{background:var(--nc-page)}
+:root.nc[data-qw-contrast="1"] .ncase-room .nm{padding-top:4px;background:var(--nc-page)}
 :root.nc[data-qw-contrast="1"] .ncase-nav{background:var(--nc-page);border-bottom-width:2px}
 :root.nc[data-qw-contrast="1"] .ncase-nav button{color:var(--qw-game-text)}
 :root.nc[data-qw-contrast="1"] .ncase-nav button[aria-current=page]{border-bottom-width:4px;background:var(--nc-tint)}

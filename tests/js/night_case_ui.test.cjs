@@ -658,11 +658,12 @@ test('own words are offered only in a case whose AI host answers this player', a
 test('a player without actions is told why he stays in the room and what he still can do (family test, 2026-12-25)', async () => {
     const state = view(); state.menu = [{kind: 'choice', label: 'Завершить окно', quote: {kind: 'finish_window', params: {}, selection_id: 'pick-finish', cost: 0}}];
     state.self.ap = 0; state.public.clock.closes_at = '2026-11-16T16:00:00Z';
+    state.self.house = house().state.self.house;     // a case where walking costs an action: no room can be reached any more
     const fixture = controller(state, url => url.endsWith('/ai') ? HOSTED : undefined, {bootstrap: FREE_BOOT});
     await settle();
     const text = fixture.host.textContent;
     assert.match(text, /Действия кончились[\s\S]*до следующего окна ты остаёшься здесь: оно откроется в \d\d:\d\d/);
-    assert.doesNotMatch(text, /Можно перейти в другое место|Своими словами|Куда пойти/, 'nothing is promised that cannot be done');
+    assert.doesNotMatch(text, /Можно перейти в другое место|Своими словами|Карта|Идти сюда/, 'nothing is promised that cannot be done');
     assert.match(text, /Это не выход из игры/);
     await byText(fixture.host, 'К находкам').click(); await settle();
     assert.match(fixture.host.textContent, /Доска дела/);
@@ -672,14 +673,87 @@ test('a player without actions is told why he stays in the room and what he stil
 test('the last action spent on a walk is named before it is spent', async () => {
     for (const [ap, warns] of [[1, true], [2, false]]) {
         const state = view(); state.public.locations.push({id: 'hall', name: 'Парадный зал'}); state.self.ap = ap; state.public.clock.closes_at = '2026-11-16T16:00:00Z';
+        state.self.house = [{id: 'library', cell: null, way: [], look: [], goal: [], match: 0}, {id: 'hall', cell: null, way: ['hall'], look: [], goal: [], match: 0}];
         state.menu = [{kind: 'choice', label: 'Парадный зал', quote: {kind: 'move', params: {location: 'hall'}, selection_id: 'pick-hall', cost: 1}}];
         const fixture = controller(state, (url, init) => url.endsWith('/intent') ? {kind: 'proposal', proposal: {proposal_id: 'p', selection_id: 'pick-hall', cost: 1}} : undefined);
         await settle();
         await find(fixture.host, node => node.tagName === 'button' && /Парадный зал/.test(node.textContent) && node.events.click).click(); await settle();
+        assert.match(fixture.host.textContent, /шаг: 1 действие/);
+        await find(fixture.host, node => node.tagName === 'button' && node.textContent === 'Идти сюда').click(); await settle();
         const dock = find(fixture.host, node => node.className === 'nc-dock').textContent;
         assert.equal(/Это последнее действие: осмотреться там получится только в следующем окне, в \d\d:\d\d/.test(dock), warns, dock);
         fixture.handle.close();
     }
+});
+
+// A house of four rooms: the hall between the library and the garden, the tower behind a lock.
+function house() {
+    const state = view(), row = (id, cell, way, extra = {}) => ({id, cell, way, look: [], goal: [], match: 0, ...extra});
+    state.public.locations = [{id: 'library', name: 'Библиотека', connects: ['hall']}, {id: 'hall', name: 'Большой зал', connects: ['library', 'garden', 'tower']},
+        {id: 'garden', name: 'Зимний сад', connects: ['hall']}, {id: 'tower', name: 'Башня', connects: ['hall']}];
+    state.self.task = {question: 'Где сейчас хозяин?', text: 'В саду лежит шарф.', action_id: 'scarf', label: 'Осмотреть шарф', location: 'garden', place: 'Зимний сад', state: 'open'};
+    state.self.house = [row('library', [1, 1, 1, 1], [], {look: ['Осмотреть стол']}), row('hall', [2, 1, 1, 1], ['hall'], {match: 1}),
+        row('garden', [3, 1, 1, 1], ['hall', 'garden'], {look: ['Осмотреть шарф', 'Осмотреть кадку'], goal: ['Забрать письмо']}), row('tower', [2, 2, 1, 1], null)];
+    const move = id => ({kind: 'choice', label: id, quote: {kind: 'move', params: {location: id}, selection_id: `pick-${id}`, cost: 0}});
+    state.menu.push(move('hall'));
+    return {state, move};
+}
+const tile = (host, name) => find(host, node => /^ncase-room( |$)/.test(node.className || '') && node.attrs['aria-label'].startsWith(name));
+const note = host => find(host, node => node.className === 'ncase-roomnote')?.textContent.replace(/\s+/g, ' ');
+
+test('the map of the house: what waits in each room, the signs of the errand, the match and the goal, a locked door (survey, 2026-12-30)', async () => {
+    const {state} = house(), fixture = controller(state), host = fixture.host; await settle();
+    const told = Object.fromEntries(['Библиотека', 'Большой зал', 'Зимний сад', 'Башня'].map(name => [name, tile(host, name).attrs['aria-label']]));
+    assert.deepEqual(told, {'Библиотека': 'Библиотека, ты здесь, можно сделать: 1', 'Большой зал': 'Большой зал, есть что сличить, можно сделать: 1',
+        'Зимний сад': 'Зимний сад, твоё задание, твоя личная цель, можно сделать: 3', 'Башня': 'Башня, заперто'});
+    assert.equal(tile(host, 'Башня').style.props['grid-area'], '2 / 2 / span 1 / span 1');
+    assert.equal(find(host, node => /^ncase-plan/.test(node.className || '')).children.filter(node => /^door/.test(node.className)).length, 3, 'a door between rooms that are joined');
+    await tile(host, 'Зимний сад').click();
+    assert.match(note(host), /Зимний сад идти через: Большой зал .*Здесь твоё задание\. .*К твоей цели: Забрать письмо .*Осмотреть шарф · Осмотреть кадку .*Идти сюда/);
+    await tile(host, 'Башня').click();
+    assert.match(note(host), /заперто, сейчас туда не попасть/); assert.doesNotMatch(note(host), /Идти сюда/);
+    await tile(host, 'Башня').click();
+    assert.equal(note(host), undefined, 'the second press closes the note');
+    fixture.handle.close();
+});
+
+test('one press walks through every room on the way, for free, and stops where the house has changed', async () => {
+    for (const shut of [false, true]) {
+        const {state, move} = house(), sent = [];
+        const fixture = controller(state, (url, init) => {
+            if (url.endsWith('/intent')) { sent.push(init.body.selection_id); return {kind: 'proposal', proposal: {proposal_id: init.body.selection_id, selection_id: init.body.selection_id, cost: 0}}; }
+            if (url.endsWith('/confirm')) {
+                state.self.location = init.body.proposal_id.replace('pick-', '');
+                state.menu = shut ? [move('library')] : [move('library'), move('garden')];
+                return {receipt: {accepted: true}};
+            }
+        });
+        await settle();
+        await tile(fixture.host, 'Зимний сад').click();
+        await find(fixture.host, node => node.tagName === 'button' && node.textContent === 'Идти сюда').click(); await settle();
+        assert.deepEqual(sent, shut ? ['pick-hall'] : ['pick-hall', 'pick-garden']);
+        assert.match(tile(fixture.host, shut ? 'Большой зал' : 'Зимний сад').attrs['aria-label'], /ты здесь/);
+        fixture.handle.close();
+    }
+});
+
+test('with no actions left the map still leads through the house and says when the room can be searched', async () => {
+    const {state} = house(); state.self.ap = 0; state.menu = state.menu.filter(row => row.quote.kind === 'move');
+    state.public.clock.closes_at = '2026-11-16T16:00:00Z';
+    const fixture = controller(state); await settle();
+    await tile(fixture.host, 'Зимний сад').click();
+    assert.match(note(fixture.host), /Действия кончились: дойти можно, а осмотреть получится в следующем окне, в \d\d:\d\d\. .*Идти сюда/);
+    fixture.handle.close();
+});
+
+test('finds to be matched lead from the board to their room on the map', async () => {
+    const {state} = house(); state.self.matches = {rooms: ['hall'], here: []};
+    const fixture = controller(state); await settle();
+    const press = name => find(fixture.host, node => node.tagName === 'button' && node.textContent.trim() === name).click();
+    await press('Улики'); await settle();
+    await press('Большой зал'); await settle();
+    assert.match(note(fixture.host), /Большой зал соседняя комната .*Здесь можно сличить находки\. .*Идти сюда/);
+    fixture.handle.close();
 });
 
 test('own words: the host names what it understood, whatever kind of action it is, or asks to clarify', async () => {
@@ -1412,6 +1486,47 @@ test('a hero with two characters opens the pick: two portraits, «Любой и�
     assert.ok(!stack.some(entry => entry.id === 'night-case-pick'));
     assert.doesNotMatch(text, /облик/i);
     fixture.handle.close();
+});
+
+test('the owner sees which chats the host writes to and links one more from the lobby and from the running case', async () => {
+    const {state, manifest, pointer} = openLobbyFixture(), link = 'https://t.me/QuizzyBot?startgroup=delo-room', opened = [];
+    const room = {id: 'room', title: 'Друзья', role: 'owner', telegram: {chats: [], known: true, link}};
+    const answer = url => url === pointer ? manifest : url === '/api/guest/rooms/room' ? {...room} : undefined;
+    const telegram = () => ({initData: 'signed', openTelegramLink: url => opened.push(url)});
+    const cardOf = fixture => find(fixture.host, node => node.className === 'nc-card' && /Чаты в Telegram/.test(node.textContent));
+    const press = (fixture, label) => find(fixture.host, node => node.tagName === 'button' && node.textContent === label).click();
+
+    const lobby = controller(state, answer, {telegram}); await settle();
+    assert.match(cardOf(lobby).textContent, /не пишет ни в один чат/);
+    await press(lobby, 'Подключить чат');
+    assert.deepEqual(opened, [link]);
+    // Telegram has brought the bot there: the next poll finds the chat, says so and stops asking.
+    room.telegram = {...room.telegram, chats: ['Наши']};
+    [...lobby.intervals][0](); await settle();
+    assert.match(lobby.host.textContent, /Чат «Наши» подключён/);
+    assert.match(cardOf(lobby).textContent, /Подключить ещё чат/);
+    const reads = () => lobby.calls.filter(call => call.url === '/api/guest/rooms/room').length, before = reads();
+    [...lobby.intervals][0](); await settle();
+    assert.equal(reads(), before);
+    lobby.handle.close();
+
+    const running = controller(view(), answer, {telegram}); await settle();
+    const item = running.menu.items.find(entry => entry.id === 'night-case-chats');
+    assert.equal(item.label, 'Чаты в Telegram');
+    item.onSelect(); await settle();
+    assert.match(cardOf(running).textContent, /Наши/);
+    running.handle.close();
+
+    // An owner Telegram does not know is told what to do; whoever is not the owner sees nothing of it.
+    room.telegram = {chats: [], known: false, link: null};
+    const guest = controller(state, answer, {telegram}); await settle();
+    assert.match(cardOf(guest).textContent, /войди в игру через Telegram/);
+    assert.equal(find(cardOf(guest), node => node.tagName === 'button'), undefined);
+    guest.handle.close();
+    delete room.telegram; room.role = 'member';
+    const member = controller(view(), answer, {telegram}); await settle();
+    assert.equal(member.menu.items.some(entry => entry.id === 'night-case-chats'), false);
+    member.handle.close();
 });
 
 test('the ready toggle in the dock sends the name and address typed in the lobby', async () => {

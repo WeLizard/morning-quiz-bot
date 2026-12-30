@@ -320,7 +320,7 @@ def place(film, length):
         return screen
     film.tap(film.button('Осмотреть стол'), then=look)
     film.until(length * .72)
-    film.pan(film.card('Куда пойти'), 1.6)
+    film.pan(film.card('Карта'), 1.6)
 
 
 def finds(film, length):
@@ -349,7 +349,8 @@ def finds(film, length):
 
 def match(film, length):
     film.open(party(self__matches={'rooms': ['library'], 'here': ['pair']}, self__task=None, self__observations=[], self__nearby=[],
-                    menu=[act('pair', 'Сличить письмо с календарём'), act('shelf', 'Осмотреть полку'), scene.move('main_hall', 'Главный зал')]), on='Улики')
+                    menu=[act('pair', 'Сличить письмо с календарём'), act('shelf', 'Осмотреть полку'), scene.move('main_hall', 'Главный зал')],
+                    self__house=scene.house('library', library={'look': ['Осмотреть полку'], 'match': 1}, winter_garden={'match': 0})), on='Улики')
     film.melt(Screen(film.page))
     film.ring(film.card('Есть что сличить'), max(1.6, length * .36))
     film.until(length * .52)

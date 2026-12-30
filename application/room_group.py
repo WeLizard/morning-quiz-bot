@@ -18,7 +18,7 @@ from sqlalchemy import and_, delete, func, select
 
 from application import room_limits
 from application.rooms import RoomApplicationService, night_case_table_summary
-from storage.models import Game, GamePlayer, NightGameSealed, Room, RoomInvite, RoomMembership, RoomTransport
+from storage.models import Game, GamePlayer, NightGameSealed, Room, RoomInvite, RoomMembership, RoomTransport, User
 
 KIND = 'telegram_group'
 COMPANIES_SHOWN = 6                 # buttons under «which company»
@@ -128,6 +128,15 @@ async def room_group_chats(session, room_id: str) -> list[int]:
     """The Telegram groups of a company, in the order they were linked."""
     return [int(external) for external in await session.scalars(select(RoomTransport.external_id).where(
         RoomTransport.kind == KIND, RoomTransport.room_id == room_id).order_by(RoomTransport.id))]
+
+
+async def chats_of(session, account_id, room_id: str) -> dict:
+    """What the owner sees in the app: the names of the groups the host writes to. ``known``: the bot can tell in Telegram that
+    this account is the owner, so a new group may be linked."""
+    names = [str((link or {}).get('title') or '') for link in await session.scalars(select(RoomTransport.metadata_json).where(
+        RoomTransport.kind == KIND, RoomTransport.room_id == room_id).order_by(RoomTransport.id))]
+    known = await session.scalar(select(User.id).where(User.account_id == account_id).limit(1))
+    return {'chats': names, 'known': known is not None}
 
 
 async def link_group(session, *, account_id, chat_id: int, chat_title: str, code: object, now: datetime,

@@ -200,7 +200,7 @@ def serve(route):
 
 
 def start(browser, view, lines=None, *, size=(390, 844), scale=2, room=True, **context):
-    page = browser.new_context(viewport={'width': size[0], 'height': size[1]}, device_scale_factor=scale, locale='ru-RU', **context).new_page()
+    page = browser.new_context(viewport={'width': size[0], 'height': size[1]}, device_scale_factor=scale, locale='ru-RU', timezone_id='Europe/Moscow', **context).new_page()
     page.errors = []
     page.on('pageerror', lambda error: page.errors.append(str(error)))
     page.route('**/*', serve)

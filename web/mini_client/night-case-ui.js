@@ -1029,7 +1029,7 @@ function open(options) {
         const quick = typeof options.quick === 'function' ? kit.panel({icon: 'moon', title: 'Быстрая партия', count: '4–12 игроков'},
             p('Партия на один вечер с тайными ролями: ночь, день, голосование, пока одна из сторон не победит. Ведёт приложение, около 20 минут.'),
             kit.stack(button('Собрать стол', () => options.quick()))) : null;
-        frame([kit.scene({shell: 'entry', size: 'tall', eyebrow: 'Детективы на неделю', title: 'Ночной город', text: 'Детективные истории в разных мирах. Компания берёт дело и неделю живёт в нём: заходи, когда удобно, игра сама напишет, что случилось.'}),
+        frame([kit.scene({shell: 'entry', size: 'tall', eyebrow: 'Детективы для компании', title: 'Ночной город', text: 'Детективные истории в разных мирах. Компания берёт дело и живёт в нём несколько дней: заходи, когда удобно, игра сама напишет, что случилось.'}),
             put(el('div', 'nc-col'), root.NightGuide && !playing.length ? guideCard() : null, mineCard, join, root.NightGuide && playing.length ? guideCard() : null),
             put(el('div', 'nc-col'), open ? openTables(arr(open.items).filter(item => item.game === 'night_case')) : null,
                 kit.panel({icon: 'table', title: 'Твои компании', count: rooms.length ? String(rooms.length) : ''}, list), quick)],
@@ -1153,7 +1153,7 @@ function open(options) {
             await readChats();
             await refresh();
         };
-        frame([kit.scene({slot: 'cover', size: 'tall', eyebrow: [entry?.title, entry?.era].filter(Boolean).join(' · ') || 'Дело недели', title: item.title, text: item.summary || '', body: [facts]}),
+        frame([kit.scene({slot: 'cover', size: 'tall', eyebrow: [entry?.title, entry?.era].filter(Boolean).join(' · ') || 'Дело для компании', title: item.title, text: item.summary || '', body: [facts]}),
             put(el('div', 'nc-col'), cast), put(el('div', 'nc-col'), how, tempo, company)],
         item.title, `${entry?.title || 'Ночной город'} · дело`, kit.dock({buttons: [button(fresh.room ? 'Начать сбор' : 'Собрать компанию', start, 'primary')]}));
     }
@@ -3192,7 +3192,7 @@ function open(options) {
         const finalHearing = clock.phase === 'final_hearing' && !pub.final;
         // «Гостиная» shows an ordinary hearing in its own feed note (mockup 9); the final hearing keeps the card everywhere.
         const hearingNotice = (pub.hearing && !(tab === 'feed' && arr(pages.public.items).some(item => item.payload?.hearing_id === pub.hearing.id)) || finalHearing) && tab !== 'hearing' ? card('scales', finalHearing ? 'Итоговое слушание' : 'Идёт слушание', '',
-            p(finalHearing ? `Неделя подошла к концу. ${finalAsk()[0]} Назови и приложи улики с доски.${own.final_ballot ? ' Твой голос уже записан — его можно изменить.' : ''}` : 'Посмотри обвинение и опубликованные источники, затем сделай свой выбор.'),
+            p(finalHearing ? `Дело подошло к концу. ${finalAsk()[0]} Назови и приложи улики с доски.${own.final_ballot ? ' Твой голос уже записан — его можно изменить.' : ''}` : 'Посмотри обвинение и опубликованные источники, затем сделай свой выбор.'),
             kit.row(button(finalHearing ? (own.final_ballot ? 'Изменить голос' : 'Перейти к голосованию') : 'Открыть слушание', () => showTab('hearing'), 'primary'))) : null;
         // Once the case is closed the place tab is the finale (mockup 14): no place picture or actions under it.
         if (conversation && !talking()) conversation = null;

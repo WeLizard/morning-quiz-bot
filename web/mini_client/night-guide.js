@@ -4,7 +4,7 @@
 (() => {
     'use strict';
     const root = window, el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
-    const file = name => `/app/guide/${name}?v=20261230-heroes`;     // new pictures — a new mark, or phones keep the old ones
+    const file = name => `/app/guide/${name}?v=20261230-voice`;     // new pictures — a new mark, or phones keep the old ones
     const CHAPTERS = [
         {id: 'start', name: 'С чего начать', title: 'Детектив на несколько дней', video: true, points: [
             ['Что это.', 'Компания друзей расследует одно дело. В доме случилась беда, и в конце стол голосованием отвечает на главный вопрос.'],

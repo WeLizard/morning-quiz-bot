@@ -278,7 +278,7 @@ class Title:
 
 # --- the parts: the length is that of the words -----------------------------------------
 def intro(film, length):
-    title = Title(ART['hall'], 'ДЕТЕКТИВ НА НЕДЕЛЮ')
+    title = Title(ART['hall'], 'ДЕТЕКТИВ ДЛЯ КОМПАНИИ')
     film.run(length, title.view)
 
 

@@ -935,7 +935,7 @@ function open(options) {
             put(el('div', 'nc-col'), root.NightGuide && !playing.length ? guideCard() : null, mineCard, join, root.NightGuide && playing.length ? guideCard() : null),
             put(el('div', 'nc-col'), open ? openTables(arr(open.items).filter(item => item.game === 'night_case')) : null,
                 kit.panel({icon: 'table', title: 'Твои компании', count: rooms.length ? String(rooms.length) : ''}, list), quick)],
-        'Ночной город', 'QuizzyWizzy', kit.dock({buttons: [button('Новое дело', () => showWorlds(null), 'primary')]}));
+        'Ночной город', 'QuizzyWizzy', kit.dock({buttons: [button('Новое дело', () => showWorlds(null), 'primary')]}), 'ncase-rootmain');
     }
     const guideCard = () => kit.panel({icon: 'story', title: 'Первый раз здесь?'}, p('Короткое видео и картинки: как осматривать дом, показывать улики и вычислить виновного.'),
         kit.stack(button('Как играть', event => openGuide(event?.currentTarget))));
@@ -975,7 +975,7 @@ function open(options) {
         const next = !chosen ? null : adultOnly && !fresh.adult
             ? button('Мне есть 18', () => { fresh.adult = true; return showCase(); }, 'primary')
             : button(`Дальше: ${chosen.title}`, () => showCase(), 'primary');
-        frame([kit.panel({cls: 'nc-span'}, el('p', 'nc-lead', 'Миры между собой не связаны: своё место, эпоха и правила о мистике. В каждом — свои дела на несколько дней.'), grid)],
+        frame(columns([kit.panel({cls: 'nc-span'}, el('p', 'nc-lead', 'Миры между собой не связаны: своё место, эпоха и правила о мистике. В каждом — свои дела на несколько дней.'), grid)], []),
             'Выбери мир', 'Ночной город · новое дело',
             kit.dock({hint: !chosen ? 'Дела пока недоступны' : adultOnly && !fresh.adult ? 'В этом мире есть сцены для взрослых' : '', buttons: next ? [next] : []}));
     }
@@ -1139,7 +1139,7 @@ function open(options) {
         const looks = arr(hero.looks), chosen = sitter && (sitter.look_id || !hero.multiple), look = chosen ? heroLook(hero, sitter.look_id) : looks[0] || {};
         const ages = [...new Set(looks.map(row => row.age).filter(Number.isInteger))];
         const sub = chosen ? [look.name, years(look.age)].filter(Boolean).join(', ')
-            : [ages.length > 1 ? `${ages.slice(0, -1).join(', ')} или ${years(ages.at(-1))}` : years(ages[0]), looks.length > 1 ? plural(looks.length, 'персонаж', 'персонажа', 'персонажей') : ''].filter(Boolean).join(' · ');
+            : [ages.length > 1 ? `${ages.slice(0, -1).join(', ')} или ${years(ages.at(-1))}` : years(ages[0]), looks.length > 1 ? plural(looks.length, 'персонаж', 'персонажа', 'персонажей').replace(' ', '\u00a0') : ''].filter(Boolean).join(' · ');
         const pic = put(el('span', 'pic'), lookPortrait(look));
         if (sitter) {
             const plate = el('span', 'ncase-plate', mine ? 'ты' : seatName(sitter));
@@ -1307,15 +1307,16 @@ function open(options) {
         const cards = looks.map(look => {
             const he = look.gender === 'f' ? 'она' : look.gender === 'm' ? 'он' : '';
             const card = put(el('button', 'ncase-look'), put(el('span', 'pic'), lookPortrait(look), look.id === pickedLook ? tick() : null),
-                put(el('span', 'cap'), el('span', 'nm', [look.name || look.title, Number.isInteger(look.age) ? look.age : ''].filter(Boolean).join(', ')),
+                put(el('span', 'cap'), el('span', 'nm', [look.name || look.title, Number.isInteger(look.age) ? look.age : ''].filter(Boolean).join(',\u00a0')),
                     el('span', 'sub', [he, lower(look.title || hero.title)].filter(Boolean).join(' · '))));
             card.type = 'button'; card.setAttribute('aria-pressed', String(look.id === pickedLook));
             card.addEventListener('click', () => { pickedLook = look.id; render(); });
             return card;
         });
         const about = bodyText(heroLook(hero, pickedLook).public);
-        return [kit.panel({cls: 'nc-span'}, el('span', 'nc-eyebrow', `Место «${hero.title}» · ${plural(looks.length, 'персонаж', 'персонажа', 'персонажей')}`), el('h2', 'nc-h3', 'Кого ты играешь?'),
-            p(`Роль в деле одна, персонажи разные: своё имя, возраст, портрет и обращение.${about ? ' ' + about : ''}`), put(el('div', 'ncase-looks'), ...cards))];
+        return columns([kit.panel({cls: 'nc-span'}, put(el('div', 'ncase-pickrow'), put(el('div', 'words'),
+            el('span', 'nc-eyebrow', `Место «${hero.title}» · ${plural(looks.length, 'персонаж', 'персонажа', 'персонажей')}`), el('h2', 'nc-h3', 'Кого ты играешь?'),
+            p(`Роль в деле одна, персонажи разные: своё имя, возраст, портрет и обращение.${about ? ' ' + about : ''}`)), put(el('div', 'ncase-looks'), ...cards)))], []);
     }
     function pickDock(hero) {
         const look = heroLook(hero, pickedLook), any = arr(hero.looks).length === 2 ? 'Любой из двух' : 'Любой из них';
@@ -1442,8 +1443,7 @@ function open(options) {
         const truth = own.truth ? card('eye', 'Что ты знаешь о случившемся', '', put(el('div', 'ncase-secrets'), kit.secret(bodyText(own.truth.motive)), kit.secret(bodyText(own.truth.method)))) : null;
         const archive = arr(own.modules?.archive_requests?.requests).length ? card('papers', 'Запросы в архив', '', ...arr(own.modules.archive_requests.requests)
             .map(item => p(item.status === 'pending' ? `Запрос отправлен. Ответ придёт ${opensAt() || 'вместе с новыми действиями'}.` : 'Архивный ответ — в твоих событиях.'))) : null;
-        const column = (...children) => put(el('div', 'nc-col'), ...children.filter(Boolean));
-        return [column(me, goal, secrets, truth), column(notes(), view.public.before ? beforeCard() : null, ownEvents(), archive)];
+        return columns([me, goal, secrets, truth], [notes(), view.public.before ? beforeCard() : null, ownEvents(), archive]);
     }
     // «Записки»: private lines other players sent you (a private talk at one place); you answer them in «Гостиная» — «Приватно».
     function notes() {
@@ -1507,7 +1507,7 @@ function open(options) {
         const next = () => { premiseRead.add(game); render(); root.scrollTo?.(0, 0); };
         const late = view.public.before;
         return frame([hero, put(el('div', 'nc-col'), ...premiseCards()), put(el('div', 'nc-col'), late ? beforeCard() : null, firstSteps())], late ? 'Дело уже идёт' : 'Дело началось', eyebrow,
-            kit.dock({hint: 'Дальше — твоя роль, её видишь только ты', buttons: [button('Взять карту роли', next, 'primary')]}));
+            kit.dock({hint: 'Дальше — твоя роль, её видишь только ты', buttons: [button('Взять карту роли', next, 'primary')]}), 'ncase-intro');
     }
     const premiseNote = () => put(el('article', 'ncase-report ncase-premise'), put(el('div'), el('span', 'nc-eyebrow', 'С чего всё началось'),
         ...[view.premise.blurb, view.premise.crime].filter(text).map(words => p(words))));
@@ -1656,6 +1656,12 @@ function open(options) {
     }
     const seenLine = char => { const value = seenText(char); return value ? el('span', `ncase-seen${value === 'в сети' ? ' on' : ''}`, value) : null; };
     // A portrait opens the card of its hero: only what the whole table may know, see heroSheet.
+    // Two columns side by side on a wide screen, one after the other on a phone. A side with nothing in it leaves the whole
+    // width to the other, so every tab of the case keeps one width.
+    function columns(left, right) {
+        const sides = [left, right].map(side => side.flat().filter(Boolean)), pair = sides.every(side => side.length);
+        return (pair ? sides : [sides.flat()]).filter(side => side.length).map(side => put(el('div', pair ? 'nc-col' : 'nc-col nc-span'), ...side));
+    }
     function opens(node, key, label, cls = '') {
         const button_ = put(el('button', `ncase-open ${cls}`.trim()), node); button_.type = 'button';
         button_.setAttribute('aria-haspopup', 'dialog'); button_.setAttribute('aria-label', label);
@@ -1815,9 +1821,9 @@ function open(options) {
             ...found.map(item => showButton(item.observation_id)).filter(Boolean).map(node => kit.row(node))));
         const more = choiceList().filter(row => row.quote.kind === 'talk' && row.npc_character_id === npc);
         const ask = card('talk', 'Расспросить', costLine(more), more.length
-            ? put(el('div', `ncase-acts${more.length === 1 ? ' one' : ''}`), ...more.map(row => actTile(row, row.label, {face: npc, full: `${row.label} · ${heroTitle(npc)}`})))
+            ? put(el('div', `ncase-acts ${more.length === 1 ? 'one' : 'asks'}`), ...more.map(row => actTile(row, row.label, {face: npc, full: `${row.label} · ${heroTitle(npc)}`})))
             : p(`${heroTitle(npc)} сейчас больше ничего не добавит.`));
-        return [speaker, chat ? put(el('div', 'nc-col'), chat) : null, put(el('div', chat ? 'nc-col' : 'nc-col nc-span'), ask)];
+        return chat ? [speaker, ...columns([chat], [ask])] : columns([speaker], [ask]);
     }
     function talkDock() {
         const left = Number(view.self.ap) || 0, cost = conversation.cost;
@@ -1848,16 +1854,17 @@ function open(options) {
             put(el('div'), el('span', 'nc-eyebrow', 'Сейчас в усадьбе'), ...told(pages.public.items.find(item => item.event_id === current.event_id), bodyText(current.body))))) : null;
         if (ghost) return removedScreen(shared, recap());
         // Finding 7: a player who left the case reads the place and the window's event, nothing to do or go to.
-        if (departed) return [scene, shared];
+        if (departed) return [scene, ...columns([shared], [])];
         const found = foundHere(own, location);
         // Finding 4: a finished window closes the place; «Ещё действовать» in the window bar reopens it.
         const people = card('people', 'Кто рядом', nearby.length ? String(nearby.length) : '',
-            nearby.length ? put(el('ul', 'ncase-people'), ...nearby.map(person)) : p(said('Сейчас ты здесь один.', 'Сейчас ты здесь одна.')));
-        if (own.finished_window && !actingAgain()) return [scene, shared, recap(), found, people];
+            nearby.length ? put(el('ul', nearby.length > 1 ? 'ncase-people' : 'ncase-people rows'), ...nearby.map(person)) : p(said('Сейчас ты здесь один.', 'Сейчас ты здесь одна.')));
+        if (own.finished_window && !actingAgain()) return [scene, ...columns([shared, recap(), found], [people])];
         const stuck = spent() && !moves.length && !acts.length && !talks.length;
         const free = hostListens() && !stuck ? field('Что ты хочешь сделать?', freeText, true) : null;
         free?.input.addEventListener('input', () => { freeText = free.input.value; freeNote = ''; });
-        return [scene, taskCard(), callCard(), mapCard(moves), shared, recap(), found, letterCard(), people,
+        // On a wide screen: on the left what is asked of you, where to go and what is going on; on the right who is here and what to do.
+        return [scene, ...columns([taskCard(), callCard(), mapCard(moves), shared, recap(), found], [letterCard(), people,
             ...actionGroups(acts.filter(row => !['archive_request', 'story_reply'].includes(row.quote.kind))),
             tracesCard(),
             archiveEntry(acts.filter(row => row.quote.kind === 'archive_request')),
@@ -1868,7 +1875,7 @@ function open(options) {
                     kit.row(...[hosted() ? button('В «Гостиную»', () => showTab('feed')) : null, button('К находкам', () => showTab('board'))].filter(Boolean)))
                 : spent() ? card('hourglass', 'Действия кончились', '', p(`${upper(nextWords())}. Ходить по дому, говорить за столом и показывать находки можно и сейчас.`))
                 : card('lens', 'Действия', '', p(moves.length ? 'Здесь больше нечего осмотреть. Где ещё есть дела, показывает карта.' : 'Здесь пока нечего делать.')),
-            ...(free ? freeIntent(free) : [])];
+            ...(free ? freeIntent(free) : [])])];
     }
     // Free words need a server that can read them and an AI host in this very case that answers this very player.
     const hostListens = () => boot?.capabilities?.free_intent === true && ai?.own_words === true;
@@ -1998,7 +2005,10 @@ function open(options) {
                 : put(el('div'), p('Остальные твои действия закрыты.'),
                     kit.stack(button('Ещё действовать', () => { reopened = windowKey(); render(); }))));
         const finish = choiceList().find(row => row.quote.kind === 'finish_window');
-        return finish ? card('hourglass', 'Идём дальше?', '', p(`${upper(nextWords())}. ${said('Сделал', 'Сделала')} всё, что ${said('хотел', 'хотела')}? Нажми «Идём дальше»: если так скажут все, ждать не придётся. Это не выход из игры, говорить за столом можно и потом.`), ...keptNote(), kit.stack(actionButton(finish))) : null;
+        if (!finish) return null;
+        const bar = card('hourglass', 'Идём дальше?', '', p(`${upper(nextWords())}. ${said('Сделал', 'Сделала')} всё, что ${said('хотел', 'хотела')}? Нажми «Идём дальше»: если так скажут все, ждать не придётся. Это не выход из игры, говорить за столом можно и потом.`), ...keptNote(), kit.stack(actionButton(finish)));
+        bar.classList?.add('ncase-onward');
+        return bar;
     }
     // One record in the world's evidence frame (mockup screen 10): proof — found by the game, claim — words, may be false.
     // The item's picture when the pack has it, otherwise a sign on the plate.
@@ -2138,24 +2148,25 @@ function open(options) {
         draft.input.placeholder = 'Например: ключ панели выдавали по журналу — сверить с распиской';
         const left = kit.row(button('Опубликовать версию', () => command('claim', {text: draft.input.value})));
         left.classList?.add('ncase-left');
-        const column = (...children) => put(el('div', 'nc-col'), ...children.flat().filter(Boolean));
         const rooms = arr(view.self.matches?.rooms);
-        const match = rooms.length && view.self.status === 'active' ? card('papers', 'Есть что сличить', '',
+        const match = rooms.length && view.self.status === 'active' && !caseOver(view) ? card('papers', 'Есть что сличить', '',
             p('Одна находка мало что говорит. Рядом с другой она выдаёт руку, печать или время.'),
             p('Нажми на комнату, и она откроется на карте. Когда придёшь, на «Месте» будет «Сличить находки». Это стоит одного действия.'),
             put(el('div', 'ncase-offers'), ...rooms.map(id => kit.button(placeName(id), () => showOnMap(id), {kind: 'secondary', compact: true})))) : null;
-        return [column(match, card('lens', 'Доска дела', publicEntries.length ? plural(publicEntries.length, 'запись', 'записи', 'записей') : '',
-                el('p', 'nc-muted', 'Здесь то, что видит весь стол. Для обвинения нужны доказательства с этой доски. Слова игроков, версии и показания остаются утверждениями. Нажми на улику, чтобы прочитать её.'),
-                publicEntries.length ? tileGrid(publicEntries) : p('Доска пока пуста: столу ещё ничего не показали. Нажми на свою находку и выбери «Показать столу».')),
-                theoriesCard()),
-            column(card('papers', 'Твои находки', 'видишь только ты',
-                ownEntries.length ? el('p', 'nc-muted', 'Нажми на находку, чтобы прочитать её и показать столу. Показать ничего не стоит, но забрать назад нельзя. Унесённую вещь никто больше не найдёт, пока ты её не покажешь.') : null,
+        return [...columns([match, card('lens', 'Доска дела', publicEntries.length ? plural(publicEntries.length, 'запись', 'записи', 'записей') : '',
+                el('p', 'nc-muted', caseOver(view) ? 'Здесь то, что видел весь стол. Нажми на улику, чтобы прочитать её.'
+                    : 'Здесь то, что видит весь стол. Для обвинения нужны доказательства с этой доски. Слова игроков, версии и показания остаются утверждениями. Нажми на улику, чтобы прочитать её.'),
+                publicEntries.length ? tileGrid(publicEntries) : p('Доска пока пуста: столу ещё ничего не показали. Нажми на свою находку и выбери «Показать столу».'))],
+            [card('papers', 'Твои находки', 'видишь только ты',
+                ownEntries.length ? el('p', 'nc-muted', caseOver(view) ? 'Нажми на находку, чтобы прочитать её.'
+                    : 'Нажми на находку, чтобы прочитать её и показать столу. Показать ничего не стоит, но забрать назад нельзя. Унесённую вещь никто больше не найдёт, пока ты её не покажешь.') : null,
                 ownEntries.length ? tileGrid(ownEntries) : p(alsoOnBoard ? 'Всё, что ты нашёл, уже на доске.'.replace('нашёл', said('нашёл', 'нашла')) : 'Пока нет. Находки появляются после осмотров и разговоров. Их не видит никто, пока ты не покажешь их столу.'),
                 ownEntries.length && alsoOnBoard ? el('p', 'nc-muted', `Ещё ${plural(alsoOnBoard, 'твоя находка', 'твои находки', 'твоих находок')} уже на доске.`) : null),
                 revisionsCard(),
                 ...accuseCards(),
+                theoriesCard(),
                 claimForm ? card('story', 'Добавить версию', '', draft.input, left) : null,
-                ...testimony(), ...signsSeen()),
+                ...testimony(), ...signsSeen()]),
             ...(open ? recordSheet(open) : [])];
     }
     // Questions to removed players: public, answered «да» or «нет»; the answer is a claim, never evidence.
@@ -2207,7 +2218,7 @@ function open(options) {
         const attached = arr(view.public.board).filter(entry => arr(hearing.initial_citations).includes(entry.id)).map(entry => {
             const obs = boardObservation(entry);
             return evidenceCard(obs ? {...obs, kind: entry.kind} : {kind: entry.kind, title: entry.kind === 'claim' ? 'Версия игрока' : 'Улика', text: entry.text},
-                entry.kind === 'claim' ? 'утверждение' : ['доказательство', partOf(windowOfBoard(entry))].filter(Boolean).join(' · '));
+                entry.kind === 'claim' ? '' : upper(partOf(windowOfBoard(entry))));
         });
         const suspectRole = lookOf(hearing.suspect)?.gender === 'f' ? 'обвиняемая' : 'обвиняемый';
         return {faces: put(el('div', 'ncase-accuse'), accuser ? side(accuser, 'обвиняет') : null, put(el('span', 'ncase-scales'), icon('scales')), side(hearing.suspect, suspectRole)), attached};
@@ -2281,9 +2292,8 @@ function open(options) {
             : 'Поддержи обвинение или возрази. Голос тайный; итог объявят, когда слушание закроется.';
         return [pictureHero({img: voteUrl(), pos: '50% 58%', cls: 'short', eyebrow: `Слушание${endOf(h.resolve_window) ? ` · решение ${endOf(h.resolve_window)}` : ''}`,
                 title: accuser ? `${heroTitle(accuser)} обвиняет ${heroAs(h.suspect, 'acc')}` : `Обвиняют ${heroAs(h.suspect, 'acc')}`, text: lead}),
-            put(el('div', 'nc-col'), card(null, '', '', faces)),
-            put(el('div', 'nc-col'), card('lens', 'Приложенные улики', attached.length ? String(attached.length) : '', ...(attached.length ? attached : [p('Обвинение предъявили без улик с доски.')])),
-                form ? citesCard(form, 'vote') : null)];
+            ...columns([card(null, '', '', faces), card('lens', 'Приложенные улики', attached.length ? String(attached.length) : '', ...(attached.length ? attached : [p('Обвинение предъявили без улик с доски.')]))],
+                [form ? citesCard(form, 'vote') : null])];
     }
     function hearingDock() {
         if (finalPhase()) return finalHearingDock();
@@ -2303,8 +2313,8 @@ function open(options) {
         const [title, text_] = finalAsk();
         return [pictureHero({img: voteUrl(), pos: '50% 58%', cls: 'short', eyebrow: count ? `Итоговое слушание · сдали ${count.ballots} из ${count.voters}` : 'Итоговое слушание', title, text: text_}),
             ballot ? kit.alert({tone: 'ok', icon: 'check', title: `Твой голос записан: ${ballot.suspect ? heroTitle(ballot.suspect) : 'без обвинения'}. Его можно изменить, пока слушание не закрылось.`}) : null,
-            form ? card('people', 'Твой выбор', '', suspectTiles(form, 'final_vote')) : card('people', 'Итоговое слушание', '', p('На итоговом слушании ты не голосуешь. Итог объявят после закрытия.')),
-            form ? citesCard(form, 'final_vote') : null].filter(Boolean);
+            ...columns([form ? card('people', 'Твой выбор', '', suspectTiles(form, 'final_vote')) : card('people', 'Итоговое слушание', '', p('На итоговом слушании ты не голосуешь. Итог объявят после закрытия.'))],
+                [form ? citesCard(form, 'final_vote') : null])].filter(Boolean);
     }
     function finalHearingDock() {
         const form = formList().find(row => row.command_kind === 'final_vote'), ballot = view.self.final_ballot;
@@ -2404,12 +2414,16 @@ function open(options) {
     function pubGroup(items) {
         const entries = items.map(item => arr(view.public.board).find(row => row.id === item.payload?.board_id)).filter(Boolean);
         const char = charOfAccount(entries[0]?.owner_account_id);
-        const titles = entries.map(entry => boardObservation(entry)?.title || 'Улика');
-        const pics = entries.slice(0, 4).map(entry => assets.get(boardObservation(entry)?.art?.asset_id)).map(art => art
-            ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'ncase-pub-sign'), icon('lens')));
-        return put(el('article', 'ncase-pub group'), put(el('span', 'pics'), ...pics), put(el('div'), char ? heroWho(char) : el('span', 'ncase-who', 'Участник'),
-            el('span', 'nc-muted', `публикует улики · ${titles.length}`),
-            put(el('span', 'ncase-pub-list'), ...entries.map((entry, i) => opens(`«${titles[i]}»`, boardKey(entry), `Открыть: ${titles[i]}`, 'line')))));
+        // Each picture stands beside its own title.
+        const line = entry => {
+            const obs = boardObservation(entry), title = obs?.title || 'Улика', art = assets.get(obs?.art?.asset_id);
+            const pic = art ? Object.assign(el('img'), {src: art.url, alt: '', loading: 'lazy'}) : put(el('span', 'ncase-pub-sign'), icon('lens'));
+            const node = opens(pic, boardKey(entry), `Открыть: ${title}`, 'line');
+            node.append(el('span', null, `«${title}»`));
+            return node;
+        };
+        return put(el('article', 'ncase-pub group'), char ? heroWho(char) : el('span', 'ncase-who', 'Участник'),
+            el('span', 'nc-muted', `публикует улики · ${entries.length}`), put(el('span', 'ncase-pub-list'), ...entries.map(line)));
     }
     function feed() {
         const clock = view.public.clock || {}, now = Number(clock.window_idx) || 1;
@@ -2427,9 +2441,9 @@ function open(options) {
             .map(row => ({character_id: row.character_id, name: row.name, controller: 'player'}));
         const heroes = hosted() ? arr(talk.voices) : [], crowd = heroes.length > TALK_INLINE;
         if (!crowd) seated.push(...heroes.map(char => ({character_id: char, controller: 'npc'})));
-        return [week, seated.length || crowd ? card('people', 'За столом', String(seated.length + (crowd ? heroes.length : 0)), seated.length ? put(el('ul', 'ncase-people'), ...seated.map(person)) : null,
-            crowd ? kit.row(button(`Герои, которых ведёт игра · ${heroes.length}`, () => openSheet('talk:who'))) : null) : null,
-            kit.panel({cls: 'nc-span'}, intro ? el('p', 'nc-muted', intro) : null, list)];
+        return columns([week, seated.length || crowd ? card('people', 'За столом', String(seated.length + (crowd ? heroes.length : 0)), seated.length ? put(el('ul', 'ncase-people rows'), ...seated.map(person)) : null,
+            crowd ? kit.row(button(`Герои, которых ведёт игра · ${heroes.length}`, () => openSheet('talk:who'))) : null) : null],
+            [kit.panel({cls: 'nc-span'}, intro ? el('p', 'nc-muted', intro) : null, list)]);
     }
     function feedList() {
         // The shared events and the lines in one order: by time, then the window for an older server without times.
@@ -2928,11 +2942,11 @@ function open(options) {
         const left = card('eye', 'Что тебе осталось', '', put(el('ul', 'ncase-can'), can(true, 'Одно действие каждый раз, когда остальные получают новые'), can(true, 'Читать Гостиную у камина'),
             can(true, 'Смотреть доску улик'), can(true, 'Своё досье и находки'), can(true, `Переписка: ${removedWord().toLowerCase()}`), can(true, 'Развязка и итог дела'),
             can(false, 'Ходить, говорить, обвинять, голосовать')));
-        const act = put(el('div', 'nc-col'), card('share', 'Твоё действие', choiceList().some(row => ghostKinds.has(row.quote.kind)) ? '1 из 1' : '', ...removedActions()));
+        const act = card('share', 'Твоё действие', choiceList().some(row => ghostKinds.has(row.quote.kind)) ? '1 из 1' : '', ...removedActions());
         const chat = card('talk', removedWord(), '', put(el('div', 'ncase-free ncase-empty'), stateObj('chair'),
             el('p', 'nc-muted', `Сюда пишут те, кого стол отстранил; за столом этого не видят.`)),
             kit.row(button('К переписке', async () => { channel = 'ghost'; showTab('feed'); await loadTab('feed'); render(); })));
-        return [hero, shared, hostTale, put(el('div', 'nc-col'), left, chat), act].filter(Boolean);
+        return [hero, ...columns([shared, hostTale], [left, act, chat])];
     }
     // Screen 16 «Стол на паузе» (mockup 16): nobody came for many windows; the first «Я здесь» opens the next one.
     function frozenScreen() {
@@ -3126,7 +3140,7 @@ function open(options) {
             over ? caseTitle || 'Дело закрыто' : arr(pub.locations).find(item => item.id === own.location)?.name || 'Усадьба',
             over ? `Дело закрыто · день ${dayOf(clock.window_idx)}` : `${dayLine()} · ${frozen ? 'стол стоит' : TIME_WORDS[sceneTime()].toLowerCase()}`,
             lostDock() || confirmDock() || (over ? (tab === 'place' ? finaleDock() : null) : talking() ? talkDock() : tab === 'hearing' ? hearingDock()
-                : frozen && tab === 'place' ? frozenDock() : tab === 'feed' ? composeDock() : tab === 'place' ? letterDock() : null), tab === 'feed' ? 'ncase-chatmain' : '');
+                : frozen && tab === 'place' ? frozenDock() : tab === 'feed' ? composeDock() : tab === 'place' ? letterDock() : null), tab === 'feed' ? 'ncase-chatmain' : tab === 'board' ? 'ncase-boardmain' : '');
         // The page was redrawn under a player who is writing: the caret returns to the same letter.
         if (typed && room_?.input && room_.input !== typed) { room_.input.focus?.({preventScroll: true}); room_.input.setSelectionRange?.(typed.selectionStart, typed.selectionEnd); }
         chosenInSight();

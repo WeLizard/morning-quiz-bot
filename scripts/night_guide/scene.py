@@ -177,7 +177,7 @@ OPEN = '''([party, talk, me, room]) => { Object.assign(window, {party, talk});
     bootstrap: {enabled: true, viewer_account_id: me, capabilities: {ai_narrator: true, free_intent: false}, cases: [{id: 'training', title: 'Учебное дело', world: 'manor_lake'}]},
     request: async (url, init) => { if (init?.method && init.method !== 'GET') return window.act ? window.act(url, init) : {receipt: {accepted: true}};
       if (url.includes('/talk')) return window.talk; if (url.endsWith('/ai')) return {status: 'ai', epoch: 1, own_words: false}; if (url.includes('/current')) return {game_id: 'game'};
-      if (url.includes('/view')) return window.party; if (url.includes('/history?')) return {items: [], next_cursor: null}; if (url.includes('/rooms/room')) return {id: 'room', title: 'Наша компания', role: 'owner'};
+      if (url.includes('/view')) return window.party; if (url.includes('/history?')) return {items: window.party.history?.[new URL(url, location).searchParams.get('stream')] || [], next_cursor: null}; if (url.includes('/rooms/room')) return {id: 'room', title: 'Наша компания', role: 'owner'};
       if (url.includes('assets.json')) return (await fetch(url)).json(); return {items: []}; }}); }'''
 
 

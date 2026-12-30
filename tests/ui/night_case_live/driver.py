@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -20,6 +21,9 @@ from ui_check import MIN_GAP, MIN_TAP, SCANNER, ZONE_SCANNER  # noqa: E402
 # NC_LIVE_SITE plays on a live site instead of the stand, by its real clock; its AI host costs the owner money there.
 BASE = os.environ.get('NC_LIVE_SITE') or f'http://localhost:{stand.PORT}'
 WIDTHS = ((360, 780), (390, 844), (768, 1024), (1280, 800))
+# NC_LIVE_CLIENT=here: the browser takes the scripts and styles of the mini client from this worktree, not from the stand,
+# so an edit is on the screen at the next page load.
+CLIENT = stand.REPO / 'web' / 'mini_client' if os.environ.get('NC_LIVE_CLIENT') == 'here' else None
 PHONE_AGENT = ('Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) '
                'Chrome/131.0.0.0 Mobile Safari/537.36')
 # The Playwright build this PC has installed; another PC sets NC_LIVE_CHROMIUM or uses Playwright's own browser.
@@ -41,10 +45,17 @@ class Player(GuestApi):
                                        is_mobile=True, has_touch=True, user_agent=PHONE_AGENT,
                                        timezone_id='Europe/Berlin', service_workers='block',
                                        storage_state=str(saved) if saved.exists() else None)
+        if CLIENT:
+            self.ctx.route(re.compile(r'/app/[\w-]+\.(js|css)(\?|$)'), self._client_file)
         self.page = None
         self.account = None
         self.hero = None
         self.journal = None  # a shared list: each command with its menu label, receipt and caused events (bot.py)
+
+    @staticmethod
+    def _client_file(route):
+        file = CLIENT / route.request.url.split('?')[0].rsplit('/', 1)[1]
+        route.fulfill(path=str(file)) if file.is_file() else route.continue_()
 
     def req(self, method, path, body=None, viewer=True):
         headers = {'origin': BASE, 'x-guest-csrf': '1'}

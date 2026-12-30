@@ -21,6 +21,8 @@ Everything the stand writes (clock offset, jump requests, guest sessions, run re
 (.local/night-case-live/). It talks only to localhost and to the dev Postgres 127.0.0.1:55433.
 A case registers once per (case id, version): a changed case at the same meta.version needs a fresh database
 (NC_LIVE_DB=<new name>, then `stand.py db`).
+The app, the worker and the base may run on another machine with only the browser here: NC_LIVE_THERE="<ssh host> <HOME there>
+<Postgres container there>" and the port tunnelled to this machine.
 The art (web/mini_client/night/, outside git) has to be in place before the app first starts on a database: the case is
 bound to its art pack when it registers, and the app lists the files once at start. Without it every portrait, room and
 object stays an icon, and only a fresh database brings them back.
@@ -56,6 +58,12 @@ OFFSET_FILE = HOME / 'clock_offset.txt'
 JUMP_FILE = HOME / 'jump_request.json'
 PASSES_FILE = HOME / 'pass_count.txt'
 HOME.mkdir(parents=True, exist_ok=True)
+THERE = (os.environ.get('NC_LIVE_THERE') or '').split()     # ssh host, HOME and the Postgres container of a stand on another machine
+
+
+def there(command, data=''):
+    return subprocess.run(['ssh', '-o', 'BatchMode=yes', THERE[0], command], input=data.encode('utf-8'), check=True,
+                          capture_output=True).stdout.decode('utf-8').strip()
 
 
 def setup():
@@ -125,6 +133,8 @@ def write_offset(value):
 
 
 def passes():
+    if THERE:
+        return int(there(f'cat {THERE[1]}/{PASSES_FILE.name} 2>/dev/null') or 0)
     try:
         return int(PASSES_FILE.read_text())
     except (FileNotFoundError, ValueError):
@@ -142,9 +152,14 @@ def settle(n=2, timeout=90):
 
 def jump(to):
     """Move the stand clock forward to an ISO time (served by worker.py) and let the worker apply the deadlines."""
-    JUMP_FILE.write_text(json.dumps({'to': to}), encoding='utf-8')
+    asked = json.dumps({'to': to})
+    if THERE:
+        path = f'{THERE[1]}/{JUMP_FILE.name}'
+        there(f'cat > {path}.new && mv {path}.new {path}', asked)
+    else:
+        JUMP_FILE.write_text(asked, encoding='utf-8')
     end = time.time() + 90
-    while JUMP_FILE.exists():
+    while there(f'ls {path} 2>/dev/null || true') if THERE else JUMP_FILE.exists():
         if time.time() > end:
             raise TimeoutError('jump not served: is worker.py running?')
         time.sleep(0.3)
@@ -164,6 +179,8 @@ async def stamp_health(db):
 
 def psql(sql, database=None):
     """One statement on the dev Postgres container; the stand never reaches any other database."""
+    if THERE:
+        return there(f'docker exec -i {THERE[2]} psql -U mqb_dev -d {database or DB_NAME} -tA', sql)
     return subprocess.run(['docker', 'exec', DB_CONTAINER, 'psql', '-U', 'mqb_dev', '-d', database or DB_NAME,
                            '-tAc', sql], check=True, capture_output=True, text=True, encoding='utf-8').stdout.strip()
 

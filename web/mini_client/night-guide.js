@@ -4,7 +4,8 @@
 (() => {
     'use strict';
     const root = window, el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
-    const file = name => `/app/guide/${name}?v=20261230-voice`;     // new pictures — a new mark, or phones keep the old ones
+    // New pictures — a new mark, or phones keep the old ones; the film has its own: it is 9 MB.
+    const file = (name, mark = '20261230-layout') => `/app/guide/${name}?v=${mark}`;
     const CHAPTERS = [
         {id: 'start', name: 'С чего начать', title: 'Детектив на несколько дней', video: true, points: [
             ['Что это.', 'Компания друзей расследует одно дело. В доме случилась беда, и в конце стол голосованием отвечает на главный вопрос.'],
@@ -75,7 +76,7 @@
             const figure = el('figure');
             if (row.video) {
                 const film = el('video'); film.controls = true; film.preload = 'none'; film.playsInline = true; film.setAttribute('playsinline', '');
-                film.poster = file('video.webp'); film.src = file('guide.mp4'); film.setAttribute('aria-label', 'Видео: как играть, около минуты');
+                film.poster = file('video.webp'); film.src = file('guide.mp4', '20261230-voice'); film.setAttribute('aria-label', 'Видео: как играть, около минуты');
                 figure.append(film); figure.className = 'film';
             } else {
                 const image = el('img'); image.src = file(`${row.picture}.webp`); image.alt = row.alt;

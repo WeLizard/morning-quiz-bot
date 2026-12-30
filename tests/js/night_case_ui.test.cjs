@@ -599,10 +599,39 @@ test('presence: opening the case reports it once per window, the place has no «
     assert.match(fixture.host.textContent, /Повар.*был 40 мин назад/);
     await button(fixture.host, 'Гостиная').click(); await settle();
     assert.match(fixture.host.textContent, /За столом.*Дворецкий.*был 3 дня назад/);
-    const table = find(fixture.host, node => node.className === 'ncase-people').children;
+    const table = find(fixture.host, node => String(node.className).split(' ').includes('ncase-people')).children;
     assert.deepEqual(table.map(node => /в сети|был/.test(node.textContent)), [false, true, true, true], 'no line about oneself');
     assert.match(table[0].textContent, /ты$/, 'the player is at the table too, first and marked');
     fixture.handle.close();
+});
+
+test('every tab of the case stands in two columns on a wide screen, in the order a phone reads them', async () => {
+    const state = view();
+    state.self.nearby = [{character_id: 'maid', name: 'Нина', controller: 'player'}];
+    state.public.looks = {maid: {title: 'Горничная', gender: 'f'}};
+    state.public.players = [{account_id: 'a1', character_id: 'maid', name: 'Нина', status: 'active'}];
+    state.public.chronicle = [{event_id: 's1', kind: 'scene', window_idx: state.public.clock.window_idx, payload: {scene_id: 's', body: {text: 'Погас свет'}}}];
+    const fixture = controller(state);
+    await settle();
+    const walk = node => [node, ...(node.children || []).filter(child => child && child.children).flatMap(walk)];
+    const columns = () => walk(fixture.host).filter(node => String(node.className).split(' ').includes('nc-col'));
+    assert.equal(columns().length, 2);
+    assert.match(columns()[0].textContent, /Сейчас в усадьбе.*Погас свет/, 'what is going on is on the left');
+    assert.match(columns()[1].textContent, /Кто рядом.*Горничная.*Осмотреть стол/, 'who is here and what to do is on the right');
+    await button(fixture.host, 'Гостиная').click(); await settle();
+    assert.equal(columns().length, 2);
+    assert.match(columns()[0].textContent, /Дни дела.*За столом/, 'the people stay in sight beside the talk');
+    for (const tab of ['Место', 'Гостиная', 'Улики', 'Досье']) {
+        await button(fixture.host, tab).click(); await settle();
+        assert.ok(columns().length, `${tab}: the width does not jump from tab to tab`);
+    }
+    // One side empty: the other takes the whole width instead of standing beside a hole.
+    state.self = {...state.self, status: 'departed', ap: 0}; state.menu = [];
+    const left = controller(state);
+    await settle();
+    const alone = walk(left.host).filter(node => String(node.className).split(' ').includes('nc-col'));
+    assert.deepEqual(alone.map(node => node.className), ['nc-col nc-span']);
+    fixture.handle.close(); left.handle.close();
 });
 
 test('screen 7, findings 4, 5 and 7: a finished window closes the place, the find stays on it, a departed player has no actions', async () => {
@@ -1282,7 +1311,7 @@ test('people nearby come by portrait with the player plate; a hero removed by th
         looks: {cook: {id: 'base', title: 'Повар', art: {asset_id: 'manor_char_cook'}}, maid: {id: 'base', title: 'Горничная', art: {asset_id: 'manor_char_maid'}}}});
     state.self.nearby = [{character_id: 'cook', name: 'Пётр Ильич', controller: 'npc'}, {character_id: 'maid', name: 'Нина', controller: 'player'}];
     const live = controller(state, url => url === pointer ? manifest : undefined); await settle();
-    const people = find(live.host, node => node.className === 'ncase-people');
+    const people = find(live.host, node => String(node.className).split(' ').includes('ncase-people'));
     assert.ok(people, 'the people nearby are a list of portraits');
     assert.match(people.textContent, /Повар/); assert.match(people.textContent, /ведёт игра/); assert.match(people.textContent, /Нина/);
     const darkened = find(people, node => /ncase-out/.test(node.className));
@@ -1452,7 +1481,7 @@ test('the lobby seats are hero portraits with the player plate, the ready bar an
     assert.equal(find(fixture.host, node => node.className === 'nc-track')?.dataset.ready, '1');
     const [housekeeper, investigator] = heroCards(fixture.host);
     assert.match(housekeeper.textContent, /Экономка/);
-    assert.match(housekeeper.textContent, /47 или 62 года · 2 персонажа/);
+    assert.match(housekeeper.textContent, /47 или 62 года · 2\u00a0персонажа/);
     assert.match(find(housekeeper, node => node.tagName === 'img').src, /character_housekeeper\.webp$/);
     assert.equal(housekeeper.disabled, false);
     // A seat another player took carries their plate and is closed.
@@ -1484,7 +1513,7 @@ test('a hero with two characters opens the pick: two portraits, «Любой и�
     assert.ok(stack.some(entry => entry.id === 'night-case-pick'));
     const looks = nodesOf(fixture.host, node => node.className === 'ncase-look');
     assert.equal(looks.length, 2);
-    assert.match(looks[1].textContent, /Марфа Савельевна Тюрина, 62/);
+    assert.match(looks[1].textContent, /Марфа Савельевна Тюрина,\u00a062/);
     assert.match(looks[1].textContent, /она · экономка/);
     assert.equal(looks[0].attrs['aria-pressed'], 'true');
     assert.ok(find(fixture.host, node => node.tagName === 'button' && node.textContent === 'Любой из двух'));
@@ -1951,7 +1980,10 @@ test('screen 9: finds one player publishes in one window are one line of the fee
     assert.equal(pubs.length, 2, 'Кира’s three finds are one line, Олег’s one find is its own');
     assert.match(pubs[0].textContent, /Горничная.*Кира.*публикует улики · 3.*«Шарф врача»\s+«Журнал ключей»\s+«Лист обхода»/);
     assert.match(pubs[1].textContent, /Адвокат.*Олег.*показывает улику.*Журнал ключей/);
-    await all(pubs[0], node => node.attrs?.['aria-label'] === 'Открыть: Лист обхода')[0].click(); await settle();
+    const row = all(pubs[0], node => node.attrs?.['aria-label'] === 'Открыть: Лист обхода')[0];
+    assert.equal(row.children.length, 2, 'the picture (or its sign) stands beside its own title');
+    assert.equal(row.children[1].textContent, '«Лист обхода»');
+    await row.click(); await settle();
     assert.match(all(fixture.host, node => node.attrs?.role === 'dialog')[0].textContent, /Лист обхода[\s\S]*Обходы/, 'each title opens its own clue, without a host too');
     fixture.handle.close();
 });

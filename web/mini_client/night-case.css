@@ -27,7 +27,28 @@
 @media(min-width:1024px) {.ncase-main {padding-inline:var(--qw-s-4)}.ncase-main .nc-hero {min-height:260px}}
 /* Root and case card (mockups 1, 3): two columns of cards on a wide screen; the scene and alerts span both. */
 @media(min-width:1024px) {.ncase-main.ncase-cols {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;column-gap:var(--qw-s-5);max-width:var(--qw-col-hub,1120px)}
-  .ncase-main.ncase-cols>:not(.nc-col) {grid-column:1/-1}}
+  .ncase-main.ncase-cols>:not(.nc-col) {grid-column:1/-1}
+  /* The header stands over the same edges as the page under it. */
+  .nc-bar:has(~.ncase-main) {--qw-gutter:var(--qw-s-4)}
+  .nc-bar:has(~.ncase-cols) {--qw-col-read:var(--qw-col-hub,1120px)}
+  .ncase-main.ncase-boardmain.ncase-cols {grid-template-columns:minmax(0,1fr) 380px}
+  /* «Гостиная»: the days and the people stay in sight beside the talk, and the reply box stands under the talk. */
+  .ncase-main.ncase-chatmain.ncase-cols {grid-template-columns:320px minmax(0,1fr)}
+  .ncase-chatmain>.nc-col:has(+.nc-col) {position:sticky;top:calc(var(--qw-header-h) + var(--qw-safe-top) + 57px + var(--qw-s-4));box-sizing:border-box;
+    max-height:calc(100dvh - var(--qw-header-h) - var(--qw-safe-top) - 57px - 2*var(--qw-s-4) - var(--nc-dock-h) - var(--qw-safe-bottom));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  .ncase-chatmain.ncase-cols~.nc-dock {--qw-gutter:var(--qw-s-4)}
+  .ncase-chatmain.ncase-cols~.nc-dock>div {box-sizing:border-box;max-width:calc(var(--qw-col-hub,1120px) - 2*var(--qw-s-4));padding-left:calc(320px + var(--qw-s-5))}}
+/* The first screen has only small cards: on a tablet they already stand in pairs. */
+@media(min-width:768px) and (max-width:1023px) {.ncase-main.ncase-rootmain {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  .ncase-rootmain>:not(.nc-col) {grid-column:1/-1}}
+/* No line of one short word at the end of a paragraph; a heading breaks into even lines. */
+.ncase-main :is(p,li,.nc-lead,.nc-muted,.ncase-quote),.ncase-main~.nc-dock .nc-dock-hint {text-wrap:pretty}
+.ncase-main :is(.nc-hero h2,.nc-h2) {text-wrap:balance}
+/* While the story opens nothing runs out: on a phone its title takes the place of the clock. */
+@media(max-width:459px) {.nc-bar:has(~.ncase-intro) .nc-clock-slot {display:none}}
+/* Two answers of the dock keep their words on one line: the width goes by the words, not by a third and two thirds. */
+@media(max-width:459px) {.ncase-main~.nc-dock .qw-btn-row>.qw-btn {flex:1 1 auto;padding-inline:var(--qw-s-2)}.ncase-main~.nc-dock .qw-btn-row>.qw-btn.primary {flex:2 1 auto}}
+@media(min-width:768px) {.ncase-onward .qw-btn-stack>.qw-btn {width:auto;min-width:240px;align-self:flex-start}}
 @media(prefers-reduced-motion:reduce) {.ncase-main * {scroll-behavior:auto}}
 .ncase-key-fields {display:flex;flex-direction:column;gap:var(--qw-s-3)}
 .ncase-key-fields:empty {display:none}
@@ -98,6 +119,9 @@
 .ncase-heroes,.ncase-looks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--qw-btn-gap)}
 @media (min-width:560px){.ncase-heroes{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:1024px){.ncase-heroes{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.ncase-pickrow{display:flex;flex-direction:column;gap:var(--qw-s-3)}
+@media (min-width:768px){.ncase-pickrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);align-items:center;gap:var(--qw-s-5)}}
+@media (min-width:1024px){.ncase-pickrow{grid-template-columns:minmax(0,1fr) minmax(0,540px);padding:var(--qw-s-3)}}
 :root.nc :is(.ncase-hero,.ncase-look,.ncase-suspect){position:relative;display:flex;flex-direction:column;margin:0;padding:0;overflow:hidden;text-align:left;cursor:pointer;
   font:inherit;color:var(--qw-game-text);border-radius:14px;border:1px solid var(--qw-game-line);background:var(--nc-surface)}
 :is(.ncase-hero,.ncase-look,.ncase-suspect) .pic{position:relative;display:block;aspect-ratio:4/5;overflow:hidden;background:#08090b}
@@ -120,7 +144,6 @@
 .ncase-anyseat{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:var(--qw-s-3);align-items:center;padding-top:var(--qw-s-3);border-top:1px solid var(--nc-rule)}
 .ncase-anyseat img{width:56px;aspect-ratio:2/3;border-radius:6px;object-fit:cover;box-shadow:0 0 0 1px var(--nc-edge-soft)}
 .ncase-anyseat strong{display:block;font:700 var(--qw-fs-body)/1.3 var(--qw-font)}
-.ncase-looks{max-width:520px}
 .ncase-look .pic{aspect-ratio:2/3}
 .ncase-look .pic img{object-position:50% 0}
 .ncase-plate .ic{--s:12px;display:inline-block;margin-right:4px;vertical-align:-1px}
@@ -133,7 +156,10 @@
 .ncase-reveal{padding-top:var(--qw-s-4)}
 .ncase-rolewrap{display:flex;flex-direction:column;align-items:center;gap:var(--qw-s-4)}
 .ncase-role-copy{display:flex;flex-direction:column;gap:var(--qw-s-4);width:100%}
-@media (min-width:1024px){.ncase-rolewrap{display:grid;grid-template-columns:300px minmax(0,1fr);align-items:center;gap:var(--qw-s-5)}}
+/* the secret is a text to read here, as in «Досье», not a centred line */
+:root.nc .ncase-role-copy .nc-secret{max-width:none;margin:0;justify-content:flex-start;align-items:flex-start;text-wrap:pretty;font-size:var(--qw-fs-body);line-height:1.45;color:var(--qw-game-text)}
+@media (min-width:768px){.ncase-rolewrap{display:grid;grid-template-columns:260px minmax(0,1fr);align-items:start;gap:var(--qw-s-5)}.ncase-rolewrap .ncase-rolecard{width:100%}}
+@media (min-width:1024px){.ncase-rolewrap{grid-template-columns:300px minmax(0,1fr)}}
 .ncase-rolecard{position:relative;margin:0;width:min(74vw,300px);aspect-ratio:480/725;isolation:isolate}
 .ncase-rolecard .face{position:absolute;inset:11% 13.5% 8.5% 13.5%;z-index:-1;overflow:hidden;border-radius:6px;background:#08090b}
 .ncase-rolecard .face img{width:100%;height:100%;object-fit:cover;object-position:50% 10%}
@@ -150,15 +176,23 @@
 /* ---------- 04 place ---------- */
 .ncase-place{--hero-top:170px}
 @media (min-width:768px){.ncase-place{--hero-top:210px}}
+@media (min-width:1024px){.ncase-main .ncase-place{min-height:320px}}
 .ncase-ap{display:flex;align-items:center;gap:6px;margin-top:var(--qw-s-3)}
 .ncase-ap i{width:12px;height:12px;transform:rotate(45deg);border:1.5px solid var(--nc-accent);border-radius:2px;background:transparent}
 .ncase-ap i.on{background:var(--nc-accent);box-shadow:0 0 8px rgb(226 164 67/.55)}
 .ncase-ap b{margin-left:6px;font:700 var(--qw-fs-small)/1 var(--qw-font);color:var(--nc-accent-text);text-shadow:0 1px 2px #000}
-.ncase-event{display:grid;grid-template-columns:72px minmax(0,1fr);gap:var(--qw-s-3);align-items:center}
-.ncase-event > div:only-child{grid-column:1/-1}
-.ncase-event img{width:72px;height:96px;border-radius:8px;object-fit:cover;box-shadow:0 0 0 1px var(--nc-edge-soft)}
+/* An event of the case, here and in the feed: the picture in the corner, the account flows around it over the whole width. */
+:is(.ncase-event,.ncase-report){display:flow-root}
+:root.nc :is(.ncase-event,.ncase-report)>:is(img,.ncase-open.pic){float:left;margin:2px var(--qw-s-3) var(--qw-s-1) 0}
+:is(.ncase-event,.ncase-report) img,.ncase-event .ncase-scene-art{width:104px;height:138px;aspect-ratio:auto;border-radius:8px;object-fit:cover;box-shadow:0 0 0 1px var(--nc-edge-soft)}
+:is(.ncase-event,.ncase-report) .ncase-host{padding-left:0;border-left:0}
 .ncase-event p{margin-top:4px;font-size:var(--qw-fs-body);line-height:1.45}
-.ncase-people{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--qw-s-3)}
+/* The last row stands in the middle; four people are two and two on a phone. */
+.ncase-people{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:var(--qw-s-4) var(--qw-s-3)}
+.ncase-person{flex:0 1 calc((100% - 2*var(--qw-s-3))/3)}
+@media (max-width:559px){.ncase-people:has(>:nth-child(4):last-child)>.ncase-person{flex-basis:calc((100% - var(--qw-s-3))/2)}}
+@media (min-width:560px){.ncase-person{flex-basis:150px}}
+@media (min-width:1024px){.ncase-person{flex-basis:108px}}
 .ncase-person{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;min-width:0}
 .ncase-person .ncase-face{width:64px;height:64px;margin-bottom:6px}
 .ncase-person.npc .ncase-face{box-shadow:0 0 0 1.5px var(--nc-indep),0 0 0 3.5px rgb(var(--nc-page-rgb)/.9)}
@@ -171,6 +205,14 @@
 .ncase-seen{margin-top:2px;font-size:var(--qw-fs-caption);line-height:1.25;color:var(--qw-game-muted)}
 .ncase-seen.on{color:var(--nc-ok)}
 .ncase-seen.on::before{content:'';display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:currentColor;vertical-align:1px}
+/* as a list: the portrait on the left, the words beside it — the table in «Гостиная», one person alone in a room */
+.ncase-people.rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:var(--qw-s-3)}
+.rows>.ncase-person{display:grid;grid-template-columns:48px auto minmax(0,1fr);gap:0 var(--qw-s-3);align-items:center;align-content:center;text-align:left}
+.rows>.ncase-person>:first-child{grid-row:1/span 3}
+.rows>.ncase-person .ncase-face{width:48px;height:48px;margin:0}
+.rows>.ncase-person>:is(.nm,.ncase-name){grid-column:2/-1}
+.rows>.ncase-person>.ncase-tag{justify-self:start}
+.rows>.ncase-person>.ncase-seen{margin-top:3px}
 .ncase-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--qw-btn-gap)}
 :root.nc .ncase-act{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:10px;min-height:64px;margin:0;padding:7px 10px 7px 7px;
   text-align:left;cursor:pointer;font:inherit;color:var(--qw-game-text);border-radius:12px;border:1px solid var(--qw-game-line);background:var(--nc-surface)}
@@ -225,22 +267,20 @@
 .ncase-steps span{display:inline-flex;align-items:center;gap:5px;padding:3px 10px 3px 6px;border-radius:var(--qw-r-pill);border:1px solid var(--qw-game-line);font:700 var(--qw-fs-caption)/1.3 var(--qw-font);color:var(--qw-game-muted)}
 .ncase-steps .ic{--s:18px;color:inherit}
 .ncase-steps .on{border-color:var(--nc-accent);color:var(--nc-accent-text);background:var(--nc-tint)}
-.ncase-secret{display:grid;grid-template-columns:72px minmax(0,1fr);gap:var(--qw-s-3);align-items:center}
-.ncase-secret img{width:72px;height:96px;border-radius:8px;object-fit:cover;filter:saturate(.8);box-shadow:0 0 0 1px var(--nc-edge-soft)}
-.ncase-secret p{font-size:var(--qw-fs-body);line-height:1.45}
 /* Screen 11: a secret in «Досье» is the card text, full width (the centred narrow lock line is for the role reveal). */
 :root.nc .ncase-secrets{display:grid;gap:var(--qw-s-3)}
 :root.nc .ncase-secrets .nc-secret{max-width:none;margin:0;justify-content:flex-start;align-items:flex-start;text-wrap:pretty;font-size:var(--qw-fs-body);line-height:1.45;color:var(--qw-game-text)}
 
 /* ---------- 06 board: evidence cards on the kit's frame_evidence ---------- */
-.ncase-evi{padding-top:var(--qw-s-3);border-top:1px solid var(--nc-rule)}
+.ncase-evi{display:flow-root;padding-top:var(--qw-s-3);border-top:1px solid var(--nc-rule)}
+.ncase-evi>.nc-evidence-art{float:left;width:104px;margin:2px var(--qw-s-3) var(--qw-s-1) 0}
 .nc-head+.ncase-evi,.nc-head+.nc-muted+.ncase-evi{border-top:0}
 .ncase-evi.claim-card .nc-evidence-art{opacity:.8}
 /* live: no item picture yet — the sign of the record on the plate; buttons under the text start at the left */
 .nc-evidence-plate.sign{color:var(--nc-muted)}
 .nc-evidence-plate.sign .ic{width:40%;height:40%}
 .nc-evidence-plate.sign .ic svg{width:100%;height:100%}
-.ncase-evi figcaption .qw-btn-row{justify-content:flex-start;margin-top:var(--qw-s-2)}
+.ncase-evi figcaption .qw-btn-row{clear:left;justify-content:flex-start;padding-top:var(--qw-s-2)}
 .ncase-draft{width:100%;box-sizing:border-box;min-height:88px;padding:10px 12px;border-radius:var(--qw-r-control);border:1px solid var(--nc-field-line);font:inherit;resize:vertical}
 
 /* ---------- 07 chat: hero portraits beside the bubbles ---------- */
@@ -274,13 +314,15 @@
 
 /* ---------- 09 hearing: suspects by portrait, citations by picture ---------- */
 .ncase-suspects{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:var(--qw-btn-gap)}
+@media(max-width:767px){:root.nc[data-qw-contrast="1"] .ncase-suspects{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}}
+@media(min-width:768px) and (max-width:1023px){.ncase-suspects{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .ncase-suspect .pic{aspect-ratio:1}
 .ncase-suspect .pic img{object-position:50% 14%}
 :root.nc .ncase-suspect{padding-bottom:8px}
 .ncase-suspect .nm,.ncase-suspect .sub{padding:0 8px}
 .ncase-suspect .nm{margin-top:6px;font-size:var(--qw-fs-small)}
 .ncase-suspect .tick{width:26px;height:26px;right:6px;top:6px}
-.ncase-cites{display:flex;flex-direction:column;gap:var(--qw-btn-gap)}
+.ncase-cites{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:var(--qw-btn-gap)}
 :root.nc .ncase-cite{display:grid;grid-template-columns:44px minmax(0,1fr) 28px;gap:var(--qw-s-3);align-items:center;min-height:56px;margin:0;padding:6px 10px 6px 6px;
   text-align:left;cursor:pointer;font:inherit;color:var(--qw-game-text);border-radius:12px;border:1px solid var(--qw-game-line);background:var(--nc-surface)}
 .ncase-cite img{width:44px;height:44px;object-fit:contain;padding:3px;box-sizing:border-box;border-radius:8px;background:var(--nc-tint)}
@@ -335,6 +377,7 @@
 
 /* ---------- 02 worlds: the kit's .nc-world tiles; a world without a case is dimmed ---------- */
 .ncase-worlds .nc-world{--w-accent:var(--nc-edge)}
+@media (min-width:1024px){.ncase-worlds{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .ncase-worlds .nc-world.soon img{filter:grayscale(.65) brightness(.5)}
 .ncase-worlds .w-cases{display:block;margin-top:4px;font:700 var(--qw-fs-caption)/1.2 var(--qw-font);color:var(--nc-accent-text)}
 .ncase-worlds .soon .w-cases{color:var(--qw-game-muted);font-weight:600}
@@ -343,6 +386,8 @@
 
 /* ---------- 03 case card: the cast ---------- */
 .ncase-castgrid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:var(--qw-s-3) var(--qw-s-2)}
+@media (min-width:560px){.ncase-castgrid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media (min-width:1024px){.ncase-castgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .ncase-castgrid li{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;text-align:center}
 .ncase-castgrid .ncase-face{width:56px;height:56px}
 .ncase-castgrid .nm{font:650 var(--qw-fs-caption)/1.25 var(--qw-font);overflow-wrap:break-word;hyphens:auto;max-width:100%}
@@ -367,16 +412,16 @@
 .ncase-npc .nc-muted{margin-top:6px}
 :root.nc .nc-msg .ncase-npc-say{background:var(--nc-tint);border-color:var(--nc-edge)}
 .ncase-acts.one{grid-template-columns:minmax(0,1fr)}
+/* A question is a whole phrase: on a phone it takes the row instead of breaking its words. */
+@media(max-width:459px){.ncase-acts.asks{grid-template-columns:minmax(0,1fr)}}
 :root.nc .ncase-who-head{margin:0 0 var(--qw-s-2)}
 :root.nc .ncase-acts+.ncase-who-head{margin-top:var(--qw-s-5)}
 
 /* ---------- 09 feed «Гостиная у камина» ---------- */
 .ncase-week .ncase-track{margin-top:2px}
 .ncase-feed{gap:var(--qw-s-3)}
-.ncase-report{display:grid;grid-template-columns:80px minmax(0,1fr);gap:var(--qw-s-3);align-items:center;padding:var(--qw-s-3);border-radius:14px;border:1px solid var(--nc-edge);background:var(--nc-tint)}
-.ncase-report img{width:80px;height:106px;border-radius:8px;object-fit:cover}
+.ncase-report{padding:var(--qw-s-3);border-radius:14px;border:1px solid var(--nc-edge);background:var(--nc-tint)}
 .ncase-report p{margin-top:4px;font-size:var(--qw-fs-body);line-height:1.45}
-.ncase-report.ncase-premise{grid-template-columns:minmax(0,1fr)}
 .ncase-premise p+p{margin-top:8px}
 /* What opens a card: a portrait, a published clue, a title of one. The look stays, the press area is a finger's. */
 :root.nc .ncase-open{appearance:none;box-sizing:border-box;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:inherit;cursor:pointer;border-radius:50%}
@@ -403,16 +448,16 @@
 .ncase-herocard{display:grid;gap:var(--qw-s-4);padding:var(--qw-s-2) 6px 0}
 .ncase-herocard .ncase-tag+.ncase-seen{margin-left:8px}
 :root.nc .ncase-herocard .ncase-who-head{margin:0 0 calc(-1*var(--qw-s-2))}
-.ncase-pub-list{display:block;font-weight:600;font-size:var(--qw-fs-small);line-height:1.35}
+.ncase-pub-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:var(--qw-btn-gap) var(--qw-s-3);margin-top:var(--qw-s-1);font-weight:600;font-size:var(--qw-fs-small);line-height:1.35}
+:root.nc .ncase-pub-list .ncase-open.line{display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:center}
 :root.nc .ncase-open.ncase-pub{display:grid;width:100%;padding:8px 10px;border-radius:12px;border:1px dashed var(--nc-edge-soft);text-align:left}
 .ncase-pub .words{min-width:0}
 .ncase-pub{display:grid;grid-template-columns:52px minmax(0,1fr);gap:var(--qw-s-3);align-items:center;padding:8px 10px;border-radius:12px;border:1px dashed var(--nc-edge-soft)}
 .ncase-pub img{width:52px;height:52px;object-fit:contain;padding:4px;box-sizing:border-box;border-radius:8px;background:var(--nc-surface-2)}
 .ncase-pub .nc-muted{display:block}
-.ncase-pub.group{grid-template-columns:auto minmax(0,1fr)}
-.ncase-pub.group .pics{display:grid;grid-template-columns:repeat(2,26px);gap:3px;align-content:center}
-.ncase-pub.group .pics :is(img,.ncase-pub-sign){width:26px;height:26px;padding:2px}
-.ncase-pub.group strong{font-weight:600;font-size:var(--qw-fs-small);line-height:1.35}
+.ncase-pub.group{display:block}
+.ncase-pub.group :is(img,.ncase-pub-sign){width:36px;height:36px;padding:3px}
+.ncase-pub.group .ncase-pub-sign .ic{--s:20px}
 .ncase-pub strong{display:block;font:700 var(--qw-fs-body)/1.3 var(--qw-font)}
 .ncase-hearing-note{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--qw-s-2) var(--qw-s-3);align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--nc-shadow);background:rgb(var(--nc-page-rgb)/.6)}
 .ncase-hearing-note .faces{display:flex;align-items:center;gap:4px}
@@ -530,18 +575,21 @@
 .ncase-revs .obj{width:96px;height:96px;object-fit:contain}
 .ncase-revs ul{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:var(--qw-fs-body)}
 .ncase-revs b{display:block;font-size:var(--qw-fs-caption);letter-spacing:.04em;text-transform:uppercase;color:var(--nc-accent-text)}
-.ncase-theory{padding:var(--qw-s-3) 0;border-top:1px solid var(--nc-rule)}
+/* What to do with a version stands at its right, under its state. */
+.ncase-theory{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--qw-s-3);align-items:center;padding-top:var(--qw-s-3);border-top:1px solid var(--nc-rule)}
+.ncase-theory>*{grid-column:1/-1}
+.ncase-theory>p{grid-column:1}
 .ncase-theory .top{display:flex;align-items:center;justify-content:space-between;gap:var(--qw-s-2)}
 .ncase-theory strong{font:700 var(--qw-fs-body)/1.3 var(--qw-font)}
 .ncase-theory.archived strong,.ncase-theory.archived>.nc-muted{opacity:.75}
-.ncase-theory .qw-btn-row{margin-top:var(--qw-s-2)}
+.ncase-theory>.qw-btn-row{grid-column:2;grid-row:2;margin-top:var(--qw-s-2)}
 .ncase-link{display:flex;align-items:center;gap:8px;margin-top:6px;font:600 var(--qw-fs-small)/1.3 var(--qw-font)}
 .ncase-link img{width:36px;height:36px;object-fit:contain;border-radius:6px;background:var(--nc-surface-2)}
 .ncase-link.supports{color:var(--nc-invest)}
 .ncase-link.contradicts{color:var(--nc-shadow)}
-.ncase-letter{display:grid;grid-template-columns:112px minmax(0,1fr);gap:var(--qw-s-2) var(--qw-s-3);align-items:center;margin-bottom:var(--qw-s-2)}
-.ncase-letter .obj{grid-row:span 2;width:112px;height:112px;object-fit:contain;filter:drop-shadow(0 8px 14px rgb(0 0 0/.5))}
-.ncase-letter .from{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ncase-letter{display:flow-root}
+.ncase-letter .obj{float:left;width:112px;height:112px;margin:0 var(--qw-s-3) var(--qw-s-1) 0;object-fit:contain;filter:drop-shadow(0 8px 14px rgb(0 0 0/.5))}
+.ncase-letter .from{display:flex;align-items:center;gap:8px;margin-bottom:var(--qw-s-2)}
 
 /* ===== contrast mode (UI_RULES §16): solid plates, 2 px outlines ===== */
 :root.nc[data-qw-contrast="1"] :is(.ncase-hero,.ncase-look,.ncase-suspect,.ncase-act,.ncase-cite,.ncase-room){border-width:2px}
@@ -572,6 +620,7 @@
 /* «Улики» as tiles; a tile opens its record in a sheet from below (owner decision 2026-12-10: the live board grew to
    eight phone screens of full cards). Two columns on a phone, more where the column is wider. */
 .ncase-evi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(132px,100%),1fr));gap:var(--qw-btn-gap)}
+@media(min-width:1024px){:root.nc[data-qw-contrast="1"] .ncase-evi-grid{grid-template-columns:repeat(auto-fill,minmax(min(165px,100%),1fr))}}
 :root.nc .ncase-evi-tile{display:flex;flex-direction:column;gap:4px;min-height:44px;margin:0;padding:8px;box-sizing:border-box;border-radius:12px;border:1px solid var(--nc-edge-soft);
   background:var(--nc-surface-2);color:var(--qw-game-text);font:inherit;text-align:left;cursor:pointer}
 :root.nc .ncase-evi-tile.claim{border-style:dashed}
@@ -592,7 +641,6 @@
 .nc-sheet-head strong{font:700 var(--qw-fs-body)/1.3 var(--qw-font)}
 .nc-sheet .ncase-evi{padding-top:0;border-top:0}
 @media(min-width:768px){.nc-sheet{left:50%;right:auto;width:min(640px,92vw);transform:translateX(-50%);border:1px solid var(--nc-edge);border-bottom:0}}
-.ncase-event .ncase-scene-art{width:72px;height:96px;aspect-ratio:auto;border-radius:8px}
 .ncase-face.blank,.ncase-act .face.blank{display:grid;place-items:center;color:var(--qw-game-muted)}
 .ncase-act .obj.sign{display:grid;place-items:center;width:48px;height:48px;border-radius:8px;background:var(--nc-tint);box-shadow:inset 0 0 0 1px var(--nc-edge-soft);color:var(--nc-accent-text)}
 .ncase-act .obj.sign .ic{--s:26px}

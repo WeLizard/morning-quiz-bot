@@ -552,6 +552,12 @@ test('finds that can be matched are told of: the rooms on the board, a card of t
     assert.match(has['Место'], /Сличить находки/); assert.match(has['Улики'], /Есть что сличить[^]*Библиотека/);
     const none = await cards({rooms: [], here: []});
     assert.doesNotMatch(none['Место'] + none['Улики'], /Сличить находки|Есть что сличить/);
+    // A closed case is only read: nothing to match, to show or to accuse with (robot, 2026-12-30).
+    const over = state(); over.self.matches = {rooms: ['library'], here: ['shelves']}; over.public.final = {code: 'solved'};
+    const last = table({data: over}); await settle();
+    await find(last.host, node => node.tagName === 'button' && node.textContent.trim() === 'Улики').click(); await settle();
+    assert.match(last.host.textContent, /Доска дела/); assert.doesNotMatch(last.host.textContent, /Есть что сличить|показать столу|Для обвинения/);
+    last.handle.close();
 });
 
 test('a thing carried away leaves a trace in the room, one on the table is named instead (owner, 2026-12-28)', async () => {

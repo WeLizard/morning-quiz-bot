@@ -13,8 +13,8 @@ const LINEUP = [[snegurochka, -48, -2], [krampus, 49, -2], [dedMoroz, -20, 1], [
 export function guestsSvg() {
   const c = new SvgCtx('nyg'), s = Object.create(FarmScene.prototype);
   s.c = c; s.time = 0; s.motion = false; s.inStatic = true; s.shadowLevel = 0;
-  // trodden snow under the group so it reads as one place on the square, not four stickers
-  s.ellipse(0, 1, 66, 5.5, '#dfe7ee'); s.ellipse(0, .6, 60, 4.2, '#eef3f6');
+  // no ground of their own: they stand on the meadow's snow, each figure brings its shadow (owner, 2026-12-30: a white patch
+  // under the group read as a sheet of ice)
   for (const [draw, x, y] of LINEUP) { c.save(); c.translate(x, y); draw(s, 'stand'); c.restore(); }
   return `<svg xmlns="http://www.w3.org/2000/svg" class="ny-guests-art" viewBox="${GUESTS_BOX.join(' ')}" aria-hidden="true" focusable="false">${c.svg()}</svg>`;
 }

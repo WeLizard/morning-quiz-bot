@@ -97,6 +97,8 @@ export function resultText(result,reward=null){
  if(result.outcome==='lose')return `Бой ${result.battle} проигран за ${result.rounds} р.${spent} Попробуй ещё раз — поражение ничего не отнимает.`;
  return `Победа в бою ${result.battle}! ${stars(result.stars)} за ${result.rounds} р.${spent}${result.reward?` Награда: «${reward||result.reward}».`:''}`;
 }
+// Fighters in the order they are painted: the one whose feet are higher on the square stands farther and is painted first.
+export const byDepth=(who,at)=>[...who].sort((a,b)=>at(a)[1]-at(b)[1]);
 // Why a battle cannot be started now (or '' when it can).
 export function lockText(row,{locked=false,minLevel=5,available=true}={},fmt=t=>new Date(t*1000).toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'})){
  if(!available)return 'Бои идут в Новый год, с 20 декабря по 14 января.';
@@ -145,10 +147,10 @@ export function mountSantaBattle(host,{getState,command,onBack,isCommandPending=
   let anchors={};try{anchors=JSON.parse(svg.getAttribute('data-anchors'));}catch{}
   const root=svg.querySelector('#sb-stage');
   root.replaceChildren();
-  const ring=make('g',{class:'sb-ring-layer'}),fighters=make('g',{class:'sb-fighters'}),marks=make('g',{class:'sb-marks'}),fx=make('g',{class:'sb-fx'});
-  root.append(ring,fighters,marks,fx);
+  const ring=make('g',{class:'sb-ring-layer'}),fighters=make('g',{class:'sb-fighters'}),fx=make('g',{class:'sb-fx'});
+  root.append(ring,fighters,fx);
   svg.removeAttribute('role');
-  scene={svg,anchors,k:+svg.getAttribute('data-scale')||4,ring,fighters,marks,fx};
+  scene={svg,anchors,k:+svg.getAttribute('data-scale')||4,ring,fighters,fx};
   draw();
  }
  function at(who){
@@ -171,26 +173,26 @@ export function mountSantaBattle(host,{getState,command,onBack,isCommandPending=
  function use(href,x,y,sx,sy=Math.abs(sx)){return make('use',{href:'#'+href,transform:`translate(${x} ${y}) scale(${sx} ${sy})`});}
  function draw(){
   if(!scene)return;
-  scene.fighters.replaceChildren();scene.ring.replaceChildren();scene.marks.replaceChildren();
-  if(!view){
-   // no battle: the whole company waits on the square
-   for(const who of [...HEROES,'krampus','santa']){const [x,y]=scene.anchors[who]||[500,500],g=make('g',{'data-who':who,class:'sb-fighter'});g.append(use(defOf(who,'stand'),x,y,isEnemy(who)?-scene.k:scene.k,scene.k));scene.fighters.append(g);}
-   return;
-  }
-  const k=scene.k,list=[...HEROES,...view.enemies],turn=phase!=='anim'&&!view.outcome?actor(view):null;
-  // the active hero stands on a gold ring; the chosen target gets a dashed one
+  scene.fighters.replaceChildren();scene.ring.replaceChildren();
+  const k=scene.k;
+  // the farther fighter first, so the nearer one stands in front of it; no battle: the whole company waits on the square
+  const figures=byDepth([...HEROES,...(view?view.enemies:['krampus','santa'])],at).map(who=>{
+   const [x,y]=at(who),g=make('g',{'data-who':who,class:'sb-fighter'});
+   g.append(use(defOf(who,poseOf(who)),x,y,isEnemy(who)?-k:k,k));scene.fighters.append(g);return {who,x,y,g};
+  });
+  if(!view)return;
+  const turn=phase!=='anim'&&!view.outcome?actor(view):null;
+  // the active hero stands on a gold ring
   if(turn){const [x,y]=at(turn);scene.ring.append(make('ellipse',{cx:x,cy:y+4,rx:64,ry:15,fill:'none',stroke:'#f2c94c','stroke-width':7,class:'sb-ring'}));}
-  for(const who of list){
-   const [x,y]=at(who),pose=poseOf(who),g=make('g',{'data-who':who,class:'sb-fighter'});
-   g.append(use(defOf(who,pose),x,y,isEnemy(who)?-k:k,k));
-   scene.fighters.append(g);
+  // lasting states belong to the fighter that has them (a snow wall in front of a hero, the chain, the freeze, Krampus's roar,
+  // honey) and lie in its own group: a nearer fighter covers them together with it
+  for(const {who,x,y,g} of figures){
+   if(view.wall&&!isEnemy(who)&&view.hp[who]>0)g.append(use('sb-fx-wall',x+58,y-2,k*.9));
+   if(view.chain.includes(who))g.append(use('sb-fx-chain',x,y-64,k*.9));
+   if(view.frozen.includes(who))g.append(use('sb-fx-freeze',x,y,k));
+   if(who==='krampus'&&view.rage&&view.hp.krampus>0)g.append(use('sb-fx-rage',x,y-150,k*.9));
+   if(view.honey.includes(who))g.append(make('use',{href:'/app/farm/assets/icons.svg#honey',x:x-70,y:y-230,width:52,height:52}));
   }
-  // lasting states: a snow wall in front of the heroes, the chain, the freeze, Krampus's roar, honey
-  if(view.wall)for(const who of HEROES)if(view.hp[who]>0){const [x,y]=at(who);scene.marks.append(use('sb-fx-wall',x+58,y-2,k*.9));}
-  for(const who of view.chain){const [x,y]=at(who);scene.marks.append(use('sb-fx-chain',x,y-64,k*.9));}
-  for(const who of view.frozen){const [x,y]=at(who);scene.marks.append(use('sb-fx-freeze',x,y,k));}
-  if(view.rage&&view.hp.krampus>0){const [x,y]=at('krampus');scene.marks.append(use('sb-fx-rage',x,y-150,k*.9));}
-  for(const who of view.honey){const [x,y]=at(who);const s=make('use',{href:'/app/farm/assets/icons.svg#honey',x:x-70,y:y-230,width:52,height:52});scene.marks.append(s);}
  }
  function fly(name,from,to,ms,scale){
   if(!scene)return Promise.resolve();

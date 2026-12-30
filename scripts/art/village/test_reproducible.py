@@ -98,7 +98,7 @@ def test_live_layers_match_app():
     assert man["hall"] == [float(c.group(3)), float(c.group(4))]
     # construction: the boxes and crew points of the pieces, the crew figures, the captions of the sites
     build = _app_const(app, "VILLAGE_BUILD")
-    assert build["boxes"] == man["build"]["boxes"] and build["crew"] == man["build"]["crew"]
+    assert {k: build[k] for k in man["build"]} == man["build"]
     assert build["stalls"] == [st["id"] for st in man["stalls"]] and sorted(build["sites"]) == sorted(man["sites"])
     for name in ("krot", "pooh", "kaya"):
         assert (WORK / "a" / "build" / f"crew-{name}.svg").read_text(encoding="utf-8") in app, f"app.js VILLAGE_CREW.{name} is the generated one"

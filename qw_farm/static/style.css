@@ -458,7 +458,7 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-npc[aria-pressed=true]{background:#faf5dbb0;box-shadow:0 0 0 2px #8aab70}
 .village-npc-name{position:absolute;top:100%;left:50%;transform:translateX(-50%);max-width:120px;min-width:72px;padding:4px 7px;background:#fffbedf0;border-radius:8px;text-align:center;font-size:12px;line-height:1.15;box-shadow:0 2px 8px #42523a20;pointer-events:none}
 .village-npc:focus-visible,.village-townhall:focus-visible,.village-services summary:focus-visible{outline:3px solid #79975b;outline-offset:2px}
-.village-horseman{position:absolute;z-index:4;width:2.584%;height:4.272%;min-width:44px;min-height:44px;padding:0;border:0;background:transparent;cursor:pointer}
+.village-horseman{position:absolute;width:2.584%;height:4.272%;min-width:44px;min-height:44px;padding:0;border:0;background:transparent;cursor:pointer}
 .village-horseman img{display:block;width:100%;height:100%;object-fit:contain;object-position:50% 100%;pointer-events:none;filter:drop-shadow(0 4px 4px #2b251a66)}
 .village-horseman:hover img,.village-horseman:focus-visible img{filter:drop-shadow(0 0 8px #ffd680)}
 .village-horseman:focus-visible{outline:3px solid var(--qw-game-accent,var(--qw-accent));outline-offset:3px;border-radius:8px}
@@ -530,6 +530,7 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .village-art{will-change:transform;transform:translateZ(0)}
 .village-fx,.village-night,.village-sun,.village-actors{position:absolute;inset:0;pointer-events:none}
 .village-actors>*{pointer-events:auto}
+.village-air{z-index:1040}   /* over the figures (villageDepth ends at 1010), under a chosen resident and the signs */
 .va{will-change:transform,opacity}
 /* paused: off screen (villageObserve), in a hidden tab, and under the header (villageCullHeaderControls). An animation on a
    visibility:hidden button is not composited, and one such animation made Chrome re-style every moving thing of the map
@@ -586,6 +587,9 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 :root[data-festival=april_fools][data-festival-decor=on] .village-fest[data-fest=april_fools],
 :root[data-festival=cosmonautics][data-festival-decor=on] .village-fest[data-fest=cosmonautics]{display:block}
 .village-fest-base .vf-night,.village-fest-glow .vf-decor,.village-fest-glow .vf-day,.vf-own:not(.is-on),.village-fest-glow .vf-own{display:none}
+/* the fir and the snowmen: elements of their own among the figures (app.js villageFestPieces) */
+.village-fest-piece>svg{overflow:visible}
+:root:not([data-farm-theme=night]) .village-fest-piece .vf-night{display:none}
 /* «Праздник 1/4…4/4» (village fund): the plaza decor of village-fest-stages.svg (scripts/art/village/fest_stages.js), by stage */
 .village-stage{position:absolute;inset:0;pointer-events:none}
 .village-stage>svg{display:block;width:100%;height:100%}
@@ -632,7 +636,10 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 .vfx-wheel .vw-still{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
 :root[data-farm-theme=night] .vfx-wheel .vw-all,:root[data-farm-theme=night] .vfx-wheel .vw-body{filter:url(#vw-night)}
 .vfx-gear{position:absolute;width:1%;aspect-ratio:1;border-radius:50%;box-sizing:border-box;border:4px dotted #6f6a5e;background:#a9a091;translate:-50% -50%}
-.vfx-cloud{position:absolute;left:-6%!important;width:6%;aspect-ratio:3/1;background:radial-gradient(22% 46% at 28% 62%,#fffffff0 96%,transparent),radial-gradient(26% 62% at 52% 44%,#fffffff0 96%,transparent),radial-gradient(20% 44% at 75% 62%,#fffffff0 96%,transparent),radial-gradient(44% 22% at 52% 78%,#f3f6eef0 96%,transparent);opacity:.42}
+/* Every lobe of the cloud ends inside its box: cut by the box's edge it lay on the snow like a slab of ice. Its shadow runs on the ground below. */
+.vfx-cloud{--puff:#fff;position:absolute;left:-6%!important;width:6%;aspect-ratio:5/2;background:radial-gradient(21% 30% at 25% 62%,var(--puff) 82%,transparent),radial-gradient(24% 42% at 47% 44%,var(--puff) 86%,transparent),radial-gradient(20% 32% at 71% 58%,var(--puff) 83%,transparent),radial-gradient(46% 20% at 50% 74%,var(--puff) 78%,transparent);opacity:.6}
+.vfx-cloud::after{content:'';position:absolute;left:8%;top:230%;width:84%;height:52%;border-radius:50%;background:radial-gradient(closest-side,#41623540,transparent)}
+:root[data-farm-theme=night] .vfx-cloud{--puff:#606f90;opacity:.5}
 .vfx-birds{position:absolute;left:-6%!important;width:6%;aspect-ratio:2/1}
 .vfx-birds b{position:absolute;width:30%;aspect-ratio:40/28}
 .vfx-birds b::before,.vfx-birds b::after{content:'';position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28'%3E%3Cpath d='M9 18 2 14l1 6z' fill='%237a6a58'/%3E%3Cellipse cx='18' cy='18' rx='10' ry='5' fill='%239c8670'/%3E%3Cellipse cx='17' cy='20' rx='6' ry='2.4' fill='%23e8dcc6'/%3E%3Ccircle cx='28' cy='15' r='4.2' fill='%239c8670'/%3E%3Cpath d='m31.6 14.4 4.4 1-4.4 1.4z' fill='%23d9a04a'/%3E%3Ccircle cx='29.2' cy='14' r='1' fill='%23302a24'/%3E%3Cpath d='M13 16c2-8 7-13 13-14-2 6-5 11-9 15z' fill='%23b49c80'/%3E%3C/svg%3E") center/contain no-repeat}
@@ -697,7 +704,7 @@ dialog{width:min(440px,calc(100vw - var(--qw-safe-left) - var(--qw-safe-right) -
 /* The gate arch as the village's own layer (app.js villageGateArch): app.js stacks it and the board at the arch plane's depth among
    the figures (villageDepth), so a figure behind the gate is under the beam. At night it takes the tint's colour (#vga-night). */
 .village-arch{position:absolute;pointer-events:none}.village-arch .vga-art{display:block;width:100%;height:100%;overflow:visible}
-:root[data-farm-theme=night] .village-arch .vga-paint{filter:url(#vga-night)}:root[data-farm-theme=night] .village-arch .vga-lantern{display:none}
+:root[data-farm-theme=night] :is(.village-arch .vga-paint,.village-fest-piece .vf-decor,.village-build-base>svg[data-foot],.village-merchant-base .vm-base){filter:url(#vga-night)}:root[data-farm-theme=night] .village-arch .vga-lantern{display:none}
 .village-gate{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;min-width:44px;min-height:44px;margin:0;padding:0;background:transparent;border:0;border-radius:8px;cursor:pointer;-webkit-tap-highlight-color:transparent;pointer-events:none}
 /* The sign itself is the control and never leaves its posts: the global button:hover lift would replace the centring transform. */
 .village-gate:hover:not(:disabled),.village-gate:active{transform:translate(-50%,-50%);filter:none}

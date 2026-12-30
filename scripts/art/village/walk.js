@@ -43,6 +43,9 @@ export function covered(cover, fx, fy, layered = false) {
   return false;
 }
 
+/** Is the ground at world point (x, y) hidden by something standing in front of it (the pool of a lamp behind a house)? */
+export const groundCovered = (cover, x, y) => cover.some(o => { const span = column(o.poly, x); return span && span[0] < y && span[1] > y && (o.base ?? span[1]) > y + 4 });
+
 export function buildWalk(V) {
   // V: {toWorld(x,y) -> [X,Y], toTile(X,Y) -> [x,y], roads, lanes, plaza, bridges, occupied:[{r:[x0,y0,x1,y1],tag}],
   //     trees:[[x,y,k]], fences:[[x1,y1,x2,y2]], inWater(x,y), targets:{name:[X,Y]}, cover:[{poly,base,box}] (world units)}

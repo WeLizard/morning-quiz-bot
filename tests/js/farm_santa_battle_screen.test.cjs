@@ -12,7 +12,7 @@ const strip=src=>src.replace(/^import [^;]*;\r?\n/gm,'').replace(/^export /gm,''
 const context={Math,Number,Array,Object,String,Boolean,JSON,Map,Set,Promise,Error,Date,setTimeout,clearTimeout};
 vm.createContext(context);
 vm.runInContext(`${strip(read('qw_farm/static/santa-battle-engine.js'))}\n${strip(read('qw_farm/static/santa-battle.js'))}
-globalThis.api={newState,act,actor,legal,replay,intentText,intentLines,stepsOf,stepText,resultText,lockText,basketLeft,nameOf,playerLook,starsText,BASKET,MOVES,MOVE_HINTS,ITEM_HINTS,ATTACKS,SKILLS,ITEMS};`,context);
+globalThis.api={newState,act,actor,legal,replay,intentText,intentLines,stepsOf,stepText,resultText,lockText,basketLeft,nameOf,playerLook,starsText,BASKET,MOVES,MOVE_HINTS,ITEM_HINTS,ATTACKS,SKILLS,ITEMS,byDepth};`,context);
 const api=context.api;
 const fixtures=JSON.parse(read('tests/fixtures/farm_santa_battle.json'));
 const plan3=fixtures.find(f=>f.plan.battle===3).plan;
@@ -104,6 +104,17 @@ test('installed scenes have every fighter pose (both player looks), the effects 
  }
 });
 
+test('fighters are painted from the far one to the near one, each with its own wall, chain and ice',()=>{
+ // owner 2026-12-30: Ded Moroz, painted last, lay over the farmer who stands in front of him, and the walls lay over everyone
+ const anchors=JSON.parse(read('qw_farm/static/santa-battle-scene.svg').match(/data-anchors='([^']+)'/)[1]);
+ const order=[...api.byDepth(['player','ded_moroz','snegurochka','krampus','santa'],w=>anchors[w])];
+ for(let i=1;i<order.length;i++)assert.ok(anchors[order[i-1]][1]<=anchors[order[i]][1],order.join());
+ assert.ok(order.indexOf('ded_moroz')<order.indexOf('player')&&order.indexOf('snegurochka')<order.indexOf('ded_moroz'),order.join());
+ const src=read('qw_farm/static/santa-battle.js');
+ assert.doesNotMatch(src,/scene\.marks/,'no common layer of marks over all the fighters');
+ for(const fx of ['wall','chain','freeze','rage'])assert.match(src,new RegExp(`g\\.append\\(use\\('sb-fx-${fx}'`),fx);
+});
+
 test('wiring: served assets, page host, app view, festival card and the calm setting',()=>{
  const assets=read('qw_farm/api.py');
  for(const name of ['santa-battle.js','santa-battle.css','santa-battle-engine.js','santa-battle-scene.svg','santa-battle-night.svg'])assert.ok(assets.includes(`'${name}'`),name);
@@ -142,6 +153,8 @@ test('village: the guests stand by the pond only while the New Year lasts and op
  assert.doesNotMatch(css,/\.village-santa-guests\{[^}]*translate/,'the box is the generator\'s, no transform');
  assert.match(svg,/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" class="ny-guests-art" viewBox="-72 -60 144 66"/);
  assert.ok(!/<image|data:image|<filter| style=/.test(svg));
+ // owner 2026-12-30: «лёд под персонажами» — each guest has a small shadow, no common white slab under the four
+ for(const [,rx] of svg.matchAll(/A([\d.]+) [\d.]+ 0 1 0/g))assert.ok(+rx<20,`an ellipse ${rx} wide under the guests`);
 });
 
 test('every village minigame view scrolls inside the workspace (the farm page itself never scrolls)',()=>{

@@ -61,8 +61,10 @@ input.qw-switch:focus-visible{outline:2px solid var(--qw-game-accent);outline-of
 .qw-btn.danger{border-color:transparent;background:transparent;color:var(--qw-game-danger)}
 :root .qw-btn:is(:disabled,[aria-disabled="true"]){opacity:1;cursor:not-allowed;background:var(--qw-game-surface-2);color:var(--qw-game-muted);border-style:dashed;border-color:var(--qw-game-muted);box-shadow:none;text-shadow:none}
 .qw-btn.compact{min-height:var(--qw-btn-h-compact);padding:var(--qw-btn-pad-compact);font-size:var(--qw-fs-small)}
-.qw-btn-hint{display:block;margin-top:calc(var(--qw-s-1) - var(--qw-btn-gap));font-size:var(--qw-fs-small);color:var(--qw-game-muted);text-align:center}
+/* A hint sits --qw-s-1 under its button: in a stack the gap is already there, in a plain card it is the hint's own margin. */
+.qw-btn-hint{display:block;margin-top:var(--qw-s-1);font-size:var(--qw-fs-small);color:var(--qw-game-muted);text-align:center}
 .qw-btn-stack{display:flex;flex-direction:column;gap:var(--qw-btn-gap)}
+.qw-btn-stack>.qw-btn-hint{margin-top:calc(var(--qw-s-1) - var(--qw-btn-gap))}
 .qw-btn-stack>.qw-btn{width:100%}
 /* One group — one height: a row stretches its buttons to the tallest one, a stack with a full-size primary lifts the rest to it. */
 .qw-btn-row{display:flex;flex-wrap:wrap;gap:var(--qw-btn-gap);align-items:stretch;justify-content:flex-end}

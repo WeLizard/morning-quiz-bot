@@ -7,6 +7,7 @@
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots shoal     # «Сеть у косяка» at the «Морское побережье»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots cones     # «Шишкобой» at the «Северная тайга»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots stars     # «Звёздная карта» at the «Старая обсерватория»
+    python tests/ui/farm_shots.py --base http://127.0.0.1:4190 --out F:/Temp/farm-shots santa     # New Year: who covers whom on the square, «Битва с Сантой»
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots sources   # «где взять» from a needed good
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots project   # a home project on the barn shelf and in the house
     python tests/ui/farm_shots.py --base http://127.0.0.1:4188 --out F:/Temp/farm-shots hints     # Филиныч's advice bubble and its ⚙ switch
@@ -511,10 +512,55 @@ def scenario_newyear(page, tag, full):
     open_tab(page, 'village')
     page.wait_for_timeout(1800)
     shot(page, 'ny-village', tag)
-    own = page.locator('.village-fest-base .vf-own.is-on')
+    own = page.locator('.village-fest .vf-own.is-on')   # in the flat layer or in a piece of its own (the fir, the snowman)
     for i in range(own.count()):
         own.nth(i).evaluate("n => n.scrollIntoView({block: 'center', inline: 'center'})")
         shot(page, f'ny-village-own{i}', tag)
+
+
+# a walker put behind and in front of what stands on the square: name, the camera's middle, the walker's foot (world units)
+DEPTH_CASES = [('fir-behind', 1000, 780, 985, 800), ('fir-front', 1000, 780, 965, 860), ('sign-behind', 1545, 900, 1540, 905),
+               ('guests-behind', 1154, 1180, 1150, 1185), ('guests-front', 1154, 1180, 1165, 1232), ('stalls', 1170, 1000, 1165, 1110)]
+
+
+def scenario_santa(page, tag, full):
+    """Who covers whom at New Year (owner 2026-12-30; stand up in the festival or with --date 2026-12-31): the player behind and in
+    front of the fir, the snowman's plate and the guests by the pond, a cloud over the stalls; then «Битва с Сантой»: the square
+    before a battle and the first moves of battle 2 (a wall in front of each hero, Santa in ice)."""
+    # every run starts afresh: a battle left half-way by the last theme would go on instead of the choice
+    _stand_state('--level', '64', '--festival-goods', 'all', '--village', 'stalls=done', '--santa-wins', '1')
+    reload(page)
+    page.evaluate("localStorage.setItem('qw-farm.santa-calm', 'true')")
+    _village(page)
+    if full:
+        page.evaluate("""() => { for (const n of document.querySelectorAll('.village-hud,.village-place,.village-townhall,.village-stage-badge')) n.style.display = 'none';
+            for (const a of document.querySelectorAll('.vfx-cloud')[1].getAnimations()) { const t = a.effect.getComputedTiming(); a.pause(); a.currentTime = t.duration * 44 / 108 + t.delay; } }""")
+        for name, cx, cy, px, py in DEPTH_CASES:
+            r = page.evaluate("""([cx, cy, px, py]) => { const s = document.querySelector('#village-scene'), w = document.querySelector('.village-world'), p = document.querySelector('.village-player');
+                p.style.transition = 'none'; p.style.left = px / 24 + '%'; p.style.top = py / 18 + '%'; p.style.zIndex = String(10 + Math.round(py / 18 * 10));
+                let r = w.getBoundingClientRect(); s.scrollTo(r.width * cx / 2400 - s.clientWidth / 2, r.height * cy / 1800 - s.clientHeight / 2);
+                r = w.getBoundingClientRect(); return [r.left + r.width * cx / 2400, r.top + r.height * cy / 1800]; }""", [cx, cy, px, py])
+            page.wait_for_timeout(350)
+            page.screenshot(path=str(OUT / f'depth-{name}-{tag}.png'), clip=dict(x=max(0, r[0] - 150), y=max(56, r[1] - 140), width=300, height=250))
+    page.locator('[data-village-santa]').dispatch_event('click')
+    page.locator('#santa-game-view .sb-scene svg').wait_for(timeout=12000)
+    page.wait_for_timeout(500)
+    shot(page, 'santa-square', tag)
+    go = page.locator('#santa-game-view .sb-battle').nth(1).locator('button')
+    if not go.count() or go.first.is_disabled():
+        print(tag, 'santa: battle 2 is closed')
+        return
+    go.first.click()
+    for i, move in enumerate(('Снежная стена', 'Вьюга', 'Заморозка')):
+        ready = page.locator('#santa-game-view .sb-move:not([disabled])', has_text=move)
+        ready.first.wait_for(timeout=12000)
+        ready.first.click()
+        page.wait_for_timeout(150)
+        target = page.locator('#santa-game-view .sb-targets button:not([disabled])')
+        if target.count():
+            target.first.click()
+        page.wait_for_timeout(700)
+        page.locator('#santa-game-view .sb-stage-card').screenshot(path=str(OUT / f'santa-move{i}-{tag}.png'))
 
 
 def scenario_sources(page, tag, full):

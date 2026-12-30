@@ -344,8 +344,10 @@ export function buildArt(V) {
   const symbols = Object.entries(pieces).map(([id, p]) => `<symbol id="${id}" viewBox="${p.box.join(' ')}">${p.body}</symbol>`).join('');
   const sprite = `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">${symbols}</svg>`;
   const files = Object.fromEntries(Object.entries(pieces).map(([id, p]) => [id, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${p.box.join(' ')}">${p.body}</svg>`]));
+  // the foot line of a stall (the middle of its place, world y): the game stacks the stalls among the figures by it
+  const feet = Object.fromEntries(STALL_OWNERS.map(([id], i) => { const [x0, y0, x1, y1] = slots[i]; return [id, Math.round(toWorld((x0 + x1) / 2, (y0 + y1) / 2)[1])] }));
   const boxes = Object.fromEntries(Object.entries(pieces).filter(([id]) => !id.endsWith('-night')).map(([id, p]) => [id, p.box]));
-  return {sprite, files, boxes, crew, stalls: STALL_OWNERS.map(([id], i) => ({id, slot: slots[i]})),
+  return {sprite, files, boxes, feet, crew, stalls: STALL_OWNERS.map(([id], i) => ({id, slot: slots[i]})),
     layout: {matrix: V.matrix, sites: V.sites, slots: V.slots}};
 }
 

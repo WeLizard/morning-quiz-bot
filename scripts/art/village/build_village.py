@@ -113,7 +113,8 @@ def manifest(meta: dict) -> dict:
         lights.append(u(*c) + ["c"])
     for x, y in meta["lamps"]:
         lights.append(u(x, y) + ["l"])
-        lights.append(u(x, y + 56) + ["p"])
+    for x, y in meta["pools"]:
+        lights.append(u(x, y) + ["p"])
     return {
         "world": [2400, 1800],
         "residents": {name: {"sha256": hashlib.sha256(svg.encode()).hexdigest()}
@@ -136,16 +137,16 @@ def manifest(meta: dict) -> dict:
         "gate": pc(meta["gate"][0], meta["gate"][1] - 70),
         "plaza_corner": u(*meta["plaza"][0]),
         # construction (build.js, FARM_VILLAGE_CONSTRUCTION.md §6): sites by id — caption point (% of the world), boxes of the stage
-        # pieces and the crew's foot points (world units); the stalls of the rows — owner, place (tiles) and boxes
+        # pieces, the stalls' foot lines and the crew's foot points (world units); the stalls of the rows — owner, place (tiles) and boxes
         "sites": {s["id"]: {"label": s["label"], "sign": pc(*s["at"])} for s in meta["sites"]},
         # tap areas (app.js VILLAGE_HOUSES): each building's screen silhouette, world units
         "houses": {h["id"]: [u(x, y) for x, y in h["poly"]] for h in meta["houses"]},
         # what can stand in front of a figure (walk.js covered): silhouettes, tall boxes, tree crowns — world units
         "cover": meta["cover"],
-        "build": {"boxes": meta["build"]["boxes"], "crew": meta["build"]["crew"]},
+        "build": {k: meta["build"][k] for k in ("boxes", "feet", "crew")},
         "stalls": meta["build"]["stalls"],
-        # the peddler (merchant.js): cart layer box and the magpie's foot point, world units
-        "merchant": {"cart": meta["merchant"]["cart"], "foot": meta["merchant"]["foot"]},
+        # the peddler (merchant.js): cart layer box, the magpie's foot point and the cart's foot line, world units
+        "merchant": {k: meta["merchant"][k] for k in ("cart", "foot", "stand")},
         # the train at the halt (village.js meta.rail, app.js VILLAGE_RAIL): the boxes of its two layers, where it runs, world units
         "rail": {k: v for k, v in meta["rail"].items() if k != "svg"},
         # walk graph (walk.js, README «Граф проходимости»): flat world-unit node pairs, flat index pairs, named anchors
@@ -281,7 +282,7 @@ def sync_app(man: dict, out: Path = DEFAULT_OUT) -> list[str]:
     put("VILLAGE_WALK", f"const VILLAGE_WALK={{n:{j(w['nodes'])},e:{j(w['edges'])},a:{j(w['anchors'])},z:{j(w['areas'])},c:{j(w['cond'])},k:{j(w['keys'])}}}")
     a, b = span("VILLAGE_BUILD")
     build = json.loads(src[a + len("const VILLAGE_BUILD="):b])
-    build["boxes"], build["crew"] = man["build"]["boxes"], man["build"]["crew"]
+    build.update(man["build"])
     put("VILLAGE_BUILD", "const VILLAGE_BUILD=" + j(build))
     a, b = span("VILLAGE_HOUSES")
     houses = re.findall(r"\['([^']+)','([^']+)',\[\[", src[a:b])

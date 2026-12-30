@@ -2,7 +2,9 @@
  * Phone (<=600 px): the screen fills the whole viewport (safe-area aware), big D-pad under the thumb,
  * autopilot in the header corner, far from the arrows (E23). The console is dense and the field gets the
  * rest: full width, the barn and road above it, the legend in the band under it when there is room (E24).
- * Wider: a 390 px card with the machine journal beside it (>900 px). */
+ * Wider: the card is as tall as the window and the field as wide as that height needs (--fw-h, --fw-field), so it grows with
+ * the window. Upright windows keep the phone's order, field over console; in a landscape one the field takes the left side
+ * and the console with the machine journal the right column. */
 
 .field-game{
   --paper:#f6f0df;
@@ -50,6 +52,7 @@
   --fw-gap:8px;           /* between neighbouring targets (UI_RULES §3.3) */
   --fw-sep:16px;          /* D-pad vs. other actions */
   --fw-edge:12px;         /* console side padding */
+  --fw-h:min(1200px,calc(var(--fw-vh) - var(--fw-safe-t) - var(--fw-safe-b) - 24px));   /* the card in a window */
   color:var(--ink);
   font-family:var(--font-ui);
   -webkit-font-smoothing:antialiased;
@@ -101,12 +104,11 @@
 /* ---- overlay shell ---- */
 body.field-open{overflow:hidden}
 /* margin:auto centres without cutting off the top when the content is taller than the window */
-.field-game .qwfr-layout{display:grid;grid-template-columns:minmax(0,390px) minmax(290px,340px);gap:20px;align-items:stretch;justify-content:center;width:100%;max-width:770px;margin:auto}
+.field-game .qwfr-layout{width:100%;max-width:clamp(390px,calc((var(--fw-h) - 320px) * .83),900px);margin:auto}   /* 320: header and console; .83: the field with the barn above it */
 
 /* ---- the game screen ---- */
 .field-game .qwfr-screen{
-  position:relative;display:flex;flex-direction:column;width:100%;max-width:390px;margin:0 auto;
-  min-height:min(780px,calc(var(--fw-vh) - var(--fw-safe-t) - var(--fw-safe-b) - 24px));
+  position:relative;display:flex;flex-direction:column;width:100%;margin:0 auto;min-height:var(--fw-h);
   overflow:hidden;background:var(--screen-bg);
   border:1px solid color-mix(in oklab,var(--ink) 14%,transparent);border-radius:24px;
   box-shadow:0 18px 44px var(--shadow),inset 0 1px 0 rgba(255,255,255,.28);
@@ -124,7 +126,7 @@ body.field-open{overflow:hidden}
 
 .field-game .qwfr-field{position:relative;flex:1 1 0;min-height:200px;overflow:hidden;background:var(--stage)}
 /* legend: a pill over the canvas band under the fence (layoutCanvas reserves it, or hides it with .is-tight) */
-.field-game .field-legend{position:absolute;left:50%;bottom:4px;z-index:1;transform:translateX(-50%);display:none;flex-wrap:nowrap;gap:12px;align-items:center;max-width:calc(100% - 16px);padding:1px 10px;border-radius:999px;overflow:hidden;background:color-mix(in oklab,var(--screen-bg) 84%,transparent);font-size:12px;color:var(--ink-soft);pointer-events:none}
+.field-game .field-legend{position:absolute;left:50%;bottom:4px;z-index:1;transform:translateX(-50%);display:flex;flex-wrap:nowrap;gap:12px;align-items:center;max-width:calc(100% - 16px);padding:1px 10px;border-radius:999px;overflow:hidden;background:color-mix(in oklab,var(--screen-bg) 84%,transparent);font-size:12px;color:var(--ink-soft);pointer-events:none}
 .field-game .qwfr-field.is-tight .field-legend{visibility:hidden}
 .field-game .qwfr-field canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;outline:none}
 .field-game .qwfr-field.is-bumped canvas{animation:fw-bump .22s ease}
@@ -229,8 +231,8 @@ body.field-open{overflow:hidden}
 .field-game .qwfr-result-actions .qwfr-btn{width:100%;min-height:48px}
 .field-game .qwfr-result-actions .qwfr-btn.is-danger{margin-top:8px} /* danger action: >=16 px from the primary */
 
-/* ---- machine journal (wide screens) ---- */
-.field-game .qwfr-journal{display:flex;flex-direction:column;gap:12px;width:100%;min-height:0;max-height:calc(var(--fw-vh) - var(--fw-safe-t) - var(--fw-safe-b) - 24px);overflow:auto;padding:16px;border:1px solid color-mix(in oklab,var(--ink) 12%,transparent);border-radius:24px;background:var(--paper-2);box-shadow:0 18px 44px var(--shadow)}
+/* ---- machine journal (landscape windows) ---- */
+.field-game .qwfr-journal{display:none;flex-direction:column;gap:12px;min-height:0;overflow:auto;padding:12px var(--fw-edge) 16px;border-top:1px solid var(--line);background:var(--paper-2)}
 .field-game .qwfr-journal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .field-game .qwfr-journal-head .qwfr-mono{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted);white-space:nowrap}
 .field-game .qwfr-machines{display:flex;flex-direction:column;gap:8px}
@@ -263,15 +265,27 @@ body.field-open{overflow:hidden}
 .field-game canvas{filter:var(--qw-scene-filter,none)}
 
 /* ---- responsive ---- */
-@media (max-width:900px){
-  .field-game .qwfr-layout{grid-template-columns:minmax(0,1fr);max-width:390px;gap:0}
-  .field-game .qwfr-journal{display:none}
-  .field-game .field-legend{display:flex}
+/* A landscape window: one card, the field on the left takes the whole height, the console and the journal share the right column */
+@media (min-width:601px) and (min-height:521px) and (orientation:landscape){
+  .field-game{--fw-side:clamp(300px,30vw,360px)}
+  .field-game .qwfr-layout{
+    position:relative;display:grid;grid-template-columns:minmax(0,1fr) var(--fw-side);grid-template-rows:auto auto minmax(0,1fr);
+    height:var(--fw-h);max-width:calc((var(--fw-h) - 58px) * .83 + var(--fw-side));overflow:hidden;background:var(--console-bg);   /* 58: the header */
+    border:1px solid color-mix(in oklab,var(--ink) 14%,transparent);border-radius:24px;box-shadow:0 18px 44px var(--shadow),inset 0 1px 0 rgba(255,255,255,.28);
+  }
+  .field-game .qwfr-screen{display:contents}
+  .field-game .qwfr-screen-top{grid-column:1/-1;grid-row:1}
+  .field-game .qwfr-field{grid-column:1;grid-row:2/-1}
+  .field-game .qwfr-console{grid-column:2;grid-row:2;gap:12px;padding-top:12px;border-top:0;border-left:1px solid var(--line)}
+  .field-game .qwfr-journal{grid-column:2;grid-row:3;border-left:1px solid var(--line)}
 }
-@media (max-height:640px){
-  .field-game .qwfr-journal{display:none}
-  .field-game .field-legend{display:flex}
+@media (min-width:601px) and (min-height:641px) and (orientation:landscape){
+  .field-game .qwfr-journal{display:flex}
+  .field-game .field-legend{display:none}
 }
+/* not tall enough for the whole journal: the cycle goes first, then the machine cards; the hint, the signs and the facts stay */
+@media (max-height:1110px){.field-game .qwfr-cycle{display:none}}
+@media (max-height:1045px){.field-game :is(.qwfr-journal-head,.qwfr-machines){display:none}}
 
 /* Phone: the screen is the whole viewport. No card frame; safe-area goes inside the screen. */
 @media (max-width:600px){
@@ -308,7 +322,6 @@ body.field-open{overflow:hidden}
 @media (orientation:landscape) and (max-height:520px){
   .field-game{--fw-pad:56px;--fw-edge:10px;padding:0;display:block;background:var(--screen-bg)}
   .field-game .qwfr-layout{display:block;max-width:none;margin:0}
-  .field-game .qwfr-journal{display:none}
   .field-game .qwfr-screen{
     display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,340px);grid-template-rows:auto minmax(0,1fr);
     max-width:none;min-height:var(--fw-vh);margin:0;border:0;border-radius:0;box-shadow:none;
@@ -328,9 +341,6 @@ body.field-open{overflow:hidden}
   .field-game .qwfr-screen-top{padding-top:2px;padding-bottom:2px}
   .field-game .qwfr-console{gap:4px}
   .field-game .qwfr-actions{margin-bottom:4px}
-}
-@media (min-width:601px) and (max-height:700px){
-  .field-game .qwfr-field{min-height:160px}
 }
 @media (max-width:340px){
   .field-game{--fw-pad:56px;--fw-sep:12px;--fw-edge:8px}
@@ -356,7 +366,6 @@ body.field-open{overflow:hidden}
   --thumb-bg:#24352a;--thumb-ink:#ffffff;
 }
 :root[data-qw-contrast="1"] .field-game .qwfr-screen,
-:root[data-qw-contrast="1"] .field-game .qwfr-journal,
 :root[data-qw-contrast="1"] .field-game .qwfr-btn,
 :root[data-qw-contrast="1"] .field-game .qwfr-icon,
 :root[data-qw-contrast="1"] .field-game .qwfr-dpad button,

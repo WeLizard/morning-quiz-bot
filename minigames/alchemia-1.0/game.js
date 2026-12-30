@@ -912,5 +912,7 @@ lastBoardSize={w:board.clientWidth,h:board.clientHeight};
 // Do not overwrite a malformed existing save without explicit gameplay input.
 if(!loadWarning)persist();
 if(loadWarning){$('saveWarning').textContent=loadWarning;$('saveWarning').classList.remove('hidden');}
+/* The hub's «Настройки внутри игр» opens the lab at its own settings. */
+if(location.hash==='#settings'){try{history.replaceState(history.state,'',location.pathname+location.search);}catch(err){}showSettings();}
 if(migrated>0)showToast('Старые открытия переехали',`${found.size} элементов из прошлой игры уже в атласе.`,null,'normal',4000);
 })();

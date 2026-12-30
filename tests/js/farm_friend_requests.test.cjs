@@ -90,22 +90,23 @@ test('app hooks the board cards, missing goods, settings, notifications and exis
  assert.match(app,/navPush\('dialog'/);
  assert.ok(!app.includes('\r\n'),'app.js stays LF');
 });
-test('notification preference lives in both Profile settings paths and persists through farm receipts',async()=>{
+test('the farm message switch in the common settings keeps every other farm setting',async()=>{
  const source=fs.readFileSync(path.join(__dirname,'../../web/mini_client/app.js'),'utf8');
- assert.match(source,/guestMain\.append\(box,[^;\n]*farmRequestNotificationsCard\('guest'\)\);/);
- assert.match(source,/content\.append\([^;\n]*farmRequestNotificationsCard\('telegram'\)\);/);
- const code=source.slice(source.indexOf('    function farmRequestNotificationsCard('),source.indexOf('    // «Профиль → Настройки»: only the account'));
+ const code=source.slice(source.indexOf('    const farmApi = '),source.indexOf('    // Telegram says itself whether the bot may write'));
  for(const identity of ['guest','telegram']){
   const calls=[],farm={id:'farm-a',name:'Ферма',settings:{visibility:'friends',allow_help:false,allow_gifts:true,allow_trade:false,allow_pranks:false,allow_requests:true,notify_requests:false}};
-  const run=async(url,method,options)=>{calls.push([url,method,options]);return{farm};};
-  const ctx={generation:3,state:{guest:{account_id:'a'},me:{account_id:'a'}},el:(...args)=>new Node(...args),
-   guestRequest:run,request:(url,options)=>run(url,options.method,options),crypto:{randomUUID:()=>'00000000-0000-4000-8000-000000000001'}};
-  vm.createContext(ctx);vm.runInContext(code+'\nthis.make=farmRequestNotificationsCard;',ctx);
-  const card=ctx.make(identity);await Promise.resolve();await Promise.resolve();
-  const input=walk(card).find(n=>n.tag==='input');assert.equal(input.checked,false);assert.equal(input.disabled,false);
-  input.checked=true;await input.onchange();const last=calls.at(-1);assert.equal(last[0],`/api/farm/v1/commands?identity=${identity}`);
-  const body=JSON.parse(last[2].body);assert.equal(body.kind,'settings');assert.equal(body.data.notify_requests,true);assert.equal(body.data.allow_help,false);assert.equal(body.actor,'farm-a');
-  assert.equal(last[2].headers['X-QW-Farm'],'1');assert.ok(!calls.some(([url])=>url.includes('/start')));
+  const settingSwitch=(title,hint,on,save,cls)=>({title,save,cls,hidden:false,failed:'',input:{checked:on,disabled:false},fail(text){this.failed=text;}});
+  const ctx={settingSwitch,JSON_HEADERS:{'Content-Type':'application/json'},crypto:{randomUUID:()=>'00000000-0000-4000-8000-000000000001'},
+   guestRequest:async(url,method,options)=>{calls.push([url,method,options]);return{farm};}};
+  vm.createContext(ctx);vm.runInContext(code+'\nthis.make=farmRequestMessages;this.mine=myFarm;',ctx);
+  const row=ctx.make(identity,ctx.mine(identity));assert.equal(row.hidden,true,'no row until the farm is known');await new Promise(setImmediate);
+  assert.equal(row.hidden,false);assert.equal(row.input.checked,false);
+  await row.save(true);const last=calls.at(-1);assert.equal(last[0],`/api/farm/v1/commands?identity=${identity}`);
+  const body=JSON.parse(last[2].body);assert.equal(body.kind,'settings');assert.equal(body.actor,'farm-a');
+  assert.deepEqual({...body.data},{name:'Ферма',...farm.settings,notify_requests:true});
+  assert.equal(last[2].headers['X-QW-Farm'],'1');assert.equal(last[2].headers['X-Mini-CSRF'],identity==='telegram'?'1':undefined);assert.ok(!calls.some(([url])=>url.includes('/start')));
+  const none=ctx.make(identity,Promise.resolve(null)),broken=ctx.make(identity,Promise.reject(new Error('Ферма не отвечает')));await new Promise(setImmediate);
+  assert.equal(none.hidden,true);assert.equal(broken.hidden,false);assert.equal(broken.input.disabled,true);assert.equal(broken.failed,'Ферма не отвечает');
  }
 });
 test('farm names render as literal text on requests, parcels and audience options without account ids',async()=>{

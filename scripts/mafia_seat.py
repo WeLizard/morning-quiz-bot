@@ -347,7 +347,7 @@ def cmd_start(args):
     if seat.data.get('cookie') and not args.force:
         try:
             seat.request('GET', '/api/guest/me')
-            seat.request('POST', '/api/guest/profile', {'display_name': args.name})
+            seat.request('POST', '/api/account/display-name?identity=guest', {'display_name': args.name})
             seat.data['name'] = args.name
             seat.save()
             return {'ok': True, 'seat': seat.seat_id, 'name': args.name, 'reused': True,
@@ -358,7 +358,7 @@ def cmd_start(args):
     seat.request('POST', '/api/guest/start', {})
     if not seat.data.get('cookie'):
         raise SeatError('Сервер не выдал гостевую сессию.')
-    seat.request('POST', '/api/guest/profile', {'display_name': args.name})
+    seat.request('POST', '/api/account/display-name?identity=guest', {'display_name': args.name})
     seat.data['name'] = args.name
     seat.save()
     return {'ok': True, 'seat': seat.seat_id, 'name': args.name, 'base': seat.base}

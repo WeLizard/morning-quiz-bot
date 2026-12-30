@@ -46,7 +46,10 @@
 .qw-avatar-empty{background:var(--qw-game-surface-2);color:var(--qw-game-muted)}.qw-avatar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .qw-switch{width:46px;height:28px;border-radius:14px;background:var(--qw-game-line);box-shadow:inset 0 0 0 1px var(--qw-game-muted);position:relative;flex:none;transition:background .15s}
 .qw-switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}
-.qw-switch[data-on="true"]{background:var(--qw-game-accent)}.qw-switch[data-on="true"]::after{left:21px}
+.qw-switch:is([data-on="true"],:checked){background:var(--qw-game-accent)}.qw-switch:is([data-on="true"],:checked)::after{left:21px}
+/* The same look for a real checkbox (role="switch"): the row around it is its label. */
+input.qw-switch{appearance:none;-webkit-appearance:none;box-sizing:border-box;min-height:0;margin:0;padding:0;border:0;cursor:pointer}
+input.qw-switch:focus-visible{outline:2px solid var(--qw-game-accent);outline-offset:3px}input.qw-switch:disabled{opacity:.5;cursor:default}
 
 /* ---------- buttons and button groups (UI_RULES §9) ---------- */
 .qw-btn{box-sizing:border-box;min-height:var(--qw-btn-h);display:inline-flex;align-items:center;justify-content:center;gap:var(--qw-s-2);

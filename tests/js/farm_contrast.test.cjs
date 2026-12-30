@@ -30,16 +30,16 @@ test('farm scene applies Account contrast dynamically and preserves the raw day/
  s.setLighting({darkness:0,warmth:0,phase:'day'});assert.equal(s.lighting.darkness,0);assert.equal(s.contrast,true);
  s.setLighting({darkness:1,warmth:0,phase:'night'});on=false;s.applyContrast();assert.equal(s.lighting.darkness,1);assert.equal(s.contrast,false);
 });
-class Node{constructor(tag){this.tag=tag;this.children=[];this.attrs={};}append(...n){this.children.push(...n);}setAttribute(k,v){this.attrs[k]=v;}addEventListener(k,fn){this[k]=fn;}}
-const walk=n=>[n,...n.children.filter(n=>n instanceof Node).flatMap(walk)];
-test('both Profile switches persist account contrast and roll back a failed save',async()=>{
- const source=read('web/mini_client/app.js'),code=source.slice(source.indexOf('    function contrastSetting('),source.indexOf('    // Theme and haptics:'));
+test('the common contrast switch works at once, is stored in the account and rolls back a failed save',async()=>{
+ const source=read('web/mini_client/app.js'),code=source.slice(source.indexOf('    async function saveContrast('),source.indexOf('    const MUSIC_VOLUME'));
+ assert.match(source,/settingSwitch\('Контрастный режим'[^\n]*on => saveContrast\(channel, on\)/);
  for(const channel of ['guest','telegram']){
-  const calls=[],prefs={contrast:false};let fail=false;
-  const send=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);if(fail)throw Error('offline');return{contrast_mode:JSON.parse(options.body).enabled};};
-  const context={el:tag=>new Node(tag),state:{guest:{},me:{}},window:{QW:{prefs:{get:()=>prefs,setContrast:v=>{prefs.contrast=v;},applyAccount:r=>{prefs.contrast=r.contrast_mode;}}}},guestRequest:(url,method,o)=>send(url,o),request:send};
-  vm.createContext(context);vm.runInContext(code,context);const box=context.contrastSetting(channel),input=walk(box).find(n=>n.tag==='input');input.checked=true;await input.change();assert.equal(prefs.contrast,true);assert.deepEqual(calls[0],[`/api/account/contrast-mode?identity=${channel}`,{enabled:true}]);
-  fail=true;input.checked=false;await input.change();assert.equal(prefs.contrast,true);assert.equal(input.checked,true);
+  const calls=[],prefs={contrast:false},profile={contrast_mode:false};let fail=false,menu=0;
+  const context={profileOf:()=>profile,window:{QW:{menu:{refresh(){menu++;}},prefs:{get:()=>prefs,setContrast:v=>{prefs.contrast=v;},applyAccount:r=>{prefs.contrast=r.contrast_mode;}}}},
+   accountApi:async(identity,url,method,body)=>{calls.push([identity,url,method,{...body}]);assert.equal(prefs.contrast,body.enabled,'the screen changes before the answer');if(fail)throw Error('offline');return{contrast_mode:body.enabled};}};
+  vm.createContext(context);vm.runInContext(code+'\nthis.save=saveContrast;',context);
+  await context.save(channel,true);assert.deepEqual(calls,[[channel,'/api/account/contrast-mode','POST',{enabled:true}]]);assert.equal(prefs.contrast,true);assert.equal(profile.contrast_mode,true);
+  fail=true;await assert.rejects(()=>context.save(channel,false),/offline/);assert.equal(prefs.contrast,true);assert.equal(profile.contrast_mode,true);assert.equal(menu,2);
  }
 });
 test('farm boot and refresh apply the Account value from /start and /me',()=>{

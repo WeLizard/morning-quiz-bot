@@ -95,6 +95,7 @@ def run(args):
             login_ui(pages[1], password)
             assert api(1, '/api/farm/v1/me?identity=guest')['farm']['id'] == farm_id
 
+            pages[0].locator('.login-setting').get_by_role('button', name='Изменить').click()
             change = pages[0].locator('form.account-form').filter(has=pages[0].locator('input[name=new_password]'))
             change.locator('input[name=current_password]').fill(password)
             change.locator('input[name=new_password]').fill(replacement)

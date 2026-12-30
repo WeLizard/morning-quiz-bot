@@ -244,7 +244,7 @@ def test_api_rating_hides_identifiers_and_works_for_guest_and_telegram(pg_url):
                     assert set(row) == {'rank', 'display_name', 'score', 'is_me'}
                 assert 'options' in data and set(data['options']) == {'rooms', 'chats', 'telegram'}
                 # Choosing a nickname lists the guest; hiding removes them again.
-                assert (await client.post('/api/guest/profile', headers=HEADERS, json={'display_name': 'Ник'})).status_code == 200
+                assert (await client.post('/api/account/display-name?identity=guest', headers=HEADERS, json={'display_name': 'Ник'})).status_code == 200
                 data = (await client.get('/api/account/rating')).json()
                 assert [(r['display_name'], r['is_me']) for r in data['items']] == [('Телеграмщик', False), ('Ник', True)]
                 hide = await client.post('/api/account/rating-visibility', headers=HEADERS, json={'hidden': True})
@@ -252,6 +252,8 @@ def test_api_rating_hides_identifiers_and_works_for_guest_and_telegram(pg_url):
                 data = (await client.get('/api/account/rating')).json()
                 assert [r['display_name'] for r in data['items']] == ['Телеграмщик']
                 assert data['me']['hidden'] and data['me']['rank'] == 2
+                me = (await client.get('/api/guest/me')).json()
+                assert me['rating_hidden'] is True and me['bot_can_write'] is None
                 bad = await client.post('/api/account/rating-visibility', headers=HEADERS, json={'hidden': 'yes'})
                 assert bad.status_code == 400
                 assert (await client.get('/api/account/rating?scope=bogus')).status_code == 422

@@ -143,6 +143,7 @@ def run(base, shots, sizes):
             leave = page.locator('.qw-danger-zone').get_by_role('button', name='Выйти', exact=True)
             leave.wait_for(timeout=10000)
             leave.click()
+            page.get_by_role('button', name='Да, выйти', exact=True).click()
             page.get_by_role('button', name='Войти через Telegram').wait_for(timeout=10000)
             ok(context.request.get(base + '/api/guest/me').status == 401, f'{label}: logout ends the browser session')
             if shots:

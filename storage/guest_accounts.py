@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from domain.account_game_preferences import game_order
 from domain.address import effective_address_form, parse_address_form
-from storage.mini_app import MiniAppError
+from storage.mini_app import MiniAppError, bot_can_write
 from storage.models import Account, AccountIdentity, GuestSession
 
 
@@ -40,10 +40,12 @@ class GuestAccounts:
     def now(self):
         return datetime.fromtimestamp(self.clock(), timezone.utc)
 
-    def projection(self, account, row, login=None, telegram_user_id=None):
+    def projection(self, account, row, login=None, telegram_user_id=None, can_write=None):
         return {'account_id': str(account.id), 'display_name': account.display_name,
                 'authentication': 'guest', 'login': login, 'expires_at': row.expires_at.isoformat(),
                 'telegram_user_id': telegram_user_id,
+                'bot_can_write': can_write,
+                'rating_hidden': bool(account.rating_hidden),
                 'address_form': effective_address_form(account.address_form),
                 'address_form_chosen': account.address_form is not None,
                 'contrast_mode': bool(account.contrast_mode),
@@ -56,7 +58,8 @@ class GuestAccounts:
         telegram_user_id = await session.scalar(select(AccountIdentity.provider_subject).where(
             AccountIdentity.account_id == account.id, AccountIdentity.provider == 'telegram',
             AccountIdentity.revoked_at.is_(None), AccountIdentity.verified_at.is_not(None)))
-        return self.projection(account, row, await self._login(session, account), telegram_user_id)
+        return self.projection(account, row, await self._login(session, account), telegram_user_id,
+                               await bot_can_write(session, telegram_user_id))
 
     @staticmethod
     async def _login(session, account):
@@ -132,16 +135,12 @@ class GuestAccounts:
             account, row = await self._authorized(session, credential)
             return await self.projection_in(session, account, row)
 
-    async def update_display_name(self, credential, name, *, only_placeholder=False):
-        name = normalize_display_name(name)
-        if only_placeholder:
-            # Telegram names can exceed the profile limit. Import display text
-            # only; no Telegram identity or account ownership is created here.
-            name = name[:40].rstrip()
-        elif not 1 <= len(name) <= 40:
-            raise MiniAppError(400, 'Имя: от 1 до 40 символов')
+    async def import_telegram_name(self, credential, name):
+        # Telegram names can exceed the profile limit. Import display text
+        # only; no Telegram identity or account ownership is created here.
+        name = normalize_display_name(name)[:40].rstrip()
         async with self.authorized(credential, lock=True) as (session, account, row):
-            if name and (not only_placeholder or account.display_name == 'Гость'):
+            if name and account.display_name == 'Гость':
                 account.display_name = name
             return await self.projection_in(session, account, row)
 

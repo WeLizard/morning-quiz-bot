@@ -112,6 +112,11 @@
         setHubTitle(game ? null : title ?? (page ? PAGE_TITLES[page] || null : null));
         const profile = state.authenticated ? state.me : state.guest;
         if (profile) QW.prefs?.applyAccount(profile);
+        showMenuAccount();
+    }
+    // The player's row of the ⚙ menu.
+    function showMenuAccount() {
+        const profile = state.authenticated ? state.me : state.guest;
         QW.menu.setAccount(profile ? {name: profile.display_name || 'Гость',
             subtitle: state.authenticated ? 'Telegram · профиль и настройки' : profile.login ? `${profile.login} · профиль` : 'Гостевой профиль'} : null);
     }
@@ -405,11 +410,8 @@
     }
     // channel: 'guest' (cookie профиля) | 'telegram' (сессия Mini App); профиль обновляется ответом сервера.
     async function saveAddressForm(channel, code) {
-        const path = `/api/account/address-form?identity=${channel}`, headers = {'Content-Type': 'application/json'}, body = JSON.stringify({address_form: code});
-        const result = channel === 'guest'
-            ? await guestRequest(path, 'POST', {headers, body})
-            : await request(path, {method: 'POST', headers: {...headers, 'X-Guest-CSRF': '1'}, body});
-        const profile = channel === 'guest' ? state.guest : state.me;
+        const result = await accountApi(channel, '/api/account/address-form', 'POST', {address_form: code});
+        const profile = profileOf(channel);
         if (profile) Object.assign(profile, {address_form: result.address_form, address_form_chosen: true});
         return result;
     }
@@ -425,29 +427,24 @@
         card.append(addressChooser(null, async code => { await saveAddressForm(channel, code); card.hidden = true; }));
         return card;
     }
-    // Chosen once: collapsed to an example plus «Исправить»; not chosen yet: the choice is open at once (UI_RULES §9).
-    function addressSection(channel, profile) {
-        const card = el('section', undefined, 'card address-card');
+    // Chosen once: collapsed to an example plus «Изменить»; not chosen yet: the choice is open at once (UI_RULES §9).
+    function addressSetting(channel) {
+        const host = el('div', undefined, 'address-setting');
         const render = editing => {
-            card.replaceChildren(el('h2', 'Как к тебе обращаться'));
-            const chosen = addressChosen(profile);
+            const profile = profileOf(channel), chosen = addressChosen(profile);
             if (chosen && !editing) {
-                note(card, 'Так игры будут к тебе обращаться');
-                card.append(el('p', ADDRESS_EXAMPLES[profile.address_form], 'address-example'));
-                const row = el('div', undefined, 'address-actions');
-                const scissors = el('span', '✂️', 'address-snip'); scissors.setAttribute('aria-hidden', 'true');
-                row.append(button('Исправить', () => { render(true); card.querySelector('.address-choice button')?.focus?.(); }, 'secondary'), scissors);
-                card.append(row);
+                const change = button('Изменить', () => { render(true); host.querySelector('.address-choice button')?.focus?.(); }, 'secondary');
+                change.setAttribute('aria-label', 'Изменить: Как к тебе обращаться');
+                host.replaceChildren(settingBox('Как к тебе обращаться', `Игры говорят: «${ADDRESS_EXAMPLES[profile.address_form]}».`, change));
                 return;
             }
-            note(card, 'Игры будут говорить о тебе в нужной форме: «собрал» или «собрала». Выбор общий для приложения, Telegram и фермы.');
-            card.append(addressChooser(chosen ? profile.address_form : null, async code => {
-                if (chosen && code === profile.address_form) { render(false); return; }
-                await saveAddressForm(channel, code); render(false);
-            }, {allowSame: true}));
+            host.replaceChildren(settingBox('Как к тебе обращаться', 'Чтобы игры говорили «собрал» или «собрала».', addressChooser(chosen ? profile.address_form : null, async code => {
+                if (!chosen || code !== profile.address_form) await saveAddressForm(channel, code);
+                render(false);
+            }, {allowSame: true}), {stacked: true}));
         };
         render(false);
-        return card;
+        return host;
     }
     // Логин и пароль без почты: сессия та же, что у гостя (cookie выдаёт сервер).
     function accountForm(kind, onDone) {
@@ -728,98 +725,6 @@
         const date = new Date(value);
         return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ru-RU');
     }
-    // «Вход и устройства»: логин/пароль, смена пароля, список входов с отзывом.
-    function devicesSection(identity, {credentials = true} = {}) {
-        const version = generation, card = el('section', undefined, 'card devices-card'), body = el('div');
-        card.append(el('span', 'Безопасность', 'eyebrow'), el('h2', 'Вход и устройства'), body);
-        const live = () => version === generation;
-        const VIA = {guest: 'Гость', password: 'Логин', telegram: 'Telegram'};
-        const field = (form, label, type, name, auto, required) => {
-            const wrap = el('label', label, 'field'), input = el('input');
-            Object.assign(input, {type, name, autocomplete: auto, maxLength: 128, required});
-            if (type === 'text') { input.autocapitalize = 'none'; input.spellcheck = false; }
-            wrap.append(input); form.append(wrap); return input;
-        };
-        const act = async (control, path, payload) => {
-            control.disabled = true; feedback.textContent = '';
-            try { await accountApi(identity, path, 'POST', payload); if (live()) await refresh(); }
-            catch (error) { if (live()) { feedback.textContent = error.message; control.disabled = false; } }
-        };
-        const credentialsForm = () => {
-            const form = el('form', undefined, 'account-form');
-            form.append(el('h3', 'Логин и пароль для входа в браузере'));
-            const login = field(form, 'Логин (латиница, цифры, _ . -)', 'text', 'username', 'username', true);
-            const password = field(form, 'Пароль (не короче 8 символов)', 'password', 'password', 'new-password', true);
-            const message = el('p', '', 'error'); message.hidden = true;
-            const submit = el('button', 'Сохранить логин и пароль', 'primary'); submit.type = 'submit'; form.append(message, submit);
-            form.addEventListener('submit', async event => {
-                event.preventDefault(); submit.disabled = true; message.hidden = true;
-                try {
-                    await accountApi(identity, '/api/account/credentials', 'POST', {login: login.value, password: password.value});
-                    if (!live()) return;
-                    password.value = '';
-                    if (identity === 'guest' && state.guest) { state.guest.login = login.value; guestSettings(); feedback.textContent = 'Логин и пароль сохранены.'; return; }
-                    await refresh(); feedback.textContent = 'Логин и пароль сохранены.';
-                } catch (error) { if (!live()) return; message.textContent = error.message; message.hidden = false; submit.disabled = false; }
-            });
-            return form;
-        };
-        const passwordForm = () => {
-            const form = el('form', undefined, 'account-form');
-            form.append(el('h3', 'Сменить пароль'));
-            const current = field(form, 'Текущий пароль', 'password', 'current_password', 'current-password', false);
-            const next = field(form, 'Новый пароль (не короче 8 символов)', 'password', 'new_password', 'new-password', true);
-            note(form, gm('Если ты вошёл через Telegram в последние 15 минут, текущий пароль можно не вводить.',
-                'Если ты вошла через Telegram в последние 15 минут, текущий пароль можно не вводить.',
-                'Если вход через Telegram был в последние 15 минут, текущий пароль можно не вводить.'));
-            const message = el('p', '', 'error'); message.hidden = true;
-            const submit = el('button', 'Сменить пароль', 'primary'); submit.type = 'submit'; form.append(message, submit);
-            form.addEventListener('submit', async event => {
-                event.preventDefault(); submit.disabled = true; message.hidden = true;
-                try {
-                    await accountApi(identity, '/api/account/password', 'POST',
-                        {new_password: next.value, ...(current.value ? {current_password: current.value} : {})});
-                    if (!live()) return;
-                    current.value = ''; next.value = '';
-                    await refresh(); feedback.textContent = 'Пароль изменён.';
-                } catch (error) { if (!live()) return; message.textContent = error.message; message.hidden = false; submit.disabled = false; }
-            });
-            return form;
-        };
-        const render = data => {
-            body.replaceChildren();
-            if (data.has_password && data.login) note(body, `Логин для входа в браузере: «${data.login}».`);
-            if (data.telegram_sessions > 0) note(body, `Активных входов через Telegram: ${data.telegram_sessions}.`);
-            // An unsaved guest already sees the «Сохранить профиль» card; one login form is enough.
-            if (data.has_password) body.append(passwordForm());
-            else if (credentials) body.append(credentialsForm());
-            if (data.has_password) note(body, FORGOT_PASSWORD(), 'muted');
-            body.append(el('h3', 'Устройства', 'devices-title'));
-            const list = el('ul', undefined, 'device-list');
-            for (const item of data.sessions || []) {
-                const row = el('li', undefined, 'device-row'), copy = el('div', undefined, 'device-copy');
-                const when = deviceTime(item.created_at);
-                copy.append(el('strong', item.user_agent || 'Неизвестное устройство'),
-                    el('small', [VIA[item.created_via] || 'Вход', when && `вход ${when}`, item.current && 'это устройство'].filter(Boolean).join(' · ')));
-                row.append(copy);
-                if (!item.current) row.append(button('Выйти', event => act(event.currentTarget, '/api/account/sessions/revoke', {id: item.id}), 'quiet'));
-                list.append(row);
-            }
-            body.append(list);
-            if ((data.sessions || []).some(item => !item.current)) {
-                body.append(button('Выйти на других устройствах', event => act(event.currentTarget, '/api/account/sessions/revoke-others'), 'quiet'));
-            }
-        };
-        const refresh = async () => {
-            try { const data = await accountApi(identity, '/api/account/sessions'); if (live()) render(data); }
-            catch (error) {
-                if (!live()) return;
-                body.replaceChildren(); note(body, error.message, 'error'); body.append(button('Повторить', refresh, 'quiet'));
-            }
-        };
-        refresh();
-        return card;
-    }
     async function guestHome() {
         stopRoomClassic();
         window.QW?.prefs?.applyAccount(state.guest); // the Account's «Контрастный режим» wins over this device's cache
@@ -1007,161 +912,472 @@
             if (state.guest.display_name === 'Гость') { state.guest = profile; title.textContent = profile.display_name; }
         });
     }
-    // «Профиль → Настройки» of a guest: name, form of address, login and Telegram link, devices, exit.
-    async function guestSettings({focusLink = false} = {}) {
-        stopRoomClassic();
-        const version = ++generation, accountId = state.guest?.account_id;
+    // ---- «Настройки» (UI_RULES §11) ---- one screen for both sign-in methods. Every setting is one row: what it is on the left, its
+    // switch, choice or button on the right. A switch or a choice is saved at once; a refusal puts it back and says why under the row.
+    const profileOf = channel => channel === 'guest' ? state.guest : state.me;
+    const activeProfile = () => state.authenticated ? state.me : state.guest;
+    // The ⚙ menu of a game changes the same values: without this the hub would put its older copy back on the way out.
+    window.addEventListener?.('qw:game-preferences', () => { const me = activeProfile(); if (me && QW.prefs?.hasAccount?.()) me.game_preferences = {...QW.prefs.get().gamePreferences}; });
+    window.addEventListener?.('qw:contrast', event => { const me = activeProfile(); if (me && typeof event.detail?.on === 'boolean') me.contrast_mode = event.detail.on; });
+    function settingCopy(title) {
+        const copy = el('span', undefined, 'setting-copy'), hint = el('small');
+        copy.append(el('strong', title), hint);
+        return {copy, describe: text => { hint.textContent = text || ''; hint.hidden = !text; }};
+    }
+    function settingBox(title, hint, control, {tag = 'div', stacked = false, cls = ''} = {}) {
+        const box = el('div', undefined, `setting ${cls}`.trim()), row = el(tag, undefined, stacked ? 'setting-row stacked' : 'setting-row');
+        const {copy, describe} = settingCopy(title), message = el('p', '', 'error');
+        message.hidden = true; message.setAttribute('role', 'alert');
+        row.append(copy); if (control) row.append(control);
+        box.append(row, message); box.describe = describe; describe(hint);
+        // What happened is said here, under the row: the common line of the hub is at the very bottom of a long screen.
+        const tell = (text, cls) => { message.className = cls; message.textContent = text || ''; message.hidden = !text; };
+        box.fail = text => tell(text, 'error'); box.done = text => tell(text, 'setting-done');
+        return box;
+    }
+    function settingSwitch(title, hint, on, save, cls) {
+        const input = el('input', undefined, 'qw-switch'), box = settingBox(title, hint, input, {tag: 'label', cls});
+        input.type = 'checkbox'; input.checked = on; input.setAttribute('role', 'switch'); input.setAttribute('aria-label', title);
+        let saving = false;
+        input.addEventListener('change', async () => {
+            if (saving) { input.checked = !input.checked; return; }
+            const wanted = input.checked; saving = true; box.fail('');
+            try { await save(wanted); } catch (error) { input.checked = !wanted; box.fail(error.message); } finally { saving = false; }
+        });
+        box.input = input; return box;
+    }
+    // ``about``: what the chosen option means, shown in place of the hint.
+    function settingChoice(title, options, value, save, {hint = '', about = null, cls = ''} = {}) {
+        let kept = value, saving = false;
+        const show = picked => { for (const node of choice.children) node.setAttribute('aria-checked', String(node.dataset.value === picked)); if (about) box.describe(about(picked)); };
+        const choice = segmented(options, value, async picked => {
+            if (saving || picked === kept) { show(kept); return; }
+            saving = true; box.fail(''); show(picked);
+            try { await save(picked); kept = picked; } catch (error) { show(kept); box.fail(error.message); } finally { saving = false; }
+        }, title);
+        const box = settingBox(title, hint, choice, {stacked: true, cls}); show(value);
+        return box;
+    }
+    // A rare setting stays folded: the row says what it is now, the button opens the form under it.
+    function settingFold(title, hint, label, build, cls) {
+        const panel = el('div', undefined, 'setting-panel'); panel.hidden = true;
+        const toggle = button(label, () => box.open(panel.hidden), 'secondary');
+        toggle.setAttribute('aria-expanded', 'false'); toggle.setAttribute('aria-label', `${label}: ${title}`);
+        const box = settingBox(title, hint, toggle, {cls});
+        box.open = on => {
+            if (on && !panel.childElementCount) panel.append(build(box));
+            panel.hidden = !on; toggle.setAttribute('aria-expanded', String(on));
+            if (on) panel.querySelector('input')?.focus?.({preventScroll: true});
+        };
+        box.append(panel); return box;
+    }
+    function settingLink(title, hint, go) {
+        const box = el('div', undefined, 'setting'), row = el('button', undefined, 'setting-row setting-link'), {copy, describe} = settingCopy(title), arrow = el('span', '›', 'setting-arrow');
+        row.type = 'button'; arrow.setAttribute('aria-hidden', 'true'); describe(hint);
+        row.append(copy, arrow); row.addEventListener('click', go); box.append(row);
+        return box;
+    }
+    function settingsCard(title, cls, ...boxes) {
+        const card = el('section', undefined, `card settings-card ${cls}`); card.append(el('h2', title), ...boxes.filter(Boolean));
+        return card;
+    }
+
+    // -- Профиль --
+    function nameSetting(channel, nameImport) {
+        const account = profileOf(channel)?.account_id, form = el('form', undefined, 'setting-form'), input = el('input'), save = el('button', 'Сохранить имя', 'qw-btn primary');
+        const mine = () => profileOf(channel)?.account_id === account, name = () => profileOf(channel)?.display_name || '';
+        Object.assign(input, {type: 'text', name: 'display_name', autocomplete: 'nickname', maxLength: 40, required: true, value: name()});
+        input.setAttribute('aria-label', 'Имя'); save.type = 'submit'; save.hidden = true; form.append(input, save);
+        const box = settingBox('Имя', 'Его видят другие игроки: в рейтинге, «Ночном городе» и комнатах.' + (channel === 'telegram' ? ' В чатах Telegram остаётся имя оттуда.' : ''), form, {stacked: true, cls: 'name-setting'});
+        input.addEventListener('input', () => { save.hidden = input.value.trim() === name(); box.fail(''); });
+        form.addEventListener('submit', async event => {
+            event.preventDefault(); if (save.disabled) return; save.disabled = true; box.fail('');
+            try {
+                const result = await accountApi(channel, '/api/account/display-name', 'POST', {display_name: input.value});
+                if (!mine()) return;
+                if (channel === 'guest') guestNamesEdited.add(account);
+                profileOf(channel).display_name = input.value = result.display_name; save.hidden = true;
+                showMenuAccount(); box.done('Имя сохранено.');
+            } catch (error) { box.fail(error.message); }
+            finally { save.disabled = false; }
+        });
+        nameImport?.then(profile => {
+            if (!mine() || guestNamesEdited.has(account)) return;
+            if (!profile) { box.describe('Имя из Telegram не удалось получить. Впиши его сюда.'); return; }
+            if (name() !== 'Гость') return;
+            state.guest = profile; if (input.value === 'Гость') input.value = profile.display_name;
+        });
+        box.input = input; return box;
+    }
+    const profileSettings = (channel, nameImport) => settingsCard('Профиль', 'settings-profile', nameSetting(channel, nameImport), addressSetting(channel),
+        settingSwitch('Показывать меня в рейтинге', 'Своё место ты видишь в любом случае.', !profileOf(channel)?.rating_hidden, async on => {
+            const result = await accountApi(channel, '/api/account/rating-visibility', 'POST', {hidden: !on});
+            const profile = profileOf(channel); if (profile) profile.rating_hidden = result.hidden;
+        }, 'rating-setting'));
+
+    // -- Уведомления --
+    // Changes go one after another: an answer to an earlier one must not come over a later one.
+    let preferencesTurn = Promise.resolve();
+    function savePreferences(channel, patch) {
+        const account = profileOf(channel)?.account_id;
+        const turn = preferencesTurn.then(async () => {
+            if (!account || profileOf(channel)?.account_id !== account) throw new Error('Профиль сменился. Открой настройки заново.');
+            const result = await accountApi(channel, '/api/account/game-preferences', 'POST', {account_id: account, game_preferences: patch});
+            if (profileOf(channel)?.account_id !== account) return;
+            profileOf(channel).game_preferences = result.game_preferences;
+            if ((state.authenticated ? 'telegram' : 'guest') === channel) QW.prefs?.applyAccount(result);
+        });
+        preferencesTurn = turn.catch(() => {});
+        return turn;
+    }
+    // game_preferences.night_case_notifications (application/night_case_nudges.py): absent — all, 'main', false — nothing.
+    const NIGHT_LEVELS = [['all', 'Все', 'О каждом повороте дела. Кроме главного: герой зовёт тебя поговорить, на столе новая находка, действия скоро пропадут.'],
+        ['main', 'Только главное', 'Новые действия, слушание, шёпот, письмо, обращение к тебе и конец дела.'], ['off', 'Нет', 'Бот не пишет о деле. Всё, что случилось, увидишь в игре.']];
+    const nightMessages = channel => settingChoice('«Ночной город»', NIGHT_LEVELS,
+        ({main: 'main', false: 'off'})[String(profileOf(channel)?.game_preferences?.night_case_notifications)] || 'all',
+        level => savePreferences(channel, {night_case_notifications: {all: null, main: 'main', off: false}[level]}),
+        {about: level => NIGHT_LEVELS.find(row => row[0] === level)[2], cls: 'night-case-notifications'});
+    // The player's farm, or null when there is none yet: one request for its messages and for the way into its own settings.
+    const farmApi = (channel, path, method = 'GET', body) => guestRequest(`/api/farm/v1/${path}?identity=${channel}`, method,
+        {headers: {...JSON_HEADERS, 'X-QW-Farm': '1', ...(channel === 'telegram' ? {'X-Mini-CSRF': '1'} : {})}, ...(body ? {body: JSON.stringify(body)} : {})});
+    const myFarm = channel => farmApi(channel, 'me').then(result => result.farm, error => { if (error.status === 404) return null; throw error; });
+    function farmRequestMessages(channel, farm) {
+        const about = 'Сводка раз в день, о посылках — не чаще раза в час.';
+        const box = settingSwitch('Ферма: просьбы соседей', about, true, async on => {
+            const now = await myFarm(channel), id = globalThis.crypto?.randomUUID?.();
+            if (!now) throw new Error('Фермы пока нет.');
+            if (!id) throw new Error('Обнови браузер, чтобы сохранить настройку.');
+            const data = {name: now.name, visibility: now.settings.visibility, notify_requests: on};
+            for (const key of ['allow_help', 'allow_gifts', 'allow_pranks', 'allow_trade', 'allow_requests']) data[key] = now.settings[key] !== false;
+            await farmApi(channel, 'commands', 'POST', {actor: now.id, target: null, command_id: id, kind: 'settings', data});
+        }, 'farm-request-notifications');
+        box.hidden = true;
+        farm.then(value => { if (value) { box.input.checked = value.settings.notify_requests !== false; box.hidden = false; } },
+            error => { box.hidden = false; box.input.disabled = true; box.fail(error.message); });
+        return box;
+    }
+    // Telegram says itself whether the bot may write to this player; elsewhere the answer to the bot's last message counts (the server's bot_can_write).
+    function botMayWrite(channel) {
+        const profile = profileOf(channel), user = tg?.initData ? tg.initDataUnsafe?.user : null;
+        if (user && (channel === 'telegram' || String(user.id) === String(profile?.telegram_user_id))) return user.allows_write_to_pm === true || profile?.bot_can_write === true;
+        return profile?.bot_can_write !== false;
+    }
+    function botCannotWrite(channel) {
+        if (botMayWrite(channel)) return null;
+        const box = el('div', undefined, 'notice warn bot-access'), text = el('p', 'Бот пока не может тебе писать: сообщения из этого списка не придут.');
+        const ask = tg?.initData && typeof tg.requestWriteAccess === 'function' && QW.versionAtLeast?.('6.9');
+        const allow = ask ? button('Разрешить боту писать', () => {
+            try { tg.requestWriteAccess(granted => { if (granted) { const profile = profileOf(channel); if (profile) profile.bot_can_write = true; box.hidden = true; } else text.textContent = 'Без разрешения бот молчит. Передумаешь — нажми ещё раз.'; }); }
+            catch (error) { text.textContent = 'Telegram не открыл запрос. Открой чат с ботом и нажми «Начать».'; }
+        }, 'primary') : state.botUsername ? button('Открыть бота и нажать «Начать»', () => openBotHome(), 'primary') : null;
+        box.append(text); if (allow) box.append(allow);
+        return box;
+    }
+    function notificationSettings(channel, farm, toLink) {
+        if (channel === 'guest' && !state.guest?.telegram_user_id) {
+            const card = settingsCard('Уведомления', 'settings-notifications');
+            note(card, 'Игры пишут в Telegram: твой ход, находки, просьбы соседей. Свяжи с ним профиль, и здесь можно будет выбрать, о чём писать.');
+            card.append(button('К связи с Telegram', toLink, 'secondary'));
+            return card;
+        }
+        const card = settingsCard('Уведомления', 'settings-notifications', botCannotWrite(channel), nightMessages(channel), farmRequestMessages(channel, farm));
+        note(card, 'Приходят в Telegram от бота. О деле он пишет без тайн и не ночью.');
+        return card;
+    }
+
+    // -- Вид и звук --
+    // «Контрастный режим» is an Account setting for the hub and every game: applied at once on this device, then stored on the server (UI_RULES §16).
+    async function saveContrast(channel, on) {
+        window.QW?.prefs?.setContrast(on);
+        try {
+            const result = await accountApi(channel, '/api/account/contrast-mode', 'POST', {enabled: on}), profile = profileOf(channel);
+            if (profile) profile.contrast_mode = result.contrast_mode;
+            window.QW?.prefs?.applyAccount(result);
+        } catch (error) { window.QW?.prefs?.setContrast(!on); throw error; }
+        finally { window.QW?.menu?.refresh?.(); }
+    }
+    const MUSIC_VOLUME = 15;   // night-city-kit.js: the volume of a player who has not chosen one
+    function lookSettings(channel) {
+        const chosen = profileOf(channel)?.game_preferences || {}, prefs = window.QuizTelegram.prefs;
+        const calmSystem = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+        const range = el('input'), percent = value => value > 0 ? `${value} %` : 'Без звука';
+        Object.assign(range, {type: 'range', name: 'music_volume', min: '0', max: '100', step: '1', value: String(chosen.music_volume ?? MUSIC_VOLUME)});
+        range.setAttribute('aria-label', 'Громкость музыки');
+        const volume = settingBox('Громкость музыки', percent(Number(range.value)), range, {stacked: true, cls: 'volume-setting'});
+        let kept = range.value; volume.hidden = chosen.music === false;
+        range.addEventListener('input', () => volume.describe(percent(Number(range.value))));
+        range.addEventListener('change', async () => {
+            const wanted = range.value; volume.fail('');
+            try { await savePreferences(channel, {music_volume: Number(wanted)}); kept = wanted; }
+            catch (error) { range.value = kept; volume.describe(percent(Number(kept))); volume.fail(error.message); }
+        });
+        return settingsCard('Вид и звук', 'settings-look',
+            settingChoice('Тема', [['system', 'Как в системе'], ['dark', 'Тёмная'], ['light', 'Светлая']], prefs.theme, value => window.QuizTelegram.setTheme(value), {cls: 'theme-setting'}),
+            settingSwitch('Контрастный режим', 'Чётче текст, рамки и кнопки, в играх тоже.', Boolean(window.QW?.prefs?.get().contrast), on => saveContrast(channel, on), 'contrast-setting'),
+            settingSwitch('Анимации', calmSystem ? 'Сейчас их выключило само устройство: в нём включено «уменьшение движения».' : 'Движение в играх. Без него спокойнее и легче для старого телефона.',
+                chosen.animations !== false, on => savePreferences(channel, {animations: on}), 'animations-setting'),
+            settingSwitch('Звуки', 'Короткие звуки превращений в «Алхимии».', chosen.sound_effects !== false, on => savePreferences(channel, {sound_effects: on}), 'sounds-setting'),
+            settingSwitch('Музыка', 'Играет в «Ночном городе».', chosen.music !== false, async on => { await savePreferences(channel, {music: on}); volume.hidden = !on; }, 'music-setting'), volume,
+            // Only Telegram on a phone vibrates (qw-shell.js haptic).
+            tg?.initData && !window.QW?.isDesktop?.() ? settingSwitch('Вибрация', 'Отклик на нажатия. Только на этом устройстве.', prefs.haptics, () => { window.QuizTelegram.toggleHaptics(); }, 'haptics-setting') : null);
+    }
+
+    // -- Вход и устройства --
+    // Links the open guest profile with Telegram: inside Telegram by its signed data, in a browser by Telegram's own window.
+    function telegramLink() {
+        const host = el('div', undefined, 'telegram-link'), version = generation, account = state.guest?.account_id;
+        if (!tg?.initData) {
+            if (!state.botUsername && !state.telegramOidc) { note(host, 'Связать профиль можно внутри Telegram: открой там приложение и войди в этот профиль.'); return host; }
+            if (state.telegramOidc) loadTelegramLogin();
+            const login = el('div', undefined, 'telegram-login'); telegramLogin(login, 'Связать с Telegram'); host.append(login);
+            return host;
+        }
+        const panel = el('div'), message = el('p', '', 'muted'), current = () => version === generation && state.guest?.account_id === account;
+        message.setAttribute('role', 'status');
+        const link = button('Связать с Telegram', async () => {
+            link.disabled = true; panel.replaceChildren(); message.textContent = '';
+            const initData = tg.initData;
+            try {
+                const preview = await guestRequest('/api/account/telegram-link/preview', 'POST', {headers: JSON_HEADERS, body: JSON.stringify({init_data: initData})});
+                if (!current()) return;
+                if (preview.merge_required) {
+                    mergeScreen({preview: preview.preview, auto: preview.auto === true,
+                        ids: {account_id: preview.account_id, telegram_account_id: preview.telegram_account_id},
+                        confirm: body => guestRequest('/api/account/telegram-link/merge', 'POST', {headers: JSON_HEADERS, body: JSON.stringify({init_data: initData, ...body})}),
+                        onCancel: () => guestSettings()});
+                    return;
+                }
+                if (preview.already_linked) { state.guest.telegram_user_id = preview.telegram_user_id; guestSettings(); return; }
+                note(panel, `Связать профиль «${preview.display_name}» с Telegram «${preview.telegram_display_name}» (ID ${preview.telegram_user_id})? Ферма и прогресс останутся в этом профиле.`);
+                const agree = el('input'), consent = el('label', undefined, 'field'); agree.type = 'checkbox';
+                consent.append(agree, el('span', 'Я подтверждаю связь текущего профиля с этим Telegram.'));
+                const confirm = button('Подтвердить связь', async () => {
+                    if (!agree.checked || !current()) return;
+                    confirm.disabled = true;
+                    try {
+                        const result = await guestRequest('/api/account/telegram-link/confirm', 'POST', {headers: JSON_HEADERS,
+                            body: JSON.stringify({init_data: initData, confirm: true, account_id: preview.account_id, telegram_user_id: preview.telegram_user_id})});
+                        if (!current()) return;
+                        state.guest = result.profile; await guestSettings({said: 'Telegram связан. Ты продолжаешь играть в том же профиле.'});
+                    } catch (error) {
+                        if (!current()) return;
+                        panel.replaceChildren(); message.textContent = error.message; link.disabled = false;
+                    }
+                }, 'primary');
+                confirm.disabled = true; agree.addEventListener('change', () => { confirm.disabled = !agree.checked; });
+                panel.append(consent, confirm, button('Отмена', () => { panel.replaceChildren(); link.disabled = false; }, 'quiet'));
+            } catch (error) {
+                if (!current()) return;
+                message.textContent = error.message; link.disabled = false;
+            }
+        }, 'secondary');
+        host.append(link, message, panel); return host;
+    }
+    // A guest who has kept nothing loses everything with the browser's data: this comes before every setting.
+    function keepProfile(link) {
+        const card = el('section', undefined, 'card keep-card');
+        card.append(el('h2', 'Профиль ещё не сохранён'));
+        note(card, 'Гостевой профиль живёт только в этом браузере. Очистишь его данные или выйдешь — прогресс пропадёт. Хватит любого из двух способов.');
+        const open = button('Сохранить профиль: задать логин и пароль', () => { open.hidden = true; card.insertBefore(accountForm('save', guestSettings), open); }, 'primary');
+        card.append(open, link);
+        return card;
+    }
+    function accessSettings(channel, {kept, link, said}) {
+        const version = generation, live = () => version === generation, body = el('div'), status = el('p'), card = settingsCard('Вход и устройства', 'devices-card', status, body);
+        const say = (text, cls = 'setting-done') => { status.className = cls; status.textContent = text || ''; status.hidden = !text; };
+        status.setAttribute('role', 'status'); say(said);
+        const VIA = {guest: 'Гость', password: 'Логин', telegram: 'Telegram'};
+        const field = (form, label, type, name, auto, required) => {
+            const wrap = el('label', label, 'field'), input = el('input');
+            Object.assign(input, {type, name, autocomplete: auto, maxLength: 128, required});
+            if (type === 'text') { input.autocapitalize = 'none'; input.spellcheck = false; }
+            wrap.append(input); form.append(wrap); return input;
+        };
+        const act = async (control, path, payload) => {
+            control.disabled = true; say('');
+            try { await accountApi(channel, path, 'POST', payload); if (live()) await refresh(); }
+            catch (error) { if (live()) { say(error.message, 'error'); control.disabled = false; } }
+        };
+        const accountForms = (form, label, send, done) => {
+            const message = el('p', '', 'error'), submit = el('button', label, 'primary'); message.hidden = true; message.setAttribute('role', 'alert');
+            submit.type = 'submit'; form.append(message, submit);
+            form.addEventListener('submit', async event => {
+                event.preventDefault(); submit.disabled = true; message.hidden = true;
+                try { await send(); if (live()) await done(); }
+                catch (error) { if (!live()) return; message.textContent = error.message; message.hidden = false; submit.disabled = false; }
+            });
+            return form;
+        };
+        const credentialsForm = () => {
+            const form = el('form', undefined, 'account-form');
+            const login = field(form, 'Логин (латиница, цифры, _ . -)', 'text', 'username', 'username', true);
+            const password = field(form, 'Пароль (не короче 8 символов)', 'password', 'password', 'new-password', true);
+            return accountForms(form, 'Сохранить логин и пароль', () => accountApi(channel, '/api/account/credentials', 'POST', {login: login.value, password: password.value}), async () => {
+                const done = 'Логин и пароль сохранены.';
+                if (channel === 'guest' && state.guest) { state.guest.login = login.value; await guestSettings({said: done}); } else { await refresh(); say(done); }
+            });
+        };
+        const passwordForm = () => {
+            const form = el('form', undefined, 'account-form');
+            const current = field(form, 'Текущий пароль', 'password', 'current_password', 'current-password', false);
+            const next = field(form, 'Новый пароль (не короче 8 символов)', 'password', 'new_password', 'new-password', true);
+            note(form, gm('Если ты вошёл через Telegram в последние 15 минут, текущий пароль можно не вводить.',
+                'Если ты вошла через Telegram в последние 15 минут, текущий пароль можно не вводить.',
+                'Если вход через Telegram был в последние 15 минут, текущий пароль можно не вводить.'));
+            note(form, FORGOT_PASSWORD());
+            return accountForms(form, 'Сменить пароль', () => accountApi(channel, '/api/account/password', 'POST',
+                {new_password: next.value, ...(current.value ? {current_password: current.value} : {})}), async () => { await refresh(); say('Пароль изменён.'); });
+        };
+        const telegramRow = data => {
+            const linked = channel === 'telegram' || data.telegram_linked === true || Boolean(state.guest?.telegram_user_id);
+            if (!linked) return kept ? settingBox('Telegram', 'Не связан. Со связью можно войти без пароля и получать сообщения игр.', link, {stacked: true}) : null;
+            const count = data.telegram_sessions || 0, mark = el('span', '✓ Связан', 'badge');
+            return settingBox('Telegram', count ? `Активных входов через Telegram: ${count}.` : 'Можно входить без пароля.', mark);
+        };
+        const render = data => {
+            body.replaceChildren();
+            if (data.has_password && data.login) body.append(settingFold('Логин и пароль', channel === 'guest' && state.guest?.login
+                ? gm(`Ты вошёл как «${data.login}».`, `Ты вошла как «${data.login}».`, `Вход выполнен как «${data.login}».`) : `Логин «${data.login}»: с ним можно войти в любом браузере.`, 'Изменить', passwordForm, 'login-setting'));
+            else if (kept) body.append(settingFold('Логин и пароль', 'Логин и пароль для входа в браузере без Telegram пока не заданы.', 'Задать', credentialsForm, 'login-setting'));
+            const telegram = telegramRow(data); if (telegram) body.append(telegram);
+            const sessions = data.sessions || [], list = el('ul', undefined, 'device-list');
+            for (const item of sessions) {
+                const row = el('li', undefined, 'device-row'), copy = el('div', undefined, 'device-copy'), when = deviceTime(item.created_at);
+                copy.append(el('strong', item.user_agent || 'Неизвестное устройство'),
+                    el('small', [VIA[item.created_via] || 'Вход', when && `вход ${when}`, item.current && 'это устройство'].filter(Boolean).join(' · ')));
+                row.append(copy);
+                if (!item.current) row.append(button('Выйти', event => act(event.currentTarget, '/api/account/sessions/revoke', {id: item.id}), 'quiet'));
+                list.append(row);
+            }
+            if (!sessions.length) return;
+            const devices = el('div', undefined, 'setting'); devices.append(el('h3', 'Устройства', 'devices-title'), list);
+            if (sessions.some(item => !item.current)) devices.append(button('Выйти на других устройствах', event => act(event.currentTarget, '/api/account/sessions/revoke-others'), 'quiet'));
+            body.append(devices);
+        };
+        const refresh = async () => {
+            try { const data = await accountApi(channel, '/api/account/sessions'); if (live()) render(data); }
+            catch (error) {
+                if (!live()) return;
+                body.replaceChildren(); note(body, error.message, 'error'); body.append(button('Повторить', refresh, 'quiet'));
+            }
+        };
+        refresh();
+        return card;
+    }
+
+    // -- Настройки внутри игр -- what a game keeps for itself is one tap away instead of deep in its ⚙ menu.
+    function gameLinks(channel, farm) {
+        const own = settingLink('Ферма', 'Название, кто её видит, помощь и подарки соседей', () => window.location.assign(`/app/farm?identity=${channel}#settings`));
+        own.hidden = true; farm.then(value => { own.hidden = !value; }, () => {});
+        return settingsCard('Настройки внутри игр', 'settings-games', own,
+            settingLink('Алхимия', 'Сохранение в файл и резервная копия', () => window.location.assign(`/app/alchemy?mode=${channel}#settings`)),
+            channel === 'telegram' ? settingLink('Викторины в чатах', 'Темы, расписание и длина — у каждого чата свои', () => navigate('chats')) : null);
+    }
+
+    // -- Приложение --
+    function timezoneSetting(channel) {
+        const zone = () => profileOf(channel)?.timezone, account = profileOf(channel)?.account_id;
+        const about = () => zone() ? `${zone()}: по нему показаны даты и время во всех играх.` : `Как на устройстве: ${QW.prefs?.deviceTimezone?.() || 'автоматически'}.`;
+        return settingFold('Часовой пояс', about(), 'Изменить', box => {
+            const host = el('div'), wait = el('p', 'Загружаю список…', 'muted'); host.append(wait);
+            guestRequest('/api/account/timezones').then(result => {
+                const picker = QW.prefs?.timezonePicker?.({zones: result.timezones || [], selected: zone() ?? null, label: 'Часовой пояс', searchLabel: 'Найти часовой пояс', allowAuto: true});
+                if (!picker) { wait.textContent = 'Не удалось открыть список часовых поясов.'; return; }
+                picker.input.addEventListener('change', async () => {
+                    box.fail('');
+                    try {
+                        const saved = await accountApi(channel, '/api/account/timezone', 'POST', {timezone: picker.input.value || null, account_id: account});
+                        if (profileOf(channel)?.account_id !== account) return;
+                        profileOf(channel).timezone = saved.timezone ?? null; QW.prefs?.applyAccount(saved); box.describe(about());
+                    } catch (error) { picker.input.value = zone() || ''; box.fail(error.message); }
+                });
+                host.replaceChildren(picker.node);
+            }, error => { wait.textContent = error.message; });
+            return host;
+        }, 'timezone-setting');
+    }
+    // The browser's own install, or how to do it by hand where a page may not ask (Safari). Nothing to offer inside Telegram and in the installed app.
+    let installPrompt = null, installBox = null;
+    window.addEventListener?.('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; installBox?.fill(); });
+    window.addEventListener?.('appinstalled', () => { installPrompt = null; if (installBox) installBox.hidden = true; });
+    const installed = () => window.navigator?.standalone === true || Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches);
+    function installSetting() {
+        installBox = null;
+        if (tg?.initData || installed()) return null;
+        const agent = String(window.navigator?.userAgent || ''), apple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && window.navigator.maxTouchPoints > 1);
+        const install = button('Установить', async () => {
+            const prompt = installPrompt; if (!prompt) return; installPrompt = null;
+            prompt.prompt(); const choice = await prompt.userChoice;
+            if (choice?.outcome === 'accepted') box.hidden = true; else box.fill();
+        }, 'secondary');
+        const box = settingBox('Значок на экране', '', install, {cls: 'install-app'});
+        box.fill = () => {
+            install.hidden = !installPrompt;
+            box.describe('Приложение откроется своим значком и на весь экран.' + (installPrompt ? '' : apple ? ' Нажми «Поделиться» в браузере и выбери «На экран „Домой“». При первом запуске может понадобиться войти ещё раз.'
+                : ' Открой меню браузера и выбери «Установить приложение» или «Добавить на главный экран».'));
+        };
+        box.fill(); installBox = box; return box;
+    }
+    const appSettings = channel => settingsCard('Приложение', 'settings-app', timezoneSetting(channel), installSetting(),
+        settingLink('Мои данные', 'Что хранится и как удалить профиль', () => QW.openPrivacy?.()));
+
+    // Leaving is asked about once more (UI_RULES §9: a danger button always is).
+    function exitZone(label, question, leave, ...before) {
+        const zone = el('div', undefined, 'qw-danger-zone settings-exit'), ask = el('div', undefined, 'exit-ask');
+        const open = button(label, () => { open.hidden = true; ask.hidden = false; stay.focus?.({preventScroll: true}); ask.scrollIntoView?.({block: 'center'}); }, 'danger');
+        const stay = button('Остаться', () => { ask.hidden = true; open.hidden = false; open.focus?.(); }, 'secondary');
+        const go = button('Да, выйти', async () => {
+            go.disabled = true;
+            try { await leave(); } catch (error) { failed.textContent = error.message; failed.hidden = false; go.disabled = false; }
+        }, 'danger');
+        const row = el('div', undefined, 'qw-action-row'); row.append(go, stay);
+        const failed = el('p', '', 'error'); failed.hidden = true; failed.setAttribute('role', 'alert');
+        note(ask, question, ''); ask.append(row, failed); ask.hidden = true;
+        zone.append(...before.filter(Boolean), open, ask); return zone;
+    }
+    const forgetTelegramLogin = () => { try { localStorage.setItem('mqb-telegram-logged-out', '1'); } catch {} };
+    async function leaveTelegram() {
+        await request('/api/mini/session', {method: 'DELETE'});
+        clearTimeout(renewTimer); state.authenticated = false; state.me = null; state.page = 'home';
+        forgetTelegramLogin(); loginScreen();
+    }
+    async function leaveGuest() {
+        const saved = Boolean(state.guest?.login);
+        await guestRequest(saved ? '/api/account/logout' : '/api/guest/logout', 'POST');
+        if (!saved) try {
+            const key = `alchemia.atlas.guest.${state.guest.account_id}`;
+            localStorage.removeItem(key); localStorage.removeItem(key + '.backup');
+        } catch {}
+        state.guest = null;
+        try { sessionStorage.removeItem('mqb-auth-choice'); } catch {}
+        forgetTelegramLogin(); loginScreen();
+    }
+    // ``focus``: 'link' — the way to link Telegram, 'name' — the name field. ``said``: what the sign-in change that led here has done.
+    function settingsScreen(channel, {focus = null, nameImport = null, said = ''} = {}) {
+        const profile = profileOf(channel), linked = channel === 'telegram' || Boolean(profile?.telegram_user_id), kept = linked || Boolean(profile?.login);
+        const link = linked ? null : telegramLink(), farm = myFarm(channel);
+        const toLink = () => { link?.scrollIntoView?.({block: 'center'}); link?.querySelector('button')?.focus?.({preventScroll: true}); };
+        content.append(el('h1', 'Настройки'));
+        if (!kept) content.append(keepProfile(link));
+        const grid = el('div', undefined, 'settings-grid'), first = el('div'), second = el('div'), names = profileSettings(channel, nameImport);
+        first.append(names, notificationSettings(channel, farm, toLink), lookSettings(channel));
+        const access = accessSettings(channel, {kept, link, said});
+        second.append(access, gameLinks(channel, farm), appSettings(channel));
+        grid.append(first, second); content.append(grid);
+        content.append(channel === 'telegram' ? exitZone('Выйти', 'Выйти из профиля? Прогресс останется, войти снова можно через Telegram.', leaveTelegram)
+            : exitZone(kept ? 'Выйти' : 'Выйти и потерять доступ к гостю', kept ? 'Выйти из профиля? Прогресс останется, войти снова можно по логину или через Telegram.'
+                : 'Профиль не сохранён: вернуться в него будет нельзя, прогресс пропадёт. Точно выйти?', leaveGuest,
+            tg?.initData && !linked ? button('Войти через Telegram', guestSignInViaTelegram, 'secondary') : null));
+        if (focus === 'link') toLink();
+        if (said) access.scrollIntoView?.({block: 'center'});
+        if (focus === 'name') { const input = names.querySelector('input'); input?.focus?.(); input?.select?.(); }
+    }
+    // «Профиль → Настройки» of a guest. A Telegram player comes to the same screen through navigate('settings').
+    async function guestSettings({focus = null, said = ''} = {}) {
+        stopRoomClassic(); generation++;
         const nameImport = importGuestTelegramName();
         window.QuizPlay?.stop(); showGuestTab('profile'); feedback.textContent = ''; content.replaceChildren(); content.dataset.page = 'guest-settings'; shell({page: 'settings'}); consumeSettingsHash();
-        content.append(el('span', 'Профиль / Настройки', 'eyebrow settings-path'), el('h1', 'Настройки'));
-        const guestLayout = el('div', undefined, 'guest-layout'), guestMain = el('div', undefined, 'guest-main'), guestSide = el('div', undefined, 'guest-side');
-        guestLayout.append(guestMain, guestSide); content.append(guestLayout);
-        const box = el('section', undefined, 'card profile-card');
-        const saved = Boolean(state.guest?.login);
-        const profileTitle = el('h2', state.guest?.display_name || 'Гость');
-        const viaTelegram = Boolean(state.guest?.telegram_user_id);
-        box.append(el('span', saved ? 'Профиль' : viaTelegram ? 'Профиль · Telegram' : 'Гостевой профиль', 'eyebrow'), profileTitle);
-        const nameNotice = el('p', '', 'muted'); nameNotice.hidden = true; box.append(nameNotice);
-        const nameForm = el('form', undefined, 'account-form');
-        const nameLabel = el('label', 'Твоё имя', 'field'), nameInput = el('input');
-        Object.assign(nameInput, {type: 'text', name: 'display_name', autocomplete: 'name',
-            maxLength: 40, required: true, value: state.guest?.display_name || ''});
-        nameLabel.append(nameInput);
-        const nameMessage = el('p', '', 'error'); nameMessage.hidden = true;
-        const saveName = el('button', 'Сохранить имя', 'primary'); saveName.type = 'submit';
-        nameForm.append(nameLabel, nameMessage, saveName); box.append(nameForm);
-        box.append(addressSection('guest', state.guest));
-        nameImport?.then(profile => {
-            if (version !== generation || state.guest?.account_id !== accountId || guestNamesEdited.has(accountId)) return;
-            if (!profile) {
-                nameNotice.textContent = 'Имя из Telegram не удалось получить. Его можно указать ниже.';
-                nameNotice.hidden = false;
-            } else if (state.guest.display_name === 'Гость') {
-                state.guest = profile;
-                profileTitle.textContent = profile.display_name;
-                if (nameInput.value === 'Гость') nameInput.value = profile.display_name;
-            }
-        });
-        nameForm.addEventListener('submit', async event => {
-            event.preventDefault(); saveName.disabled = true; nameMessage.hidden = true;
-            try {
-                const profile = await guestRequest('/api/guest/profile', 'POST', {
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({display_name: nameInput.value})});
-                if (state.guest?.account_id !== accountId) return;
-                guestNamesEdited.add(accountId);
-                state.guest = profile;
-                if (version !== generation) return;
-                await guestSettings();
-            } catch (error) {
-                if (version !== generation) return;
-                nameMessage.textContent = error.message; nameMessage.hidden = false; saveName.disabled = false;
-            }
-        });
-        if (saved) {
-            note(box, gm(`Ты вошёл как «${state.guest.login}». `, `Ты вошла как «${state.guest.login}». `, `Вход выполнен как «${state.guest.login}». `) + 'Прогресс привязан к логину, войти можно с любого браузера.');
-            note(box, FORGOT_PASSWORD(), 'muted');
-        } else if (viaTelegram) {
-            note(box, 'Профиль привязан к Telegram: войти в него можно в любом браузере через Telegram, прогресс общий для всех игр.');
-            note(box, 'Логин и пароль для входа без Telegram можно задать в разделе «Вход и устройства».', 'muted');
-        } else {
-            note(box, 'Открытия «Алхимии» сохраняются в приложении. Войти снова можно в этом браузере, пока действует гостевая сессия.');
-            note(box, 'Если очистить данные браузера или выйти, доступ к этому профилю будет потерян. Сохрани логин и пароль или свяжи Telegram.', 'muted');
-        }
-        const linkAnchor = el('div'); linkAnchor.id = 'telegram-link'; box.append(linkAnchor);
-        if (tg?.initData) {
-            const linkPanel = el('div'), linkMessage = el('p', '', 'muted');
-            const current = () => version === generation && state.guest?.account_id === accountId;
-            const link = button(state.guest?.telegram_user_id ? 'Проверить связь с Telegram' : 'Связать с Telegram', async () => {
-                link.disabled = true; linkPanel.replaceChildren(); linkMessage.textContent = '';
-                const initData = tg.initData;
-                try {
-                    const preview = await guestRequest('/api/account/telegram-link/preview', 'POST', {
-                        headers: {'Content-Type': 'application/json'}, body: JSON.stringify({init_data: initData})});
-                    if (!current()) return;
-                    if (preview.merge_required) {
-                        mergeScreen({preview: preview.preview, auto: preview.auto === true,
-                            ids: {account_id: preview.account_id, telegram_account_id: preview.telegram_account_id},
-                            confirm: body => guestRequest('/api/account/telegram-link/merge', 'POST', {headers: JSON_HEADERS,
-                                body: JSON.stringify({init_data: initData, ...body})}),
-                            onCancel: () => guestSettings()});
-                        return;
-                    }
-                    if (preview.already_linked) {
-                        state.guest.telegram_user_id = preview.telegram_user_id;
-                        linkMessage.textContent = 'Этот Telegram уже связан с текущим профилем.';
-                        link.disabled = false; return;
-                    }
-                    note(linkPanel, `Связать профиль «${preview.display_name}» с Telegram «${preview.telegram_display_name}» (ID ${preview.telegram_user_id})? Ферма и прогресс останутся в этом профиле.`);
-                    const agree = el('input'); agree.type = 'checkbox';
-                    const consent = el('label', undefined, 'field');
-                    consent.append(agree, el('span', 'Я подтверждаю связь текущего профиля с этим Telegram.'));
-                    const confirm = button('Подтвердить связь', async () => {
-                        if (!agree.checked || !current()) return;
-                        confirm.disabled = true;
-                        try {
-                            const result = await guestRequest('/api/account/telegram-link/confirm', 'POST', {
-                                headers: {'Content-Type': 'application/json'},
-                                body: JSON.stringify({init_data: initData, confirm: true,
-                                    account_id: preview.account_id, telegram_user_id: preview.telegram_user_id})});
-                            if (!current()) return;
-                            state.guest = result.profile;
-                            linkPanel.replaceChildren(); link.textContent = 'Проверить связь с Telegram';
-                            linkMessage.textContent = 'Telegram связан. Ты продолжаешь играть в том же профиле. Для следующего входа можно выбрать Telegram.';
-                            link.disabled = false;
-                        } catch (error) {
-                            if (!current()) return;
-                            linkPanel.replaceChildren(); linkMessage.textContent = error.message; link.disabled = false;
-                        }
-                    }, 'primary');
-                    confirm.disabled = true;
-                    agree.addEventListener('change', () => { confirm.disabled = !agree.checked; });
-                    linkPanel.append(consent, confirm, button('Отмена', () => {
-                        linkPanel.replaceChildren(); link.disabled = false;
-                    }, 'quiet'));
-                } catch (error) {
-                    if (!current()) return;
-                    linkMessage.textContent = error.message; link.disabled = false;
-                }
-            }, 'secondary');
-            box.append(link, linkMessage, linkPanel);
-        } else if (!state.guest?.telegram_user_id) {
-            if (state.botUsername || state.telegramOidc) {
-                if (state.telegramOidc) loadTelegramLogin();
-                const linkHost = el('div', undefined, 'telegram-login');
-                telegramLogin(linkHost, 'Связать с Telegram'); box.append(linkHost);
-            } else note(box, 'Связывание доступно внутри Telegram, когда в этом же окне открыт текущий профиль. Можно войти в него по логину и паролю.', 'muted');
-        }
-        guestSide.append(devicesSection('guest', {credentials: saved || viaTelegram}));
-        if (tg?.initData) box.append(button('Войти через Telegram', guestSignInViaTelegram, 'secondary'));
-        if (!saved && !viaTelegram) {
-            const keep = el('section', undefined, 'card keep-card');
-            keep.append(el('span', 'Аккаунт', 'eyebrow'), el('h2', 'Сохранить профиль'));
-            note(keep, 'Задай логин и пароль: прогресс останется за тобой и откроется с любого браузера.');
-            note(keep, 'Сохрани пароль. Если забудешь, а Telegram связан с профилем, войди через Telegram и задай новый пароль в разделе «Вход и устройства».', 'notice warn');
-            const open = button('Сохранить профиль: задать логин и пароль', () => {
-                open.hidden = true; keep.append(accountForm('save', guestSettings));
-            }, 'primary');
-            keep.append(open); guestSide.append(keep);
-        }
-        const guestExit = el('div', undefined, 'qw-danger-zone');
-        guestExit.append(button(saved || state.guest?.telegram_user_id ? 'Выйти' : 'Выйти и потерять доступ к гостю', async event => {
-            event.currentTarget.disabled = true;
-            try {
-                await guestRequest(saved ? '/api/account/logout' : '/api/guest/logout', 'POST');
-                if (!saved) try {
-                    const key = `alchemia.atlas.guest.${state.guest.account_id}`;
-                    localStorage.removeItem(key); localStorage.removeItem(key + '.backup');
-                } catch {}
-                state.guest = null;
-                try { sessionStorage.removeItem('mqb-auth-choice'); } catch {}
-                try { localStorage.setItem('mqb-telegram-logged-out', '1'); } catch {}
-                loginScreen();
-            } catch (error) { feedback.textContent = error.message; event.currentTarget.disabled = false; }
-        }, 'danger'));
-        box.append(guestExit);
-        guestMain.append(box, timezoneSetting('guest'), installAppCard(), appearanceCard('guest'), gamePreferencesCard('guest'), nightCaseNotificationsCard('guest'), farmRequestNotificationsCard('guest'));
-        if (focusLink) { linkAnchor.scrollIntoView?.({block: 'center'}); linkAnchor.nextElementSibling?.focus?.(); }
+        settingsScreen('guest', {focus, nameImport, said});
     }
     // Guest «Чаты» / «Рейтинг»: both depend on Telegram chats, so a guest sees one clear step instead of an empty list.
     function guestSignInViaTelegram() {
@@ -1178,7 +1394,7 @@
         note(card, linked ? 'Профиль связан с Telegram. Войди через Telegram, чтобы увидеть чаты и рейтинг чатов.'
             : 'Чаты и рейтинг чатов появятся, когда ты свяжешь Telegram с профилем.');
         card.append(linked ? button('Войти через Telegram', guestSignInViaTelegram, 'primary')
-            : button('Связать Telegram', () => guestSettings({focusLink: true}), 'primary'));
+            : button('Связать Telegram', () => guestSettings({focus: 'link'}), 'primary'));
         content.append(card);
     }
     // The same bottom bar as for Telegram players: the guest's four tabs share one structure.
@@ -2234,256 +2450,6 @@
         if (state.progress.last_activity) note(content, `Последняя активность: ${QW.prefs?.formatDate?.(state.progress.last_activity, 'ru-RU') || new Date(state.progress.last_activity).toLocaleString('ru-RU')}`);
         content.append(button('Обновить прогресс', load, 'text'));
     }
-    // «Контрастный режим»: an Account setting for the hub and every game (UI_RULES §16). The shell applies it on this
-    // device at once; the server keeps it for the other devices. channel: 'telegram' (Mini App session) | 'guest'.
-    function contrastSetting(channel) {
-        const wrap = el('div'), label = el('label', undefined, 'setting-row contrast-setting'), copy = el('span'), input = el('input');
-        copy.append(el('strong', 'Контрастный режим'), el('small', 'Чётче текст, рамки и кнопки во всех играх. Хранится в профиле.'));
-        input.type = 'checkbox'; input.name = 'contrast_mode'; input.setAttribute('role', 'switch');
-        input.checked = Boolean(window.QW?.prefs?.get().contrast);
-        const message = el('p', '', 'error'); message.hidden = true;
-        input.addEventListener('change', async () => {
-            const on = input.checked; input.disabled = true; message.hidden = true;
-            try { input.checked = await saveContrast(channel, on); }
-            catch (error) { input.checked = !on; message.textContent = error.message; message.hidden = false; }
-            finally { input.disabled = false; }
-        });
-        label.append(copy, input); wrap.append(label, message); return wrap;
-    }
-    // «Контрастный режим» is an Account setting: applied at once on this device, then stored on the server (UI_RULES §16).
-    async function saveContrast(channel, on) {
-        window.QW?.prefs?.setContrast(on);
-        try {
-            const path = `/api/account/contrast-mode?identity=${channel}`, headers = {'Content-Type': 'application/json'}, body = JSON.stringify({enabled: on});
-            const result = channel === 'guest'
-                ? await guestRequest(path, 'POST', {headers, body})
-                : await request(path, {method: 'POST', headers: {...headers, 'X-Guest-CSRF': '1'}, body});
-            const profile = channel === 'guest' ? state.guest : state.me;
-            if (profile) profile.contrast_mode = result.contrast_mode;
-            window.QW?.prefs?.applyAccount(result);
-            return Boolean(result.contrast_mode);
-        } catch (error) { window.QW?.prefs?.setContrast(!on); throw error; }
-        finally { window.QW?.menu?.refresh?.(); }
-    }
-    function timezoneSetting(channel) {
-        const version = generation, account = (channel === 'guest' ? state.guest : state.me)?.account_id;
-        const current = () => version === generation && account === (channel === 'guest' ? state.guest : state.me)?.account_id;
-        const section = el('section', undefined, 'card account-timezone-setting');
-        section.append(el('h2', 'Часовой пояс'));
-        const message = el('p', 'Загружаю список часовых поясов…', 'muted'); section.append(message);
-        const load = channel === 'guest' ? guestRequest('/api/account/timezones') : request('/api/account/timezones');
-        load.then(result => {
-            if (!current()) return;
-            const picker = QW.prefs?.timezonePicker?.({zones: result.timezones || [], selected: (channel === 'guest' ? state.guest : state.me)?.timezone ?? null,
-                label: 'Часовой пояс аккаунта', searchLabel: 'Найти часовой пояс', allowAuto: true});
-            if (!picker) { message.textContent = 'Не удалось открыть список часовых поясов.'; return; }
-            section.append(picker.node);
-            const status = el('p', '', 'muted');
-            const save = button('Сохранить часовой пояс', async () => {
-                save.disabled = true; status.textContent = '';
-                try {
-                    const path = `/api/account/timezone?identity=${channel}`;
-                    const body = JSON.stringify({timezone: picker.input.value || null, account_id: account});
-                    const result = channel === 'guest'
-                        ? await guestRequest(path, 'POST', {headers: {'Content-Type': 'application/json'}, body})
-                        : await request(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Guest-CSRF': '1'}, body});
-                    if (!current()) return;
-                    const profile = channel === 'guest' ? state.guest : state.me;
-                    if (profile) profile.timezone = result.timezone ?? null;
-                    QW.prefs?.applyAccount(result);
-                    status.textContent = result.timezone ? `Сохранено: ${result.timezone}` : 'Будет использоваться часовой пояс устройства.';
-                } catch (error) { if (current()) status.textContent = error.message; }
-                finally { if (current()) save.disabled = false; }
-            }, 'primary');
-            section.append(save, status);
-            message.textContent = 'Автоматический режим использует часовой пояс устройства. Выбранная зона применяется к личным датам во всех играх.';
-        }).catch(error => { if (current()) message.textContent = error.message; });
-        return section;
-    }
-    // Theme and haptics: per device, the same card for a Telegram player and a guest; the contrast mode follows the account.
-    function appearanceCard(channel) {
-        const preferences = el('section', undefined, 'card'); preferences.append(el('h2', 'Внешний вид'), el('p', 'Тема', 'field-label'));
-        preferences.append(segmented([['system', 'Как в системе'], ['dark', 'Тёмная'], ['light', 'Светлая']], window.QuizTelegram.prefs.theme, value => window.QuizTelegram.setTheme(value), 'Тема оформления'));
-        const haptics = button(window.QuizTelegram.prefs.haptics ? 'Тактильный отклик: вкл' : 'Тактильный отклик: выкл', () => { const enabled = window.QuizTelegram.toggleHaptics(); haptics.textContent = enabled ? 'Тактильный отклик: вкл' : 'Тактильный отклик: выкл'; haptics.setAttribute('aria-pressed', String(enabled)); }, 'secondary');
-        haptics.setAttribute('aria-pressed', String(window.QuizTelegram.prefs.haptics)); preferences.append(haptics);
-        preferences.append(contrastSetting(channel));
-        return preferences;
-    }
-    // «Приложение на экране»: the browser's own install, or how to do it by hand where a page may not ask (Safari). Nothing to offer inside
-    // Telegram and in the installed app itself.
-    let installPrompt = null, installCard = null;
-    window.addEventListener?.('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; installCard?.fill(); });
-    window.addEventListener?.('appinstalled', () => { installPrompt = null; if (installCard) installCard.node.hidden = true; });
-    const installed = () => window.navigator?.standalone === true || Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches);
-    function installAppCard() {
-        const card = el('section', undefined, 'card install-app');
-        if (tg?.initData || installed()) { card.hidden = true; return card; }
-        const agent = String(window.navigator?.userAgent || ''), apple = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && window.navigator.maxTouchPoints > 1);
-        const fill = () => {
-            card.replaceChildren(el('h2', 'Приложение на экране'));
-            note(card, 'QuizzyWizzy откроется своим значком и на весь экран, без строки браузера.');
-            if (installPrompt) {
-                card.append(button('Установить', async () => {
-                    const prompt = installPrompt; installPrompt = null;
-                    prompt.prompt(); const choice = await prompt.userChoice;
-                    if (choice?.outcome === 'accepted') card.hidden = true; else fill();
-                }, 'primary'));
-            } else note(card, apple ? 'Нажми «Поделиться» в браузере и выбери «На экран „Домой“». При первом запуске со значка может понадобиться войти ещё раз.'
-                : 'Открой меню браузера и выбери «Установить приложение» или «Добавить на главный экран».');
-        };
-        installCard = {node: card, fill}; fill();
-        return card;
-    }
-    const savingGamePreferences = new Set();
-    function gamePreferencesCard(channel) {
-        const profile = () => channel === 'guest' ? state.guest : state.me;
-        const account = profile()?.account_id;
-        const card = el('section', undefined, 'card game-preferences');
-        card.append(el('h2', 'Настройки игр'));
-        const form = el('form', undefined, 'form');
-        const toggles = {};
-        for (const [key, title] of [['sound_effects', 'Звуковые эффекты'], ['music', 'Фоновая музыка'], ['animations', 'Анимации']]) {
-            const label = el('label', title, 'field'), select = el('select');
-            for (const [value, caption] of [['', 'По настройкам игры'], ['true', 'Включено'], ['false', 'Выключено']]) {
-                const option = el('option', caption);
-                option.value = value;
-                select.append(option);
-            }
-            select.name = key;
-            label.append(select);
-            form.append(label);
-            toggles[key] = select;
-        }
-        const volume = el('input');
-        volume.name = 'music_volume';
-        volume.type = 'number';
-        volume.min = '0'; volume.max = '100'; volume.step = '1';
-        volume.placeholder = 'По настройкам игры';
-        const volumeLabel = el('label', 'Громкость музыки, %', 'field');
-        volumeLabel.append(volume);
-        const save = el('button', 'Сохранить', 'qw-btn primary');
-        save.type = 'submit';
-        const status = el('p', '', 'muted');
-        status.setAttribute('role', 'status');
-        form.append(volumeLabel, save, status);
-        card.append(form);
-
-        let shownPreferences;
-        function fill(values) {
-            shownPreferences = {...values};
-            for (const [key, select] of Object.entries(toggles)) select.value = String(values[key] ?? '');
-            volume.value = values.music_volume ?? '';
-        }
-        fill(profile()?.game_preferences || {});
-        form.addEventListener('submit', async event => {
-            event.preventDefault();
-            if (!account || profile()?.account_id !== account || save.disabled) return;
-            if (savingGamePreferences.has(account)) { status.textContent = 'Предыдущее изменение ещё сохраняется.'; return; }
-            const changes = Object.fromEntries(Object.entries(toggles)
-                .map(([key, select]) => [key, select.value === '' ? null : select.value === 'true']));
-            changes.music_volume = volume.value === '' ? null : volume.valueAsNumber;
-            const patch = Object.fromEntries(Object.entries(changes).filter(([key, value]) => value !== (shownPreferences[key] ?? null)));
-            if (!Object.keys(patch).length) { status.textContent = 'Настройки сохранены.'; return; }
-            const controls = [...Object.values(toggles), volume, save];
-            savingGamePreferences.add(account);
-            for (const control of controls) control.disabled = true;
-            const path = `/api/account/game-preferences?identity=${channel}`;
-            const options = {headers: {'Content-Type': 'application/json', 'X-Guest-CSRF': '1'},
-                body: JSON.stringify({account_id: account, game_preferences: patch})};
-            try {
-                const result = channel === 'guest' ? await guestRequest(path, 'POST', options) : await request(path, {...options, method: 'POST'});
-                if (profile()?.account_id !== account) return;
-                profile().game_preferences = result.game_preferences;
-                if ((state.authenticated ? 'telegram' : 'guest') === channel) QW.prefs?.applyAccount(result);
-                fill(result.game_preferences);
-                status.textContent = 'Настройки сохранены.';
-            } catch (error) {
-                status.textContent = error.message;
-            } finally {
-                savingGamePreferences.delete(account);
-                for (const control of controls) control.disabled = false;
-            }
-        });
-        return card;
-    }
-    // «Ночной город» reminders in Telegram: one account-wide switch (game_preferences.night_case_notifications; absent = on).
-    function nightCaseNotificationsCard(identity) {
-        const profile = () => identity === 'guest' ? state.guest : state.me;
-        const account = profile()?.account_id;
-        const box = el('section', undefined, 'card night-case-notifications');
-        box.append(el('h2', 'Уведомления «Ночного города»'));
-        const label = el('label', undefined, 'setting-row'), input = el('input');
-        input.type = 'checkbox';
-        input.checked = profile()?.game_preferences?.night_case_notifications !== false;
-        label.append(el('span', 'Напоминания о деле в Telegram'), input);
-        const message = el('p', 'Новое окно, слушание у камина, шёпот, письмо и конец дела. Тайн в сообщениях нет; ночью бот молчит.', 'muted');
-        box.append(label, message);
-        input.addEventListener('change', async () => {
-            if (!account || profile()?.account_id !== account) return;
-            const checked = input.checked; input.disabled = true;
-            const path = `/api/account/game-preferences?identity=${identity}`;
-            const options = {headers: {'Content-Type': 'application/json', 'X-Guest-CSRF': '1'},
-                body: JSON.stringify({account_id: account, game_preferences: {night_case_notifications: checked ? null : false}})};
-            try {
-                const result = identity === 'guest' ? await guestRequest(path, 'POST', options) : await request(path, {...options, method: 'POST'});
-                if (profile()?.account_id !== account) return;
-                profile().game_preferences = result.game_preferences;
-                message.textContent = 'Настройка сохранена.';
-            } catch (error) { input.checked = !checked; message.textContent = error.message; }
-            finally { input.disabled = false; }
-        });
-        return box;
-    }
-    // Notification preferences have one entry point: Profile → Settings, for both sign-in methods.
-    function farmRequestNotificationsCard(identity) {
-        const version = generation, account = (identity === 'guest' ? state.guest : state.me)?.account_id;
-        const current = () => version === generation && account === (identity === 'guest' ? state.guest : state.me)?.account_id;
-        const box = el('section', undefined, 'card farm-request-notifications');
-        box.append(el('h2', 'Уведомления фермы'));
-        const label = el('label', undefined, 'setting-row'), input = el('input');
-        input.type = 'checkbox'; input.disabled = true; input.checked = true;
-        label.append(el('span', 'Уведомления о просьбах соседей'), input);
-        const message = el('p', 'Загрузка настройки…', 'muted'); box.append(label, message);
-        const endpoint = `/api/farm/v1/me?identity=${identity}`;
-        const farmRequest = (url, method = 'GET', body) => identity === 'guest'
-            ? guestRequest(url, method, {headers: {'Content-Type': 'application/json', 'X-QW-Farm': '1'}, ...(body ? {body: JSON.stringify(body)} : {})})
-            : request(url, {method, headers: {'Content-Type': 'application/json', 'X-QW-Farm': '1'}, ...(body ? {body: JSON.stringify(body)} : {})});
-        farmRequest(endpoint).then(result => {
-            if (!current()) return;
-            input.checked = result.farm.settings.notify_requests !== false; input.disabled = false;
-            message.textContent = 'Сводка в Telegram — раз в день; посылки — не чаще раза в час. Карточки и журнал остаются в игре.';
-        }).catch(error => { if (current()) message.textContent = error.status === 404 ? 'Настройка станет доступна после начала игры на ферме.' : error.message; });
-        input.addEventListener('change', async () => {
-            const checked = input.checked; input.disabled = true;
-            try {
-                const {farm} = await farmRequest(endpoint); if (!current()) return;
-                const commandId = globalThis.crypto?.randomUUID?.();
-                if (!commandId) throw new Error('Обнови браузер для безопасного сохранения настройки.');
-                const data = {name: farm.name, visibility: farm.settings.visibility, notify_requests: checked};
-                for (const key of ['allow_help', 'allow_gifts', 'allow_pranks', 'allow_trade', 'allow_requests']) data[key] = farm.settings[key] !== false;
-                await farmRequest(`/api/farm/v1/commands?identity=${identity}`, 'POST', {actor: farm.id, target: null, command_id: commandId, kind: 'settings', data});
-                if (current()) message.textContent = 'Настройка сохранена.';
-            } catch (error) { if (current()) { input.checked = !checked; message.textContent = error.message; } }
-            finally { if (current()) input.disabled = false; }
-        });
-        return box;
-    }
-    // «Профиль → Настройки»: only the account (UI_RULES §11). Game and schedule settings live on the chat page.
-    async function settings() {
-        content.append(el('span', 'Профиль / Настройки', 'eyebrow settings-path'), el('h1', 'Настройки'));
-        content.append(addressSection('telegram', state.me));
-        const via = el('section', undefined, 'card login-card'); via.append(el('h2', 'Вход'));
-        const row = el('div', undefined, 'setting-row'), copy = el('div'); copy.append(el('strong', 'Telegram'), el('small', `${state.me.display_name} · привязан`));
-        row.append(copy, el('span', '✓', 'badge')); via.append(row);
-        content.append(via, devicesSection('telegram'));
-        content.append(timezoneSetting('telegram'), installAppCard(), appearanceCard('telegram'), gamePreferencesCard('telegram'), nightCaseNotificationsCard('telegram'), farmRequestNotificationsCard('telegram'));
-        const actions = el('div', undefined, 'qw-danger-zone'); actions.append(button('Выйти', async () => {
-            try { await request('/api/mini/session', {method: 'DELETE'}); clearTimeout(renewTimer); state.authenticated = false; state.me = null; state.page = 'home';
-                try { localStorage.setItem('mqb-telegram-logged-out', '1'); } catch {}
-                loginScreen(); }
-            catch (error) { feedback.textContent = error.message; }
-        }, 'danger')); content.append(actions);
-    }
     function chats() {
         content.append(el('p', 'Чаты, где ты играешь с ботом. Рейтинг, статистика и расписание — внутри каждого.', 'muted'));
         if (!state.chats.length) {
@@ -2515,7 +2481,8 @@
         await window.QuizRating.render({content, el, button, note, segmented, format, identity,
             isCurrent: () => version === generation,
             onError: error => { if (error.status === 401) loginScreen(error.message); else feedback.textContent = error.message; },
-            onProfile: () => (state.authenticated ? navigate('profile') : guestProfile())});
+            // «Выбрать ник»: straight to the name field.
+            onProfile: () => { if (!state.authenticated) return guestSettings({focus: 'name'}); settingsFocus = 'name'; return navigate('settings'); }});
     }
     async function guestRating() {
         stopRoomClassic(); generation++; window.QuizPlay?.stop(); showGuestTab('rating');
@@ -2644,6 +2611,7 @@
         content.append(list);
         content.append(button('Обновить', () => navigate('alchemy-top'), 'quiet'));
     }
+    let settingsFocus = null;
     async function navigate(page) {
         stopRoomClassic();
         if (!state.authenticated) { if (state.guest) guestNavigate(page); else loginScreen(); return; }
@@ -2677,7 +2645,7 @@
             else if (page === 'achievements') await achievementsPage(version);
             else if (page === 'alchemy-top') await alchemyTop(version);
             else if (page === 'history') await historyPage(version);
-            else if (page === 'settings') await settings();
+            else if (page === 'settings') { const focus = settingsFocus; settingsFocus = null; settingsScreen('telegram', {focus}); }
             else if (page === 'help') help();
             else if (page === 'chats') chats();
             else await rating(version);

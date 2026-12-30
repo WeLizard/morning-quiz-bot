@@ -89,6 +89,7 @@ async function application(runtime = true, startParam = '', {overrides = {}, man
         '/api/account/sessions?identity=telegram': {sessions: [], telegram_sessions: 0, has_password: false, login: null, telegram_linked: true, can_reset_password: false},
         '/api/account/timezones': {timezones: ['UTC', 'Asia/Tokyo', 'America/Argentina/Buenos_Aires']},
         '/api/guest/rooms': {items: []},
+        '/api/farm/v1/me?identity=guest': null, '/api/farm/v1/me?identity=telegram': null,
         '/api/dev/session': {access_token: 'unit-test'}, '/api/mini/session': {access_token: 'unit-test'}, '/api/mini/session/resume': {access_token: 'unit-test'}, '/api/mini/me': {user_id: '42', account_id: 'telegram-account', display_name: 'Игрок', score: 12, answered_count: 3},
         '/api/mini/progress': {best_streak: 2, correct_including_photo: 2, current_streak: 1, achievements: [], legacy_achievements: []},
         '/api/mini/chats?limit=50': {items: [{chat_id: '42', title: 'Личная игра', type: 'private'}], has_more: false},
@@ -146,6 +147,7 @@ async function application(runtime = true, startParam = '', {overrides = {}, man
             if (path === '/api/mini/session/resume' && options.method === 'POST') authCookie = true;
             if (path === '/api/mini/session' && options.method === 'POST') authCookie = true;
             if (path === '/api/guest/me' && !savedGuest) return {ok: false, status: 401, json: async () => ({detail: 'Нет гостевой сессии'})};
+            if (path.startsWith('/api/farm/v1/me?')) return {ok: false, status: 404, json: async () => ({detail: 'Фермы ещё нет'})};
             if (path === '/api/guest/logout' || path === '/api/account/logout') return {ok: true, status: 204};
             return {ok: true, status: 200, json: async () => fixtures[path]}; },
         AbortController, crypto: {randomUUID: (() => { let id = 0; return () => `00000000-0000-4000-8000-${String(++id).padStart(12, '0')}`; })()},
@@ -162,7 +164,7 @@ async function application(runtime = true, startParam = '', {overrides = {}, man
         await findButton(ids.content, 'Войти как dev-игрок').click(); await flush();
     }
     const tab = page => ids.navigation.children.find(n => n.dataset.page === page);
-    return {...ids, ui, qw, mounts, ratingCalls, tab, timers, requests, assigned, replaced, replacedNavigation, storage, currentLocation, document, windowEvents, nightCaseMounts};
+    return {...ids, ui, qw, telegram: sandbox.window.Telegram?.WebApp, mounts, ratingCalls, tab, timers, requests, assigned, replaced, replacedNavigation, storage, currentLocation, document, windowEvents, nightCaseMounts};
 }
 
 const guestPhotoBase = '/api/guest/rooms/room-test/photo';
@@ -986,6 +988,9 @@ test('guest starts in a browser, resumes and logs out without a Telegram session
     await openGuestSettings(resumed);
     assert.match(resumed.content.textContent, /Гостевой профиль/);
     await findButton(resumed.content, 'Выйти и потерять доступ к гостю').click(); await flush();
+    assert.match(resumed.content.textContent, /вернуться в него будет нельзя/);
+    assert.equal(resumed.requests.filter(r => r.path === '/api/guest/logout').length, 0, 'leaving is asked about first');
+    await findButton(resumed.content, 'Да, выйти').click(); await flush();
     assert.ok(findButton(resumed.content, 'Продолжить как гость'));
 });
 
@@ -1028,11 +1033,14 @@ test('account timezone setting saves any IANA zone with its account fence and gu
         '/api/account/timezone?identity=guest:POST': options => ({status: 200, body: {account_id: accountId, timezone: 'America/Argentina/Buenos_Aires'}}),
     }});
     await openGuestSettings(app); await flush();
-    assert.match(app.content.textContent, /Часовой пояс аккаунта/);
-    const selector = app.content.querySelectorAll('select').find(node => node.attrs['aria-label'] === 'Часовой пояс аккаунта');
+    const row = app.content.querySelector('.timezone-setting');
+    assert.match(row.textContent, /Как на устройстве/);
+    await findButton(row, 'Изменить').click(); await flush();
+    const selector = row.querySelector('select');
     assert.ok(selector);
     selector.value = 'America/Argentina/Buenos_Aires';
-    await findButton(app.content, 'Сохранить часовой пояс').click(); await flush();
+    await selector.events.change(); await flush();
+    assert.match(row.textContent, /America\/Argentina\/Buenos_Aires/);
     const saved = app.requests.find(row => row.path === '/api/account/timezone?identity=guest');
     assert.ok(saved);
     assert.equal(saved.options.headers['X-Guest-CSRF'], '1');
@@ -1068,7 +1076,8 @@ test('guest Rating is the real account rating, not a Telegram stub', async () =>
     assert.equal(call.isCurrent(), true);
     // The "choose a nickname" step leads to the guest profile.
     await call.onProfile(); await flush(); await flush();
-    assert.equal(app.content.dataset.page, 'guest-profile');
+    assert.equal(app.content.dataset.page, 'guest-settings', '«Выбрать ник» leads to the name field');
+    assert.equal(app.document.activeElement.name, 'display_name');
     assert.equal(app.ratingCalls.length, 1);
 });
 
@@ -1138,26 +1147,30 @@ test('guest room owner creates and revokes invite codes; guest can join by paste
     assert.deepEqual(JSON.parse(join.options.body), {invite_code: inviteCode});
 });
 
-test('«Ночной город» reminders are one switch in Profile settings, saved as an account preference', async () => {
-    const saved = [];
+test('how much «Ночной город» writes is one choice in Profile settings, saved as an account preference', async () => {
+    const saved = []; let broken = false;
     const app = await application(true, '', {overrides: {'/api/account/game-preferences?identity=telegram:POST': options => {
-        saved.push(JSON.parse(options.body));
-        return {status: 200, body: {account_id: JSON.parse(options.body).account_id, game_preferences: {night_case_notifications: false}}};
+        const body = JSON.parse(options.body); saved.push(body.game_preferences);
+        if (broken) return {status: 503, body: {detail: 'x'}};
+        const kept = Object.fromEntries(Object.entries(body.game_preferences).filter(([, value]) => value !== null));
+        return {status: 200, body: {account_id: body.account_id, game_preferences: kept}};
     }}});
     app.tab('profile').click(); await flush();
     findButton(app.content, 'Настройки').click(); await flush();
     const card = app.content.querySelector('.night-case-notifications');
     assert.ok(card, 'the card is in Profile → Settings');
-    assert.match(card.textContent, /Напоминания о деле в Telegram/);
-    assert.match(card.textContent, /Тайн в сообщениях нет/);
-    const input = card.querySelectorAll('input')[0];
-    assert.equal(input.type, 'checkbox');
-    assert.equal(input.checked, true, 'on until switched off');
-    input.checked = false; await input.events.change(); await flush();
-    assert.deepEqual(saved.map(body => body.game_preferences), [{night_case_notifications: false}]);
-    assert.match(card.textContent, /Настройка сохранена/);
-    input.checked = true; await input.events.change(); await flush();
-    assert.deepEqual(saved.at(-1).game_preferences, {night_case_notifications: null}, 'on again removes the override');
+    const levels = ['Все', 'Только главное', 'Нет'], chosen = () => levels.filter(name => findButton(card, name).attrs['aria-checked'] === 'true');
+    assert.deepEqual(chosen(), ['Все'], 'everything until chosen otherwise');
+    assert.match(card.textContent, /герой зовёт тебя поговорить/);
+    findButton(card, 'Только главное').click(); await flush();
+    assert.match(card.textContent, /Новые действия, слушание, шёпот/);
+    assert.deepEqual(chosen(), ['Только главное']);
+    findButton(card, 'Нет').click(); await flush();
+    findButton(card, 'Все').click(); await flush();
+    assert.deepEqual(saved, [{night_case_notifications: 'main'}, {night_case_notifications: false}, {night_case_notifications: null}], 'all of them again removes the override');
+    broken = true;
+    findButton(card, 'Нет').click(); await flush();
+    assert.deepEqual(chosen(), ['Все'], 'what was not saved is not shown as chosen');
 });
 
 test('home restores the heading and keeps global settings inside profile', async () => {
@@ -1169,20 +1182,19 @@ test('home restores the heading and keeps global settings inside profile', async
     assert.equal(app.mounts.at(-1).settings, false);
     app.tab('profile').click(); await flush();
     assert.equal(app.content.querySelectorAll('select').length, 0);
-    assert.doesNotMatch(app.content.textContent, /Тактильный отклик|Выйти/);
+    assert.doesNotMatch(app.content.textContent, /Контрастный режим|Выйти/);
     findButton(app.content, 'Настройки').click(); await flush();
     assert.equal(app.content.querySelector('h1').textContent, 'Настройки');
     assert.equal(app.tab('profile').attrs['aria-current'], 'page');
-    assert.equal(app.content.querySelector('.account-timezone-setting').querySelectorAll('select').length, 1);
-    assert.equal(app.content.querySelector('.game-preferences').querySelectorAll('select').length, 3);
+    assert.deepEqual(app.content.querySelectorAll('h2').map(node => node.textContent), ['Профиль', 'Уведомления', 'Вид и звук', 'Вход и устройства', 'Настройки внутри игр', 'Приложение']);
+    assert.equal(app.content.querySelectorAll('button').filter(node => node.textContent === 'Сохранить').length, 0, 'every setting is saved at once');
     assert.match(app.content.textContent, /Как к тебе обращаться/);
     assert.doesNotMatch(app.content.textContent, /Игра и расписание|Темы обычного квиза|Развернуть на весь экран/);
-    const group = app.content.querySelectorAll('.qw-btn-group').find(node => node.attrs['aria-label'] === 'Тема оформления');
+    const group = app.content.querySelectorAll('.qw-btn-group').find(node => node.attrs['aria-label'] === 'Тема');
     findButton(group, 'Светлая').click();
     assert.equal(app.ui.prefs.theme, 'light');
     assert.equal(findButton(group, 'Светлая').attrs['aria-checked'], 'true');
-    const haptics = findButton(app.content, 'Тактильный отклик'); haptics.click();
-    assert.equal(haptics.attrs['aria-pressed'], 'false');
+    assert.equal(app.content.querySelector('.haptics-setting'), null, 'only Telegram on a phone vibrates');
     assert.equal(app.mounts.length, 1);
     app.ui.back(); await flush(); assert.equal(app.content.querySelector('h1').textContent, 'Игрок', 'settings go back to the profile, not home');
     // Game settings: the chat page, segment «Настройки» (admin form).
@@ -1519,7 +1531,7 @@ test('explicit settings can open without a session check in the other channel', 
 test('explicit Telegram logout suppresses automatic resume on reload', async () => {
     const first = await application(true, '', {miniCookie: true, initData: 'signed-return', offline: false, autoLogin: false});
     first.ui.settings(); await flush();
-    await findButton(first.content, 'Выйти').click(); await flush();
+    await findButton(first.content, 'Выйти').click(); await findButton(first.content, 'Да, выйти').click(); await flush();
     assert.equal(first.storage.get('mqb-telegram-logged-out'), '1');
     const reopened = await application(true, '', {initData: 'signed-return', offline: false, autoLogin: false,
         sessionValues: Object.fromEntries(first.storage), overrides: {
@@ -1537,7 +1549,7 @@ test('Telegram logout suppresses a remaining guest cookie in ordinary and Farm b
         offline: false, autoLogin: false, sessionValues: {'mqb-auth-choice': 'telegram'}});
     assert.equal(first.content.dataset.page, 'home');
     first.ui.settings(); await flush();
-    await findButton(first.content, 'Выйти').click(); await flush();
+    await findButton(first.content, 'Выйти').click(); await findButton(first.content, 'Да, выйти').click(); await flush();
     const values = Object.fromEntries(first.storage);
     const ordinary = await application(true, '', {savedGuest: true, initData: 'signed-return',
         offline: false, autoLogin: false, sessionValues: values});
@@ -1558,7 +1570,7 @@ test('linked account logout suppresses an existing Telegram cookie in ordinary a
         autoLogin: false, overrides: {'/api/guest/me': {status: 200, body: profile},
             '/api/guest/resume:POST': {status: 200, body: profile}}});
     await openGuestSettings(first);
-    await findButton(first.content, 'Выйти').click(); await flush();
+    await findButton(first.content, 'Выйти').click(); await findButton(first.content, 'Да, выйти').click(); await flush();
     assert.equal(first.storage.get('mqb-telegram-logged-out'), '1');
     const reopened = await application(true, '', {miniCookie: true, initData: 'signed-return', offline: false, autoLogin: false,
         sessionValues: Object.fromEntries(first.storage), overrides: {
@@ -1603,8 +1615,7 @@ test('Telegram link requires preview and checkbox, then keeps the guest account'
     await findButton(app.content, 'Связать с Telegram').click();
     assert.match(app.content.textContent, /Алиса.*Alice TG.*99/);
     const confirm = findButton(app.content, 'Подтвердить связь');
-    const consent = app.content.querySelector('input[type="checkbox"]') ||
-        app.content.querySelectorAll('input').find(input => input.type === 'checkbox');
+    const consent = app.content.querySelector('.telegram-link').querySelectorAll('input').find(input => input.type === 'checkbox');
     assert.ok(consent); assert.equal(confirm.disabled, true);
     await confirm.click();
     assert.equal(app.requests.filter(r => r.path === '/api/account/telegram-link/confirm').length, 0);
@@ -1616,7 +1627,8 @@ test('Telegram link requires preview and checkbox, then keeps the guest account'
     assert.ok(writes.every(r => r.options.headers['X-Guest-CSRF'] === '1'));
     assert.deepEqual(JSON.parse(writes[1].options.body), {init_data: 'signed-link', confirm: true,
         account_id: 'account-a', telegram_user_id: 99});
-    assert.match(app.content.textContent, /Telegram связан.*том же профиле/);
+    assert.match(app.content.querySelector('.devices-card').textContent, /Telegram связан.*том же профиле/); await flush();
+    assert.match(app.content.textContent, /Telegram.*✓ Связан/);
     assert.equal(app.content.dataset.page, 'guest-settings');
     assert.equal(app.requests.filter(r => r.path === '/api/mini/session').length, 0);
 });
@@ -1649,7 +1661,8 @@ test('returning to Telegram WebView resumes the chosen guest without silent Tele
         }});
     assert.equal(app.content.dataset.page, 'guest');
     await openGuestSettings(app);
-    assert.ok(findButton(app.content, 'Проверить связь с Telegram'));
+    assert.match(app.content.textContent, /Telegram.*✓ Связан/);
+    assert.equal(app.content.querySelectorAll('button').some(b => b.textContent === 'Связать с Telegram'), false);
     assert.equal(app.requests.filter(r => r.path === '/api/mini/session').length, 0);
     assert.equal(app.requests.filter(r => r.path.startsWith('/api/account/telegram-link/')).length, 0);
     assert.equal(app.storage.get('mqb-auth-choice'), 'guest');
@@ -1863,7 +1876,7 @@ test('expired session returns to login while a server error keeps the session', 
 
 test('read-only preview keeps appearance settings without enabling game writes', async () => {
     const app = await application(false); app.ui.settings(); await flush();
-    assert.match(app.content.textContent, /Внешний вид/);
+    assert.match(app.content.textContent, /Вид и звук/);
     assert.equal(app.mounts.length, 0);
     app.ui.back(); await flush();
     app.tab('chats').click(); await flush();
@@ -2575,7 +2588,7 @@ test('guest first entry offers the form of address once; a choice is saved on th
     assert.equal(request.options.headers['X-Guest-CSRF'], '1');
 });
 
-const addressCard = app => app.content.querySelectorAll('section').find(n => n.className.includes('address-card'));
+const addressCard = app => app.content.querySelector('.address-setting');
 const pressed = node => node.querySelectorAll('button').filter(n => n.attrs['aria-pressed'] === 'true').map(n => n.textContent);
 
 test('an already chosen form skips the first-entry card and shows a collapsed example in guest settings', async () => {
@@ -2587,17 +2600,14 @@ test('an already chosen form skips the first-entry card and shows a collapsed ex
             '/api/guest/me': {status: 200, body: chosen}, '/api/guest/resume:POST': {status: 200, body: chosen}}});
         assert.doesNotMatch(app.content.textContent, /Как к тебе обращаться\?/, 'the onboarding card is gone');
         await openGuestSettings(app);
-        const cards = app.content.querySelectorAll('section').filter(n => n.className.includes('address-card'));
+        const cards = app.content.querySelectorAll('.address-setting');
         assert.equal(cards.length, 1);
-        assert.match(cards[0].textContent, /Так игры будут к тебе обращаться/);
-        assert.match(cards[0].textContent, new RegExp(example));
-        assert.deepEqual(cards[0].querySelectorAll('button').map(n => n.textContent), ['Исправить'], 'the choice is collapsed');
-        const snip = cards[0].querySelectorAll('span').find(n => n.textContent === '✂️');
-        assert.ok(snip && snip.attrs['aria-hidden'] === 'true' && snip.attrs.title === undefined && !snip.events.click, 'the scissors are a quiet, inert detail');
+        assert.match(cards[0].textContent, new RegExp(`Игры говорят: «${example}»`));
+        assert.deepEqual(cards[0].querySelectorAll('button').map(n => n.textContent), ['Изменить'], 'the choice is collapsed');
     }
 });
 
-test('«Исправить» opens the choice with the current form marked, a pick is saved and the card collapses again', async () => {
+test('«Изменить» opens the choice with the current form marked, a pick is saved and the card collapses again', async () => {
     const chosen = {account_id: '00000000-0000-4000-8000-000000000001', display_name: 'Игрок', authentication: 'guest',
         capabilities: ['guest-profile'], address_form: 'm', address_form_chosen: true};
     const sent = [];
@@ -2609,7 +2619,7 @@ test('«Исправить» opens the choice with the current form marked, a pi
         }}});
     await openGuestSettings(app);
     const card = addressCard(app);
-    await findButton(card, 'Исправить').click();
+    await findButton(card, 'Изменить').click();
     const group = card.querySelectorAll('.qw-btn-group')[0];
     assert.ok(group, 'the three options form a .qw-btn-group');
     assert.deepEqual(group.querySelectorAll('button').map(n => n.textContent), ['Он', 'Она', 'Не указывать']);
@@ -2619,10 +2629,10 @@ test('«Исправить» opens the choice with the current form marked, a pi
     assert.deepEqual(sent, [{address_form: 'f'}]);
     assert.equal(card.querySelectorAll('.qw-btn-group').length, 0, 'collapsed again');
     assert.match(card.textContent, /Ты собрала урожай/);
-    assert.deepEqual(card.querySelectorAll('button').map(n => n.textContent), ['Исправить']);
+    assert.deepEqual(card.querySelectorAll('button').map(n => n.textContent), ['Изменить']);
 });
 
-test('without a made choice the guest settings open the choice at once, with no «Исправить»', async () => {
+test('without a made choice the guest settings open the choice at once, with no «Изменить»', async () => {
     const app = await application(true, '', {savedGuest: true});
     await openGuestSettings(app);
     const card = addressCard(app);
@@ -2644,13 +2654,13 @@ test('Telegram profile asks for the form at home and changes it in settings thro
     findButton(app.content, 'Настройки').click(); await flush();
     const section = addressCard(app);
     assert.match(section.textContent, /Урожай собран/);
-    await findButton(section, 'Исправить').click();
+    await findButton(section, 'Изменить').click();
     assert.deepEqual(pressed(section), ['Не указывать']);
     await findButton(section, 'Она').click(); await flush();
     assert.deepEqual(sent.map(item => item[0]), [{address_form: 'n'}, {address_form: 'f'}]);
     assert.ok(sent.every(item => item[1] === '1' && item[2] === '1'));
     assert.match(section.textContent, /Ты собрала урожай/);
-    assert.deepEqual(section.querySelectorAll('button').map(n => n.textContent), ['Исправить']);
+    assert.deepEqual(section.querySelectorAll('button').map(n => n.textContent), ['Изменить']);
 });
 
 test('the account lives in «Настройки» for a guest and no screen sends a player only to Telegram', async () => {
@@ -2676,7 +2686,8 @@ test('player-facing profile text follows the chosen form and stays neutral by de
         const profile = {account_id: '00000000-0000-4000-8000-000000000001', display_name: 'Игрок', authentication: 'guest',
             login: 'ira', capabilities: ['guest-profile'], ...(form ? {address_form: form, address_form_chosen: true} : {})};
         const app = await application(true, '', {savedGuest: true, overrides: {
-            '/api/guest/me': {status: 200, body: profile}, '/api/guest/resume:POST': {status: 200, body: profile}}});
+            '/api/guest/me': {status: 200, body: profile}, '/api/guest/resume:POST': {status: 200, body: profile},
+            '/api/account/sessions?identity=guest': {status: 200, body: {sessions: [], has_password: true, login: 'ira', telegram_linked: false}}}});
         await openGuestSettings(app);
         assert.match(app.content.textContent, expected, `form ${form}`);
         assert.doesNotMatch(app.content.textContent, /\(а\)|вошёл\(а\)/);
@@ -2893,6 +2904,7 @@ test('devices section lists logins, revokes one device and all other devices', a
     assert.match(rows[1].textContent, /Safari на iPhone.*Telegram/);
     assert.equal(rows[0].querySelectorAll('button').length, 0);
     assert.match(app.content.textContent, /Активных входов через Telegram: 2/);
+    await findButton(app.content.querySelector('.login-setting'), 'Изменить').click();
     assert.match(app.content.textContent, /пароль\? Если Telegram связан с профилем/);
     assert.doesNotMatch(app.content.textContent, /пока недоступен/);
     await findButton(app.content, 'Выйти на других устройствах').click();
@@ -2913,8 +2925,9 @@ test('devices section without a password offers the credentials form and shows s
             : {status: 200, body: {login: 'newbie'}},
     }, {login: null, telegram_user_id: '42'});
     assert.match(app.content.textContent, /Логин и пароль для входа в браузере/);
-    assert.match(app.content.textContent, /Профиль · Telegram/);
+    assert.match(app.content.textContent, /Telegram.*✓ Связан/);
     assert.doesNotMatch(app.content.textContent, /Сохранить профиль: задать логин и пароль/);
+    await findButton(app.content.querySelector('.login-setting'), 'Задать').click();
     const credentials = app.content.querySelectorAll('.account-form').find(f => inputNamed(f, 'username'));
     inputNamed(credentials, 'username').value = 'newbie'; inputNamed(credentials, 'password').value = 'longenough1';
     await credentials.events.submit({preventDefault() {}}); await flush();
@@ -2925,7 +2938,7 @@ test('devices section without a password offers the credentials form and shows s
     assert.equal(posts.length, 2);
     assert.deepEqual(JSON.parse(posts[1].options.body), {login: 'newbie', password: 'longenough1'});
     assert.equal(posts[1].options.headers['X-Guest-CSRF'], '1');
-    assert.match(app.feedback.textContent, /сохранены/);
+    assert.match(app.content.querySelector('.devices-card').textContent, /Логин и пароль сохранены/);
 });
 
 test('unsaved guest gets one login form: the keep card, not a second one under devices', async () => {
@@ -2943,6 +2956,7 @@ test('password change omits an empty current password and shows current_password
         '/api/account/sessions?identity=guest': {status: 200, body: {sessions: [deviceSessions[0]], telegram_sessions: 0, has_password: true, login: 'alice', telegram_linked: true, can_reset_password: true}},
         '/api/account/password?identity=guest:POST': () => reply,
     });
+    await findButton(app.content.querySelector('.login-setting'), 'Изменить').click();
     assert.match(app.content.textContent, /в последние 15 минут, текущий пароль можно не вводить/);
     const change = app.content.querySelectorAll('.account-form').find(f => inputNamed(f, 'new_password'));
     inputNamed(change, 'new_password').value = 'brand-new-pass';
@@ -2954,7 +2968,7 @@ test('password change omits an empty current password and shows current_password
     const posts = app.requests.filter(r => r.path === '/api/account/password?identity=guest');
     assert.deepEqual(JSON.parse(posts[0].options.body), {new_password: 'brand-new-pass'});
     assert.deepEqual(JSON.parse(posts[1].options.body), {new_password: 'brand-new-pass', current_password: 'old-pass-123'});
-    assert.match(app.feedback.textContent, /Пароль изменён/);
+    assert.match(app.content.querySelector('.devices-card').textContent, /Пароль изменён/);
     assert.equal(app.content.dataset.page, 'guest-settings');
 });
 
@@ -2969,6 +2983,7 @@ test('Telegram profile page shows the devices section with identity=telegram', a
     assert.match(app.content.textContent, /Активных входов через Telegram: 1/);
     assert.match(app.content.textContent, /Safari на iPhone/);
     assert.ok(app.requests.some(r => r.path === '/api/account/sessions?identity=telegram'));
+    await findButton(app.content.querySelector('.login-setting'), 'Задать').click();
     const credentials = app.content.querySelectorAll('.account-form').find(f => inputNamed(f, 'username'));
     inputNamed(credentials, 'username').value = 'tguser'; inputNamed(credentials, 'password').value = 'longenough1';
     await credentials.events.submit({preventDefault() {}}); await flush();
@@ -3103,4 +3118,108 @@ test('a local stand without a dev profile opens the app all the same (2026-12-30
     await flush();
     assert.ok(app.requests.some(row => row.path === '/api/dev/info'));
     assert.doesNotMatch(app.content.textContent, /Не удалось открыть приложение|Not Found/);
+});
+
+// ---- «Настройки»: one screen for every player, each row saves itself ----
+const openTelegramSettings = async app => { await app.tab('profile').click(); await flush(); await findButton(app.content, 'Настройки').click(); await flush(); await flush(); };
+const posted = (app, path) => app.requests.filter(r => r.path === path && r.options.method === 'POST').map(r => JSON.parse(r.options.body));
+const flip = async box => { const input = box.querySelector('input'); input.checked = !input.checked; await input.events.change(); await flush(); return input; };
+const setting = (app, cls) => app.content.querySelector('.' + cls);
+
+test('settings: the name can be changed by a guest and by a Telegram player', async () => {
+    for (const identity of ['guest', 'telegram']) {
+        const path = `/api/account/display-name?identity=${identity}`, replies = [{status: 400, body: {detail: 'Имя слишком длинное'}}, {status: 200, body: {account_id: 'x', display_name: 'Новое имя'}}];
+        const overrides = {[path + ':POST']: () => replies.shift()};
+        const app = identity === 'guest' ? await guestDevicesApp(overrides) : await application(true, '', {overrides});
+        if (identity === 'telegram') await openTelegramSettings(app);
+        const card = setting(app, 'settings-profile'), input = inputNamed(card, 'display_name'), save = findButton(card, 'Сохранить имя');
+        assert.equal(save.hidden, true, 'nothing to save yet');
+        input.value = ' Новое имя '; input.events.input(); assert.equal(save.hidden, false);
+        const submit = () => card.querySelector('form').events.submit({preventDefault() {}});
+        await submit(); await flush();
+        assert.match(card.textContent, /Имя слишком длинное/); assert.equal(save.disabled, false); assert.equal(input.value, ' Новое имя ', 'the typed name is not lost');
+        await submit(); await flush();
+        assert.deepEqual(posted(app, path), [{display_name: ' Новое имя '}, {display_name: ' Новое имя '}]);
+        assert.equal(input.value, 'Новое имя'); assert.equal(save.hidden, true); assert.match(card.textContent, /Имя сохранено/, 'said next to the name');
+        input.events.input(); assert.doesNotMatch(card.textContent, /Имя сохранено/);
+        assert.equal(app.qw.account.name ?? app.qw.account.title ?? app.qw.account.display_name, 'Новое имя', 'the header shows it at once');
+    }
+});
+
+test('settings: rating visibility is a switch and comes back when the server refuses', async () => {
+    const path = '/api/account/rating-visibility?identity=guest', replies = [{status: 200, body: {hidden: true}}, {status: 503, body: {detail: 'Сервер занят'}}];
+    const app = await guestDevicesApp({[path + ':POST']: () => replies.shift()}, {rating_hidden: false});
+    const box = setting(app, 'rating-setting'), input = await flip(box);
+    assert.equal(input.checked, false); assert.deepEqual(posted(app, path), [{hidden: true}]);
+    await flip(box);
+    assert.equal(input.checked, false, 'the switch shows what is stored'); assert.match(box.textContent, /Сервер занят/);
+    const hidden = await guestDevicesApp({}, {rating_hidden: true});
+    assert.equal(setting(hidden, 'rating-setting').querySelector('input').checked, false);
+});
+
+test('settings: a player the bot cannot write to is told so and can allow it', async () => {
+    const linked = {telegram_user_id: 99};
+    const refused = await guestDevicesApp({'/api/mini/config': {status: 200, body: {runtime_enabled: true, bot_username: 'morning_quiz_bot', game_modes: GAME_MODES}}}, {...linked, bot_can_write: false});
+    assert.match(setting(refused, 'bot-access').textContent, /Бот пока не может тебе писать/);
+    findButton(setting(refused, 'bot-access'), 'Открыть бота').click(); assert.ok(refused.ui.openedBot);
+    for (const known of [true, null]) assert.equal(setting(await guestDevicesApp({}, {...linked, bot_can_write: known}), 'bot-access'), null, 'no alarm without a reason');
+    const alone = await guestDevicesApp({});
+    assert.equal(setting(alone, 'night-case-notifications'), null, 'without Telegram there is nobody to write to');
+    assert.ok(findButton(setting(alone, 'settings-notifications'), 'К связи с Telegram'));
+});
+
+test('settings: inside Telegram the permission to write is asked on the spot', async () => {
+    let answer; const app = await application(true, '', {initData: 'signed', offline: false, autoLogin: false, overrides: {
+        '/api/mini/me': {status: 200, body: {user_id: '42', account_id: 'telegram-account', display_name: 'Игрок', bot_can_write: null}}}});
+    app.telegram.initDataUnsafe = {user: {id: 42}}; app.telegram.requestWriteAccess = done => { answer = done; }; app.qw.versionAtLeast = () => true;
+    if (app.content.dataset.page !== 'home') { app.tab('home').click(); await flush(); }
+    await openTelegramSettings(app);
+    const box = setting(app, 'bot-access'); findButton(box, 'Разрешить боту писать').click();
+    answer(false); assert.match(box.textContent, /Без разрешения/); assert.notEqual(box.hidden, true);
+    answer(true); assert.equal(box.hidden, true);
+});
+
+test('settings: volume follows the slider, hides without music and returns after a refusal', async () => {
+    const path = '/api/account/game-preferences?identity=telegram'; let reply = options => ({status: 200, body: {account_id: 'telegram-account', game_preferences: JSON.parse(options.body).game_preferences}});
+    const app = await application(true, '', {overrides: {[path + ':POST']: options => reply(options)}}); await openTelegramSettings(app);
+    const volume = setting(app, 'volume-setting'), range = volume.querySelector('input');
+    assert.equal(range.value, '15'); assert.match(volume.textContent, /15 %/);
+    range.value = '0'; range.events.input(); assert.match(volume.textContent, /Без звука/); assert.equal(posted(app, path).length, 0, 'moving alone saves nothing');
+    range.value = '40'; range.events.input(); await range.events.change(); await flush();
+    assert.deepEqual(posted(app, path).at(-1), {account_id: 'telegram-account', game_preferences: {music_volume: 40}});
+    reply = () => ({status: 503, body: {detail: 'Сервер занят'}});
+    range.value = '90'; range.events.input(); await range.events.change(); await flush();
+    assert.equal(range.value, '40'); assert.match(volume.textContent, /40 %.*Сервер занят/);
+    reply = options => ({status: 200, body: {account_id: 'telegram-account', game_preferences: JSON.parse(options.body).game_preferences}});
+    await flip(setting(app, 'music-setting')); assert.equal(volume.hidden, true);
+    assert.deepEqual(posted(app, path).at(-1).game_preferences, {music: false});
+});
+
+test('settings: a preference changed inside a game is not rolled back when the player returns', async () => {
+    const app = await application(true, '', {overrides: {'/api/mini/me': {status: 200, body: {user_id: '42', account_id: 'telegram-account', display_name: 'Игрок', game_preferences: {music: true}, contrast_mode: false}}}});
+    app.qw.prefs.hasAccount = () => true; app.qw.prefs.get = () => ({contrast: true, gamePreferences: {music: false}});
+    app.windowEvents.get('qw:game-preferences')(); app.windowEvents.get('qw:contrast')({detail: {on: true}});
+    await openTelegramSettings(app);
+    assert.equal(setting(app, 'music-setting').querySelector('input').checked, false);
+    assert.equal(setting(app, 'contrast-setting').querySelector('input').checked, true);
+});
+
+test('settings: every game keeps its own settings one tap away', async () => {
+    const farm = {id: 'farm-a', name: 'Ферма', settings: {visibility: 'friends', notify_requests: true}};
+    const app = await application(true, '', {overrides: {'/api/farm/v1/me?identity=telegram': {status: 200, body: {farm}}}}); await openTelegramSettings(app);
+    const games = setting(app, 'settings-games'), row = name => games.querySelectorAll('.setting').find(node => node.textContent.startsWith(name));
+    assert.notEqual(row('Ферма').hidden, true); row('Ферма').querySelector('button').click(); row('Алхимия').querySelector('button').click();
+    assert.deepEqual(app.assigned, ['/app/farm?identity=telegram#settings', '/app/alchemy?mode=telegram#settings']);
+    assert.equal(setting(app, 'farm-request-notifications').hidden, false);
+    const none = await application(); await openTelegramSettings(none);
+    assert.equal(setting(none, 'farm-request-notifications').hidden, true, 'no farm — no farm rows');
+    assert.equal(setting(none, 'settings-games').querySelectorAll('.setting').find(node => node.textContent.startsWith('Ферма')).hidden, true);
+});
+
+test('settings: leaving is asked about and can be taken back', async () => {
+    const app = await guestDevicesApp({}), zone = setting(app, 'settings-exit'), ask = zone.querySelector('.exit-ask');
+    assert.equal(ask.hidden, true); findButton(zone, 'Выйти').click(); assert.equal(ask.hidden, false); assert.match(ask.textContent, /Прогресс останется/);
+    findButton(ask, 'Остаться').click(); assert.equal(ask.hidden, true); assert.equal(app.requests.some(r => r.path.endsWith('/logout')), false);
+    findButton(zone, 'Выйти').click(); await findButton(ask, 'Да, выйти').click(); await flush();
+    assert.equal(app.requests.filter(r => r.path === '/api/account/logout').length, 1);
 });

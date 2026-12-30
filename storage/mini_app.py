@@ -13,7 +13,7 @@ from domain.account_game_preferences import game_order
 from domain.address import effective_address_form
 from .admin_actions import operation_fence
 from .models import (Account, AchievementGrant, Chat, ChatMember, Game, GamePlayer, MiniAppSession,
-                     PollAnswer, QuizSession, User)
+                     NotificationOutbox, PollAnswer, QuizSession, User)
 from .telegram_accounts import telegram_account, TelegramAccountUnavailable
 
 
@@ -28,6 +28,21 @@ class MiniAppError(Exception):
 # renewed in time, and Telegram's signed data is good for 5 minutes only: the player had to open the app anew (2026-12-26).
 SESSION_LIFETIME = timedelta(days=30)
 LOGIN_WINDOW = timedelta(minutes=15)      # so many logins of one player are allowed within it, whatever their sessions live
+
+
+async def bot_can_write(session, telegram_user_id):
+    """What Telegram answered to the bot's last private message to this player: True — delivered, False — the bot may not
+    write (the player never opened it or stopped it), None — not known yet. A row in ``chats`` proves nothing: the Mini App
+    makes it for every player."""
+    if not telegram_user_id:
+        return None
+    uid, outbox = int(telegram_user_id), NotificationOutbox
+    refused = or_(outbox.last_error.ilike('forbidden%'), outbox.last_error.ilike('%chat not found%'))
+    status = await session.scalar(select(outbox.status).where(
+        outbox.user_id == uid, outbox.chat_id == uid,
+        or_(outbox.status == 'delivered', (outbox.status == 'rejected') & refused))
+        .order_by(func.coalesce(outbox.delivered_at, outbox.claimed_at, outbox.available_at).desc()).limit(1))
+    return None if status is None else status == 'delivered'
 
 
 def token_digest(token):
@@ -164,13 +179,15 @@ class MiniAppStore:
     async def profile(self, token):
         async with self.authorized(token) as (session, user):
             account = await session.get(Account, user.account_id)
-            return {'user_id': str(user.id), 'account_id': str(user.account_id), 'display_name': user.display_name,
+            return {'user_id': str(user.id), 'account_id': str(user.account_id), 'display_name': account.display_name if account else user.display_name,
                     'score': str(user.global_score), 'answered_count': user.total_answered,
                     'address_form': effective_address_form(account.address_form if account else None),
                     'address_form_chosen': bool(account and account.address_form is not None),
                     'contrast_mode': bool(account and account.contrast_mode),
                     'timezone': account.timezone if account else None,
                     'game_order': game_order(account.game_preferences if account else None, self.clock()),
+                    'rating_hidden': bool(account and account.rating_hidden),
+                    'bot_can_write': await bot_can_write(session, user.id),
                     'game_preferences': dict(account.game_preferences or {}) if account else {}}
 
     @staticmethod

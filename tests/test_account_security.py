@@ -1,7 +1,7 @@
 """Credentials for any account, password change/recovery and the device list (PG + HTTP)."""
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 import time
@@ -10,7 +10,7 @@ import httpx
 from sqlalchemy import select
 
 from storage.guest_accounts import GuestAccounts
-from storage.models import Account, GuestSession, MiniAppSession
+from storage.models import Account, GuestSession, MiniAppSession, NotificationOutbox, User
 from tests.local_database import isolated_database
 from tests.test_mini_app import ORIGIN, TOKEN, signed
 from tests.test_postgres_members import pg_env  # noqa: F401  (fixture)
@@ -334,4 +334,61 @@ def test_guest_channel_is_closed_in_private_test_even_without_identity_param(pg_
                 client.cookies.set('mqb_guest', 'A' * 43)
                 for url in ('/api/account/sessions', '/api/account/sessions?identity=guest'):
                     assert (await client.get(url)).status_code == 403, url
+    asyncio.run(run())
+
+
+def test_a_telegram_player_keeps_the_chosen_name_after_the_next_login(pg_env):
+    async def run():
+        async with environment(pg_env) as env:
+            tg = await telegram_browser(env)
+            path = '/api/account/display-name?identity=telegram'
+            for bad in ({'display_name': '  '}, {'display_name': 'я' * 41}, {'display_name': 5}, {}, {'display_name': 'Ник', 'login': 'x'}):
+                assert (await tg.post(path, headers=HEADERS, json=bad)).status_code == 400, bad
+            assert (await tg.post(path, json={'display_name': 'Ник'})).status_code == 403
+            named = await tg.post(path, headers=HEADERS, json={'display_name': '  Тихий   сыщик '})
+            assert named.status_code == 200 and named.json()['display_name'] == 'Тихий сыщик'
+            async with env.db.transaction() as session:
+                names = [a.display_name for a in (await session.scalars(select(Account))).all()]
+                user = await session.get(User, UID)
+                assert names == ['Тихий сыщик'] and user.display_name != 'Тихий сыщик'
+            again = await telegram_browser(env)
+            assert (await again.get('/api/mini/me')).json()['display_name'] == 'Тихий сыщик'
+            async with env.browser(CHROME) as stranger:
+                assert (await stranger.post(path, headers=HEADERS, json={'display_name': 'Чужой'})).status_code == 401
+    asyncio.run(run())
+
+
+def test_profile_says_whether_the_bot_may_write(pg_env):
+    async def run():
+        async with environment(pg_env) as env:
+            tg = await telegram_browser(env)
+            await tg.post('/api/account/credentials', headers=HEADERS, json={'login': 'tg_player', 'password': PASSWORD})
+            when = datetime(2026, 11, 1, tzinfo=timezone.utc)
+
+            async def answered(status, error=None, *, chat=UID):
+                nonlocal when
+                when += timedelta(minutes=1)
+                async with env.db.transaction() as session:
+                    session.add(NotificationOutbox(id=uuid4().hex, chat_id=chat, user_id=UID, kind='night_case', payload={},
+                                                   dedupe_key=uuid4().hex, status=status, last_error=error, available_at=when))
+
+            async def known():
+                async with env.browser(CHROME) as other:
+                    login = await other.post('/api/account/login', headers=HEADERS, json={'login': 'tg_player', 'password': PASSWORD})
+                    assert login.status_code == 200 and login.json()['telegram_user_id'] == str(UID), 'a password login knows about Telegram at once'
+                    guest = (await other.get('/api/guest/me')).json()['bot_can_write']
+                telegram = (await tg.get('/api/mini/me')).json()['bot_can_write']
+                assert login.json()['bot_can_write'] is guest is telegram
+                return telegram
+            assert await known() is None
+            await answered('rejected', 'Bad Request: message is too long')
+            assert await known() is None, 'a refusal of the text itself says nothing about the player'
+            await answered('rejected', 'Forbidden: bot was blocked by the user')
+            assert await known() is False
+            await answered('delivered', chat=-100500)
+            assert await known() is False, 'a group message proves nothing'
+            await answered('delivered')
+            assert await known() is True
+            await answered('rejected', 'Bad Request: chat not found')
+            assert await known() is False
     asyncio.run(run())

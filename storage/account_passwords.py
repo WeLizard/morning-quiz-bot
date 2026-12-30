@@ -172,7 +172,7 @@ class PasswordAccounts:
             if await self._taken(session, login):
                 raise MiniAppError(409, 'Этот логин уже занят')
             await self._add(session, account, login, digest, name, address_form)
-            return self.guests.projection(account, row, login), None
+            return await self.guests.projection_in(session, account, row), None
 
     async def _create(self, login, digest, name, address_form=None, user_agent=None):
         async with self.database.transaction() as session:
@@ -186,7 +186,8 @@ class PasswordAccounts:
             await self._add(session, account, login, digest, name, address_form)
             raw, row = self.guests._session(account, created_via='password', user_agent=user_agent)
             session.add(row)
-            return self.guests.projection(account, row, login), raw
+            await session.flush()
+            return await self.guests.projection_in(session, account, row), raw
 
     async def login(self, login, password, client, user_agent=None):
         try:
@@ -215,4 +216,5 @@ class PasswordAccounts:
             self.limiter.reset(keys[0])
             raw, row = self.guests._session(account, created_via='password', user_agent=user_agent)
             session.add(row)
-            return self.guests.projection(account, row, login), raw
+            await session.flush()
+            return await self.guests.projection_in(session, account, row), raw

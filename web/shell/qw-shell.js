@@ -1377,7 +1377,7 @@
         get sdkState() { return sdkState; },
         get tg() { return isTelegram() ? tg() : null; },
         header, menu, nav, fullscreen, session, haptic, report, errors,
-        goHome, openProfile, icon: svg, edgeFade, dragStrip,
+        goHome, openProfile, openPrivacy, icon: svg, edgeFade, dragStrip,
         prefs: {
             get() { return {...prefs, gamePreferences: {...prefs.gamePreferences}}; },
             setTheme(value) { if (['system', 'dark', 'light'].includes(value)) { prefs.theme = value; savePrefs(); applyTheme(); } },

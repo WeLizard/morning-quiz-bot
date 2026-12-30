@@ -887,12 +887,27 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
             raise MiniAppError(400, 'Некорректные параметры') from None
         return value
 
-    @app.post('/api/guest/profile')
-    async def guest_update_profile(request: Request):
-        guest_access()
+    @app.post('/api/account/display-name')
+    async def account_display_name(request: Request, identity: str | None = Query(None)):
+        """The name other players see: the rating, «Ночной город», rooms. The names in Telegram chats stay Telegram's own."""
+        from uuid import UUID
+        from storage.guest_accounts import normalize_display_name
+        from storage.models import Account
+        from web.principal import PrincipalError, resolve_principal
         value = await account_json(request, {'display_name'}, {'display_name'})
-        return await guest_store.update_display_name(
-            request.cookies.get(guest_cookie), value['display_name'])
+        name = normalize_display_name(value['display_name'])
+        if not 1 <= len(name) <= 40:
+            raise MiniAppError(400, 'Имя: от 1 до 40 символов')
+        if identity == 'guest' or (identity is None and not request.cookies.get(mini_cookie)):
+            guest_access()
+        try:
+            async with resolve_principal(request, database=database, guest_store=guest_store,
+                                         mini_store=store, lock=True, identity=identity) as (session, who):
+                account = await session.get(Account, UUID(who.account_id))
+                account.display_name = name
+                return {'account_id': who.account_id, 'display_name': name}
+        except PrincipalError as error:
+            raise MiniAppError(error.status, error.message, code=error.code) from None
 
     @app.post('/api/guest/telegram-name')
     async def guest_telegram_name(request: Request):
@@ -909,8 +924,8 @@ def create_app(*, database=None, settings=None, membership=None, clock=time.time
             identity = validate_init_data(value['init_data'], settings.bot_token, now=clock())
         except (ValueError, TypeError, UnicodeError, RecursionError):
             raise MiniAppError(401, 'Недействительные или просроченные данные Telegram') from None
-        return await guest_store.update_display_name(request.cookies.get(guest_cookie),
-            f'{identity.first_name} {identity.last_name}', only_placeholder=True)
+        return await guest_store.import_telegram_name(
+            request.cookies.get(guest_cookie), f'{identity.first_name} {identity.last_name}')
 
     async def telegram_link_json(request, *, confirm=False):
         guest_access()

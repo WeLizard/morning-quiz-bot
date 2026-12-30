@@ -84,7 +84,7 @@ test('no duplicate exits on game screens: one way to the main menu is ⚙ → «
 
 test('account settings (form of address) live only in the profile, not inside games', () => {
     assert.ok(!read('qw_farm/static/app.js').includes('Как к тебе обращаться'), 'farm must not render the address form');
-    assert.ok(read('web/mini_client/app.js').includes('addressSection'), 'profile keeps the address form');
+    assert.match(read('web/mini_client/app.js'), /settingsCard\('Профиль'[^;]*addressSetting\(channel\)/, 'profile keeps the address form');
 });
 
 test('farm header has the core ⚙ instead of ⛶ and ☷', () => {

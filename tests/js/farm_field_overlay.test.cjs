@@ -391,3 +391,14 @@ test('field_overlay.css: phone is full-screen with a big D-pad and no duplicated
  assert.equal((css.match(/@media \(max-width:430px\)/g)||[]).length,0,'no width-from-height phone rules left');
  assert.doesNotMatch(css,/aspect-ratio/,'the screen height is not derived from its width');
 });
+
+test('field_overlay.css: on a computer the field takes the window, the controls stand beside it',()=>{
+ // report 16, 2026-12-30: a narrow strip in the middle of a 1836 px screen, the buttons had to be scrolled to
+ const css=fs.readFileSync(path.join(dir,'field_overlay.css'),'utf8');
+ const wide=css.slice(css.indexOf('@media (min-width:601px) and (min-height:521px) and (orientation:landscape){'));
+ assert.ok(wide.startsWith('@media'),'the landscape layout');
+ assert.match(wide,/\.qwfr-layout\{[^}]*grid-template-columns:minmax\(0,1fr\) var\(--fw-side\)[^}]*height:var\(--fw-h\)/);
+ assert.match(wide,/\.qwfr-field\{grid-column:1;grid-row:2\/-1\}/);
+ assert.match(wide,/\.qwfr-console\{grid-column:2;grid-row:2;/);
+ assert.match(css,/\.field-game \.qwfr-layout\{width:100%;max-width:clamp\(390px,calc\(\(var\(--fw-h\) - 320px\) \* \.83\),900px\)/,'an upright window: the card grows with its height');
+});

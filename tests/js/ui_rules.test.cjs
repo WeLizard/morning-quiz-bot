@@ -62,6 +62,15 @@ test('no text smaller than 12px in shell and game styles', () => {
     }
 });
 
+test('a hint under a button never climbs onto it: the pull-up belongs to the stack that has the gap', () => {
+    // report 15, 2026-12-30: «Не хватает: …» lay over «Отдать», because the negative margin worked without a stack too
+    const css = read('web/shell/qw-shell.css');
+    const plain = css.match(/^\.qw-btn-hint\{([^}]*)\}/m)[1];
+    assert.match(plain, /margin-top:var\(--qw-s-1\)/);
+    assert.doesNotMatch(plain, /margin-top:(calc|-)/);
+    assert.match(css, /^\.qw-btn-stack>\.qw-btn-hint\{margin-top:calc\(var\(--qw-s-1\) - var\(--qw-btn-gap\)\)\}/m);
+});
+
 test('games have no private Telegram bridge or hard-coded safe-area', () => {
     assert.ok(!exists('qw_farm/static/telegram.js'), 'qw_farm/static/telegram.js is replaced by /app/shell/qw-shell.js');
     for (const file of ['qw_farm/static/style.css', 'qw_farm/static/app.js', 'minigames/alchemia-1.0/style.css']) {

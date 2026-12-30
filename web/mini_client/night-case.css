@@ -123,7 +123,9 @@
 @media (min-width:768px){.ncase-pickrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);align-items:center;gap:var(--qw-s-5)}}
 @media (min-width:1024px){.ncase-pickrow{grid-template-columns:minmax(0,1fr) minmax(0,540px);padding:var(--qw-s-3)}}
 :root.nc :is(.ncase-hero,.ncase-look,.ncase-suspect){position:relative;display:flex;flex-direction:column;margin:0;padding:0;overflow:hidden;text-align:left;cursor:pointer;
-  font:inherit;color:var(--qw-game-text);border-radius:14px;border:1px solid var(--qw-game-line);background:var(--nc-surface)}
+  font:inherit;color:var(--qw-game-text);border-radius:var(--card-r);border:var(--card-line) solid var(--qw-game-line);background:var(--nc-surface);
+  /* The name of the player is pinned to the lower left corner; its curve runs parallel to the curve of the card: radius = card − outline − gap. */
+  --card-r:14px;--card-line:1px;--pin:6px;--pin-r:calc(var(--card-r) - var(--card-line) - var(--pin))}
 :is(.ncase-hero,.ncase-look,.ncase-suspect) .pic{position:relative;display:block;aspect-ratio:4/5;overflow:hidden;background:#08090b}
 :is(.ncase-hero,.ncase-look,.ncase-suspect) .pic img{width:100%;height:100%;object-fit:cover;object-position:50% 12%}
 :is(.ncase-hero,.ncase-look,.ncase-suspect) .pic::after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 1px rgb(255 255 255/.04),inset 0 -40px 30px -20px rgb(var(--nc-page-rgb)/.7)}
@@ -138,7 +140,7 @@
 :root.nc .ncase-hero:disabled{cursor:default}
 .ncase-hero.taken .pic img{filter:grayscale(.55) brightness(.62)}
 .ncase-hero.taken .nm{color:var(--qw-game-muted)}
-.ncase-plate{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);box-sizing:border-box;padding:3px 10px;border-radius:var(--qw-r-pill);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+.ncase-plate{position:absolute;left:var(--pin);bottom:var(--pin);max-width:calc(100% - 2*var(--pin));box-sizing:border-box;padding:3px 8px;border-radius:var(--pin-r);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   background:rgb(var(--nc-page-rgb)/.88);border:1px solid var(--nc-edge);font:700 var(--qw-fs-caption)/1.3 var(--qw-font);color:var(--qw-game-text)}
 .ncase-hero.mine .ncase-plate{background:var(--nc-accent);border-color:var(--nc-accent-lo);color:var(--nc-accent-ink)}
 .ncase-anyseat{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:var(--qw-s-3);align-items:center;padding-top:var(--qw-s-3);border-top:1px solid var(--nc-rule)}
@@ -318,9 +320,8 @@
 @media(min-width:768px) and (max-width:1023px){.ncase-suspects{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .ncase-suspect .pic{aspect-ratio:1}
 .ncase-suspect .pic img{object-position:50% 14%}
-:root.nc .ncase-suspect{padding-bottom:8px}
 .ncase-suspect .nm,.ncase-suspect .sub{padding:0 8px}
-.ncase-suspect .nm{margin-top:6px;font-size:var(--qw-fs-small)}
+.ncase-suspect .nm{margin:6px 0;font-size:var(--qw-fs-small)}
 .ncase-suspect .tick{width:26px;height:26px;right:6px;top:6px}
 .ncase-cites{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:var(--qw-btn-gap)}
 :root.nc .ncase-cite{display:grid;grid-template-columns:44px minmax(0,1fr) 28px;gap:var(--qw-s-3);align-items:center;min-height:56px;margin:0;padding:6px 10px 6px 6px;
@@ -358,8 +359,11 @@
 .ncase-tag.note{display:block;width:fit-content;max-width:100%;margin-top:8px;padding:4px 10px;border-radius:var(--qw-r-control);white-space:normal;overflow-wrap:anywhere}
 .nc-msg .ncase-who{margin-bottom:2px}
 .nc-msg .ncase-who .nm{font-size:var(--qw-fs-caption);color:var(--nc-gold-text)}
-.ncase-person .ncase-tag{margin-top:3px}
-.ncase-suspect .ncase-tag{align-self:flex-start;margin:3px 8px 0}
+/* Names of one and of two lines: the players still stand on one line. A hero led by the game has no «в сети» under it and leaves its place. */
+.ncase-person .ncase-name{margin-bottom:3px}
+.ncase-person .ncase-tag{margin-top:auto}
+.ncase-people:not(.rows):has(.ncase-seen)>.ncase-person>.ncase-tag:last-child{margin-bottom:calc(1.25*var(--qw-fs-caption) + 4px)}
+.ncase-suspect .ncase-tag{align-self:flex-start;box-sizing:border-box;max-width:calc(100% - 2*var(--pin));margin:auto var(--pin) var(--pin);border-radius:var(--pin-r);overflow:hidden;text-overflow:ellipsis}
 .ncase-left{justify-content:flex-start}
 
 /* ---------- 01 root ---------- */
@@ -526,10 +530,12 @@
 .ncase-note p{margin-top:8px;font-size:var(--qw-fs-body);line-height:1.45}
 
 /* ---------- 12 hearing: accuser and accused ---------- */
-.ncase-accuse{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:var(--qw-s-2);text-align:center}
+.ncase-accuse{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:var(--qw-s-2);text-align:center}
+.ncase-accuse .ncase-scales{align-self:center}
 .ncase-accuse figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
-.ncase-accuse figcaption{display:flex;flex-direction:column;align-items:center;gap:2px}
-.ncase-accuse .ncase-who{justify-content:center}
+.ncase-accuse figcaption{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px}
+.ncase-accuse .ncase-who{flex:1;flex-flow:column nowrap}
+.ncase-accuse .ncase-tag{margin-top:auto}
 .ncase-accuse .ic.mid{--s:32px}
 /* live hearings: the tick only on the chosen tile; scales between the sides; a sign when the record has no picture */
 .ncase-suspect:not([aria-pressed="true"]) .tick{display:none}
@@ -592,8 +598,10 @@
 .ncase-letter .from{display:flex;align-items:center;gap:8px;margin-bottom:var(--qw-s-2)}
 
 /* ===== contrast mode (UI_RULES §16): solid plates, 2 px outlines ===== */
-:root.nc[data-qw-contrast="1"] :is(.ncase-hero,.ncase-look,.ncase-suspect,.ncase-act,.ncase-cite,.ncase-room){border-width:2px}
-:root.nc[data-qw-contrast="1"] :is(.ncase-hero,.ncase-look,.ncase-suspect,.ncase-act,.ncase-cite)[aria-pressed="true"]{border-width:3px;box-shadow:none}
+:root.nc[data-qw-contrast="1"] :is(.ncase-act,.ncase-cite,.ncase-room){border-width:2px}
+:root.nc[data-qw-contrast="1"] :is(.ncase-hero,.ncase-look,.ncase-suspect){--card-line:2px}
+:root.nc[data-qw-contrast="1"] :is(.ncase-act,.ncase-cite)[aria-pressed="true"]{border-width:3px;box-shadow:none}
+:root.nc[data-qw-contrast="1"] :is(.ncase-hero,.ncase-look,.ncase-suspect)[aria-pressed="true"]{--card-line:3px;box-shadow:none}
 :root.nc[data-qw-contrast="1"] :is(.ncase-plate,.ncase-rolecard .side,.ncase-side,.ncase-fac,.ncase-facts .nc-tag){background:var(--nc-page);border-width:2px}
 :root.nc[data-qw-contrast="1"] .ncase-hero.mine .ncase-plate{background:var(--nc-accent);color:var(--nc-accent-ink)}
 :root.nc[data-qw-contrast="1"] .ncase-hero.taken .pic img{filter:grayscale(.7) brightness(.45)}

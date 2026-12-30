@@ -1655,13 +1655,13 @@ function open(options) {
         return days < 7 ? `${was} ${plural(days, 'день', 'дня', 'дней')} назад` : `${was} давно`;
     }
     const seenLine = char => { const value = seenText(char); return value ? el('span', `ncase-seen${value === 'в сети' ? ' on' : ''}`, value) : null; };
-    // A portrait opens the card of its hero: only what the whole table may know, see heroSheet.
     // Two columns side by side on a wide screen, one after the other on a phone. A side with nothing in it leaves the whole
     // width to the other, so every tab of the case keeps one width.
     function columns(left, right) {
         const sides = [left, right].map(side => side.flat().filter(Boolean)), pair = sides.every(side => side.length);
         return (pair ? sides : [sides.flat()]).filter(side => side.length).map(side => put(el('div', pair ? 'nc-col' : 'nc-col nc-span'), ...side));
     }
+    // A portrait opens the card of its hero: only what the whole table may know, see heroSheet.
     function opens(node, key, label, cls = '') {
         const button_ = put(el('button', `ncase-open ${cls}`.trim()), node); button_.type = 'button';
         button_.setAttribute('aria-haspopup', 'dialog'); button_.setAttribute('aria-label', label);

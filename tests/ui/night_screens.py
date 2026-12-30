@@ -44,6 +44,8 @@ def busy(**changes):
         row['owner_account_id'] = 'a2'
     view = scene.party(**{'public__board': boarded, 'public__chronicle': [blackout], 'public__board_windows': {row['id']: 4 for row in boarded}, **changes})
     view['public']['observations'] = [row['observation'] for row in boarded]
+    for row, name in zip(view['public']['players'][1:], ('Маша', 'Константин Сергеевич', 'Света')):     # a long name has to fit its plate
+        row.update(name=name, seen_at=view.get('server_now') or '2026-12-01T16:00:00Z')
     view['self']['nearby'] += [{'character_id': 'cook', 'controller': 'player', 'account_id': 'a2'}, {'character_id': 'butler', 'controller': 'npc'}, {'character_id': 'watchman', 'controller': 'npc'}]
     view['history'] = {'public': [event('w4', 'window', 0, {'window_idx': 4, 'opened_at': '2026-12-01T16:00:00Z'}), {**blackout, 'narration': [{'state': 'ready', 'text': STORY}]},
                                   *(event(f'p{i}', 'board', 5 + i, {'board_id': row['id']}) for i, row in enumerate(boarded))],

@@ -53,17 +53,21 @@ SCANNER = r"""
   const issues = [];
   // Measure a pair's exposed facing edges. A sticky header can cover the raw
   // edge of a scrolling control; controls that really touch remain a failure.
+  const pinnedOver = (hit, el) => { for (let p = hit; p; p = p.parentElement) { if (p.contains(el)) return false; if (['fixed', 'sticky'].includes(getComputedStyle(p).position)) return true; } return false; };
   const exposedEdge = (el, side, cross) => {
     const r = el.getBoundingClientRect(), vertical = side === 'top' || side === 'bottom';
     const start = r[side], direction = side === 'top' || side === 'left' ? 1 : -1;
     const extent = vertical ? r.height : r.width;
+    let under = null;
     for (let travel = .25; travel < extent / 2; travel += .5) {
       const along = start + direction * travel;
       const x = vertical ? cross : along, y = vertical ? along : cross;
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
       const hit = document.elementFromPoint(x, y);
       if (hit && el.contains(hit)) return travel === .25 ? start : along;
+      under = (under ?? true) && pinnedOver(hit, el);
     }
+    if (under) return NaN; // This side of it lies under a pinned bar: the player sees no such pair.
     return start; // No confirmed exposed edge: never suppress the raw finding.
   };
   // A map's world (data-qw-world) pans under the fixed HUD: how close a plate comes to a header button depends on the camera,

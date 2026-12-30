@@ -64,6 +64,10 @@ class AdminPreviewPhotoSeedTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "image digest"):
                 await seed_photo_catalog(None, image_dir, metadata_path, root / "preview")
 
+    async def test_a_checkout_without_the_private_catalogue_starts_without_photos(self):
+        with tempfile.TemporaryDirectory(dir=self.temp_root) as tmp:
+            self.assertEqual(await seed_photo_catalog(None, tmp, Path(tmp) / "photo_quiz_metadata.json", tmp), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

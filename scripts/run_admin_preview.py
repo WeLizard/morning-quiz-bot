@@ -16,6 +16,9 @@ async def seed_photo_catalog(database, image_dir, metadata_path, media_root):
     from storage.photo_media import create_photo
     from storage.photos import PhotoCatalog, metadata_version
 
+    if not Path(metadata_path).is_file():  # working data, not in Git: a fresh checkout or a worktree starts without photos
+        print(f"No {metadata_path}: the preview starts without photo questions.")
+        return 0
     catalog = json.loads(Path(metadata_path).read_text(encoding="utf-8"))
     if not isinstance(catalog, dict):
         raise ValueError("Photo metadata must be an object keyed by image name.")

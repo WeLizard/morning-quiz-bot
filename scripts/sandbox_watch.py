@@ -6,6 +6,9 @@ environment of the owner's other watchdog (BOT_TOKEN, CHAT_ID, TELEGRAM_PROXY_UR
 
 It speaks about changes only. A problem is told on the second check in a row, so a restart during a rollout stays silent, and is
 repeated once a day while it lasts. It runs on the machine it watches: a dead server or a dead line stays unnoticed here.
+
+A name this server cannot look up says nothing about the site or its certificate: those checks stay as they were, and the lookup
+itself is one finding of its own, told only when it lasts (2026-12-31: a hiccup of the router came as a certificate alarm).
 """
 from __future__ import annotations
 
@@ -18,6 +21,8 @@ import socket
 import ssl
 import subprocess
 import sys
+from urllib.error import URLError
+from urllib.parse import urlsplit
 import urllib.request
 
 APP = Path(os.environ.get('MQB_APP_DIR', '/home/lizard/mqb-rehearsal'))
@@ -30,14 +35,29 @@ CERT_DAYS = 20                          # certbot renews at 30 days left: at 20 
 BACKUP_AGE = timedelta(hours=30)
 DISK_PERCENT = 88
 CONFIRM = 2
+NAMES = 'поиск адресов (DNS)'
+CONFIRM_BY = {NAMES: 6}                # half an hour: shorter hiccups of the router pass by themselves
+UNKNOWN = object()                      # the check could not look: neither a problem nor its end
 TIMEOUT = 15
+
+
+def check_names(hosts=None):
+    lost = []
+    for host in hosts or dict.fromkeys([urlsplit(SITE).hostname, *CERT_HOSTS]):
+        try:
+            socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        except socket.gaierror:
+            lost.append(host)
+    return f'сервер не может узнать адрес {", ".join(lost)}. Дело не в сертификате: смотреть роутер, интернет или запись домена' if lost else None
 
 
 def check_site():
     try:
         with urllib.request.urlopen(SITE, timeout=TIMEOUT) as response:
             return None if response.status == 200 else f'сайт отвечает кодом {response.status}'
-    except Exception as error:          # any failure is the answer
+    except Exception as error:          # any other failure is the answer
+        if isinstance(error, URLError) and isinstance(error.reason, socket.gaierror):
+            return UNKNOWN
         return f'сайт не открывается: {type(error).__name__}'
 
 
@@ -46,6 +66,8 @@ def check_certificate(host, now=None):
         with socket.create_connection((host, 443), timeout=TIMEOUT) as raw:
             with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as tls:
                 until = ssl.cert_time_to_seconds(tls.getpeercert()['notAfter'])
+    except socket.gaierror:
+        return UNKNOWN
     except Exception as error:
         return f'не проверить: {type(error).__name__}'
     days = int((until - (now or datetime.now(timezone.utc)).timestamp()) // 86400)
@@ -80,7 +102,7 @@ def check_disk():
 
 
 def collect():
-    checks = {'сайт': check_site, 'бот': check_bot, 'копия базы': check_backup, 'диск': check_disk}
+    checks = {NAMES: check_names, 'сайт': check_site, 'бот': check_bot, 'копия базы': check_backup, 'диск': check_disk}
     checks.update({f'служба {name}': (lambda name=name: check_service(name)) for name in SERVICES})
     checks.update({f'сертификат {host}': (lambda host=host: check_certificate(host)) for host in CERT_HOSTS})
     found = {}
@@ -93,16 +115,21 @@ def collect():
 
 
 def decide(found, previous, today):
-    """(new state, messages): a problem is told on its CONFIRM-th check in a row, then once a day; a told one says when it ends."""
+    """(new state, messages): a problem is told on its CONFIRM-th check in a row (CONFIRM_BY for some), then once a day; a told one
+    says when it ends; an UNKNOWN one stays as it was."""
     state, messages = {}, []
     for name, problem in found.items():
         was = previous.get(name) or {}
+        if problem is UNKNOWN:
+            if was:
+                state[name] = was
+            continue
         if not problem:
             if was.get('told'):
                 messages.append(f'{name}: снова в порядке')
             continue
         count, told = was.get('count', 0) + 1, was.get('told')
-        if count >= CONFIRM and told != today:
+        if count >= CONFIRM_BY.get(name, CONFIRM) and told != today:
             messages.append(f'{name}: {problem}')
             told = today
         state[name] = dict(count=count, told=told, problem=problem)

@@ -355,7 +355,8 @@ EnvironmentFile=-/etc/mqb/night-ai.env
   (`backups/daily/weekly/`). Ручные копии в соседних папках скрипт не трогает.
 - `scripts/sandbox_watch.py`, каждые 5 минут — сайт, сертификаты, службы, бот, возраст копии, место на диске. Пишет владельцу
   в Telegram только об изменениях: о поломке со второй проверки подряд и потом раз в день, и о том, что она прошла. Бот и чат —
-  из `/home/lizard/watchdog/watchdog.env`. Сторож стоит на том же сервере: если выключится сам сервер, он промолчит.
+  из `/home/lizard/watchdog/watchdog.env`. Если сервер не может узнать адрес по имени (DNS), это отдельное сообщение и только
+  после получаса подряд; про сайт и сертификаты сторож тогда не судит. Сторож стоит на том же сервере: если выключится сам сервер, он промолчит.
 
 Копия лежит на том же диске, что и база. От поломки диска она не спасает.
 
@@ -367,7 +368,8 @@ EnvironmentFile=-/etc/mqb/night-ai.env
 
 Сертификаты `quiz.mr-lizard.ru` и `quizzywizzy.duckdns.org` продлевает `certbot.timer` через `/home/lizard/duckdns.sh`
 (источник — `scripts/duckdns.sh`). Проверять продление надо так, как его запускает systemd, без `HOME`:
-`sudo systemd-run --wait --pipe --collect certbot renew --dry-run`. `bb.mr-lizard.ru` выпущен вручную и сам не продлится.
+`sudo systemd-run --wait --pipe --collect certbot renew --dry-run`. Старый адрес `quizzywizzy.duckdns.org` не выключать: через
+него подтверждается продление `quiz.mr-lizard.ru` (`/home/lizard/duckdns_alias.sh`), и в nginx на нём же стоят Библия и Aetherfiles. `bb.mr-lizard.ru` выпущен вручную и сам не продлится.
 
 ## Диагностика
 
